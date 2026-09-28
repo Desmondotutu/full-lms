@@ -6,6 +6,7 @@
  */
 import { useState, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import apiClient from '@/api/client';
 import {
   adminList, adminCreate, adminPatch, adminDelete, adminListAll,
   type AdminListParams,
@@ -29,6 +30,7 @@ export function GenericAdminTable({ config }: Props) {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<any | null>(null);
   const [creating, setCreating] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [filterValues, setFilterValues] = useState<Record<string, any>>({});
   const PAGE_SIZE = 25;
 
@@ -110,6 +112,14 @@ export function GenericAdminTable({ config }: Props) {
             {f.options?.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         ))}
+        {config.inviteButton && (
+          <button
+            onClick={() => setInviting(true)}
+            className="px-4 py-2 text-sm font-medium text-primary-700 bg-primary-50 hover:bg-primary-100 border border-primary-200 rounded-md transition-colors"
+          >
+            ✉ Invite {config.label}
+          </button>
+        )}
         {config.canCreate !== false && !config.readOnly && (
           <button
             onClick={() => setCreating(true)}
@@ -119,6 +129,17 @@ export function GenericAdminTable({ config }: Props) {
           </button>
         )}
       </div>
+
+      {/* Invite Modal (email-based onboarding) */}
+      {inviting && (
+        <InviteUserModal
+          onClose={() => setInviting(false)}
+          onInvited={() => {
+            setInviting(false);
+            queryClient.invalidateQueries({ queryKey: [config.endpoint] });
+          }}
+        />
+      )}
 
       {/* Table */}
       <div className="bg-white border border-neutral-200 rounded-lg overflow-hidden">
@@ -404,5 +425,100 @@ function FKSelect({ field, value, onChange }: { field: FieldConfig; value: any; 
         <option key={opt.id} value={opt.id}>{opt[labelField] || opt.name || opt.email || `#${opt.id}`}</option>
       ))}
     </select>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Invite User Modal — email-based onboarding (POST /auth/invite-user/)
+// ---------------------------------------------------------------------------
+
+const INVITE_ROLE_OPTIONS: Array<[string, string]> = [
+  ['student', 'Student'],
+  ['instructor', 'Instructor'],
+  ['registrar', 'Registrar'],
+  ['observer', 'Observer'],
+  ['tenant_admin', 'Tenant Admin'],
+];
+
+function InviteUserModal({ onClose, onInvited }: { onClose: () => void; onInvited: () => void }) {
+  const [email, setEmail] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [role, setRole] = useState('student');
+  const [error, setError] = useState('');
+
+  const inviteMut = useMutation({
+    mutationFn: (payload: Record<string, string>) =>
+      apiClient.post('/auth/invite-user/', payload),
+    onSuccess: onInvited,
+    onError: (err: any) => {
+      const data = err?.response?.data;
+      const msg = data?.detail || (data?.email && data.email[0]) || 'Failed to send invitation.';
+      setError(msg);
+    },
+  });
+
+  const submit = () => {
+    setError('');
+    if (!email.trim()) { setError('Email is required.'); return; }
+    inviteMut.mutate({
+      email: email.trim(),
+      first_name: firstName.trim(),
+      last_name: lastName.trim(),
+      role,
+    });
+  };
+
+  return (
+    <Modal open onClose={onClose} title="Invite User">
+      <div className="space-y-4">
+        <p className="text-sm text-neutral-500">
+          The user will receive an email with a link to set their password and activate the account.
+        </p>
+        <div>
+          <label className="block text-sm font-medium text-neutral-700 mb-1">Email *</label>
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@institution.edu"
+            className="input"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-medium text-neutral-700 mb-1">First Name</label>
+            <input value={firstName} onChange={(e) => setFirstName(e.target.value)} className="input" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-neutral-700 mb-1">Last Name</label>
+            <input value={lastName} onChange={(e) => setLastName(e.target.value)} className="input" />
+          </div>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-neutral-700 mb-1">Role</label>
+          <select value={role} onChange={(e) => setRole(e.target.value)} className="input">
+            {INVITE_ROLE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </div>
+
+        {error && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-700">{error}</div>
+        )}
+
+        <div className="flex justify-end gap-3 pt-2 border-t border-neutral-200">
+          <button onClick={onClose} className="px-4 py-2 text-sm border border-neutral-300 rounded-md hover:bg-neutral-50">
+            Cancel
+          </button>
+          <button
+            onClick={submit}
+            disabled={inviteMut.isPending}
+            className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md disabled:opacity-50"
+          >
+            {inviteMut.isPending ? 'Sending...' : 'Send Invitation'}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

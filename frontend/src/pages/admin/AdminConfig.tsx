@@ -68,6 +68,8 @@ export interface ModelConfig {
   canDelete?: boolean;
   /** Whether this is read-only (no create/edit/delete). */
   readOnly?: boolean;
+  /** Show an "Invite User" button (users only) posting to /auth/invite-user/. */
+  inviteButton?: boolean;
   /** Group label for sidebar navigation. */
   group: string;
 }
@@ -266,6 +268,7 @@ export const TENANT_ADMIN_MODELS: ModelConfig[] = [
     labelPlural: 'Users',
     endpoint: 'admin/users',
     group: 'Access Control',
+    inviteButton: true,
     columns: [
       { key: 'id', label: 'ID', sortable: true, width: 'w-16' },
       { key: 'staff_id', label: 'Staff ID', sortable: true },
