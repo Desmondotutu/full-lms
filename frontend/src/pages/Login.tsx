@@ -3,12 +3,18 @@ import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 
 export function Login() {
-  const { login, isAuthenticated, isLoading } = useAuth();
+  const { login, verifyMfa, isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // MFA challenge state
+  const [mfaStage, setMfaStage] = useState(false);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaError, setMfaError] = useState('');
+  const [mfaLoading, setMfaLoading] = useState(false);
 
   // Already logged in — redirect to dashboard
   if (isAuthenticated) {
@@ -20,12 +26,31 @@ export function Login() {
     setError('');
     setLoading(true);
     try {
-      await login(email, password);
-      navigate('/');
+      const { mfaRequired } = await login(email, password);
+      if (mfaRequired) {
+        setMfaStage(true); // show the code entry step
+      } else {
+        navigate('/');
+      }
     } catch {
       setError('Invalid email or password.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleMfaSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setMfaError('');
+    setMfaLoading(true);
+    try {
+      await verifyMfa(mfaCode);
+      navigate('/');
+    } catch (err) {
+      const data = (err as any)?.response?.data;
+      setMfaError(data?.detail || 'Invalid code.');
+    } finally {
+      setMfaLoading(false);
     }
   };
 
@@ -43,7 +68,42 @@ export function Login() {
         <div className="bg-white rounded-lg border border-neutral-200 p-8 shadow-sm">
           <div className="text-center mb-8">
             <h1 className="text-2xl font-bold text-primary-700">AviatoLMS</h1>
-            <p className="text-sm text-neutral-500 mt-1">Sign in to your account</p>
+            <p className="text-sm text-neutral-500 mt-1">
+              {mfaStage ? 'Two-factor verification' : 'Sign in to your account'}
+            </p>
+          </div>
+
+          {mfaStage && (
+            <form onSubmit={handleMfaSubmit} className="space-y-4">
+              <p className="text-sm text-neutral-600">
+                Enter the 6-digit code from your authenticator app (or a recovery code).
+              </p>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                placeholder="123456"
+                className="input text-center text-lg tracking-widest"
+                required
+              />
+              {mfaError && (
+                <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">{mfaError}</p>
+              )}
+              <button
+                type="submit"
+                disabled={mfaLoading}
+                className="w-full py-2 px-4 bg-primary-600 text-white rounded-md text-sm font-medium hover:bg-primary-700 disabled:opacity-50 transition-colors"
+              >
+                {mfaLoading ? 'Verifying...' : 'Verify'}
+              </button>
+            </form>
+          )}
+
+          {!mfaStage && (<>
+          <div className="text-center mb-8">
           </div>
 
           {error && (
@@ -98,6 +158,7 @@ export function Login() {
               Forgot password?
             </Link>
           </div>
+          </>)}
         </div>
       </div>
     </div>

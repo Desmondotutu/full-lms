@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import apiClient from '@/api/client';
+import { MfaCard } from '@/components/MfaCard';
 
 export function Profile() {
   const { user } = useAuth();
@@ -180,6 +181,9 @@ export function Profile() {
           </button>
         </form>
       </div>
+
+      {/* Two-factor authentication */}
+      <MfaCard />
 
       {/* Account info (read-only) */}
       <div className="bg-white border border-neutral-200 rounded-lg p-6">

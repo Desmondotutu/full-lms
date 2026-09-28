@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 
 from . import views
 from . import password_reset_views
+from . import mfa_views
 from .admin_views import AdminUserViewSet, AdminGroupViewSet, AdminPermissionViewSet
 from .tenant_admin_views import AdminTenantViewSet, EnrollmentAuditViewSet
 
@@ -26,6 +27,12 @@ urlpatterns = [
     path("auth/reset-password/", password_reset_views.reset_password_view, name="api-reset-password"),
     path("auth/accept-invitation/", password_reset_views.accept_invitation_view, name="api-accept-invitation"),
     path("auth/invite-user/", password_reset_views.invite_user_view, name="api-invite-user"),
+    path("auth/mfa/setup/", mfa_views.mfa_setup_view, name="api-mfa-setup"),
+    path("auth/mfa/activate/", mfa_views.mfa_activate_view, name="api-mfa-activate"),
+    path("auth/mfa/verify/", mfa_views.mfa_verify_view, name="api-mfa-verify"),
+    path("auth/mfa/disable/", mfa_views.mfa_disable_view, name="api-mfa-disable"),
+    path("auth/mfa/recovery/regenerate/", mfa_views.mfa_recovery_regenerate_view, name="api-mfa-recovery-regen"),
+    path("auth/mfa/status/", mfa_views.mfa_status_view, name="api-mfa-status"),
     path("users/search/", views.user_search_view, name="api-user-search"),
     path("tenant-info/", views.tenant_info_view, name="api-tenant-info"),
 ]

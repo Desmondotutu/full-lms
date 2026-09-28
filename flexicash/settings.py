@@ -228,6 +228,9 @@ SHARED_APPS = [
     'crispy_forms',
     'colorfield',
     'django_celery_results',
+    'django_otp',                        # MFA (devices live in shared schema)
+    'django_otp.plugins.otp_totp',       # TOTP devices (authenticator apps)
+    'django_otp.plugins.otp_static',     # Recovery codes
 
     # Global custom apps
     'home',
@@ -255,6 +258,12 @@ TENANT_APPS = [
     'ai.apps.AIConfig',                    # Phase 5: AI-assisted evaluation (feature-flagged)
     'communications',
 
+    # MFA device tables must be TENANT-scoped: they FK to the tenant's user
+    # table, which is per-schema (a public-schema device can never reference
+    # a user in a tenant schema).
+    'django_otp',
+    'django_otp.plugins.otp_totp',
+    'django_otp.plugins.otp_static',
 ]
 INSTALLED_APPS = SHARED_APPS + [app for app in TENANT_APPS if app not in SHARED_APPS]
 # Phase 4 TG-4.3: CORS (required for React SPA on a different port/origin)
@@ -391,6 +400,8 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'django_otp.middleware.OTPMiddleware',               # MFA: exposes request.user.is_verified()
+    'accounts.api.mfa_views.MFAEnforcementMiddleware',   # MFA: block API until verify()
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]

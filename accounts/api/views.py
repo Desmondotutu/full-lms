@@ -76,6 +76,18 @@ def login_view(request):
         )
 
     login(request, user)
+
+    # MFA: if the user has a confirmed TOTP device, mark the session as
+    # pending verification. The SPA shows the code entry step and calls
+    # /api/auth/mfa/verify/ to upgrade the session to fully verified.
+    from django_otp.plugins.otp_totp.models import TOTPDevice
+    if TOTPDevice.objects.filter(user=user, confirmed=True).exists():
+        request.session["mfa_pending"] = True
+        request.session.pop("mfa_verified", None)
+        return Response(
+            {**UserSerializer(user).data, "mfa_required": True},
+        )
+    request.session["mfa_verified"] = True
     AuditLogger().log(
         actor=user,
         action=AuditEventAction.LOGIN_SUCCESS,

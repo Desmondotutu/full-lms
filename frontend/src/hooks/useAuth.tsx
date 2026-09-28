@@ -9,7 +9,8 @@ interface AuthState {
 }
 
 interface AuthContextType extends AuthState {
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<{ mfaRequired: boolean }>;
+  verifyMfa: (code: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -37,7 +38,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchUser]);
 
   const login = useCallback(async (email: string, password: string) => {
-    await apiClient.post('/auth/login/', { email, password });
+    const res = await apiClient.post<{ mfa_required?: boolean }>('/auth/login/', { email, password });
+    const mfaRequired = !!res.data?.mfa_required;
+    if (!mfaRequired) {
+      await fetchUser();
+    }
+    return { mfaRequired };
+  }, [fetchUser]);
+
+  const verifyMfa = useCallback(async (code: string) => {
+    await apiClient.post('/auth/mfa/verify/', { code });
     await fetchUser();
   }, [fetchUser]);
 
@@ -47,7 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ ...state, login, logout }}>
+    <AuthContext.Provider value={{ ...state, login, verifyMfa, logout }}>
       {children}
     </AuthContext.Provider>
   );
