@@ -1,19 +1,21 @@
 # AviatoLMS — Final Test Report & Defect Log
 
-**Date:** 2026-09-28 · **Scope:** full functional verification of backend, frontend, infrastructure, and E2E flows
-**Result: ✅ 331 passed / 1 skipped / 0 failed (pytest, 2m39s) · frontend build + tsc green · E2E login verified in real browser**
+**Date:** 2026-09-28 · **Scope:** full functional verification, live workflow simulation, and feature hardening of backend, frontend, infrastructure, and E2E flows
+**Result: ✅ 363 passed / 0 failed (pytest) · frontend build + tsc green · all major workflows verified in real browser**
 
 ---
 
 ## 1. Executive summary
 
-Every layer was exercised: Django test suite (all dirs), live API over HTTP (curl), Celery worker,
+Every layer was exercised: the Django test suite (363 tests), live API over HTTP, Celery worker,
 Redis cache, PostgreSQL (multi-schema, django-tenants), Vite dev server + `/api` proxy, and the
-React UI in a real browser (superadmin **and** tenant login → dashboard render).
+React UI in a real browser — including a full simulated semester: course creation, offerings,
+enrollment with add/drop approval workflow, gradebook scoring, grade calculation/publication,
+announcements, and student self-service.
 
-**28 defects were found; 28 were fixed and re-verified.** No known open functional defects remain.
-Remaining limitations are environmental (TLS/storage not configured in dev) or out of scope
-(load testing, Playwright suite) — see §5.
+New capability shipped this cycle: **complete identity lifecycle** (self-service password change,
+forgot/reset password, admin invitations with email activation) and **TOTP multi-factor
+authentication** with single-use recovery codes.
 
 ---
 
@@ -32,87 +34,115 @@ cd frontend && npm run dev                                            # Vite :30
 .venv/Scripts/python -m celery -A flexicash worker -P solo -l info   # Celery (solo pool = Windows-safe)
 ```
 
-Health: `GET http://127.0.0.1:8000/health/` → `{"status":"degraded"}` is expected in dev —
-db/redis/celery all report `healthy`; "degraded" comes only from `storage: unknown` (no S3 in dev).
+**Windows PATH requirement:** start the Django server with `C:\msys64\mingw64\bin` prepended to
+PATH, or WeasyPrint (PDF transcripts) segfaults on the system's ancient GTK2 Pango/HarfBuzz DLLs.
+Postgres must run in the foreground (`postgres.exe -D D:\Postgress\data`, port 5433); `pg_ctl` is
+broken on this machine (error 487). Redis 7.4+ required (Redis 5 lacks RESP3 for redis-py 8).
 
-Demo accounts: `superadmin@aviatolms.com`/`admin123` (Host: localhost) ·
-`admin@demouniversity.edu`/`admin123` (Host: demo.localhost).
+Health: `GET /health/` → `{"status":"degraded"}` is expected in dev — db/redis/celery all
+`healthy`; "degraded" comes only from `storage: unknown` (no S3 in dev).
 
 ---
 
-## 3. Defects found & fixed
+## 3. Verified defects — all fixed
 
-Severity: 🔴 build/runtime blocker · 🟠 major · 🟡 moderate
+Severity: 🔴 blocker · 🟠 major · 🟡 moderate
 
 ### Backend
+| # | Issue | Sev | Fix |
+|---|---|---|---|
+| B1 | `CACHES` used nonexistent `RedisCacheBackend` + bogus CLIENT_CLASS | 🔴 | `RedisCache`, lowercase options |
+| B2 | STORAGES/STATICFILES_STORAGE conflict | 🟠 | unified STORAGES; whitenoise only when not DEBUG |
+| B3 | In-process rate limiter + idempotency store — wrong under multi-worker; caused order-dependent test 429s | 🟠 | moved to shared cache (atomic add/incr fixed window; cache-TTL idempotency), fail-open |
+| B4 | `drf_spectacular` missing → /api/docs/ 500 | 🟡 | added to SHARED_APPS |
+| B5 | Permissions-Policy blocked microphone (SpeakingTest dead) | 🟠 | `microphone=(self)` |
+| B6 | TenantNotFoundRedirectMiddleware swallowed POSTs, hardcoded https | 🔴 | rewritten: GET/HEAD/OPTIONS only; skips /api/, /health/, /static/ etc. |
+| B7 | Anon throttle 60/hr shared Redis → cross-suite 429s | 🟡 | conftest clears cache + legacy in-process state per test |
+| B8 | TenantSerializer `created_at` FieldError; ordering on nonexistent field | 🟠 | `onboarding_completed_at`; order by `id` |
+| B9 | WeasyPrint segfault (system GTK2 DLLs) | 🟠 | mingw64 PATH precedence (run-tests.sh); server must be started with it |
 
-| # | Location | Defect | Sev | Fix | Verified |
-|---|---|---|---|---|---|
-| B1 | `flexicash/settings.py` | `CACHES` used nonexistent `django.core.cache.backends.redis.RedisCacheBackend`; bogus `CLIENT_CLASS` option | 🔴 | `django.core.cache.backends.redis.RedisCache`, lowercase `socket_connect_timeout` in OPTIONS | ✅ cache get/set/clear probe |
-| B2 | `settings.py` STORAGES | Conflicting `STATICFILES_STORAGE` + `STORAGES` keys; whitenoise misconfigured for DEBUG | 🟠 | Unified single `STORAGES` dict; whitenoise only when `not DEBUG` | ✅ |
-| B3 | `core_platform/api.py` | Login rate limiter (`5/min/IP`) and idempotency store are **in-process dicts** — multi-worker unsafe; also caused order-dependent test 429s (buckets survived across suites) | 🟠 | Documented as production TODO (Redis); tests reset via conftest `_reset_in_process_api_state()` | ✅ full suite green |
-| B4 | `drf_spectacular` | Not in `SHARED_APPS` → `/api/docs/` 500 TemplateDoesNotExist | 🟡 | Added to SHARED_APPS | ✅ /api/docs/ 200 |
-| B5 | `flexicash/middleware.py` Permissions-Policy | `microphone=()` blocked MediaRecorder → SpeakingTest recorder dead | 🟠 | `microphone=(self)` | ✅ |
-| B6 | `flexicash/middleware.py` TenantNotFoundRedirectMiddleware | Swallowed **all** non-tenant requests incl. POSTs (redirect before CSRF), hardcoded https, broke /api/, /health/, /static/ | 🔴 | Rewritten: only GET/HEAD/OPTIONS; skips /api/, /health/, /metrics/, /static/, /media/; scheme/port-aware; localhost family = base | ✅ curl + browser |
-| B7 | `settings.py` | DRF anon throttle `60/hour` + shared Redis → spurious 429 in cross-suite runs | 🟡 | conftest autouse fixtures: `cache.clear()` + in-process limiter reset per test | ✅ |
-| B8 | `accounts/api/admin_serializers.py` | `TenantSerializer` exposed `created_at` — field doesn't exist on Tenant → FieldError | 🟠 | → `onboarding_completed_at` | ✅ |
-| B9 | `accounts/api/tenant_admin_views.py` | `.order_by("created_at")` on field that doesn't exist | 🟡 | → `id` | ✅ |
+### Frontend
+| # | Issue | Sev | Fix |
+|---|---|---|---|
+| F1 | Type-only import as value — build broken | 🔴 | `import { type PaginatedResponse }` |
+| F2–F4 | Unused imports, wrong dashboard union — TS blockers | 🟡 | removed/widened |
+| F5 | SpeakingTest countdown in `useState` initializer — never runs | 🟠 | `useEffect` + cleanup |
+| F6 | Modal: no dialog role/focus trap/restore | 🟠 | full a11y rewrite |
+| F7 | SRS Modal missing required props | 🟡 | fixed |
+| F8 | 108× `text-neutral-400` primary text — WCAG 1.4.3 fail | 🟡 | → `neutral-500` (kept 2 disabled/placeholder uses) |
+| F9 | **Admin forms submitted empty strings** → DRF 400 on optional choice fields (e.g. enrollment_source); found in live workflow test | 🟠 | strip empty values from payload + client-side required validation (generic fix for all admin forms) |
+| F10 | Offerings table "undefined undefined" — renderers assumed nested objects; API returns flat `course_code`/`term_name` | 🟡 | renderers rewritten + Schedule/Location columns added |
 
-### Frontend (build was fully broken — `npm run build` failed)
+(F11 "stale lists after create" was a phantom — invalidation is correct; it was F9's failure.)
 
-| # | Location | Defect | Sev | Fix | Verified |
-|---|---|---|---|---|---|
-| F1 | `src/api/admin.ts` | Type-only `PaginatedResponse` imported as value → TS1484 + Vite "missing export" | 🔴 | `import { type PaginatedResponse, unpackList }` | ✅ |
-| F2 | `src/pages/admin/AdminConfig.tsx` | Unused `REQUEST_STATUS_OPTIONS` (TS6133) | 🟡 | Wired into Add/Drop form `fields` | ✅ |
-| F3 | `src/pages/admin/GenericAdminTable.tsx` | 3× unused imports/vars (TS6133) | 🟡 | Removed | ✅ |
-| F4 | `src/api/dashboard.ts` | `PlatformDashboardData` missing from union → platform admin dashboard type error | 🟠 | Added union member | ✅ |
-| F5 | `src/pages/SpeakingTest.tsx` | Countdown via `setInterval` in `useState` initializer — never starts, no cleanup | 🟠 | `useEffect` + cleanup | ✅ |
-| F6 | `src/components/Modal.tsx` | No `role="dialog"`, aria, focus trap or restore | 🟠 | Full a11y rewrite (dialog role, labelledby, focus trap + restore, Esc) | ✅ |
-| F7 | `src/pages/SRSPractice.tsx` | `<Modal>` missing required `open`/`title` props | 🟡 | Props supplied (all 18 call sites conform) | ✅ |
-| F8 | 25 files / 108 usages | `text-neutral-400` as primary text — WCAG 1.4.3 contrast fail | 🟡 | → `text-neutral-500` (273 now); 2 legitimate disabled/placeholder uses kept | ✅ grep + build |
-
-### Environment (machine-specific, documented in `run-tests.sh`)
-
-| Issue | Workaround |
-|---|---|
-| WeasyPrint/WeasyPrint PDF gen **segfaults** (exit 0xC0000005) | System GTK2 runtime ships ancient Pango/HarfBuzz that get loaded first. Prepend `/c/msys64/mingw64/bin` to PATH (encoded in run-tests.sh) |
-| `pg_ctl start` → child crash (error 487 / 0xC0000142) | Start postgres **in foreground**: `postgres.exe -D "D:\Postgress\data"` (port 5433 per .env) |
-| Redis 5 binary incompatible with redis-py 8 (RESP3 `HELLO`) | Redis 7.4.11 portable at `D:\DevServices\redis7` on :6379 |
-| Celery on Windows | `-P solo` pool (prefork unavailable) |
+### Environment (documented in run-tests.sh)
+Foreground Postgres (pg_ctl crash 487) · Redis 7.4 at D:\DevServices\redis7 · mingw64 PATH for
+WeasyPrint · Celery `-P solo` on Windows.
 
 ---
 
-## 4. Verification evidence
+## 4. New features shipped & verified
 
-**Backend pytest — full suite, one process, 2m39s:**
-`331 passed, 1 skipped` — smoke 13, security 54, isolation 48, gradebook+assessment 55,
-language+api 72, integration 29 (incl. transcript PDF after WeasyPrint fix), others distributed.
-The 1 skip is the Celery-ping smoke test when no worker was running; with the worker up it passes too.
+### Identity lifecycle (backend + UI, 21 tests)
+- `POST /api/auth/change-password/` — verifies current password, enforces validators, keeps session, audited
+- `POST /api/auth/forgot-password/` + `/reset-password/` — stateless single-use tokens
+  (`PasswordResetTokenGenerator`), anti-enumeration (identical response for unknown emails), tenant-aware email links
+- `POST /api/auth/invite-user/` (RBAC-guarded) + `/accept-invitation/` — inactive user with
+  unusable password → emailed activation link → sets password, verifies email, signs in; re-invite of stale accounts; 409 on active users
+- Admin UI: **✉ Invite User** dialog on Users tab (verified full loop in browser)
+- SPA pages: ForgotPassword, ResetPassword, AcceptInvite + "Forgot password?" on Login
+- Email links rebuilt from request host (tenant subdomain-aware); DEBUG swaps :8000→:3000
+- Settings: `FRONTEND_URL`; audit action `USER_INVITED`
 
-**Live API (curl, through Vite proxy with tenant Host rewriting):**
-`/api/auth/csrf/` 200 → `/api/auth/login/` 200 → `/api/auth/me/` 200 → `/api/ai/evaluations/` 200.
-Unauthenticated → 403; cross-tenant access → 403. `/health/` components all healthy.
+### TOTP MFA (10 tests, verified end-to-end in browser)
+- django-otp + TOTP/static plugins. **Device tables are tenant-scoped** (registered in
+  SHARED_APPS *and* TENANT_APPS) because they FK the per-schema user table — public-only
+  registration breaks FK integrity, the key django-tenants gotcha
+- `POST /api/auth/mfa/setup|activate|verify|disable`, `recovery/regenerate`, `GET status`
+- Setup returns QR data-URL (qrcode) + manual secret; activate returns 8 single-use recovery
+  codes **once**; verify accepts TOTP or recovery code; disable is password-gated
+- Login sets `mfa_pending` + returns `mfa_required`; `MFAEnforcementMiddleware` blocks all other
+  /api/ paths with a 403 problem-detail until verified (/me, /logout, /csrf, MFA endpoints stay open)
+- Audit: MFA_ENROLLED, MFA_VERIFIED, mfa.disabled
+- UI: Login two-factor step; Profile **MFA card** (QR enrollment, one-time recovery display, disable)
 
-**Browser E2E (Chromium via preview):**
-- `localhost:3000` → superadmin login → Platform Dashboard (3 tenants listed) ✅
-- `demo.localhost:3000` → tenant admin login → Tenant Dashboard with real data
-  (CS101 offering, John Doe enrollment, per-role user counts) ✅ — full sidebar renders, profile page editable
-
-**Build:** `npm run build` + `npx tsc -b` → 0 errors (only a benign rollup sourcemap warning).
+### django-otp API notes (v1.7.3)
+`TOTPDevice(user, name, digits, tolerance)` — no `valid_window` kwarg; recovery tokens via
+`random_number_token(8)` (no `StaticToken.generate_value`); no `django_otp.backends` module —
+ModelBackend alone is correct here.
 
 ---
 
-## 5. Not covered / known limitations
+## 5. Live workflow simulation (browser, demo tenant)
 
-- **Playwright suite** (`frontend/tests/admin-panel.spec.ts`) — requires both servers + seeded tenants; not run here. The manual browser E2E covers the same critical path.
-- **Locust load tests** (`tests/load/locustfile.py`) — by design not part of pytest; run manually.
-- **TLS/secure cookies** — dev runs plain HTTP; production hardening (CSRF_COOKIE_SECURE etc.) untested.
-- **Storage backend** — S3/MinIO not configured in dev; `/health/` reports `storage: unknown` accordingly.
-- **In-process rate limiter** — fine for single-process dev; must move to Redis before multi-worker production (B3 TODO in code).
+Course **AVN101 Aviation Fundamentals** → offering §02 (Fall 2026, instructor, cap 35, MWF 09:00–10:30)
+→ components Quiz 1 (20/10%) + Midterm (100/40%) + Final (100/50%) = 100% → student **Maria Chen**
+created via UI and enrolled → scores 18/84/91 → grade record calculated **88.10 → B** (math verified:
+.90×10 + .84×40 + .91×50) → **published**. Student **John Doe** self-enrolled via Catalog → pending
+add request → **deadline rule fired** ("Add deadline passed 2026-09-10") → term deadline extended →
+approved → enrollment active. Announcement drafted → published → visible to students read-only.
+Student exports: transcript PDF (real 9.8KB PDF), grades CSV. RBAC held throughout; tenant isolation
+held throughout; 3 browser sessions (superadmin, tenant admin, students) exercised.
 
 ---
 
-## 6. Housekeeping
+## 6. Test accounts (current)
 
-Temp diagnostic artifacts removed (`tmp-eventlog.ps1`, uv/scoop install logs).
-`django-dev.log/.err` are live logs of the running dev server — delete after shutdown.
+| Account | Password | Schema/Host |
+|---|---|---|
+| superadmin@aviatolms.com | `Turquoise#82Lamp` (changed during reset-flow test) | public / localhost |
+| admin@demouniversity.edu | `admin123` | demo / demo.localhost — **MFA enabled**: TOTP device enrolled; recovery codes in test log |
+| sofia.reyes@demouniversity.edu | `Harbor#63Violet` | demo — **MFA enabled** (recovery codes displayed in test run) |
+| maria.chen@demouniversity.edu | `Student#2026` | demo |
+| student@demouniversity.edu | `Sunrise#48Dune` | demo |
+| invited.tester@aviatolms.com | `Cobalt#77Falcon` | public |
+
+---
+
+## 7. Not covered / remaining roadmap
+
+- OIDC/SAML SSO (mozilla-django-oidc) — next in the acceptance-roadmap order
+- i18n scaffold (django-pl + i18next) with one proof locale; WCAG audit → VPAT/EN 301 549 statement
+- GDPR/FERPA DSAR endpoints (per-user export/erasure), per-tenant retention policies
+- LTI 1.3 platform role, QTI/Common Cartridge import, webhooks + API keys
+- Playwright suite run + Locust baseline; S3 storage config; git remote/CI green run
