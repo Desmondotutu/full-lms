@@ -493,14 +493,16 @@ export const TENANT_ADMIN_MODELS: ModelConfig[] = [
     group: 'Courses & Content',
     columns: [
       { key: 'id', label: 'ID', sortable: true, width: 'w-16' },
-      { key: 'course', label: 'Course', render: (v) => v?.code || v },
+      { key: 'course_code', label: 'Course', render: (_v, row) => row?.course_code || row?.course?.code || '—' },
       { key: 'section', label: 'Section', sortable: true },
-      { key: 'term', label: 'Term', render: (v) => v?.name || v },
-      { key: 'instructor', label: 'Instructor', render: (v) => v ? `${v.first_name} ${v.last_name}` : '—' },
+      { key: 'term_name', label: 'Term', render: (_v, row) => row?.term_name || row?.term?.name || '—' },
+      { key: 'instructor', label: 'Instructor', render: (v) => (typeof v === 'object' && v) ? `${v.first_name} ${v.last_name}` : (v ? `#${v}` : '—') },
       { key: 'status', label: 'Status', render: (v) => (
         <span className={`px-2 py-0.5 rounded-full text-xs ${v === 'open' ? 'bg-green-50 text-green-700' : 'bg-neutral-100 text-neutral-600'}`}>{v}</span>
       )},
       { key: 'capacity', label: 'Capacity' },
+      { key: 'schedule_days', label: 'Schedule', render: (v, row) => (v && row?.schedule_start_time) ? `${v} ${String(row.schedule_start_time).slice(0,5)}–${String(row.schedule_end_time || '').slice(0,5)}` : (v || '—') },
+      { key: 'location', label: 'Location', render: (v) => v || '—' },
     ],
     fields: [
       { key: 'course', label: 'Course', type: 'fk', fkEndpoint: 'courses', fkLabel: 'code', required: true },

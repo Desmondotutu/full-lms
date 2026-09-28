@@ -249,11 +249,32 @@ function AdminFormModal({ config, initialData, onClose, onSave, saving, error }:
     return init;
   });
 
+  const [validationError, setValidationError] = useState('');
+
   const handleChange = (key: string, value: any) => {
     setValues((prev) => ({ ...prev, [key]: value }));
   };
 
   const isEdit = !!initialData;
+
+  const handleSave = () => {
+    // Client-side required check
+    const missing = config.fields.filter(
+      (f) => f.required && (values[f.key] === '' || values[f.key] === undefined || values[f.key] === null)
+    );
+    if (missing.length) {
+      setValidationError(`Please fill in: ${missing.map((f) => f.label).join(', ')}.`);
+      return;
+    }
+    setValidationError('');
+    // Strip empty strings — optional fields left blank (e.g. choice fields
+    // like enrollment_source) must be omitted, not sent as '', or DRF
+    // rejects the whole payload with a 400.
+    const payload = Object.fromEntries(
+      Object.entries(values).filter(([, v]) => v !== '')
+    );
+    onSave(payload);
+  };
 
   return (
     <Modal open onClose={onClose} title={`${isEdit ? 'Edit' : 'New'} ${config.label}`}>
@@ -267,6 +288,11 @@ function AdminFormModal({ config, initialData, onClose, onSave, saving, error }:
           />
         ))}
 
+        {validationError && (
+          <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-sm text-amber-800">
+            {validationError}
+          </div>
+        )}
         {error && (
           <div className="p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-700">
             {error?.response?.data?.detail || error?.message || 'An error occurred.'}
@@ -278,7 +304,7 @@ function AdminFormModal({ config, initialData, onClose, onSave, saving, error }:
             Cancel
           </button>
           <button
-            onClick={() => onSave(values)}
+            onClick={handleSave}
             disabled={saving}
             className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md disabled:opacity-50"
           >
