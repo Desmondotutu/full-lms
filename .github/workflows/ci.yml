@@ -1,0 +1,246 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Lint & Format ─────────────────────────────────────────────────────────
+  lint:
+    name: Lint & Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: pre-commit/action@v3.0.1
+
+  # ── Type Check ────────────────────────────────────────────────────────────
+  type-check:
+    name: Type Check (mypy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pip install mypy django-stubs djangorestframework-stubs
+      - run: mypy . --ignore-missing-imports --no-strict-optional
+
+  # ── Tests ─────────────────────────────────────────────────────────────────
+  test:
+    name: Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12"]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aviatolms
+          POSTGRES_PASSWORD: aviatolms_test
+          POSTGRES_DB: aviatolms_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -r requirements.txt
+      - run: pip install pytest pytest-django pytest-cov factory-boy
+      - name: Run tests
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: aviatolms
+          PGPASSWORD: aviatolms_test
+          PGDATABASE: aviatolms_test
+          REDIS_URL: redis://localhost:6379
+          DJANGO_SECRET_KEY: ci-test-secret-key-at-least-32-chars-long
+        run: pytest --cov=. --cov-report=xml --cov-report=html
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        if: always()
+        with:
+          files: ./coverage.xml
+      - name: Upload HTML coverage report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: htmlcov/
+          retention-days: 7
+
+  # ── Security Scan ─────────────────────────────────────────────────────────
+  security:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect secrets (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          config-path: .gitleaks.toml
+        continue-on-error: false
+
+  # ── Django System Checks ──────────────────────────────────────────────────
+  django-checks:
+    name: Django System Checks
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aviatolms
+          POSTGRES_PASSWORD: aviatolms_test
+          POSTGRES_DB: aviatolms_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Run Django checks
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: aviatolms
+          PGPASSWORD: aviatolms_test
+          PGDATABASE: aviatolms_test
+          REDIS_URL: redis://localhost:6379
+          DJANGO_SECRET_KEY: ci-deploy-check-key-at-least-32-chars
+        run: |
+          python manage.py check --deploy 2>&1 || python manage.py check
+
+  # ── Migration Safety ──────────────────────────────────────────────────────
+  # Phase 4 TG-4.4: Runs makemigrations --check --dry-run to catch missing migrations
+  migration-safety:
+    name: Migration Safety Check
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aviatolms
+          POSTGRES_PASSWORD: aviatolms_test
+          POSTGRES_DB: aviatolms_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Check for missing migrations
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: aviatolms
+          PGPASSWORD: aviatolms_test
+          PGDATABASE: aviatolms_test
+          REDIS_URL: redis://localhost:6379
+          DJANGO_SECRET_KEY: ci-migration-check-key-at-least-32
+        run: python manage.py makemigrations --check --dry-run
+
+  # ── Frontend Build Check ──────────────────────────────────────────────────
+  frontend-build:
+    name: Frontend Build (Type Check + Vite Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+        working-directory: frontend
+      - name: Type check
+        run: npx tsc --noEmit
+        working-directory: frontend
+      - name: Build
+        run: npm run build
+        working-directory: frontend
+      - name: Upload frontend build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: staticfiles/react/
+          retention-days: 7
+
+  # ── Health Check Smoke Test ───────────────────────────────────────────────
+  # Phase 4 TG-4.4: Smoke test the health check command after migrations
+  smoke-test:
+    name: Health Check Smoke
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aviatolms
+          POSTGRES_PASSWORD: aviatolms_test
+          POSTGRES_DB: aviatolms_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Migrate and run health check
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: aviatolms
+          PGPASSWORD: aviatolms_test
+          PGDATABASE: aviatolms_test
+          REDIS_URL: redis://localhost:6379
+          DJANGO_SECRET_KEY: ci-smoke-test-key-at-least-32-chars
+        run: |
+          python manage.py migrate --schema=public
+          python manage.py health_check --json

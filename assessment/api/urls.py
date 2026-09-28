@@ -1,0 +1,58 @@
+"""
+Assessment Engine API routes — Phase 3.
+
+TG-3.1: Question bank categories, questions, versions, media, answer keys
+TG-3.2: Assessments, sections, accommodations, attempts, answers, autosave, receipts
+TG-3.3: Rubrics, manual marking, marking queues, moderation, grade appeals
+"""
+from rest_framework.routers import DefaultRouter
+from .question_views import (
+    QuestionCategoryViewSet,
+    QuestionViewSet,
+    QuestionVersionViewSet,
+    QuestionMediaViewSet,
+)
+from .assessment_views import (
+    AssessmentViewSet,
+    AssessmentSectionViewSet,
+    AssessmentAccommodationViewSet,
+    AssessmentAttemptViewSet,
+    AttemptAnswerViewSet,
+    SubmissionReceiptViewSet,
+)
+from .scoring_views import (
+    ObjectiveAnswerKeyViewSet,
+    RubricViewSet,
+    RubricCriterionViewSet,
+    ManualMarkingViewSet,
+    ManualMarkingQueueViewSet,
+    ModerationActionViewSet,
+    GradeAppealViewSet,
+)
+
+router = DefaultRouter()
+
+# TG-3.1: Question Bank
+router.register(r"question-categories", QuestionCategoryViewSet, basename="question-category")
+router.register(r"questions", QuestionViewSet, basename="question")
+router.register(r"question-versions", QuestionVersionViewSet, basename="question-version")
+router.register(r"question-media", QuestionMediaViewSet, basename="question-media")
+
+# TG-3.2: Assessment Delivery
+router.register(r"assessments", AssessmentViewSet, basename="assessment")
+router.register(r"sections", AssessmentSectionViewSet, basename="assessment-section")
+router.register(r"accommodations", AssessmentAccommodationViewSet, basename="accommodation")
+router.register(r"attempts", AssessmentAttemptViewSet, basename="attempt")
+router.register(r"answers", AttemptAnswerViewSet, basename="attempt-answer")
+router.register(r"receipts", SubmissionReceiptViewSet, basename="submission-receipt")
+
+# TG-3.3: Scoring & Marking
+router.register(r"answer-keys", ObjectiveAnswerKeyViewSet, basename="answer-key")
+router.register(r"rubrics", RubricViewSet, basename="rubric")
+router.register(r"criteria", RubricCriterionViewSet, basename="rubric-criterion")
+router.register(r"manual-markings", ManualMarkingViewSet, basename="manual-marking")
+router.register(r"marking-queues", ManualMarkingQueueViewSet, basename="marking-queue")
+router.register(r"moderation-actions", ModerationActionViewSet, basename="moderation-action")
+router.register(r"grade-appeals", GradeAppealViewSet, basename="grade-appeal")
+
+urlpatterns = router.urls

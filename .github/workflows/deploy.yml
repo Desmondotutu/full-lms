@@ -1,0 +1,137 @@
+# Phase 4 TG-4.4: Deployment pipeline
+# Workflow run from main branch pushes to deploy to staging first,
+# then requires manual approval to promote to production.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  # ── Frontend Build Verification ──────────────────────────────────────────
+  # Runs before the Docker build to catch frontend issues early.
+  # The Dockerfile's multi-stage build also runs npm run build, but this
+  # gives us a fast-fail signal plus a cached artifact for reuse.
+  frontend-check:
+    name: Frontend Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+        working-directory: frontend
+      - name: Build
+        run: npm run build
+        working-directory: frontend
+
+  # ── Build & Push Container Image ──────────────────────────────────────────
+  build:
+    name: Build & Push Image
+    needs: frontend-check
+    runs-on: ubuntu-latest
+    outputs:
+      image-tag: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,prefix=,format=short
+            type=ref,event=branch
+            type=raw,value=latest
+      - uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ── Deploy to Staging (automatic) ─────────────────────────────────────────
+  deploy-staging:
+    name: Deploy to Staging
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Django migrations (staging)
+        env:
+          PGHOST: ${{ secrets.STAGING_PGHOST }}
+          PGPORT: ${{ secrets.STAGING_PGPORT }}
+          PGUSER: ${{ secrets.STAGING_PGUSER }}
+          PGPASSWORD: ${{ secrets.STAGING_PGPASSWORD }}
+          PGDATABASE: ${{ secrets.STAGING_PGDATABASE }}
+          REDIS_URL: ${{ secrets.STAGING_REDIS_URL }}
+          DJANGO_SECRET_KEY: ${{ secrets.STAGING_SECRET_KEY }}
+        run: |
+          pip install -r requirements.txt
+          python manage.py migrate --schema=public
+      - name: Deploy image
+        # Replace with actual deployment command for your hosting platform
+        run: |
+          echo "Deploying ${{ needs.build.outputs.image-tag }} to staging"
+          echo "Update your deployment target (Heroku, fly.io, k8s, etc.) with the new image tag."
+
+  # ── Staging Smoke Tests ───────────────────────────────────────────────────
+  smoke-staging:
+    name: Staging Smoke Tests
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    steps:
+      - name: Health check
+        run: |
+          curl -f "${{ vars.STAGING_URL }}/health/" || (echo "Health check failed on staging" && exit 1)
+
+  # ── Deploy to Production (manual approval) ─────────────────────────────────
+  deploy-production:
+    name: Deploy to Production
+    needs: smoke-staging
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Django migrations (production)
+        env:
+          PGHOST: ${{ secrets.PROD_PGHOST }}
+          PGPORT: ${{ secrets.PROD_PGPORT }}
+          PGUSER: ${{ secrets.PROD_PGUSER }}
+          PGPASSWORD: ${{ secrets.PROD_PGPASSWORD }}
+          PGDATABASE: ${{ secrets.PROD_PGDATABASE }}
+          REDIS_URL: ${{ secrets.PROD_REDIS_URL }}
+          DJANGO_SECRET_KEY: ${{ secrets.PROD_SECRET_KEY }}
+        run: |
+          pip install -r requirements.txt
+          python manage.py migrate --schema=public
+      - name: Promote to production
+        run: |
+          echo "Promoting ${{ needs.build.outputs.image-tag }} to production"
+          echo "Update your production deployment target with the new image tag."
+
+  # ── Production Smoke Tests ─────────────────────────────────────────────────
+  smoke-production:
+    name: Production Smoke Tests
+    needs: deploy-production
+    runs-on: ubuntu-latest
+    steps:
+      - name: Health check
+        run: |
+          curl -f "${{ vars.PRODUCTION_URL }}/health/" || (echo "Health check failed on production" && exit 1)

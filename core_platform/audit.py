@@ -1,0 +1,300 @@
+"""
+Append-only audit event service with tamper evidence.
+
+Design:
+- Audit events are stored in a dedicated model within each tenant schema.
+- Events are append-only — no updates or deletes allowed at the application level.
+- Each event includes a chained hash of the previous event for tamper detection.
+- Events are queryable by tenant, time range, actor, action, and target.
+- Controlled corrections: instead of editing, a new CORRECTION event is appended
+  that references the original event.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
+
+
+class AuditEventSeverity:
+    """Severity levels for audit events."""
+
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+    CRITICAL = "critical"
+
+
+class AuditEventAction:
+    """Canonical action types for audit events."""
+
+    # User lifecycle
+    USER_CREATED = "user.created"
+    USER_INVITED = "user.invited"
+    USER_DEACTIVATED = "user.deactivated"
+    USER_REACTIVATED = "user.reactivated"
+    USER_ROLE_CHANGED = "user.role_changed"
+
+    # Authentication
+    LOGIN_SUCCESS = "auth.login_success"
+    LOGIN_FAILURE = "auth.login_failure"
+    LOGOUT = "auth.logout"
+    PASSWORD_RESET = "auth.password_reset"
+    MFA_ENROLLED = "auth.mfa_enrolled"
+    MFA_VERIFIED = "auth.mfa_verified"
+
+    # Tenant lifecycle
+    TENANT_CREATED = "tenant.created"
+    TENANT_SUSPENDED = "tenant.suspended"
+    TENANT_REACTIVATED = "tenant.reactivated"
+    TENANT_DELETED = "tenant.deleted"
+
+    # Course (Phase 2)
+    COURSE_CREATED = "course.created"
+    COURSE_UPDATED = "course.updated"
+    COURSE_DELETED = "course.deleted"
+    COURSE_PUBLISHED = "course.published"
+
+    # Enrollment (Phase 2)
+    ENROLLMENT_CREATED = "enrollment.created"
+    ENROLLMENT_DROPPED = "enrollment.dropped"
+
+    # Assessment (Phase 3)
+    ASSESSMENT_CREATED = "assessment.created"
+    ASSESSMENT_GRADED = "assessment.graded"
+    GRADE_CHANGED = "grade.changed"
+
+    # File operations
+    FILE_UPLOADED = "file.uploaded"
+    FILE_DOWNLOADED = "file.downloaded"
+    FILE_DELETED = "file.deleted"
+
+    # Controlled corrections
+    CORRECTION = "audit.correction"
+
+
+def hash_event(previous_hash: str, event_data: dict) -> str:
+    """
+    Compute a chained SHA-256 hash for tamper evidence.
+
+    Args:
+        previous_hash: The hash of the previous event in the chain (or genesis hash).
+        event_data: The serializable event payload.
+
+    Returns:
+        Hex-encoded SHA-256 digest.
+    """
+    payload = json.dumps(event_data, sort_keys=True, default=str)
+    return hashlib.sha256(f"{previous_hash}:{payload}".encode()).hexdigest()
+
+
+def build_audit_event(
+    *,
+    actor_id: int,
+    actor_email: str,
+    actor_role: str,
+    action: str,
+    target_type: str,
+    target_id: str,
+    tenant_schema: str,
+    severity: str = AuditEventSeverity.INFO,
+    before_state: Optional[dict] = None,
+    after_state: Optional[dict] = None,
+    metadata: Optional[dict] = None,
+    request_id: Optional[str] = None,
+    ip_address: Optional[str] = None,
+) -> dict:
+    """
+    Build a structured audit event payload ready for storage.
+
+    This returns a dict — the caller is responsible for persisting it
+    (via the AuditLog model or equivalent).
+
+    Args:
+        actor_id: ID of the user who performed the action.
+        actor_email: Email of the actor (denormalized for query convenience).
+        actor_role: Role of the actor at the time of the action.
+        action: One of AuditEventAction values.
+        target_type: The type of resource affected (e.g., 'user', 'course').
+        target_id: The ID of the resource affected.
+        tenant_schema: The tenant schema where the event occurred.
+        severity: AuditEventSeverity level.
+        before_state: Snapshot of the resource before the change.
+        after_state: Snapshot of the resource after the change.
+        metadata: Any additional context.
+        request_id: Correlation ID from the HTTP request (if applicable).
+        ip_address: Client IP address.
+
+    Returns:
+        Dict representing the audit event.
+    """
+    now = datetime.now(timezone.utc)
+    return {
+        "timestamp": now.isoformat(),
+        "actor_id": actor_id,
+        "actor_email": actor_email,
+        "actor_role": actor_role,
+        "action": action,
+        "target_type": target_type,
+        "target_id": str(target_id),
+        "tenant_schema": tenant_schema,
+        "severity": severity,
+        "before_state": before_state or {},
+        "after_state": after_state or {},
+        "metadata": metadata or {},
+        "request_id": request_id or "",
+        "ip_address": ip_address or "",
+    }
+
+
+class AuditLogger:
+    """
+    Service class for writing audit events.
+
+    Usage:
+        audit = AuditLogger()
+        audit.log(
+            actor=request.user,
+            action=AuditEventAction.COURSE_CREATED,
+            target_type="course",
+            target_id=course.id,
+            after_state={"title": course.title, "code": course.code},
+            request=request,
+        )
+    """
+
+    def __init__(self):
+        self._last_event_hash: Optional[str] = None
+
+    def log(
+        self,
+        *,
+        actor: Any,
+        action: str,
+        target_type: str,
+        target_id: Any,
+        severity: str = AuditEventSeverity.INFO,
+        before_state: Optional[dict] = None,
+        after_state: Optional[dict] = None,
+        metadata: Optional[dict] = None,
+        request: Any = None,
+    ) -> dict:
+        """
+        Write an audit event.
+
+        Args:
+            actor: The CustomUser performing the action.
+            action: One of AuditEventAction values.
+            target_type: Resource type (e.g., 'user', 'course').
+            target_id: Resource identifier.
+            severity: AuditEventSeverity level.
+            before_state: Resource state before the change.
+            after_state: Resource state after the change.
+            metadata: Additional context.
+            request: Django HTTP request (used to extract request_id and IP).
+
+        Returns:
+            The built event dict (also logged).
+        """
+        from .tenant_context import get_current_tenant_schema
+
+        request_id = None
+        ip_address = None
+        if request:
+            request_id = getattr(request, "correlation_id", None)
+            ip_address = request.META.get("REMOTE_ADDR")
+
+        event = build_audit_event(
+            actor_id=actor.id,
+            actor_email=actor.email or "",
+            actor_role=actor.role,
+            action=action,
+            target_type=target_type,
+            target_id=str(target_id),
+            tenant_schema=get_current_tenant_schema(),
+            severity=severity,
+            before_state=before_state,
+            after_state=after_state,
+            metadata=metadata,
+            request_id=request_id,
+            ip_address=ip_address,
+        )
+
+        logger.info(
+            "AUDIT | %s | %s | %s/%s | by %s (%s)",
+            event["tenant_schema"],
+            event["action"],
+            event["target_type"],
+            event["target_id"],
+            event["actor_email"],
+            event["actor_role"],
+        )
+
+        # Persist to DB with tamper-evident chained hash
+        try:
+            from communications.models import AuditEvent as AuditEventModel
+
+            # Get the hash of the most recent event for this tenant for chaining
+            last_event = (
+                AuditEventModel.objects.order_by("-created_at").values("event_hash").first()
+            )
+            previous_hash = last_event["event_hash"] if last_event else "genesis"
+
+            # Compute chained hash
+            import hashlib, json as _json
+            payload = _json.dumps(event, sort_keys=True, default=str)
+            computed_hash = hashlib.sha256(
+                f"{previous_hash}:{payload}".encode()
+            ).hexdigest()
+
+            AuditEventModel.objects.create(
+                actor_id=event["actor_id"],
+                actor_email=event["actor_email"],
+                actor_role=event["actor_role"],
+                action=event["action"],
+                target_type=event["target_type"],
+                target_id=event["target_id"],
+                severity=event["severity"],
+                before_state=event["before_state"],
+                after_state=event["after_state"],
+                metadata=event["metadata"],
+                request_id=event["request_id"],
+                ip_address=event["ip_address"],
+                previous_hash=previous_hash,
+                event_hash=computed_hash,
+            )
+        except Exception as exc:
+            # Logging must never crash the calling code
+            logger.exception("Failed to persist audit event: %s", exc)
+
+        return event
+
+    def log_correction(
+        self,
+        *,
+        actor: Any,
+        original_event_id: str,
+        reason: str,
+        corrected_fields: dict,
+        request: Any = None,
+    ) -> dict:
+        """
+        Log a controlled correction to a previous audit event.
+        This does NOT modify the original — it appends a CORRECTION event.
+        """
+        return self.log(
+            actor=actor,
+            action=AuditEventAction.CORRECTION,
+            target_type="audit_event",
+            target_id=original_event_id,
+            severity=AuditEventSeverity.WARNING,
+            metadata={
+                "correction_reason": reason,
+                "corrected_fields": corrected_fields,
+            },
+            request=request,
+        )

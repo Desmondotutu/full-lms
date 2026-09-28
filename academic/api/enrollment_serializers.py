@@ -1,0 +1,50 @@
+"""
+DRF serializers for Enrollment models (TG-2.3).
+"""
+from rest_framework import serializers
+from academic.models import Enrollment, AddDropRequest
+
+
+class EnrollmentSerializer(serializers.ModelSerializer):
+    student_name = serializers.CharField(
+        source="student.get_full_name", read_only=True
+    )
+    course_code = serializers.CharField(
+        source="course_offering.course.code", read_only=True
+    )
+    course_title = serializers.CharField(
+        source="course_offering.course.title", read_only=True
+    )
+
+    class Meta:
+        model = Enrollment
+        fields = [
+            "id", "student", "student_name", "course_offering",
+            "course_code", "course_title", "status",
+            "enrollment_source",
+            "enrolled_at", "dropped_at", "completed_at", "updated_at",
+        ]
+        read_only_fields = [
+            "id", "enrolled_at", "dropped_at", "completed_at", "updated_at",
+        ]
+
+
+class AddDropRequestSerializer(serializers.ModelSerializer):
+    student_name = serializers.CharField(
+        source="student.get_full_name", read_only=True
+    )
+    course_code = serializers.CharField(
+        source="course_offering.course.code", read_only=True
+    )
+
+    class Meta:
+        model = AddDropRequest
+        fields = [
+            "id", "student", "student_name", "course_offering",
+            "course_code", "request_type", "status",
+            "reason", "reviewed_by", "review_notes",
+            "reviewed_at", "created_at",
+        ]
+        read_only_fields = [
+            "id", "reviewed_by", "review_notes", "reviewed_at", "created_at",
+        ]

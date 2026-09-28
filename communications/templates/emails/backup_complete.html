@@ -1,0 +1,37 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Tenant Backup Complete{% endblock %}
+{% block content %}
+<p style="font-size:17px; margin-top:0;"><strong>Tenant Backup Complete</strong></p>
+
+<p style="font-size:15px;">
+    A database backup has been successfully completed for a tenant.
+</p>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0; font-size:14px; background-color:#f8f9fa; border-radius:4px;">
+    <tr>
+        <td style="padding:16px 20px;">
+            <p style="margin:0 0 8px;"><strong>Schema Name:</strong> {{ schema_name }}</p>
+            <p style="margin:0 0 8px;"><strong>Timestamp:</strong> {{ backup_timestamp }}</p>
+            <p style="margin:0 0 8px;"><strong>File Size:</strong> {{ file_size }}</p>
+            {% if sha256 %}
+            <p style="margin:0; font-size:11px; color:#888; word-break:break-all;">
+                <strong>SHA-256:</strong> {{ sha256 }}
+            </p>
+            {% endif %}
+        </td>
+    </tr>
+</table>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:16px 0; background-color:#f0fdf4; border:1px solid #bbf7d0; border-radius:4px;">
+    <tr>
+        <td style="padding:12px 16px; font-size:12px; color:#166534;">
+            <strong>Retention Notice:</strong> Backups are retained according to the configured retention policy.
+            Older backups are automatically pruned. This backup is encrypted at rest.
+        </td>
+    </tr>
+</table>
+
+<p style="font-size:14px; color:#555555;">
+    This is an automated administrative notification. No action is required.
+</p>
+{% endblock %}

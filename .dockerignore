@@ -1,0 +1,63 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+.eggs/
+venv/
+.venv/
+.env
+.env.*
+*.env
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Node / Frontend (handled in frontend-builder stage via package files)
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Vite build output (built fresh in frontend-builder stage)
+staticfiles/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Docker
+Dockerfile
+.dockerignore
+docker-compose*.yml
+
+# Tests & CI
+.github/
+pytest_cache/
+.tox/
+.coverage
+htmlcov/
+coverage.xml
+
+# Docs & misc
+docs/
+*.md
+LICENSE
+*.log
+logs/
+backups/
+media/
+prometheus.yml
+prometheus_data/
+grafana_data/
+
+# OS
+.DS_Store
+Thumbs.db

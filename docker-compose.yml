@@ -1,0 +1,267 @@
+# AviatoLMS Development Docker Compose
+#
+# Runs the full stack locally for development.
+# Loads variables from .env. Copy .env.example → .env and fill in values.
+#
+# Usage:
+#   docker compose up -d
+#   docker compose ps
+#   docker compose logs -f web
+#
+# See docs/operations/environment-variables.md for the complete env var reference.
+
+services:
+  # PostgreSQL (fallback for local dev when Supabase pooler not available)
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: aviatolms
+      POSTGRES_PASSWORD: aviatolms_dev
+      POSTGRES_DB: aviatolms
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aviatolms"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # MinIO for S3-compatible local object storage
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Celery worker (default queue)
+  celery_worker:
+    build: .
+    command: celery -A flexicash worker -l info -c 2
+    env_file: .env
+    environment:
+      # Database
+      - PGHOST=${PGHOST:-postgres}
+      - PGPORT=${PGPORT:-5432}
+      - PGUSER=${PGUSER:-aviatolms}
+      - PGPASSWORD=${PGPASSWORD:-aviatolms_dev}
+      - PGDATABASE=${PGDATABASE:-aviatolms}
+      # Redis
+      - REDIS_URL=redis://redis:6379
+      # Django
+      - DJANGO_SECRET_KEY=dev-secret-key
+      # Sentry (optional)
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT:-development}
+      - SENTRY_TRACES_SAMPLE_RATE=${SENTRY_TRACES_SAMPLE_RATE:-0.1}
+      # Production overrides (uncomment and set in .env for prod):
+      # - DEBUG=${DEBUG:-false}
+      # - ALLOWED_HOSTS=${ALLOWED_HOSTS}
+      # - CSRF_TRUSTED_ORIGINS=${CSRF_TRUSTED_ORIGINS}
+      # - HSTS_ENABLED=${HSTS_ENABLED:-false}
+      # - AWS_S3_ENDPOINT_URL=${AWS_S3_ENDPOINT_URL}
+      # - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      # - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      # - AWS_STORAGE_BUCKET_NAME=${AWS_STORAGE_BUCKET_NAME:-aviatolms-media}
+      # - EMAIL_HOST=${EMAIL_HOST}
+      # - EMAIL_HOST_USER=${EMAIL_HOST_USER}
+      # - EMAIL_HOST_PASSWORD=${EMAIL_HOST_PASSWORD}
+      # - OPENAI_API_KEY=${OPENAI_API_KEY}
+      # - AI_DEFAULT_PROVIDER=${AI_DEFAULT_PROVIDER:-openai}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    working_dir: /app
+
+  # Celery beat scheduler
+  celery_beat:
+    build: .
+    command: celery -A flexicash beat -l info
+    env_file: .env
+    environment:
+      # Database
+      - PGHOST=${PGHOST:-postgres}
+      - PGPORT=${PGPORT:-5432}
+      - PGUSER=${PGUSER:-aviatolms}
+      - PGPASSWORD=${PGPASSWORD:-aviatolms_dev}
+      - PGDATABASE=${PGDATABASE:-aviatolms}
+      # Redis
+      - REDIS_URL=redis://redis:6379
+      # Django
+      - DJANGO_SECRET_KEY=dev-secret-key
+      # Sentry (optional)
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT:-development}
+      - SENTRY_TRACES_SAMPLE_RATE=${SENTRY_TRACES_SAMPLE_RATE:-0.1}
+      # Production overrides (uncomment and set in .env for prod):
+      # - DEBUG=${DEBUG:-false}
+      # - AWS_S3_ENDPOINT_URL=${AWS_S3_ENDPOINT_URL}
+      # - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      # - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      # - AWS_STORAGE_BUCKET_NAME=${AWS_STORAGE_BUCKET_NAME:-aviatolms-media}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    working_dir: /app
+
+  # Celery worker for audio transcoding (DEC-15)
+  # Dedicated worker for CPU-intensive ffmpeg transcoding.
+  # Reads from the "audio" queue so default workers are not blocked.
+  celery_worker_audio:
+    build: .
+    command: celery -A flexicash worker -l info -c 2 -Q audio --hostname audio@%h
+    env_file: .env
+    environment:
+      # Database
+      - PGHOST=${PGHOST:-postgres}
+      - PGPORT=${PGPORT:-5432}
+      - PGUSER=${PGUSER:-aviatolms}
+      - PGPASSWORD=${PGPASSWORD:-aviatolms_dev}
+      - PGDATABASE=${PGDATABASE:-aviatolms}
+      # Redis
+      - REDIS_URL=redis://redis:6379
+      # Django
+      - DJANGO_SECRET_KEY=dev-secret-key
+      # Sentry (optional)
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT:-development}
+      - SENTRY_TRACES_SAMPLE_RATE=${SENTRY_TRACES_SAMPLE_RATE:-0.1}
+      # Production overrides (uncomment and set in .env for prod):
+      # - DEBUG=${DEBUG:-false}
+      # - AWS_S3_ENDPOINT_URL=${AWS_S3_ENDPOINT_URL}
+      # - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      # - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      # - AWS_STORAGE_BUCKET_NAME=${AWS_STORAGE_BUCKET_NAME:-aviatolms-media}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    working_dir: /app
+
+  # Django dev server
+  web:
+    build: .
+    command: python manage.py runserver 0.0.0.0:8000
+    env_file: .env
+    environment:
+      # Database
+      - PGHOST=${PGHOST:-postgres}
+      - PGPORT=${PGPORT:-5432}
+      - PGUSER=${PGUSER:-aviatolms}
+      - PGPASSWORD=${PGPASSWORD:-aviatolms_dev}
+      - PGDATABASE=${PGDATABASE:-aviatolms}
+      # Redis
+      - REDIS_URL=redis://redis:6379
+      # Django
+      - DJANGO_SECRET_KEY=dev-secret-key
+      - DEBUG=True
+      # Sentry (optional)
+      - SENTRY_DSN=${SENTRY_DSN:-}
+      - SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT:-development}
+      - SENTRY_TRACES_SAMPLE_RATE=${SENTRY_TRACES_SAMPLE_RATE:-0.1}
+      # Production overrides (uncomment and set in .env for prod):
+      # - DEBUG=${DEBUG:-false}
+      # - ALLOWED_HOSTS=${ALLOWED_HOSTS}
+      # - CSRF_TRUSTED_ORIGINS=${CSRF_TRUSTED_ORIGINS}
+      # - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS}
+      # - HSTS_ENABLED=${HSTS_ENABLED:-false}
+      # - AWS_S3_ENDPOINT_URL=${AWS_S3_ENDPOINT_URL}
+      # - AWS_S3_REGION_NAME=${AWS_S3_REGION_NAME}
+      # - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      # - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      # - AWS_STORAGE_BUCKET_NAME=${AWS_STORAGE_BUCKET_NAME:-aviatolms-media}
+      # - SUPABASE_URL=${SUPABASE_URL}
+      # - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      # - EMAIL_HOST=${EMAIL_HOST}
+      # - EMAIL_HOST_USER=${EMAIL_HOST_USER}
+      # - EMAIL_HOST_PASSWORD=${EMAIL_HOST_PASSWORD}
+      # - DEFAULT_FROM_EMAIL=${DEFAULT_FROM_EMAIL}
+      # - SUPPORT_EMAIL=${SUPPORT_EMAIL}
+      # - OPENAI_API_KEY=${OPENAI_API_KEY}
+      # - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      # - AI_DEFAULT_PROVIDER=${AI_DEFAULT_PROVIDER:-openai}
+      # - CSP_REPORT_ONLY=${CSP_REPORT_ONLY:-false}
+      # - CSP_DIRECTIVES=${CSP_DIRECTIVES}
+      # - CSP_REPORT_URI=${CSP_REPORT_URI}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    working_dir: /app
+
+  # ── DEC-16: Prometheus for metrics collection ──────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.52.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+    depends_on:
+      - web
+
+  # ── DEC-16: Grafana for dashboards (uncomment to enable) ──────────────────
+  # grafana:
+  #   image: grafana/grafana:10.4.2
+  #   ports:
+  #     - "3001:3000"
+  #   environment:
+  #     - GF_SECURITY_ADMIN_USER=admin
+  #     - GF_SECURITY_ADMIN_PASSWORD=admin
+  #     - GF_INSTALL_PLUGINS=grafana-clock-panel,grafana-simple-json-datasource
+  #   volumes:
+  #     - grafana_data:/var/lib/grafana
+  #   depends_on:
+  #     - prometheus
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  prometheus_data:
+  # grafana_data:

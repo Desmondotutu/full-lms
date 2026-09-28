@@ -1,0 +1,39 @@
+# ── AviatoLMS Prometheus Configuration (DEC-16) ────────────────────────────────
+# Scrapes the Django /metrics/ endpoint for application-level observability.
+#
+# The /metrics endpoint is protected (staff-only), so Prometheus must either:
+#   1. Scrape via a service account with is_staff=True, or
+#   2. Use a separate exporter that bypasses auth (not recommended for production).
+#
+# For local dev: create a superuser and use basic auth in scrape_configs below.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    service: aviatolms
+    environment: development
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []
+          # Production: uncomment and point to your Alertmanager
+          # - targets: ['alertmanager:9093']
+
+rule_files:
+  # - 'prometheus_rules.yml'  # Alert rules (add when Alertmanager is configured)
+
+scrape_configs:
+  - job_name: aviatolms
+    metrics_path: /metrics/
+    static_configs:
+      - targets: ['web:8000']
+    # basic_auth:
+    #   username: prometheus
+    #   password: ${PROMETHEUS_PASSWORD}
+    # Uncomment and set credentials in production.
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']

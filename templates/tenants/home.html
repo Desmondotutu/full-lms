@@ -1,0 +1,61 @@
+{% load static %}
+{% load crispy_forms_tags %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>{{ tenant.organization_name }} | AviatoLMS</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="h-screen flex bg-gray-100">
+
+  <!-- Left Section: Branding -->
+  <div class="w-1/2 flex items-center justify-center text-white text-3xl font-bold p-10" style="background-color: {{ tenant.brand_color }}">
+
+    {% if tenant.logo %}
+      <img src="{{ tenant.logo.url }}" alt="Logo" class="h-16 mr-4">
+    {% endif %}
+    {{ tenant.organization_name }}
+  </div>
+
+  <!-- Right Section: Login -->
+  <div class="w-1/2 flex items-center justify-center p-10">
+    <div class="bg-white shadow-xl rounded-xl p-8 w-full max-w-md">
+
+      <h2 class="text-xl font-semibold text-700 mb-4" style="color: {{ tenant.brand_color }}">Sign in to your account</h2>
+
+      <!-- Error Messages -->
+      {% if messages %}
+        <ul class="mb-4">
+          {% for message in messages %}
+            <li class="text-red-500">{{ message }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+
+      <!-- Login Form -->
+      <form method="POST" class="space-y-4">
+        {% csrf_token %}
+        <div>
+          {{ form.username.label_tag }}
+          {{ form.username }}
+          {% if form.username.errors %}
+            <div class="text-red-500 text-sm">{{ form.username.errors.0 }}</div>
+          {% endif %}
+        </div>
+        <div>
+          {{ form.password.label_tag }}
+          {{ form.password }}
+          {% if form.password.errors %}
+            <div class="text-red-500 text-sm">{{ form.password.errors.0 }}</div>
+          {% endif %}
+        </div>
+        <button type="submit" class="w-full text-white py-2 rounded hover:bg-green-700" style="background-color: {{ tenant.brand_color }}">Login</button>
+      </form>
+
+    </div>
+  </div>
+
+</body>
+</html>

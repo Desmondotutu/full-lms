@@ -1,0 +1,48 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Your Account is Ready{% endblock %}
+{% block content %}
+<p style="font-size:17px; margin-top:0;"><strong>Your {{ tenant_name }} Account is Ready</strong></p>
+
+<p style="font-size:15px;">
+    {% if recipient_name %}Hi {{ recipient_name }},{% else %}Hello,{% endif %}
+</p>
+
+<p style="font-size:15px;">
+    An account has been created for you on <strong>{{ platform_name }}</strong> at <strong>{{ tenant_name }}</strong>.
+    {% if role_name %}Your assigned role is: <strong>{{ role_name }}</strong>.{% endif %}
+</p>
+
+{% if set_password_url %}
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:24px 0;">
+    <tr>
+        <td align="center">
+            <a href="{{ set_password_url }}" style="display:inline-block; padding:12px 28px; background-color:{{ brand_color|default:'#1a56db' }}; color:#ffffff; text-decoration:none; border-radius:4px; font-weight:600; font-size:15px;">Set Your Password</a>
+        </td>
+    </tr>
+</table>
+{% endif %}
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0; font-size:14px; background-color:#f8f9fa; border-radius:4px;">
+    <tr>
+        <td style="padding:16px 20px;">
+            <p style="margin:0 0 4px;"><strong>Your Login:</strong></p>
+            <p style="margin:0 0 8px;">{{ recipient_email }}</p>
+            <p style="margin:0 0 4px;"><strong>Login URL:</strong></p>
+            <p style="margin:0;">
+                <a href="{{ login_url }}" style="color:{{ brand_color|default:'#1a56db' }};">{{ login_url }}</a>
+            </p>
+        </td>
+    </tr>
+</table>
+
+{% if role_welcome_message %}
+<p style="font-size:14px; margin-top:20px;">
+    {{ role_welcome_message }}
+</p>
+{% endif %}
+
+<p style="font-size:14px; color:#555555; margin-top:24px;">
+    For questions or assistance, contact us at
+    <a href="mailto:{{ support_email|default:contact_email }}" style="color:{{ brand_color|default:'#1a56db' }};">{{ support_email|default:contact_email }}</a>.
+</p>
+{% endblock %}

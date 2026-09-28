@@ -1,0 +1,40 @@
+{% extends "emails/base_email.html" %}
+{% block title %}AI Evaluation Override Confirmed{% endblock %}
+{% block content %}
+<p style="font-size:17px; margin-top:0;"><strong>AI Evaluation Override Confirmed</strong></p>
+
+<p style="font-size:15px;">
+    This email confirms that an AI-assisted evaluation score has been overridden by an instructor.
+</p>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0; font-size:14px; background-color:#f8f9fa; border-radius:4px;">
+    <tr>
+        <td style="padding:16px 20px;">
+            <p style="margin:0 0 8px;"><strong>Student:</strong> {{ student_name }}</p>
+            <p style="margin:0 0 8px;"><strong>Assessment:</strong> {{ assessment_name }}</p>
+            <p style="margin:0 0 8px;"><strong>Original Score (AI):</strong> <span style="text-decoration:line-through; color:#999;">{{ original_score }}</span></p>
+            <p style="margin:0 0 8px;"><strong>New Score (Override):</strong> <strong style="font-size:16px; color:{{ brand_color|default:'#1a56db' }};">{{ new_score }}</strong></p>
+            {% if reason %}
+            <p style="margin:0 0 8px;"><strong>Reason for Override:</strong> {{ reason }}</p>
+            {% endif %}
+            <p style="margin:0 0 8px;"><strong>Instructor:</strong> {{ instructor_name }}</p>
+            {% if override_date %}
+            <p style="margin:0;"><strong>Date:</strong> {{ override_date }}</p>
+            {% endif %}
+        </td>
+    </tr>
+</table>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:16px 0; background-color:#f0f4ff; border:1px solid #d0d8f0; border-radius:4px;">
+    <tr>
+        <td style="padding:12px 16px; font-size:12px; color:#555555;">
+            <strong>Audit Trail Reference:</strong> {{ audit_reference }}
+        </td>
+    </tr>
+</table>
+
+<p style="font-size:14px; color:#555555;">
+    This override has been logged in the audit trail for compliance purposes.
+    No further action is required.
+</p>
+{% endblock %}

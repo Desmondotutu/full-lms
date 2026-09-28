@@ -1,0 +1,69 @@
+"""
+API URL routing for Academic module (TG-2.1, TG-2.2, TG-2.3, TG-2.4, TG-2.5).
+
+All endpoints are tenant-scoped — they mount under `api/` in tenant_urls.py
+and are only accessible within a tenant schema context.
+"""
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+
+from .dashboard_views import DashboardViewSet
+from .views import (
+    CourseViewSet, CourseVersionViewSet, CourseOfferingViewSet,
+    CourseModuleViewSet, ContentItemViewSet,
+    EnrollmentViewSet, AddDropRequestViewSet,
+    AssessmentComponentViewSet, ScoreEntryViewSet, GradeRecordViewSet,
+    GradingScaleViewSet, GradePointViewSet,
+    StudentDashboardViewSet,
+    InstitutionViewSet, DepartmentViewSet, ProgramViewSet,
+    AcademicSessionViewSet, TermViewSet,
+)
+from .bulk_import_views import BulkImportViewSet
+from .announcement_views import AnnouncementViewSet
+from .calendar_views import CalendarEventViewSet
+
+router = DefaultRouter()
+
+# Reference data
+router.register(r"institutions", InstitutionViewSet, basename="institution")
+router.register(r"departments", DepartmentViewSet, basename="department")
+router.register(r"programs", ProgramViewSet, basename="program")
+router.register(r"sessions", AcademicSessionViewSet, basename="session")
+router.register(r"terms", TermViewSet, basename="term")
+
+# Course catalog
+router.register(r"courses", CourseViewSet, basename="course")
+router.register(r"course-versions", CourseVersionViewSet, basename="course-version")
+router.register(r"offerings", CourseOfferingViewSet, basename="offering")
+router.register(r"modules", CourseModuleViewSet, basename="module")
+router.register(r"content-items", ContentItemViewSet, basename="content-item")
+
+# Enrollment
+router.register(r"enrollments", EnrollmentViewSet, basename="enrollment")
+router.register(r"add-drop-requests", AddDropRequestViewSet, basename="add-drop-request")
+
+# Gradebook
+router.register(r"assessment-components", AssessmentComponentViewSet, basename="assessment-component")
+router.register(r"score-entries", ScoreEntryViewSet, basename="score-entry")
+router.register(r"grade-records", GradeRecordViewSet, basename="grade-record")
+router.register(r"grading-scales", GradingScaleViewSet, basename="grading-scale")
+router.register(r"grade-points", GradePointViewSet, basename="grade-point")
+router.register(r"student", StudentDashboardViewSet, basename="student")
+
+# Bulk import
+router.register(r"bulk-import", BulkImportViewSet, basename="bulk-import")
+
+# Announcements
+router.register(r"announcements", AnnouncementViewSet, basename="announcement")
+
+# Calendar
+router.register(r"calendar-events", CalendarEventViewSet, basename="calendar-event")
+
+# Role-aware dashboard
+dashboard_router = DefaultRouter()
+dashboard_router.register(r"dashboard", DashboardViewSet, basename="dashboard")
+
+urlpatterns = [
+    path("", include(router.urls)),
+    path("", include(dashboard_router.urls)),
+]

@@ -1,0 +1,31 @@
+"""Auth API URL routing."""
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+
+from . import views
+from . import password_reset_views
+from .admin_views import AdminUserViewSet, AdminGroupViewSet, AdminPermissionViewSet
+from .tenant_admin_views import AdminTenantViewSet, EnrollmentAuditViewSet
+
+router = DefaultRouter()
+router.register(r"admin/users", AdminUserViewSet, basename="admin-user")
+router.register(r"admin/groups", AdminGroupViewSet, basename="admin-group")
+router.register(r"admin/permissions", AdminPermissionViewSet, basename="admin-permission")
+router.register(r"admin/tenants", AdminTenantViewSet, basename="admin-tenant")
+router.register(r"admin/enrollment-audits", EnrollmentAuditViewSet, basename="admin-enrollment-audit")
+
+urlpatterns = [
+    path("", include(router.urls)),
+    path("auth/csrf/", views.csrf_view, name="api-csrf"),
+    path("auth/login/", views.login_view, name="api-login"),
+    path("auth/logout/", views.logout_view, name="api-logout"),
+    path("auth/me/", views.me_view, name="api-me"),
+    path("auth/me/update/", views.me_update_view, name="api-me-update"),
+    path("auth/change-password/", views.change_password_view, name="api-change-password"),
+    path("auth/forgot-password/", password_reset_views.forgot_password_view, name="api-forgot-password"),
+    path("auth/reset-password/", password_reset_views.reset_password_view, name="api-reset-password"),
+    path("auth/accept-invitation/", password_reset_views.accept_invitation_view, name="api-accept-invitation"),
+    path("auth/invite-user/", password_reset_views.invite_user_view, name="api-invite-user"),
+    path("users/search/", views.user_search_view, name="api-user-search"),
+    path("tenant-info/", views.tenant_info_view, name="api-tenant-info"),
+]

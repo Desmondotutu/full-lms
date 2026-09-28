@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AviatoLMS | Learning Management System</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#1d4ed8',
+            secondary: '#2563eb',
+            accent: '#3b82f6'
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-gradient-to-br from-blue-50 via-white to-blue-100 text-gray-800 font-sans">
+
+  <!-- Navbar -->
+  <header class="bg-white shadow sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
+      <h1 class="text-2xl font-bold text-primary">AviatoLMS</h1>
+      <nav class="hidden md:flex items-center space-x-8">
+        <a href="#" class="text-gray-600 hover:text-primary font-medium">Home</a>
+        <a href="#" class="text-gray-600 hover:text-primary font-medium">Features</a>
+        <a href="#" class="text-gray-600 hover:text-primary font-medium">Pricing</a>
+        <a href="#" class="text-gray-600 hover:text-primary font-medium">Contact</a>
+        <a href="#" class="ml-4 bg-primary text-white px-5 py-2 rounded-lg shadow hover:bg-secondary transition">Login</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="py-24 text-center px-6 bg-gradient-to-br from-white to-blue-50">
+    <div class="max-w-3xl mx-auto">
+      <h2 class="text-4xl md:text-6xl font-bold text-primary leading-tight mb-6">
+        The Modern Learning <br class="hidden md:inline"> Management Platform
+      </h2>
+      <p class="text-lg md:text-xl text-gray-600 mb-8">
+        Multi-tenant LMS for language schools, academic institutions, and aviation training.
+      </p>
+      <div class="flex flex-col md:flex-row justify-center gap-4">
+        <a href="#get-started" class="bg-primary text-white px-8 py-3 rounded-full shadow-md hover:bg-secondary transition text-lg">
+          Get Started
+        </a>
+        <a href="#learn-more" class="text-primary border border-primary px-8 py-3 rounded-full hover:bg-blue-50 transition text-lg">
+          Learn More
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section class="py-20 px-6 max-w-6xl mx-auto">
+    <h3 class="text-center text-3xl font-bold text-gray-800 mb-12">Key Features</h3>
+    <div class="grid md:grid-cols-3 gap-10">
+      <div class="bg-white rounded-2xl shadow-lg p-8 text-center hover:shadow-xl transition">
+        <h4 class="text-xl font-semibold text-primary mb-2">Multi-Tenant</h4>
+        <p class="text-gray-600">Isolated tenant infrastructure with schema-per-tenant architecture.</p>
+      </div>
+      <div class="bg-white rounded-2xl shadow-lg p-8 text-center hover:shadow-xl transition">
+        <h4 class="text-xl font-semibold text-primary mb-2">Assessment Engine</h4>
+        <p class="text-gray-600">Powerful quizzing, grading, and language assessment tools built in.</p>
+      </div>
+      <div class="bg-white rounded-2xl shadow-lg p-8 text-center hover:shadow-xl transition">
+        <h4 class="text-xl font-semibold text-primary mb-2">Analytics & AI</h4>
+        <p class="text-gray-600">Advanced reporting, AI-powered scoring, and compliance tracking.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t mt-24 py-8 text-center text-sm text-gray-500">
+    <p>&copy; 2025 AviatoLMS. All rights reserved.</p>
+  </footer>
+
+</body>
+</html>

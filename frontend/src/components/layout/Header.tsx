@@ -1,0 +1,294 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState, useRef, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '@/hooks/useAuth';
+import { tenantApi } from '@/api/tenant';
+import { getAvatarColor, getInitials } from '@/lib/avatar';
+import { notificationsApi, type InAppNotification } from '@/api/notifications';
+import type { User } from '@/types/models';
+
+export function Header() {
+  const { user, logout } = useAuth();
+
+  const { data: tenant } = useQuery({
+    queryKey: ['tenant-info'],
+    queryFn: async () => {
+      const res = await tenantApi.info();
+      return res.data;
+    },
+    staleTime: 5 * 60_000,
+  });
+
+  const orgName = tenant?.organization_name || 'AviatoLMS';
+  const orgInitial = orgName.charAt(0).toUpperCase();
+  const brandBg = tenant?.brand_color || '#000000';
+
+  return (
+    <header className="fixed top-0 left-0 right-0 h-14 bg-white border-b border-neutral-200 flex items-center justify-between px-6 z-40">
+      {/* Left: Tenant branding */}
+      <div className="flex items-center gap-3">
+        {tenant?.logo_url ? (
+          <img
+            src={tenant.logo_url}
+            alt={orgName}
+            className="w-8 h-8 rounded-md object-cover"
+          />
+        ) : (
+          <div
+            className="w-8 h-8 rounded-md flex items-center justify-center text-white text-sm font-semibold"
+            style={{ backgroundColor: brandBg }}
+          >
+            {orgInitial}
+          </div>
+        )}
+        <span className="font-semibold text-neutral-900">{orgName}</span>
+      </div>
+
+      {/* Right: Notification bell + User avatar */}
+      <div className="flex items-center gap-3">
+        <NotificationBell />
+        <UserMenu user={user} onLogout={logout} />
+      </div>
+    </header>
+  );
+}
+
+function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false);
+    }
+    if (open) {
+      document.addEventListener('mousedown', handleClick);
+      document.addEventListener('keydown', handleEscape);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [open]);
+
+  if (!user) return null;
+
+  const initials = getInitials(user.first_name, user.last_name);
+  const avatarColor = getAvatarColor(user.id);
+
+  return (
+    <div className="relative" ref={menuRef}>
+      <button
+        onClick={() => setOpen(!open)}
+        className="flex items-center gap-2 hover:bg-neutral-100 rounded-lg px-2 py-1.5 transition-colors"
+      >
+        <div className={`w-8 h-8 rounded-full ${avatarColor} flex items-center justify-center text-white text-sm font-semibold`}>
+          {initials}
+        </div>
+        <svg className="w-4 h-4 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full mt-1 w-64 bg-white rounded-lg border border-neutral-200 shadow-lg py-1 z-50">
+          <div className="px-4 py-3 border-b border-neutral-100">
+            <p className="text-sm font-medium text-neutral-900">
+              {user.first_name} {user.last_name}
+            </p>
+            <p className="text-xs text-neutral-500 mt-0.5">{user.email}</p>
+            {user.staff_id && (
+              <p className="text-xs text-neutral-500 mt-0.5">Staff ID: {user.staff_id}</p>
+            )}
+          </div>
+
+          <div className="py-1">
+            <button
+              onClick={() => { setOpen(false); navigate('/profile'); }}
+              className="w-full text-left px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50 transition-colors"
+            >
+              Profile
+            </button>
+            <button
+              disabled
+              className="w-full text-left px-4 py-2 text-sm text-neutral-500 cursor-not-allowed"
+            >
+              Settings
+            </button>
+          </div>
+
+          <div className="border-t border-neutral-100 py-1">
+            <button
+              onClick={() => {
+                setOpen(false);
+                onLogout();
+              }}
+              className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NotificationBell() {
+  const [open, setOpen] = useState(false);
+  const bellRef = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+
+  // Close on outside click and escape
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (bellRef.current && !bellRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false);
+    }
+    if (open) {
+      document.addEventListener('mousedown', handleClick);
+      document.addEventListener('keydown', handleEscape);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [open]);
+
+  const { data: unreadResp } = useQuery({
+    queryKey: ['notifications-unread-count'],
+    queryFn: async () => {
+      const res = await notificationsApi.unreadCount();
+      return res.data;
+    },
+    refetchInterval: 30_000, // poll every 30s
+  });
+
+  const { data: notificationsResp, isLoading } = useQuery({
+    queryKey: ['notifications'],
+    queryFn: async () => {
+      const res = await notificationsApi.list({ limit: '10' });
+      return res.data;
+    },
+    enabled: open, // only fetch when the dropdown is open
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: (id: number) => notificationsApi.markRead(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+
+  const markAllReadMutation = useMutation({
+    mutationFn: () => notificationsApi.markAllRead(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications-unread-count'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+
+  const unreadCount = unreadResp?.unread_count ?? 0;
+  const notifications: InAppNotification[] = Array.isArray(notificationsResp) ? notificationsResp : (notificationsResp as any)?.results ?? [];
+
+  const timeAgo = (dateStr: string) => {
+    const ms = Date.now() - new Date(dateStr).getTime();
+    const mins = Math.floor(ms / 60000);
+    if (mins < 1) return 'just now';
+    if (mins < 60) return `${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    return `${Math.floor(hours / 24)}d ago`;
+  };
+
+  return (
+    <div className="relative" ref={bellRef}>
+      <button
+        onClick={() => setOpen(!open)}
+        className="relative p-2 rounded-lg hover:bg-neutral-100 transition-colors"
+        aria-label="Notifications"
+      >
+        <svg className="w-5 h-5 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+        </svg>
+        {unreadCount > 0 && (
+          <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1">
+            {unreadCount > 99 ? '99+' : unreadCount}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full mt-1 w-80 bg-white rounded-lg border border-neutral-200 shadow-lg z-50">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-100">
+            <h3 className="text-sm font-semibold text-neutral-900">Notifications</h3>
+            {unreadCount > 0 && (
+              <button
+                onClick={() => markAllReadMutation.mutate()}
+                className="text-xs text-primary-600 hover:text-primary-700 font-medium"
+              >
+                Mark all read
+              </button>
+            )}
+          </div>
+
+          <div className="max-h-80 overflow-y-auto">
+            {isLoading ? (
+              <div className="p-4 text-center text-sm text-neutral-500">Loading...</div>
+            ) : notifications.length === 0 ? (
+              <div className="p-6 text-center text-sm text-neutral-500">
+                <svg className="w-8 h-8 mx-auto mb-2 text-neutral-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+                </svg>
+                No notifications yet.
+              </div>
+            ) : (
+              <div>
+                {notifications.map((notif) => (
+                  <button
+                    key={notif.id}
+                    onClick={() => {
+                      markReadMutation.mutate(notif.id);
+                      if (notif.link_url) {
+                        setOpen(false);
+                        navigate(notif.link_url);
+                      }
+                    }}
+                    className={`w-full text-left px-4 py-3 border-b border-neutral-50 hover:bg-neutral-50 transition-colors ${
+                      !notif.is_read ? 'bg-primary-50/30' : ''
+                    }`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          {!notif.is_read && (
+                            <span className="w-2 h-2 rounded-full bg-primary-500 flex-shrink-0" />
+                          )}
+                          <p className="text-sm font-medium text-neutral-900 truncate">{notif.title}</p>
+                        </div>
+                        <p className="text-xs text-neutral-500 mt-0.5 line-clamp-2">{notif.body}</p>
+                        <p className="text-xs text-neutral-500 mt-1">{timeAgo(notif.created_at)}</p>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,755 @@
+from pathlib import Path
+import os
+from dotenv import load_dotenv
+load_dotenv(override=True)
+
+
+# ── DEC-18: Startup environment validation ───────────────────────────────────
+# Raises ImproperlyConfigured with a clear message listing all missing vars
+# before Django boots, so deployment failures are immediately diagnosable.
+
+
+def _validate_required_env() -> None:
+    """Validate that all required environment variables are present at startup.
+
+    Checks REQUIRED vars (app won't start without them) and RECOMMENDED vars
+    (app starts but will be degraded). Groups errors by category for clarity.
+    """
+    from django.core.exceptions import ImproperlyConfigured
+
+    # -- Required (hard fail) --
+    required: dict[str, str] = {
+        "DJANGO_SECRET_KEY": "Django secret key — generate with: python -c \"import secrets; print(secrets.token_urlsafe(50))\"",
+        "PGHOST": "PostgreSQL hostname",
+        "PGUSER": "PostgreSQL username",
+        "PGPASSWORD": "PostgreSQL password",
+        "PGDATABASE": "PostgreSQL database name",
+        "REDIS_URL": "Redis connection URL (e.g. redis://localhost:6379) — Celery broker + result backend",
+    }
+
+    # -- Recommended (soft fail — warning only) --
+    recommended: dict[str, str] = {
+        "DEBUG": "Debug mode (should be 'False' in production)",
+        "ALLOWED_HOSTS": "Comma-separated allowed hostnames",
+        "CSRF_TRUSTED_ORIGINS": "Comma-separated CSRF trusted origins",
+        "SITE_URL": "Public-facing site URL",
+        "BASE_DOMAIN": "Base domain for tenant routing",
+        "EMAIL_HOST_USER": "SMTP username for outgoing email",
+        "EMAIL_HOST_PASSWORD": "SMTP password for outgoing email",
+        "AWS_ACCESS_KEY_ID": "S3 access key ID (empty = local filesystem storage)",
+        "AWS_SECRET_ACCESS_KEY": "S3 secret access key",
+        "AWS_STORAGE_BUCKET_NAME": "S3 bucket name for media files",
+    }
+
+    missing_required = [k for k, v in required.items() if not os.getenv(k)]
+    missing_recommended = [k for k, v in recommended.items() if not os.getenv(k)]
+
+    messages: list[str] = []
+
+    if missing_required:
+        messages.append(
+            "The following REQUIRED environment variables are missing "
+            "(the application cannot start without them):\n"
+        )
+        for var in missing_required:
+            messages.append(f"  - {var}: {required[var]}")
+
+    if missing_recommended:
+        if messages:
+            messages.append("")
+        messages.append(
+            "The following RECOMMENDED environment variables are missing "
+            "(the application may be degraded):\n"
+        )
+        for var in missing_recommended:
+            messages.append(f"  - {var}: {recommended[var]}")
+
+    if missing_required:
+        raise ImproperlyConfigured("\n".join(messages))
+
+    if missing_recommended:
+        import sys
+        print(
+            "\n[WARNING] Missing recommended environment variables:\n"
+            + "\n".join(f"  - {v}" for v in missing_recommended)
+            + "\n",
+            file=sys.stderr,
+        )
+
+
+_validate_required_env()
+
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError("DJANGO_SECRET_KEY environment variable must be set")
+
+# In production, ALLOWED_HOSTS is set via env var (comma-separated).
+# In development, localhost is sufficient.
+_ALLOWED_HOSTS_ENV = os.getenv("ALLOWED_HOSTS")
+if _ALLOWED_HOSTS_ENV:
+    ALLOWED_HOSTS = [h.strip() for h in _ALLOWED_HOSTS_ENV.split(",")]
+else:
+    ALLOWED_HOSTS = ['.localhost', '127.0.0.1', 'localhost']
+
+# CSRF — allow the React dev server (port 3000) to POST via proxy
+_CSRF_ENV = os.getenv("CSRF_TRUSTED_ORIGINS")
+if _CSRF_ENV:
+    CSRF_TRUSTED_ORIGINS = [h.strip() for h in _CSRF_ENV.split(",")]
+else:
+    CSRF_TRUSTED_ORIGINS = [
+        'http://localhost:3000',
+        'http://127.0.0.1:3000',
+        'http://tenant.localhost:3000',
+        'http://tenant1.localhost:3000',
+        'http://tenant2.localhost:3000',
+        'http://tenant3.localhost:3000',
+        'http://tenant4.localhost:3000',
+        'http://tenant5.localhost:3000',
+        'http://tenant6.localhost:3000',
+        'http://tenant7.localhost:3000',
+        'http://demo.localhost:3000',
+        'http://test.localhost:3000',
+        'http://aatc.localhost:3000',
+        'http://bigco.localhost:3000',
+        'http://smallco.localhost:3000',
+    ]
+
+DEBUG = os.getenv('DEBUG', 'False').lower() in ('true', '1', 'yes')
+
+# ── Production Security Hardening ──────────────────────────────────────────────
+# Phase 4 TG-4.3: These follow Django's deployment checklist and OWASP best practices.
+# All settings are off in DEBUG mode to avoid breaking local development.
+
+# HTTPS enforcement (off in dev — managed by reverse proxy in production)
+SECURE_SSL_REDIRECT = not DEBUG
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# HSTS — only enabled when the env var confirms we're behind HTTPS
+_HSTS_ENABLED = os.getenv('HSTS_ENABLED', 'false').lower() in ('true', '1', 'yes')
+SECURE_HSTS_SECONDS = 31536000 if _HSTS_ENABLED else 0  # 1 year
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _HSTS_ENABLED
+SECURE_HSTS_PRELOAD = _HSTS_ENABLED
+
+# Cookie hardening
+SESSION_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+SESSION_EXPIRE_AT_BROWSER_CLOSE = False
+SESSION_COOKIE_AGE = 86400  # 24 hours
+
+CSRF_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_HTTPONLY = False
+CSRF_COOKIE_SAMESITE = 'Lax'
+
+# Browser security headers (SecurityMiddleware)
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_BROWSER_XSS_FILTER = True
+SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+
+# X-Frame-Options — set to DENY by default via XFrameOptionsMiddleware;
+# Admin pages inherit SAMEORIGIN from Jazzmin's config.
+X_FRAME_OPTIONS = 'DENY'
+
+# Maximum upload size and request limits
+DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10 MB
+FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10 MB
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 1000
+DATA_UPLOAD_MAX_NUMBER_FILES = 20
+
+# ── Audio Recording Settings ───────────────────────────────────────────────────
+# DEC-15: Chunked audio upload and transcoding configuration.
+
+# Maximum assembled audio file size (50 MB ≈ ~10 min of high-quality speech)
+AUDIO_MAX_FILE_SIZE_MB = 50
+
+# Allowed MIME types for audio chunk uploads
+# webm + opus is the MediaRecorder default across Chrome, Firefox, Edge
+# ogg and mp3 are for browser fallbacks
+AUDIO_ALLOWED_MIME_TYPES = [
+    "audio/webm",
+    "audio/webm;codecs=opus",
+    "audio/ogg",
+    "audio/mp3",
+]
+
+# Output format for ffmpeg transcoding
+# mp3 provides universal playback (including mobile Safari which doesn't support WebM)
+AUDIO_TRANSCODE_OUTPUT_FORMAT = "mp3"
+
+# Number of days after which temporary assembled chunk directories are deleted
+# by the cleanup_temp_files periodic Celery task
+AUDIO_CLEANUP_DAYS = 7
+
+
+DATABASES = {
+  'default': {
+    'ENGINE': 'django_tenants.postgresql_backend',
+    'NAME': os.getenv('PGDATABASE'),
+    'USER': os.getenv('PGUSER'),
+    'PASSWORD': os.getenv('PGPASSWORD'),
+    'HOST': os.getenv('PGHOST'),
+    'PORT': os.getenv('PGPORT', 5432),
+    'OPTIONS': {
+      'sslmode': os.getenv('PGSSLMODE', 'require'),
+      # Neon requires channel_binding for its direct connections.
+      # Supabase tolerates it. Local dev can override with PGSSLMODE=disable.
+      'channel_binding': os.getenv('PGCHANNELBINDING', 'require'),
+    },
+    'DISABLE_SERVER_SIDE_CURSORS': True,
+  }
+}
+
+
+DATABASE_ROUTERS = (
+    'django_tenants.routers.TenantSyncRouter',
+)
+# Ensure proper encoding
+DEFAULT_CHARSET = 'utf-8'
+FILE_CHARSET = 'utf-8'
+
+SHARED_APPS = [
+    'django_tenants',                    # MUST be first
+    'tenants.apps.TenantsConfig',       # Your tenants model/schema app
+
+    'jazzmin',
+    'django.contrib.admin',
+    'django.contrib.auth',
+    'django.contrib.contenttypes',
+    'django.contrib.sessions',
+    'django.contrib.messages',
+    'django.contrib.staticfiles',
+    'drf_spectacular',                   # API docs templates (/api/docs/)
+    'storages',                          # django-storages (S3-compatible)
+
+    # Third-party global tools
+    'django.contrib.humanize',
+    'crispy_forms',
+    'colorfield',
+    'django_celery_results',
+
+    # Global custom apps
+    'home',
+    'accounts',
+    'communications',
+    'onboarding.apps.OnboardingConfig',
+    'core_platform.apps.CorePlatformConfig',  # Phase 1-4 / DEC-16: observability, RBAC, tenant context, ops commands, metrics
+]
+
+TENANT_APPS = [
+
+    'jazzmin',
+    'django.contrib.contenttypes',
+    'django.contrib.auth',
+    'django.contrib.sessions',
+    'django.contrib.admin',
+    'django.contrib.messages',
+    'django.contrib.staticfiles',
+
+    # Custom apps used across schemas
+    'accounts',
+    'academic.apps.AcademicConfig',
+    'assessment.apps.AssessmentConfig',
+    'language.apps.LanguageConfig',
+    'ai.apps.AIConfig',                    # Phase 5: AI-assisted evaluation (feature-flagged)
+    'communications',
+
+]
+INSTALLED_APPS = SHARED_APPS + [app for app in TENANT_APPS if app not in SHARED_APPS]
+# Phase 4 TG-4.3: CORS (required for React SPA on a different port/origin)
+if 'corsheaders' not in INSTALLED_APPS:
+    INSTALLED_APPS.append('corsheaders')
+
+CRISPY_TEMPLATE_PACK = 'tailwind'
+LOGIN_URL = '/'
+LOGIN_REDIRECT_URL = '/dashboard/'
+LOGOUT_REDIRECT_URL = '/'
+
+JAZZMIN_SETTINGS = {
+    "site_title": "AviatoLMS Admin",
+    "site_header": "AviatoLMS Admin",
+    "site_brand": "AviatoLMS",
+    "welcome_sign": "Welcome to AviatoLMS Admin",
+    "copyright": "AviatoLMS",
+    "search_model": ["accounts.CustomUser", "tenants.Tenant"],
+    "show_sidebar": True,
+    "navigation_expanded": True,
+    "hide_apps": [],
+    "hide_models": [],
+    "order_with_respect_to": ["accounts", "tenants", "academic"],
+    "icons": {
+        "accounts.CustomUser": "fas fa-user",
+        "tenants.Tenant": "fas fa-building",
+        "academic.Course": "fas fa-book",
+        "academic.CourseOffering": "fas fa-chalkboard-teacher",
+        "academic.CourseModule": "fas fa-cubes",
+        "academic.ContentItem": "fas fa-file-alt",
+        "academic.CourseVersion": "fas fa-code-branch",
+        "academic.Enrollment": "fas fa-user-plus",
+        "academic.AddDropRequest": "fas fa-exchange-alt",
+        "academic.EnrollmentAudit": "fas fa-history",
+        "academic.Institution": "fas fa-university",
+        "academic.Department": "fas fa-sitemap",
+        "academic.Program": "fas fa-graduation-cap",
+        "academic.AcademicSession": "fas fa-calendar-alt",
+        "academic.Term": "fas fa-calendar-week",
+        "academic.GradingScale": "fas fa-star",
+        "academic.GradePoint": "fas fa-star-half-alt",
+        "academic.AssessmentComponent": "fas fa-tasks",
+        "academic.ScoreEntry": "fas fa-pencil-ruler",
+        "academic.GradeRecord": "fas fa-certificate",
+    },
+}
+
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.SessionAuthentication',
+        'rest_framework.authentication.TokenAuthentication',
+    ],
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
+    'DEFAULT_RENDERER_CLASSES': [
+        'rest_framework.renderers.JSONRenderer',
+    ],
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'PAGE_SIZE': 25,
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    # Phase 4 TG-4.3: API throttling (rate limiting)
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+        'rest_framework.throttling.ScopedRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '60/hour',
+        'user': '3000/hour',
+        'login': '15/minute',
+        'assessment_start': '30/minute',
+        'autosave': '120/minute',
+        'file_upload': '60/hour',
+        'bulk_import': '20/hour',
+    },
+}
+
+# Phase 4 TG-4.3: CORS configuration
+# django-cors-headers must be installed (`pip install django-cors-headers`)
+_CORS_ORIGINS = os.getenv('CORS_ALLOWED_ORIGINS')
+if _CORS_ORIGINS:
+    CORS_ALLOWED_ORIGINS = [h.strip() for h in _CORS_ORIGINS.split(',')]
+else:
+    CORS_ALLOWED_ORIGINS = [
+        'http://localhost:3000',
+        'http://127.0.0.1:3000',
+    ]
+CORS_ALLOW_CREDENTIALS = True
+CORS_EXPOSE_HEADERS = [
+    'X-Correlation-ID',
+    'X-Request-ID',
+    'Retry-After',
+    'X-RateLimit-Remaining',
+    'X-RateLimit-Reset',
+]
+# Trust origins that can set the X-Correlation-ID header
+CORRELATION_ID_RESPONSE_HEADER = 'X-Correlation-ID'
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'AviatoLMS API',
+    'DESCRIPTION': 'Multi-tenant Learning Management System — REST API',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    # Tenant-aware: each tenant schema gets its own OpenAPI spec
+    'SCHEMA_PATH_PREFIX': '/api/',
+    'COMPONENT_SPLIT_REQUEST': True,
+    'SORT_OPERATIONS': True,
+}
+
+
+TENANT_MODEL = 'tenants.Tenant'
+TENANT_DOMAIN_MODEL = 'tenants.Domain'
+PUBLIC_SCHEMA_NAME = 'public'
+ROOT_URLCONF = 'flexicash.tenant_urls'
+PUBLIC_SCHEMA_URLCONF = 'flexicash.public_urls'
+TENANT_SCHEMA_URLCONF = 'flexicash.tenant_urls'
+SHOW_PUBLIC_IF_NO_TENANT_FOUND = True
+
+# Middleware configuration
+MIDDLEWARE = [
+    'django.middleware.security.SecurityMiddleware',               # must be early
+    'whitenoise.middleware.WhiteNoiseMiddleware',                  # serve static files in production (after SecurityMiddleware)
+    'core_platform.metrics.MetricsMiddleware',                     # DEC-16: HTTP request metrics (count, duration)
+    'flexicash.middleware.CorrelationIdMiddleware',                # correlation IDs for distributed tracing
+    'flexicash.middleware.SecurityHeadersMiddleware',              # Phase 4 TG-4.3: CSP + additional security headers
+    'flexicash.middleware.RateLimitHeadersMiddleware',             # Phase 4 TG-4.3: rate-limit headers on all responses
+
+    'django_tenants.middleware.TenantMainMiddleware',              # must be before anything that uses the tenant
+    'flexicash.middleware.TenantNotFoundRedirectMiddleware',       # custom tenant routing
+
+    'corsheaders.middleware.CorsMiddleware',                       # Phase 4 TG-4.3: CORS (must be high in the stack)
+    'django.contrib.sessions.middleware.SessionMiddleware',
+    'django.middleware.common.CommonMiddleware',
+    'django.middleware.csrf.CsrfViewMiddleware',
+    'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'django.contrib.messages.middleware.MessageMiddleware',
+    'django.middleware.clickjacking.XFrameOptionsMiddleware',
+]
+
+AUTHENTICATION_BACKENDS = [
+    'django.contrib.auth.backends.ModelBackend',
+]
+
+AUTH_USER_MODEL = 'accounts.CustomUser'
+
+LOGIN_URL = '/login/'
+LOGIN_REDIRECT_URL = '/'
+LOGOUT_REDIRECT_URL = '/login/'
+
+WSGI_APPLICATION = 'flexicash.wsgi.application'
+
+TEMPLATES = [
+    {
+        'BACKEND': 'django.template.backends.django.DjangoTemplates',
+        'DIRS': [
+            # communications templates first so branded email overrides take priority
+            os.path.join(BASE_DIR, 'communications', 'templates'),
+            os.path.join(BASE_DIR, 'templates'),
+        ],
+        'APP_DIRS': True,
+        'OPTIONS': {
+            'context_processors': [
+                'django.template.context_processors.request',
+                'django.contrib.auth.context_processors.auth',
+                'django.contrib.messages.context_processors.messages',
+            ],
+        },
+    },
+]
+
+AUTH_PASSWORD_VALIDATORS = [
+    {
+        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
+    },
+    {
+        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+    },
+    {
+        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
+    },
+    {
+        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
+    },
+]
+
+
+LANGUAGE_CODE = 'en-us'
+TIME_ZONE = 'UTC'
+USE_I18N = True
+USE_L10N = True
+USE_TZ = True
+USE_THOUSAND_SEPARATOR = True
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+SITE_URL = os.getenv('SITE_URL', 'https://aviato-lms.herokuapp.com')
+BASE_DOMAIN = os.getenv('BASE_DOMAIN', 'aviato-lms.herokuapp.com')
+BASE_URL = f"https://{BASE_DOMAIN}"
+
+# Static and media files
+STATIC_URL = '/static/'
+STATIC_ROOT = os.path.join(BASE_DIR, 'static')
+MEDIA_URL = '/media/'
+
+# Media storage: Supabase S3 (S3-compatible)
+# Uses django-storages with boto3 backends
+AWS_S3_ENDPOINT_URL = os.getenv('AWS_S3_ENDPOINT_URL', 'https://hrguyrpkceunginlhdmu.storage.supabase.co/storage/v1/s3')
+AWS_S3_REGION_NAME = os.getenv('AWS_S3_REGION_NAME', 'eu-central-1')
+AWS_ACCESS_KEY_ID = os.getenv('AWS_ACCESS_KEY_ID', '')
+AWS_SECRET_ACCESS_KEY = os.getenv('AWS_SECRET_ACCESS_KEY', '')
+AWS_STORAGE_BUCKET_NAME = os.getenv('AWS_STORAGE_BUCKET_NAME', 'aviatolms-media')
+AWS_S3_SIGNATURE_VERSION = 's3v4'
+AWS_S3_FILE_OVERWRITE = False
+AWS_DEFAULT_ACL = 'private'
+AWS_S3_VERIFY = True
+# Tenant-scoped paths: each schema's files go under {bucket}/media/{schema_name}/
+AWS_LOCATION = 'media'
+
+# Use S3 for media when credentials are configured, fall back to local filesystem
+_use_s3 = bool(AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY)
+if _use_s3:
+    STORAGES = {
+        'default': {
+            # Tenant-scoped S3: files go to media/{schema_name}/...
+            'BACKEND': 'core_platform.storage.TenantS3Storage',
+        },
+        'staticfiles': {
+            'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage' if DEBUG
+            else 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+        },
+    }
+else:
+    MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+    STORAGES = {
+        'default': {
+            'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        },
+        'staticfiles': {
+            'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage' if DEBUG
+            else 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+        },
+    }
+
+# Use Whitenoise only in production (it's slow with ManifestStaticFilesStorage in dev)
+# NOTE: set via STORAGES['staticfiles'] above — Django 4.2+ forbids defining both
+# STORAGES and the legacy STATICFILES_STORAGE setting together.
+
+# STATICFILES_DIRS: Additional directories Django's collectstatic scans.
+# The frontend Vite build outputs here (../staticfiles/react/) on the filesystem
+# so collectstatic picks it up alongside any Django app static files.
+_STATICFILES_DIR = BASE_DIR / 'staticfiles'
+STATICFILES_DIRS = [str(_STATICFILES_DIR)] if _STATICFILES_DIR.exists() else []
+
+# Whitenoise configuration for production static file serving.
+# In production, Whitenoise sits behind Django's SecurityMiddleware and serves
+# all /static/* files with far-future cache headers (via manifest hashing).
+# React SPA built files land under /static/react/ after collectstatic.
+if not DEBUG:
+    # Immutable, hashed files get 1-year cache (JS, CSS, fonts, images with hashes in name)
+    WHITENOISE_MAX_AGE = 31536000  # 1 year
+    # Mark hashed assets as immutable for CDN caching (Vite fingerprints via [hash] in filenames).
+    # Paths like /static/react/assets/vendor-react-a1b2c3d4.js match this pattern.
+    import re
+    WHITENOISE_IMMUTABLE_FILE_TEST = lambda path: bool(re.search(r'[-.]\w{8,}\.\w+$', path))
+
+# In DEBUG mode, serve files from the React build output directly
+# (default staticfiles storage is already configured via STORAGES above)
+
+# Logging
+# Structured JSON in production, readable format in development
+_LOGGING_FORMATTER = os.getenv('LOG_FORMAT', 'simple' if DEBUG else 'json')
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'verbose': {
+            'format': '{levelname} {asctime} {module} {process:d} {thread:d} {message}',
+            'style': '{',
+        },
+        'simple': {
+            'format': '{levelname} {message}',
+            'style': '{',
+        },
+        'json': {
+            '()': 'core_platform.observability.JsonFormatter',
+        },
+    },
+    'filters': {
+        'require_debug_false': {
+            '()': 'django.utils.log.RequireDebugFalse',
+        },
+        'require_debug_true': {
+            '()': 'django.utils.log.RequireDebugTrue',
+        },
+    },
+    'handlers': {
+        'console': {
+            'level': 'DEBUG' if DEBUG else 'INFO',
+            'class': 'logging.StreamHandler',
+            'formatter': _LOGGING_FORMATTER,
+        },
+        # Phase 4 TG-4.4: File-based audit log (append-only for security events)
+        'audit_file': {
+            'level': 'INFO',
+            'class': 'logging.handlers.RotatingFileHandler',
+            'filename': os.path.join(BASE_DIR, 'logs', 'audit.log'),
+            'maxBytes': 10 * 1024 * 1024,  # 10 MB
+            'backupCount': 30,
+            'formatter': 'json',
+        },
+    },
+    'loggers': {
+        'django': {
+            'handlers': ['console'],
+            'level': 'INFO',
+            'propagate': True,
+        },
+        'django.request': {
+            'handlers': ['console'],
+            'level': 'WARNING',
+            'propagate': False,
+        },
+        'django.security': {
+            'handlers': ['console', 'audit_file'],
+            'level': 'WARNING',
+            'propagate': False,
+        },
+        'django_tenants': {
+            'handlers': ['console'],
+            'level': 'DEBUG' if DEBUG else 'INFO',
+            'propagate': True,
+        },
+        'onboarding': {
+            'handlers': ['console'],
+            'level': 'DEBUG' if DEBUG else 'INFO',
+            'propagate': True,
+        },
+        # Phase 4 TG-4.4: Audit event logger — all security-relevant events go here
+        'core_platform.audit': {
+            'handlers': ['console', 'audit_file'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+    },
+}
+
+
+# Email settings
+# In development (DEBUG=True), default to console backend unless explicitly configured.
+# In production, SMTP backend is used.
+_email_backend = os.getenv('EMAIL_BACKEND')
+if _email_backend:
+    EMAIL_BACKEND = _email_backend
+elif DEBUG:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', 587))
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True').lower() in ('true', '1', 'yes')
+SUPPORT_EMAIL = os.getenv('SUPPORT_EMAIL', 'support@aviatolms.com')
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'AviatoLMS <noreply@aviatolms.com>')
+EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT', 15))
+
+# SPA base URL used to build links in transactional emails
+# (password reset, account activation). No trailing slash.
+FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:3000')
+
+# SMS settings
+SMS_API_URL = os.getenv('SMS_API_URL')
+SMS_API_KEY = os.getenv('SMS_API_KEY')
+SMS_SENDER_NAME = os.getenv('SMS_SENDER_NAME')
+SMS_API_USERNAME = os.getenv('SMS_API_USERNAME')
+
+# ── Cache Configuration (DEC-17: required for AI result caching) ───────────
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": os.getenv("REDIS_URL", "redis://127.0.0.1:6379/1"),
+        # Django 4.2's RedisCache forwards OPTIONS to redis-py's
+        # ConnectionPool.from_url (lowercase kwargs, no CLIENT_CLASS).
+        "OPTIONS": {
+            "socket_connect_timeout": 5,
+        },
+    }
+}
+
+# Redis and Celery Configuration
+REDIS_URL = os.getenv("REDIS_URL")
+
+CELERY_BROKER_URL = REDIS_URL
+CELERY_RESULT_BACKEND = REDIS_URL
+CELERY_TASK_ALWAYS_EAGER = False
+
+# Celery Broker and Transport Options
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_BROKER_CONNECTION_RETRY = True
+CELERY_BROKER_CONNECTION_MAX_RETRIES = 10
+
+CELERY_BROKER_POOL_LIMIT = 2
+CELERY_REDIS_MAX_CONNECTIONS = 5
+
+CELERY_BROKER_TRANSPORT_OPTIONS = {
+    "visibility_timeout": 3600,
+    "fanout_prefix": True,
+    "fanout_patterns": True,
+    "socket_keepalive": True,
+    "health_check_interval": 30,
+    "retry_on_timeout": True,
+    "max_connections": 5,
+}
+
+# Task settings
+CELERY_ACCEPT_CONTENT = ['json']
+CELERY_TASK_SERIALIZER = 'json'
+CELERY_RESULT_SERIALIZER = 'json'
+CELERY_TIMEZONE = 'UTC'
+CELERY_TASK_SOFT_TIME_LIMIT = 300
+CELERY_TASK_TIME_LIMIT = 600
+CELERY_TASK_ACKS_LATE = True
+CELERY_WORKER_DISABLE_RATE_LIMITS = True
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+
+# Route audio transcoding to a dedicated queue (DEC-15)
+# The audio queue is served by celery_worker_audio for CPU isolation.
+CELERY_TASK_ROUTES = {
+    "language.tasks.audio.transcode_audio": {"queue": "audio"},
+}
+
+# Periodic tasks schedule (DEC-15: audio temp file cleanup)
+from celery.schedules import crontab
+CELERY_BEAT_SCHEDULE = {
+    "cleanup-audio-temp-files": {
+        "task": "language.tasks.audio.cleanup_temp_files",
+        "schedule": crontab(hour=3, minute=0),  # daily at 3:00 AM UTC
+    },
+}
+
+# Supabase / Object storage settings
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+
+# Result backend settings
+CELERY_RESULT_EXPIRES = 3600
+CELERY_TASK_RESULT_EXPIRES = 3600
+
+# Flower settings (optional monitoring)
+FLOWER_USERNAME = os.getenv('FLOWER_USERNAME')
+FLOWER_PASSWORD = os.getenv('FLOWER_PASSWORD')
+
+PLATFORM_NAME = os.getenv('PLATFORM_NAME', 'AviatoLMS')
+
+# Vite dev server — when True, the React SPA is served from localhost:3000
+# (run `cd frontend && npm run dev`). When False, Django serves the built SPA.
+VITE_DEV = os.getenv('VITE_DEV', str(DEBUG)).lower() in ('true', '1', 'yes')
+
+# ── DEC-16: Sentry (Error Monitoring + Observability) ────────────────────────
+# Phase 4 / DEC-16: Sentry integration is moved to core_platform.sentry_setup
+# for PII sanitation, tenant tagging, and transaction naming.
+SENTRY_DSN = os.getenv("SENTRY_DSN", "")
+SENTRY_TRACES_SAMPLE_RATE = float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.1"))
+SENTRY_PROFILES_SAMPLE_RATE = float(os.getenv("SENTRY_PROFILES_SAMPLE_RATE", "0.1"))
+SENTRY_ENVIRONMENT = os.getenv("SENTRY_ENVIRONMENT", "development" if DEBUG else "production")
+
+# ── Phase 4: DB Backup (django-dbbackup) ─────────────────────────────────────
+DBBACKUP_STORAGE = 'django.core.files.storage.FileSystemStorage'
+DBBACKUP_STORAGE_OPTIONS = {
+    'location': os.path.join(BASE_DIR, 'backups'),
+}
+DBBACKUP_FILENAME_TEMPLATE = 'aviatolms_{datetime}_{database}.{extension}'
+DBBACKUP_GPG_RECIPIENT = os.getenv('DBBACKUP_GPG_RECIPIENT', '')  # optional PGP encryption
+
+# ── AI Provider Configuration (DEC-14) ────────────────────────────────────────
+# Provider API keys and base URLs — override via environment variables.
+AI_PROVIDERS = {
+    "openai": {
+        "api_key": os.getenv("OPENAI_API_KEY", ""),
+        "base_url": os.getenv("OPENAI_BASE_URL", None),
+    },
+    "anthropic": {
+        "api_key": os.getenv("ANTHROPIC_API_KEY", ""),
+        "base_url": os.getenv("ANTHROPIC_BASE_URL", None),
+    },
+}
+AI_DEFAULT_PROVIDER = os.getenv("AI_DEFAULT_PROVIDER", "openai")
+AI_CACHE_TTL_MINUTES = int(os.getenv("AI_CACHE_TTL_MINUTES", "60"))
+AI_MAX_RETRIES = int(os.getenv("AI_MAX_RETRIES", "3"))
+AI_REQUEST_TIMEOUT = int(os.getenv("AI_REQUEST_TIMEOUT", "120"))
+AI_REQUEST_TIMEOUT_CONNECT = int(os.getenv("AI_REQUEST_TIMEOUT_CONNECT", "30"))
+
+# ── DEC-16: Initialize Sentry (after all settings are loaded) ─────────────────
+# Called at module bottom so env vars and settings are fully resolved.
+# Runs in import guard so it's safe for manage.py, WSGI, and test runners.
+from core_platform.sentry_setup import init_sentry
+init_sentry()

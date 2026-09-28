@@ -1,0 +1,144 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="color-scheme" content="light dark">
+    <meta name="supported-color-schemes" content="light dark">
+    <title>{% block title %}{{ platform_name }} Notification{% endblock %}</title>
+    <!--[if mso]>
+    <noscript>
+        <xml>
+            <o:OfficeDocumentSettings>
+                <o:PixelsPerInch>96</o:PixelsPerInch>
+            </o:OfficeDocumentSettings>
+        </xml>
+    </noscript>
+    <style>
+        table { border-collapse: collapse; }
+        td, th, div, p, h1, h2, h3 { font-family: 'Segoe UI', Arial, sans-serif; }
+    </style>
+    <![endif]-->
+    <style>
+        :root {
+            color-scheme: light dark;
+            supported-color-schemes: light dark;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #f4f4f4;
+            -webkit-text-size-adjust: 100%;
+            -ms-text-size-adjust: 100%;
+        }
+        img {
+            border: 0;
+            height: auto;
+            line-height: 100%;
+            outline: none;
+            text-decoration: none;
+            -ms-interpolation-mode: bicubic;
+        }
+        .email-wrapper {
+            width: 100%;
+            max-width: 600px;
+            background-color: #ffffff;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+        }
+        .email-header {
+            background-color: #1a56db;
+            padding: 24px 30px;
+            text-align: center;
+            border-radius: 8px 8px 0 0;
+        }
+        .email-header.tenant-branded {
+            background-color: {{ brand_color|default:'#1a56db' }};
+        }
+        .email-body {
+            padding: 30px;
+            color: #333333;
+        }
+        .email-footer {
+            padding: 20px 30px;
+            text-align: center;
+            font-size: 12px;
+            color: #999999;
+            background-color: #fafafa;
+            border-top: 1px solid #eeeeee;
+            border-radius: 0 0 8px 8px;
+        }
+        /* Dark mode: system colors replace explicit whites/greys */
+        @media (prefers-color-scheme: dark) {
+            body {
+                background-color: #1a1a2e;
+            }
+            .email-wrapper {
+                background-color: #16213e;
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+            }
+            .email-body {
+                color: #e2e2e2;
+            }
+            .email-footer {
+                background-color: #0f3460;
+                color: #a0a0a0;
+                border-top-color: #2a2a4a;
+            }
+        }
+    </style>
+</head>
+<body style="margin:0; padding:0; background-color:#f4f4f4;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f4f4f4;">
+        <tr>
+            <td align="center" style="padding: 40px 16px;">
+                <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" class="email-wrapper">
+                    <!-- Header -->
+                    <tr>
+                        <td class="email-header tenant-branded">
+                            {% if logo_url %}
+                            <img src="{{ logo_url }}" alt="{{ tenant_name }}" style="max-height:48px; margin-bottom:8px; display:block; margin-left:auto; margin-right:auto;" />
+                            {% endif %}
+                            <h1 style="margin:0; font-size:22px; font-weight:700; color:#ffffff;">
+                                {{ platform_name }}
+                                {% if tenant_name %}<span style="font-weight:400; font-size:16px;"> &mdash; {{ tenant_name }}</span>{% endif %}
+                            </h1>
+                        </td>
+                    </tr>
+
+                    <!-- Content -->
+                    <tr>
+                        <td class="email-body">
+                            {% block content %}
+                            <p style="font-size:15px; margin-top:0;">This is an email from {{ platform_name }}.</p>
+                            {% endblock %}
+                        </td>
+                    </tr>
+
+                    <!-- Footer -->
+                    <tr>
+                        <td class="email-footer">
+                            <p style="margin:0 0 8px;">
+                                &copy; {% now "Y" %} {{ platform_name }}. All rights reserved.
+                            </p>
+                            <p style="margin:0 0 8px;">
+                                {% if tenant_name %}{{ tenant_name }} &mdash; {% endif %}
+                                {% if contact_email %}
+                                <a href="mailto:{{ contact_email }}" style="color:#666666;">{{ contact_email }}</a>
+                                {% else %}
+                                <a href="mailto:{{ support_email }}" style="color:#666666;">{{ support_email }}</a>
+                                {% endif %}
+                            </p>
+                            <p style="margin:0; font-size:11px; color:#bbbbbb;">
+                                You are receiving this email because you have an account with {{ platform_name }}.
+                                {% block footer_extra %}{% endblock %}
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>

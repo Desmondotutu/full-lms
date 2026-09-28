@@ -1,0 +1,151 @@
+"""
+Serializers for TG-3.1: Question Bank API.
+"""
+from rest_framework import serializers
+from assessment.models import (
+    QuestionCategory,
+    Question,
+    QuestionVersion,
+    QuestionMedia,
+    ObjectiveAnswerKey,
+)
+
+
+class QuestionCategorySerializer(serializers.ModelSerializer):
+    """Full serializer for question categories (admin operations)."""
+    parent_id = serializers.PrimaryKeyRelatedField(
+        source="parent", queryset=QuestionCategory.objects.all(), write_only=True,
+        required=False, allow_null=True,
+    )
+    parent_code = serializers.CharField(source="parent.code", read_only=True)
+    children_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = QuestionCategory
+        fields = [
+            "id", "name", "code", "parent_id", "parent_code",
+            "description", "sort_order", "is_active",
+            "children_count", "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def get_children_count(self, obj) -> int:
+        return obj.children.count()
+
+
+class QuestionCategoryTreeSerializer(serializers.ModelSerializer):
+    """Nested tree representation for the category browser."""
+    children = serializers.SerializerMethodField()
+
+    class Meta:
+        model = QuestionCategory
+        fields = ["id", "name", "code", "children"]
+
+    def get_children(self, obj) -> list:
+        return self.__class__(
+            obj.children.filter(is_active=True),
+            many=True,
+        ).data
+
+
+class ObjectiveAnswerKeySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ObjectiveAnswerKey
+        fields = [
+            "id", "question_version", "correct_answer",
+            "partial_credit_rules", "explanation",
+            "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+
+class QuestionVersionSerializer(serializers.ModelSerializer):
+    """Immutable question version — answer_key is stripped for non-instructor roles."""
+    answer_key = serializers.SerializerMethodField()
+    published_by_name = serializers.CharField(
+        source="published_by.get_full_name", read_only=True,
+    )
+
+    class Meta:
+        model = QuestionVersion
+        fields = [
+            "id", "question", "version_number",
+            "content", "points", "partial_credit",
+            "negative_marking", "negative_marking_penalty",
+            "answer_key",
+            "published_by", "published_by_name",
+            "published_at", "change_summary",
+        ]
+        read_only_fields = [
+            "id", "published_by", "published_by_name", "published_at",
+        ]
+
+    def get_answer_key(self, obj):
+        """QA-GATE-3.1: Only reveal answer keys to authorized roles (instructor, admin)."""
+        request = self.context.get("request")
+        if request and request.user.is_authenticated:
+            if request.user.role in ("instructor", "tenant_admin", "platform_admin"):
+                if hasattr(obj, "answer_key") and obj.answer_key is not None:
+                    return ObjectiveAnswerKeySerializer(obj.answer_key).data
+        return None
+
+
+class QuestionMediaSerializer(serializers.ModelSerializer):
+    uploaded_by_name = serializers.CharField(
+        source="uploaded_by.get_full_name", read_only=True,
+    )
+
+    class Meta:
+        model = QuestionMedia
+        fields = [
+            "id", "question", "media_type", "file_key",
+            "original_filename", "alt_text", "sort_order",
+            "uploaded_by", "uploaded_by_name", "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+
+class QuestionListSerializer(serializers.ModelSerializer):
+    """Compact serializer for question lists."""
+    categories_names = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Question
+        fields = [
+            "id", "title", "question_type", "difficulty",
+            "language", "current_version_number", "status",
+            "categories_names", "times_used", "average_score_pct",
+            "updated_at",
+        ]
+
+    def get_categories_names(self, obj) -> list[str]:
+        return [c.full_path for c in obj.categories.all()]
+
+
+class QuestionSerializer(serializers.ModelSerializer):
+    """Full question serializer with versions and media."""
+    categories_ids = serializers.PrimaryKeyRelatedField(
+        source="categories", queryset=QuestionCategory.objects.all(),
+        many=True, write_only=True, required=False,
+    )
+    versions = QuestionVersionSerializer(many=True, read_only=True)
+    media = QuestionMediaSerializer(many=True, read_only=True)
+    owner_name = serializers.CharField(
+        source="owner.get_full_name", read_only=True,
+    )
+
+    class Meta:
+        model = Question
+        fields = [
+            "id", "title", "question_type", "difficulty",
+            "categories", "categories_ids", "language",
+            "current_version_number", "status",
+            "versions", "media",
+            "owner", "owner_name",
+            "times_used", "average_score_pct",
+            "created_at", "updated_at",
+        ]
+        read_only_fields = [
+            "id", "current_version_number", "owner", "owner_name",
+            "times_used", "average_score_pct", "created_at", "updated_at",
+        ]

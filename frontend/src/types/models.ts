@@ -1,0 +1,341 @@
+export interface Course {
+  id: number;
+  institution: number;
+  department: number | null;
+  code: string;
+  title: string;
+  description: string;
+  learning_objectives: string;
+  credits: number;
+  level: string;
+  grading_scale: number | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CourseListEntry {
+  id: number;
+  code: string;
+  title: string;
+  credits: number;
+  level: string;
+  institution_name: string;
+  department_name: string;
+  is_active: boolean;
+}
+
+export interface CourseOffering {
+  id: number;
+  course: number;
+  course_code: string;
+  course_title: string;
+  term: number;
+  term_name: string;
+  section: string;
+  instructor: number | null;
+  status: string;
+  capacity: number;
+  waitlist_capacity: number;
+  schedule_days: string;
+  schedule_start_time: string | null;
+  schedule_end_time: string | null;
+  location: string;
+  enrollment_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CourseModule {
+  id: number;
+  course: number;
+  title: string;
+  description: string;
+  order: number;
+  is_published: boolean;
+  content_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContentItem {
+  id: number;
+  module: number;
+  title: string;
+  content_type: string;
+  content_url: string;
+  content_text: string;
+  order: number;
+  duration_minutes: number | null;
+  is_published: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Enrollment {
+  id: number;
+  student: number;
+  student_name: string;
+  course_offering: number;
+  course_code: string;
+  course_title: string;
+  status: 'active' | 'dropped' | 'completed' | 'incomplete' | 'waitlisted';
+  enrollment_source: string;
+  enrolled_at: string;
+  dropped_at: string | null;
+  completed_at: string | null;
+  updated_at: string;
+}
+
+export interface AddDropRequest {
+  id: number;
+  student: number;
+  student_name: string;
+  course_offering: number;
+  course_code: string;
+  request_type: 'add' | 'drop';
+  status: 'pending' | 'approved' | 'denied' | 'cancelled';
+  reason: string;
+  reviewed_by: number | null;
+  review_notes: string;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
+export interface AssessmentComponent {
+  id: number;
+  course_offering: number;
+  name: string;
+  description: string;
+  max_score: string;
+  weight: string;
+  order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScoreEntry {
+  id: number;
+  student: number;
+  student_name: string;
+  component: number;
+  component_name: string;
+  earned_score: string | null;
+  status: string;
+  notes: string;
+  is_moderated: boolean;
+  moderated_by: number | null;
+  moderated_at: string | null;
+  graded_by: number | null;
+  graded_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GradeRecord {
+  id: number;
+  student: number;
+  student_name: string;
+  course_offering: number;
+  course_code: string;
+  total_score: string;
+  letter_grade: string;
+  grading_scale_name: string;
+  state: string;
+  version: number;
+  corrected_from: number | null;
+  correction_reason: string;
+  published_at: string | null;
+  published_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GradingScale {
+  id: number;
+  institution: number;
+  name: string;
+  description: string;
+  scale_type: string;
+  is_active: boolean;
+  grade_points: GradePoint[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GradePoint {
+  id: number;
+  grading_scale: number;
+  letter_grade: string;
+  grade_point: string;
+  min_percentage: string;
+  max_percentage: string;
+  sort_order: number;
+}
+
+export interface TenantInfo {
+  organization_name: string;
+  logo_url: string | null;
+  brand_color: string;
+  features: {
+    allow_instructor_course_creation: boolean;
+  };
+}
+
+export interface User {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  role: string;
+  staff_id: string;
+}
+
+export interface Institution {
+  id: number;
+  name: string;
+  short_name: string;
+  description: string;
+  email: string;
+  phone: string;
+  website: string;
+  address: string;
+  primary_color: string;
+  max_credit_hours_per_term: number;
+  min_credit_hours_full_time: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Department {
+  id: number;
+  institution: number;
+  institution_name: string;
+  name: string;
+  code: string;
+  description: string;
+  head: number | null;
+  head_name: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Program {
+  id: number;
+  institution: number;
+  institution_name: string;
+  department: number | null;
+  department_name: string;
+  name: string;
+  code: string;
+  program_type: string;
+  description: string;
+  total_credits_required: number;
+  core_credits_required: number;
+  elective_credits_required: number;
+  min_terms: number;
+  max_terms: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AcademicSession {
+  id: number;
+  institution: number;
+  institution_name: string;
+  name: string;
+  code: string;
+  start_date: string;
+  end_date: string;
+  is_current: boolean;
+  is_active: boolean;
+  term_count: number;
+  created_at: string;
+}
+
+export interface Term {
+  id: number;
+  session: number;
+  session_name: string;
+  name: string;
+  code: string;
+  term_type: string;
+  start_date: string;
+  end_date: string;
+  registration_open: string;
+  registration_close: string;
+  add_deadline: string;
+  drop_deadline: string;
+  grade_submission_deadline: string;
+  is_active: boolean;
+  is_registration_open: boolean;
+  can_add_courses: boolean;
+  can_drop_courses: boolean;
+  created_at: string;
+}
+
+export interface Announcement {
+  id: number;
+  tenant_wide: boolean;
+  course_offering: number | null;
+  course_code: string;
+  title: string;
+  body: string;
+  author: number;
+  author_name: string;
+  is_pinned: boolean;
+  is_published: boolean;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScoringGridCell {
+  student_id: number;
+  student_name: string;
+  component_id: number;
+  component_name: string;
+  earned_score: string | null;
+  status: string;
+}
+
+export interface BulkScoresPayload {
+  offering_id: number;
+  scores: Array<{
+    student_id: number;
+    component_id: number;
+    earned_score: string;
+  }>;
+}
+
+export interface StudentCourse {
+  enrollment_id: number;
+  course_id: number;
+  course_code: string;
+  course_title: string;
+  offering_id: number;
+  section: string;
+  instructor_name: string | null;
+  schedule: string;
+  location: string;
+  modules: Array<{
+    id: number;
+    title: string;
+    description?: string;
+    order: number;
+    content_items: Array<{
+      id: number;
+      title: string;
+      content_type: string;
+      order: number;
+    }>;
+  }>;
+}
+
+export interface MyCoursesResponse {
+  role: string;
+  enrolled_courses: StudentCourse[];
+}

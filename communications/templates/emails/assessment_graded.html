@@ -1,0 +1,50 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Assessment Graded{% endblock %}
+{% block content %}
+<p style="font-size:17px; margin-top:0;"><strong>Your Assessment Has Been Graded</strong></p>
+
+<p style="font-size:15px;">
+    {% if recipient_name %}Hi {{ recipient_name }},{% else %}Hello,{% endif %}
+</p>
+
+<p style="font-size:15px;">
+    Your assessment <strong>{{ assessment_name }}</strong> has been reviewed and graded.
+</p>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0; font-size:14px; background-color:#f8f9fa; border-radius:4px;">
+    <tr>
+        <td style="padding:16px 20px;">
+            <p style="margin:0 0 8px;"><strong>Assessment:</strong> {{ assessment_name }}</p>
+            <p style="margin:0 0 8px;"><strong>Score:</strong> <span style="font-size:18px; font-weight:700; color:{{ brand_color|default:'#1a56db' }};">{{ score }}</span></p>
+            {% if cefr_level %}
+            <p style="margin:0 0 8px;"><strong>CEFR Level:</strong> {{ cefr_level }}</p>
+            {% endif %}
+            {% if graded_date %}
+            <p style="margin:0;"><strong>Graded On:</strong> {{ graded_date }}</p>
+            {% endif %}
+        </td>
+    </tr>
+</table>
+
+{% if results_url %}
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:16px 0;">
+    <tr>
+        <td align="center">
+            <a href="{{ results_url }}" style="display:inline-block; padding:12px 28px; background-color:{{ brand_color|default:'#1a56db' }}; color:#ffffff; text-decoration:none; border-radius:4px; font-weight:600; font-size:15px;">View Detailed Results</a>
+        </td>
+    </tr>
+</table>
+{% endif %}
+
+{% if ai_assisted %}
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:16px 0; background-color:#f0f4ff; border:1px solid #d0d8f0; border-radius:4px;">
+    <tr>
+        <td style="padding:12px 16px; font-size:12px; color:#555555;">
+            <strong>AI Evaluation Notice:</strong> This assessment was evaluated with the assistance of
+            artificial intelligence. Results have been reviewed by an instructor. If you believe there
+            is an error, please contact your instructor or academic advisor.
+        </td>
+    </tr>
+</table>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Account Suspended{% endblock %}
+{% block content %}
+<p style="font-size:17px; margin-top:0;"><strong>Your Account Has Been Suspended</strong></p>
+
+<p style="font-size:15px;">
+    {% if recipient_name %}Dear {{ recipient_name }},{% else %}Hello,{% endif %}
+</p>
+
+<p style="font-size:15px;">
+    This is to inform you that your {{ platform_name }} account{% if tenant_name %} for <strong>{{ tenant_name }}</strong>{% endif %}
+    has been <span style="color:#dc2626; font-weight:600;">suspended</span>{% if suspension_date %} as of {{ suspension_date }}{% endif %}.
+</p>
+
+{% if reason %}
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0; font-size:14px; background-color:#fef2f2; border:1px solid #fecaca; border-radius:4px;">
+    <tr>
+        <td style="padding:14px 16px; color:#991b1b;">
+            <strong>Reason:</strong> {{ reason }}
+        </td>
+    </tr>
+</table>
+{% endif %}
+
+<p style="font-size:15px; margin-top:20px;">
+    While your account is suspended:
+</p>
+<ul style="font-size:14px; color:#555555;">
+    <li style="margin-bottom:4px;">You and your users will not be able to log in.</li>
+    <li style="margin-bottom:4px;">Access to courses, assessments, and data is temporarily disabled.</li>
+    <li style="margin-bottom:4px;">Your data remains securely stored and will not be deleted.</li>
+</ul>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:16px 0; background-color:#fff8f0; border:1px solid #fed7aa; border-radius:4px;">
+    <tr>
+        <td style="padding:12px 16px; font-size:13px; color:#9a3412;">
+            <strong>Data Retention Notice:</strong> Your data is retained in accordance with our data retention policy.
+            No data will be permanently deleted during the suspension period. For reactivation, please contact support.
+        </td>
+    </tr>
+</table>
+
+<p style="font-size:15px; margin-top:20px;">
+    To discuss reactivation or if you believe this suspension was made in error, please contact us at
+    <a href="mailto:{{ support_email|default:contact_email }}" style="color:{{ brand_color|default:'#1a56db' }};">{{ support_email|default:contact_email }}</a>.
+</p>
+{% endblock %}

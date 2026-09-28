@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>{{platform_name}} Admin Credentials</title>
+</head>
+<body style="margin:0; padding:0; background-color:#f4f4f4; font-family: 'Segoe UI', Arial, sans-serif; color:#333333;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f4f4f4; padding: 40px 0;">
+        <tr>
+            <td align="center">
+                <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" style="background-color:#ffffff; border-radius:8px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); overflow:hidden;">
+                    <!-- Header -->
+                    <tr>
+                        <td style="background-color:#1a56db; color:#ffffff; padding:20px 30px; text-align:center;">
+                            <h1 style="margin:0; font-size:24px;">Welcome to {{platform_name}}</h1>
+                            <p style="margin:5px 0 0; font-size:14px;">Admin Portal Credentials</p>
+                        </td>
+                    </tr>
+
+                    <!-- Body -->
+                    <tr>
+                        <td style="padding:30px;">
+                            <p style="font-size:16px; margin-top:0;">Hi {{ full_name }},</p>
+                            <p style="font-size:15px;">We're excited to have you on board. Your {{platform_name}} tenant admin account has been created with the credentials below:</p>
+
+                            <table style="width:100%; margin:20px 0; font-size:14px;">
+                                <tr>
+                                    <td style="padding: 8px 0;"><strong>Portal:</strong></td>
+                                    <td><a href="{{ login_url }}" style="color:#1a56db;">{{login_url}}</a></td>
+                                </tr>
+                                <tr>
+                                    <td style="padding: 8px 0;"><strong>Email:</strong></td>
+                                    <td>{{ email }}</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding: 8px 0;"><strong>Password:</strong></td>
+                                    <td>{{ password }}</td>
+                                </tr>
+
+                            </table>
+
+                            <p style="font-size:15px;">&#128274; <strong>Please change your password immediately after your first login for security purposes.</strong></p>
+
+                            <p style="font-size:15px;">If you have any questions, feel free to contact our support team.</p>
+
+                            <p style="font-size:15px;">Regards,<br><strong>The {{platform_name}} Team</strong></p>
+                        </td>
+                    </tr>
+
+                    <!-- Footer -->
+                    <tr>
+                        <td style="background-color:#eeeeee; padding:20px; text-align:center; font-size:12px; color:#777777;">
+                            &copy; 2025 {{platform_name}}. All rights reserved.
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>

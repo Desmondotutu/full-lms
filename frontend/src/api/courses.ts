@@ -1,0 +1,103 @@
+import apiClient from './client';
+import type { PaginatedResponse } from './pagination';
+import type {
+  CourseListEntry,
+  Course,
+  CourseOffering,
+  CourseModule,
+  ContentItem,
+} from '@/types/models';
+
+export const coursesApi = {
+  list(params?: Record<string, string>) {
+    return apiClient.get<PaginatedResponse<CourseListEntry>>('/courses/', { params });
+  },
+  get(id: number) {
+    return apiClient.get<Course>(`/courses/${id}/`);
+  },
+  create(data: Partial<Course>) {
+    return apiClient.post<Course>('/courses/', data);
+  },
+  update(id: number, data: Partial<Course>) {
+    return apiClient.patch<Course>(`/courses/${id}/`, data);
+  },
+  delete(id: number) {
+    return apiClient.delete(`/courses/${id}/`);
+  },
+};
+
+export const offeringsApi = {
+  list(params?: Record<string, string>) {
+    return apiClient.get<PaginatedResponse<CourseOffering>>('/offerings/', { params });
+  },
+  get(id: number) {
+    return apiClient.get<CourseOffering>(`/offerings/${id}/`);
+  },
+  create(data: Partial<CourseOffering>) {
+    return apiClient.post<CourseOffering>('/offerings/', data);
+  },
+  update(id: number, data: Partial<CourseOffering>) {
+    return apiClient.patch<CourseOffering>(`/offerings/${id}/`, data);
+  },
+};
+
+export const modulesApi = {
+  list(params?: Record<string, string>) {
+    return apiClient.get<PaginatedResponse<CourseModule>>('/modules/', { params });
+  },
+  get(id: number) {
+    return apiClient.get<CourseModule>(`/modules/${id}/`);
+  },
+  create(data: Partial<CourseModule>) {
+    return apiClient.post<CourseModule>('/modules/', data);
+  },
+  update(id: number, data: Partial<CourseModule>) {
+    return apiClient.patch<CourseModule>(`/modules/${id}/`, data);
+  },
+  delete(id: number) {
+    return apiClient.delete(`/modules/${id}/`);
+  },
+};
+
+export const contentItemsApi = {
+  list(params?: Record<string, string>) {
+    return apiClient.get<PaginatedResponse<ContentItem>>('/content-items/', { params });
+  },
+  get(id: number) {
+    return apiClient.get<ContentItem>(`/content-items/${id}/`);
+  },
+  create(data: Partial<ContentItem>) {
+    return apiClient.post<ContentItem>('/content-items/', data);
+  },
+  update(id: number, data: Partial<ContentItem>) {
+    return apiClient.patch<ContentItem>(`/content-items/${id}/`, data);
+  },
+  delete(id: number) {
+    return apiClient.delete(`/content-items/${id}/`);
+  },
+};
+
+// ── Course Versions ──────────────────────────────────────────────
+
+export interface CourseVersion {
+  id: number;
+  course: number;
+  version_number: number;
+  state: string;
+  review_notes: string;
+  snapshot: Record<string, unknown>;
+  created_by: number;
+  changed_by_name: string;
+  published_at: string | null;
+  archived_at: string | null;
+  created_at: string;
+}
+
+export const versionsApi = {
+  list(params?: Record<string, string>) {
+    return apiClient.get<CourseVersion[]>('/course-versions/', { params });
+  },
+  get(id: number) {
+    return apiClient.get<CourseVersion>(`/course-versions/${id}/`);
+  },
+};

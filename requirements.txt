@@ -1,0 +1,64 @@
+# Core
+Django>=4.2,<5.0
+django-tenants>=3.5,<4.0
+djangorestframework>=3.14,<4.0
+celery>=5.3,<6.0
+redis>=5.0,<6.0
+
+# Forms & Admin
+django-crispy-forms>=2.0
+crispy-tailwind>=0.5
+django-colorfield>=0.10
+django-jazzmin>=2.6
+django-celery-results>=2.5
+
+# Storage & Media
+Pillow>=11.0
+boto3>=1.28
+django-storages>=1.14
+WeasyPrint>=60
+
+# Database
+psycopg2-binary>=2.9
+
+# Config
+python-dotenv>=1.0
+
+# Static files
+whitenoise>=6.5
+
+# API Documentation
+drf-spectacular>=0.27
+
+# ── Phase 4: Production Operations ─────────────────────────────────────────────
+# Security & CORS
+django-cors-headers>=4.3
+
+# Production WSGI server
+gunicorn>=22.0
+
+# Error monitoring (optional, configured via SENTRY_DSN env var)
+sentry-sdk[django]>=2.0
+
+# DEC-16: Prometheus metrics for application observability
+prometheus-client>=0.20
+
+# Backup & restore
+django-dbbackup>=4.2
+
+# ── AI Provider Integration (DEC-14) ──────────────────────────────────────────
+openai>=1.0,<2.0
+anthropic>=0.30,<1.0
+tiktoken>=0.5
+httpx>=0.27
+
+# Dev & Test
+pytest>=7.4
+pytest-django>=4.5
+pytest-cov>=4.1
+factory-boy>=3.3
+black>=23.0
+ruff>=0.1
+mypy>=1.5
+django-stubs>=4.2
+djangorestframework-stubs>=3.14

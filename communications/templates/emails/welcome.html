@@ -1,0 +1,42 @@
+{% extends "emails/base_email.html" %}
+{% block title %}Welcome to {{ platform_name }}{% endblock %}
+{% block content %}
+<p style="font-size:17px; margin-top:0;"><strong>Welcome to {{ platform_name }}, {{ tenant_name }}!</strong></p>
+
+<p style="font-size:15px;">
+    Your learning management portal is ready. Below are the details you need to get started.
+</p>
+
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:20px 0; font-size:14px; background-color:#f8f9fa; border-radius:4px;">
+    <tr>
+        <td style="padding: 16px 20px;">
+            <p style="margin:0 0 8px;"><strong>Your Tenant URL:</strong></p>
+            <p style="margin:0 0 16px;">
+                <a href="{{ tenant_url }}" style="color:{{ brand_color|default:'#1a56db' }}; font-size:14px;">{{ tenant_url }}</a>
+            </p>
+
+            <p style="margin:0 0 8px;"><strong>Admin Login:</strong></p>
+            <p style="margin:0 0 4px;">Email: <strong>{{ admin_email }}</strong></p>
+            {% if first_login_url %}
+            <p style="margin:0;">
+                <a href="{{ first_login_url }}" style="display:inline-block; padding:10px 24px; background-color:{{ brand_color|default:'#1a56db' }}; color:#ffffff; text-decoration:none; border-radius:4px; font-weight:600; margin-top:12px;">Set Your Password &amp; Log In</a>
+            </p>
+            {% endif %}
+        </td>
+    </tr>
+</table>
+
+<p style="font-size:15px; margin-bottom:8px;"><strong>Getting Started Checklist:</strong></p>
+<ol style="font-size:14px; color:#555555; padding-left:18px; margin-top:0;">
+    <li style="margin-bottom:6px;">Log in and set your admin password (use the button above).</li>
+    <li style="margin-bottom:6px;">Configure your institution details under <em>Admin &gt; Institution Settings</em>.</li>
+    <li style="margin-bottom:6px;">Invite instructors and staff from the <em>Users</em> section.</li>
+    <li style="margin-bottom:6px;">Create your first course or program under <em>Academic &gt; Courses</em>.</li>
+</ol>
+
+<p style="font-size:14px; color:#555555; margin-top:24px;">
+    Need help? Reach out to our support team at
+    <a href="mailto:{{ support_email|default:contact_email }}" style="color:{{ brand_color|default:'#1a56db' }};">{{ support_email|default:contact_email }}</a>.
+    We are here to help you succeed.
+</p>
+{% endblock %}

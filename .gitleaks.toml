@@ -1,0 +1,37 @@
+# Gitleaks configuration for AviatoLMS
+# Phase 4 TG-4.3: Detect secrets committed to the repository.
+
+title: AviatoLMS Gitleaks Config
+
+[[rules]]
+id = "generic-api-key"
+description = "Generic API Key"
+regex = '''(?i)(?:secret|token|api[_-]?key|auth|password|passwd|credential)(?:[\s=:]+)(?:'|"|`)?[\w\-+/=]{16,}(?:'|"|`)?'''
+
+[[rules]]
+id = "private-key"
+description = "Private Key"
+regex = '''-----BEGIN [A-Z]+ PRIVATE KEY-----'''
+
+[allowlist]
+description = "Allowlisted paths and patterns"
+paths = [
+    '''node_modules/''',
+    '''.git/''',
+    '''*.lock''',
+    '''package-lock.json''',
+    '''poetry.lock''',
+    '''Pipfile.lock''',
+    '''requirements-dev.txt''',
+    '''.env.example''',
+    '''**/migrations/''',
+    '''**/tests/''',
+    '''**/test_*.py''',
+    '''**/fixtures/''',
+    '''*.whl''',
+    '''*.tar.gz''',
+    '''*.zip''',
+]
+regexes = [
+    '''SECRET_KEY = os.getenv\("DJANGO_SECRET_KEY"\)''',
+]
