@@ -59,13 +59,17 @@ def _frontend_base_url(request) -> str:
 
     Rebuilds the origin from the incoming request so tenant subdomains
     (demo.localhost:3000 → demo.localhost:3000) land their users on the
-    correct tenant. Falls back to settings.FRONTEND_URL when the scheme
-    can't be determined (e.g. background/Celery contexts).
+    correct tenant. In DEBUG, the Django port is swapped for the Vite dev
+    port (the SPA routes live there). Falls back to settings.FRONTEND_URL
+    when the request origin is unavailable (background/Celery contexts).
     """
     try:
         scheme = "https" if request.is_secure() else "http"
         host = request.get_host()
         if host:
+            from django.conf import settings
+            if settings.DEBUG and host.endswith(":8000"):
+                host = host[:-len(":8000")] + ":3000"
             return f"{scheme}://{host}"
     except Exception:
         pass
