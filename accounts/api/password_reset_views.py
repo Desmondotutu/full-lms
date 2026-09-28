@@ -54,6 +54,24 @@ def _client_ip(request) -> str:
     return request.META.get("REMOTE_ADDR", "unknown")
 
 
+def _frontend_base_url(request) -> str:
+    """Tenant-aware SPA base URL for email links.
+
+    Rebuilds the origin from the incoming request so tenant subdomains
+    (demo.localhost:3000 → demo.localhost:3000) land their users on the
+    correct tenant. Falls back to settings.FRONTEND_URL when the scheme
+    can't be determined (e.g. background/Celery contexts).
+    """
+    try:
+        scheme = "https" if request.is_secure() else "http"
+        host = request.get_host()
+        if host:
+            return f"{scheme}://{host}"
+    except Exception:
+        pass
+    return FRONTEND_URL
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Forgot password — email a reset link (anti-enumeration: always 200)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -69,7 +87,7 @@ def forgot_password_view(request):
         if user:
             token = _account_token_generator.make_token(user)
             uid = _encode_uid(user)
-            reset_url = f"{FRONTEND_URL}/reset-password?uid={uid}&token={token}"
+            reset_url = f"{_frontend_base_url(request)}/reset-password?uid={uid}&token={token}"
             send_mail(
                 subject="Reset your password",
                 message=(
@@ -259,7 +277,7 @@ def invite_user_view(request):
 
     token = _account_token_generator.make_token(user)
     uid = _encode_uid(user)
-    invite_url = f"{FRONTEND_URL}/accept-invite?uid={uid}&token={token}"
+    invite_url = f"{_frontend_base_url(request)}/accept-invite?uid={uid}&token={token}"
     send_mail(
         subject=f"You've been invited to {request.tenant.organization_name}",
         message=(
