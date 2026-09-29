@@ -256,6 +256,7 @@ TENANT_APPS = [
     'assessment.apps.AssessmentConfig',
     'language.apps.LanguageConfig',
     'ai.apps.AIConfig',                    # Phase 5: AI-assisted evaluation (feature-flagged)
+    'lti',                                 # LTI 1.3 platform: tools, deep linking, AGS/NRPS
     'communications',
 
     # MFA device tables must be TENANT-scoped: they FK to the tenant's user

@@ -200,6 +200,42 @@ WeasyPrint · Celery `-P solo` on Windows.
 - Toolchain notes: msgfmt comes from Git-Bash's gettext (0.26);
   `python -m django makemessages/compilemessages` work with PATH prepended.
 
+### LTI 1.3 platform (15 tests)
+
+- AviatoLMS acts as the **platform**: registered tools launch from course
+  offerings; grades flow back via AGS; rosters via NRPS.
+- **Models** (tenant schema, `lti` app): LtiPlatformConfig (per-tenant RSA
+  keypair + kid, auto-generated; issuer/client_id auto-seed from tenant),
+  LtiTool (client_id, OIDC initiation + launch + DL URLs, JWKS or PEM,
+  AGS/NRPS flags), LtiDeployment (tool × offering), LtiLineItem (AGS
+  columns, optionally linked to an AssessmentComponent → tool scores land
+  in the gradebook), LtiResourceLink (DL content), LtiLaunchRecord (audit),
+  Lti_oidc_state (10-min single-use state/nonce rows).
+- **Core launch**: `GET /api/lti/login/` (OIDC third-party initiation:
+  iss/login_hint/target_link_uri validated, deployment resolved, state+nonce
+  issued), `POST /api/lti/launch/ {state}` → auto-submitting form_post with
+  the platform-signed RS256 id_token (sub, roles, context, AGS/NRPS
+  endpoint claims, DL settings for instructors). `GET /api/lti/jwks.json`
+  exposes the platform key.
+- **Deep Linking 2.0**: instructor requests deep_linking state; tool returns
+  LtiDeepLinkingResponse signed with ITS key to
+  `POST /api/lti/deep-linking/return/{deployment_id}/` — validated (JWKS
+  signature, iss=tool, aud=platform, nonce bound to the DL state), content
+  stored as LtiResourceLink rows. Students get resource-launch state only.
+- **Services**: `POST /api/lti/token/` (client_credentials +
+  private_key_jwt: tool's client_assertion verified against its JWKS, aud =
+  token endpoint URL, scope intersected with per-tool allowances) →
+  platform-signed bearer tokens carrying granted scopes + tool_id.
+  `GET|POST /api/lti/ags/lineitems/{dep}/` and
+  `.../{li}/scores/` write ScoreEntries (enrollment-checked);
+  `GET /api/lti/nrps/membership/{dep}/` returns the offering roster.
+- **Gotchas hit**: Django test client posts dicts as multipart — token
+  endpoint reads request.POST (covers urlencoded + multipart); lambdas are
+  not migration-serializable (module-level defaults); platform client_id
+  must be deterministic per schema for aud validation (auto-seeded).
+- Tool admin CRUD: `/api/lti/tools/`, `/api/lti/deployments/` —
+  TENANT_MANAGE_USERS gated; audited.
+
 ### django-otp API notes (v1.7.3)
 `TOTPDevice(user, name, digits, tolerance)` — no `valid_window` kwarg; recovery tokens via
 `random_number_token(8)` (no `StaticToken.generate_value`); no `django_otp.backends` module —
@@ -245,9 +281,12 @@ held throughout; 3 browser sessions (superadmin, tenant admin, students) exercis
 
 ## 7. Not covered / remaining roadmap
 
+- LTI: SPA admin UI for tools/deployments (API is complete); resource
+  launch from the student course page; Assignment & Grade Service results
+  (readonly) endpoint; key rotation UI
 - Full translation of all SPA surfaces beyond the scaffold (nav + auth done)
 - WCAG: tool-based audit (axe/Playwright + screen readers) per ACCESSIBILITY.md gaps
-- LTI 1.3 platform role, QTI/Common Cartridge import, webhooks + API keys
+- QTI/Common Cartridge import, webhooks + API keys
 - SAML binding (SSO ships OIDC today); SSO session binding on the API's own
   domain vs the SPA origin (dev uses same-host proxy, prod to verify)
 - Privacy: scheduled (Celery beat) retention sweep + admin UI for retention

@@ -1,0 +1,24 @@
+"""LTI 1.3 platform URL routes (tenant + public schemas)."""
+from django.urls import path
+
+from . import api_views
+
+urlpatterns = [
+    # Platform ↔ tool protocol endpoints (JWT-authenticated, csrf-exempt)
+    path("login/", api_views.login_initiation_view, name="lti-login-initiation"),
+    path("launch/", api_views.launch_view, name="lti-launch"),
+    path("jwks.json", api_views.jwks_view, name="lti-jwks"),
+    path("oidc/state/", api_views.oidc_state_view, name="lti-oidc-state"),
+    path("deep-linking/return/<str:deployment_id>/", api_views.deep_linking_return_view,
+         name="lti-dl-return"),
+    path("token/", api_views.token_view, name="lti-token"),
+    # Services
+    path("ags/lineitems/<str:deployment_id>/", api_views.ags_lineitems_view, name="lti-ags-lineitems"),
+    path("ags/lineitems/<str:deployment_id>/<int:lineitem_id>/scores/",
+         api_views.ags_scores_view, name="lti-ags-scores"),
+    path("nrps/membership/<str:deployment_id>/", api_views.nrps_membership_view, name="lti-nrps"),
+    # Admin (session-authenticated SPA)
+    path("tools/", api_views.tools_collection_view, name="lti-tools"),
+    path("tools/<int:tool_id>/", api_views.tool_detail_view, name="lti-tool-detail"),
+    path("deployments/", api_views.deployments_create_view, name="lti-deployments"),
+]

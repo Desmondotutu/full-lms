@@ -43,6 +43,7 @@ urlpatterns = [
     path("api/", include("language.api.urls")),
     path("api/", include("accounts.api.urls")),
     path("api/", include("communications.api.urls")),
+    path("api/lti/", include("lti.lti_urls")),
     path("api/schema/", SpectacularAPIView.as_view(), name="api-schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="api-schema"), name="api-docs"),
 
