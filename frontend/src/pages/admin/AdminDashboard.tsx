@@ -2,34 +2,53 @@
  * AdminDashboard — renders a sidebar of model groups and a GenericAdminTable
  * for the selected model. Used for both super admin and tenant admin.
  */
-import { useState, useMemo } from 'react';
+import { useState, useMemo, type ReactNode } from 'react';
 import { GenericAdminTable } from './GenericAdminTable';
 import type { ModelConfig } from './AdminConfig';
+
+/** Non-CRUD panels (e.g. SSO settings) shown alongside the model tables. */
+export interface AdminPanel {
+  key: string;
+  label: string;
+  group: string;
+  render: () => ReactNode;
+}
 
 interface Props {
   models: ModelConfig[];
   title: string;
   subtitle?: string;
+  panels?: AdminPanel[];
 }
 
-export function AdminDashboard({ models, title, subtitle }: Props) {
-  const [selectedKey, setSelectedKey] = useState(models[0]?.key || '');
+export function AdminDashboard({ models, title, subtitle, panels = [] }: Props) {
+  const [selectedKey, setSelectedKey] = useState(models[0]?.key || panels[0]?.key || '');
+
+  const selectedPanel = useMemo(
+    () => panels.find((p) => p.key === selectedKey),
+    [panels, selectedKey],
+  );
 
   const selected = useMemo(
     () => models.find((m) => m.key === selectedKey) || models[0],
     [models, selectedKey],
   );
 
-  // Group models by group label
+  // Group models by group label (custom panels appended to their group)
   const groups = useMemo(() => {
-    const map = new Map<string, ModelConfig[]>();
+    const map = new Map<string, { key: string; label: string; readOnly?: boolean; panel?: AdminPanel }[]>();
     for (const m of models) {
       const arr = map.get(m.group) || [];
-      arr.push(m);
+      arr.push({ key: m.key, label: m.labelPlural, readOnly: m.readOnly });
       map.set(m.group, arr);
     }
+    for (const p of panels) {
+      const arr = map.get(p.group) || [];
+      arr.push({ key: p.key, label: p.label, panel: p });
+      map.set(p.group, arr);
+    }
     return Array.from(map.entries());
-  }, [models]);
+  }, [models, panels]);
 
   return (
     <div>
@@ -57,7 +76,7 @@ export function AdminDashboard({ models, title, subtitle }: Props) {
                         : 'text-neutral-700 hover:bg-neutral-50'
                     }`}
                   >
-                    {m.labelPlural}
+                    {m.label}
                     {m.readOnly && <span className="ml-1 text-xs text-neutral-500">👁</span>}
                   </button>
                 ))}
@@ -66,9 +85,14 @@ export function AdminDashboard({ models, title, subtitle }: Props) {
           </div>
         </nav>
 
-        {/* Main content — table */}
+        {/* Main content — table or custom panel */}
         <div className="flex-1 min-w-0">
-          {selected && (
+          {selectedPanel ? (
+            <div>
+              <h2 className="text-lg font-semibold text-neutral-900 mb-4">{selectedPanel.label}</h2>
+              {selectedPanel.render()}
+            </div>
+          ) : selected && (
             <div>
               <h2 className="text-lg font-semibold text-neutral-900 mb-4">
                 {selected.labelPlural}

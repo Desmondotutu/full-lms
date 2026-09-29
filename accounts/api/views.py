@@ -33,12 +33,20 @@ def tenant_info_view(request):
     logo_url = None
     if tenant.logo:
         logo_url = tenant.logo.url
+
+    # Public SSO availability so the SPA can render the sign-in button
+    # without leaking any configuration details.
+    from accounts.models.sso_config import SsoConfig
+    sso = SsoConfig.objects.filter(enabled=True).first()
+
     return Response({
         "organization_name": tenant.organization_name,
         "logo_url": logo_url,
         "brand_color": tenant.brand_color or "#000000",
         "features": {
             "allow_instructor_course_creation": tenant.allow_instructor_course_creation,
+            "sso_enabled": bool(sso),
+            "sso_label": (sso.label if sso and sso.label else "Sign in with SSO") if sso else "",
         },
     })
 

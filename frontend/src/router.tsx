@@ -11,6 +11,7 @@ import { Login } from '@/pages/Login';
 import { ForgotPassword } from '@/pages/ForgotPassword';
 import { ResetPassword } from '@/pages/ResetPassword';
 import { AcceptInvite } from '@/pages/AcceptInvite';
+import { SsoCallback } from '@/pages/SsoCallback';
 import { StudentLearning } from '@/pages/StudentLearning';
 import { ReferenceData } from '@/pages/ReferenceData';
 import { BulkImport } from '@/pages/BulkImport';
@@ -78,6 +79,10 @@ export const router = createBrowserRouter([
   {
     path: '/accept-invite',
     element: <AcceptInvite />,
+  },
+  {
+    path: '/sso/callback',
+    element: <SsoCallback />,
   },
   {
     element: <AuthGuard />,

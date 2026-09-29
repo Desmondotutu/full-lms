@@ -12,6 +12,7 @@ interface AuthContextType extends AuthState {
   login: (email: string, password: string) => Promise<{ mfaRequired: boolean }>;
   verifyMfa: (code: string) => Promise<void>;
   logout: () => Promise<void>;
+  fetchUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -57,7 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ ...state, login, verifyMfa, logout }}>
+    <AuthContext.Provider value={{ ...state, login, verifyMfa, logout, fetchUser }}>
       {children}
     </AuthContext.Provider>
   );

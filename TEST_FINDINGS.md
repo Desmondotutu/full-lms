@@ -29,6 +29,7 @@ cd flexicash-saas && ./run-tests.sh -q
 cd frontend && npm run build && npx tsc -b
 
 # Dev servers
+# (optional, for SSO e2e) fake OIDC IdP:  .venv/Scripts/python scripts/dev_idp.py   # :9000
 .venv/Scripts/python manage.py runserver 127.0.0.1:8000 --noreload   # backend
 cd frontend && npm run dev                                            # Vite :3000, proxies /api → :8000
 .venv/Scripts/python -m celery -A flexicash worker -P solo -l info   # Celery (solo pool = Windows-safe)
@@ -106,6 +107,41 @@ WeasyPrint · Celery `-P solo` on Windows.
 - Audit: MFA_ENROLLED, MFA_VERIFIED, mfa.disabled
 - UI: Login two-factor step; Profile **MFA card** (QR enrollment, one-time recovery display, disable)
 
+### OIDC SSO — per-tenant (24 tests, verified end-to-end in browser)
+
+- **Hand-rolled relying party** (requests + PyJWT + cryptography) instead of
+  mozilla-django-oidc: per-tenant IdP config needs request-scoped settings
+  anyway, and this keeps the dependency tree at zero new packages.
+- `SsoConfig` (accounts/models/sso_config.py) is a **schema-local singleton**
+  — the table exists in public + every tenant schema (same registration
+  pattern as the django-otp device tables); the row in the current schema is
+  that tenant's IdP config. No FK to tenants.Tenant (unresolvable during
+  tenant-schema migrations).
+- Endpoints: `GET /api/auth/sso/begin/` (state+nonce in session, 10-min TTL,
+  tenant-bound), `GET/POST /api/auth/sso/callback/` (code exchange + full ID
+  token validation: JWKS signature, iss/aud/exp/nbf/nonce/azp),
+  `GET/PUT /api/auth/sso/config/` (TENANT_MANAGE_USERS; client secret is
+  **write-only**), `POST /api/auth/sso/discover/` (form helper, no persist).
+- IdP redirect lands on the SPA route `/sso/callback`, which relays
+  code+state to the API via POST so the session cookie is set through the
+  normal API path; RFC 6749 requires the token-exchange redirect_uri to be
+  byte-identical to the authorize request's (test caught this).
+- **JIT provisioning** with default role, optional email-domain restriction,
+  JIT-off mode, existing-account linking + claim enrichment; inactive users
+  rejected. MFA interplay: SSO login of a user with a confirmed TOTP device
+  yields `mfa_required: true` — callback is allowlisted in
+  MFAEnforcementMiddleware so the round trip completes.
+- Frontend: "Sign in with University SSO" button on Login (availability via
+  public `tenant-info` `features.sso_enabled/sso_label`), `SsoCallback` page,
+  **Single Sign-On panel** in Admin Panel (Access Control group; discovery
+  preview, write-only secret, domain restriction, JIT toggle).
+- `scripts/dev_idp.py` — dev-only fake IdP on :9000 (real RS256 keypair,
+  discovery/JWKS/token/userinfo + approve form). Threading server: a browser
+  keep-alive socket must never block the server-side token exchange.
+- Browser E2E: demo tenant → IdP consent → JIT-provisioned
+  jordan.smith@university.test → student dashboard; audit events
+  `auth.sso_login_success` + `user.created` (flow=sso-jit) persisted.
+
 ### django-otp API notes (v1.7.3)
 `TOTPDevice(user, name, digits, tolerance)` — no `valid_window` kwarg; recovery tokens via
 `random_number_token(8)` (no `StaticToken.generate_value`); no `django_otp.backends` module —
@@ -139,10 +175,21 @@ held throughout; 3 browser sessions (superadmin, tenant admin, students) exercis
 
 ---
 
+## 6b. SSO test accounts (demo tenant)
+
+| Account | Password | Notes |
+|---|---|---|
+| sso.admin@demouniversity.edu | `SsoAdmin#2026` | demo tenant_admin, no MFA — for SSO admin UI |
+| jordan.smith@university.test | none (SSO-only) | JIT-provisioned via dev IdP |
+| any `*@university.test` | — | approve at http://localhost:9000 (`scripts/dev_idp.py`) to sign in |
+
+---
+
 ## 7. Not covered / remaining roadmap
 
-- OIDC/SAML SSO (mozilla-django-oidc) — next in the acceptance-roadmap order
 - i18n scaffold (django-pl + i18next) with one proof locale; WCAG audit → VPAT/EN 301 549 statement
 - GDPR/FERPA DSAR endpoints (per-user export/erasure), per-tenant retention policies
 - LTI 1.3 platform role, QTI/Common Cartridge import, webhooks + API keys
+- SAML binding (SSO ships OIDC today); SSO session binding on the API's own
+  domain vs the SPA origin (dev uses same-host proxy, prod to verify)
 - Playwright suite run + Locust baseline; S3 storage config; git remote/CI green run

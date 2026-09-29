@@ -47,6 +47,11 @@ class AuditEventAction:
     MFA_ENROLLED = "auth.mfa_enrolled"
     MFA_VERIFIED = "auth.mfa_verified"
 
+    # Single sign-on
+    SSO_LOGIN_SUCCESS = "auth.sso_login_success"
+    SSO_LOGIN_FAILURE = "auth.sso_login_failure"
+    SSO_CONFIGURED = "tenant.sso_configured"
+
     # Tenant lifecycle
     TENANT_CREATED = "tenant.created"
     TENANT_SUSPENDED = "tenant.suspended"

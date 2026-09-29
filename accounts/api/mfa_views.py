@@ -55,6 +55,7 @@ class MFAEnforcementMiddleware:
     ALLOWED_PREFIXES = (
         "/api/auth/mfa/verify/",
         "/api/auth/mfa/status/",
+        "/api/auth/sso/callback/",  # SSO round trip must finish even when MFA-pending
         "/api/auth/logout/",
         "/api/auth/csrf/",
         "/api/auth/me/",

@@ -5,6 +5,7 @@ from rest_framework.routers import DefaultRouter
 from . import views
 from . import password_reset_views
 from . import mfa_views
+from . import sso_views
 from .admin_views import AdminUserViewSet, AdminGroupViewSet, AdminPermissionViewSet
 from .tenant_admin_views import AdminTenantViewSet, EnrollmentAuditViewSet
 
@@ -33,6 +34,10 @@ urlpatterns = [
     path("auth/mfa/disable/", mfa_views.mfa_disable_view, name="api-mfa-disable"),
     path("auth/mfa/recovery/regenerate/", mfa_views.mfa_recovery_regenerate_view, name="api-mfa-recovery-regen"),
     path("auth/mfa/status/", mfa_views.mfa_status_view, name="api-mfa-status"),
+    path("auth/sso/begin/", sso_views.sso_begin_view, name="api-sso-begin"),
+    path("auth/sso/callback/", sso_views.sso_callback_view, name="api-sso-callback"),
+    path("auth/sso/config/", sso_views.sso_config_view, name="api-sso-config"),
+    path("auth/sso/discover/", sso_views.sso_discover_view, name="api-sso-discover"),
     path("users/search/", views.user_search_view, name="api-user-search"),
     path("tenant-info/", views.tenant_info_view, name="api-tenant-info"),
 ]
