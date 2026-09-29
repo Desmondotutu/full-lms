@@ -44,3 +44,4 @@ htmlcov/
 .DS_Store
 Thumbs.db
 privacy_exports/
+.lti_tool_registry.json

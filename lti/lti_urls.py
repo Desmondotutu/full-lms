@@ -20,5 +20,6 @@ urlpatterns = [
     # Admin (session-authenticated SPA)
     path("tools/", api_views.tools_collection_view, name="lti-tools"),
     path("tools/<int:tool_id>/", api_views.tool_detail_view, name="lti-tool-detail"),
-    path("deployments/", api_views.deployments_create_view, name="lti-deployments"),
+    path("deployments/", api_views.deployments_list_view, name="lti-deployments"),
+    path("deployments/create/", api_views.deployments_create_view, name="lti-deployments-create"),
 ]

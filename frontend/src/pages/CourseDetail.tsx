@@ -5,6 +5,7 @@ import { coursesApi, modulesApi, contentItemsApi, offeringsApi } from '@/api/cou
 import { termsApi } from '@/api/reference';
 import { CourseForm } from '@/components/CourseForm';
 import { Modal } from '@/components/Modal';
+import { LtiLaunchButtons } from '@/components/LtiLaunch';
 import { useAuth } from '@/hooks/useAuth';
 import apiClient from '@/api/client';
 import { unpackList } from '@/api/pagination';
@@ -144,6 +145,19 @@ export function CourseDetail() {
           onAdd={() => setShowOfferingForm(true)}
           onSelectOffering={setSelectedOfferingId}
         />
+      )}
+
+      {/* Tab: Details */}
+      {tab === 'details' && (
+        <div className="bg-white border border-neutral-200 rounded-lg p-6">
+          <dl className="space-y-4">
+            <DetailRow label="Description" value={course.description} />
+            <DetailRow label="Learning Objectives" value={course.learning_objectives} />
+            <DetailRow label="Institution ID" value={String(course.institution)} />
+            <DetailRow label="Credits" value={String(course.credits)} />
+            <DetailRow label="Level" value={course.level} />
+          </dl>
+        </div>
       )}
 
       {/* Tab: Details */}
@@ -379,29 +393,31 @@ function OfferingsTab({
       ) : (
         <div className="space-y-2">
           {offerings.map((off) => (
-            <div
-              key={off.id}
-              className="bg-white border border-neutral-200 rounded-lg px-4 py-3 flex items-center justify-between hover:border-primary-300 transition-colors"
-            >
-              <div>
-                <span className="text-sm font-medium text-neutral-900">
-                  Section {off.section}
-                </span>
-                <span className="text-sm text-neutral-500 ml-3">{off.term_name}</span>
-                <span className={`text-xs ml-3 px-2 py-0.5 rounded-full ${
-                  off.status === 'open' ? 'bg-green-50 text-green-700' :
-                  off.status === 'draft' ? 'bg-yellow-50 text-yellow-700' :
-                  'bg-neutral-100 text-neutral-600'
-                }`}>{off.status}</span>
+            <div key={off.id} className="bg-white border border-neutral-200 rounded-lg overflow-hidden hover:border-primary-300 transition-colors">
+              <div className="px-4 py-3 flex items-center justify-between">
+                <div>
+                  <span className="text-sm font-medium text-neutral-900">
+                    Section {off.section}
+                  </span>
+                  <span className="text-sm text-neutral-500 ml-3">{off.term_name}</span>
+                  <span className={`text-xs ml-3 px-2 py-0.5 rounded-full ${
+                    off.status === 'open' ? 'bg-green-50 text-green-700' :
+                    off.status === 'draft' ? 'bg-yellow-50 text-yellow-700' :
+                    'bg-neutral-100 text-neutral-600'
+                  }`}>{off.status}</span>
+                </div>
+                <div className="flex items-center gap-4">
+                  <CapacityBar count={off.enrollment_count} capacity={off.capacity} />
+                  <button
+                    onClick={() => onSelectOffering(off.id)}
+                    className="text-xs text-primary-600 hover:text-primary-700 font-medium"
+                  >
+                    View →
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-4">
-                <CapacityBar count={off.enrollment_count} capacity={off.capacity} />
-                <button
-                  onClick={() => onSelectOffering(off.id)}
-                  className="text-xs text-primary-600 hover:text-primary-700 font-medium"
-                >
-                  View →
-                </button>
+              <div className="border-t border-neutral-100 px-4 py-2 bg-neutral-50/50">
+                <LtiLaunchButtons offeringId={off.id} canEdit={canEdit} />
               </div>
             </div>
           ))}

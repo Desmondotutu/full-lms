@@ -1,6 +1,7 @@
 import { AdminDashboard } from './AdminDashboard';
 import { SsoSettings } from './SsoSettings';
 import { PrivacyRequestsPanel } from './PrivacyRequestsPanel';
+import { LtiToolsPanel } from './LtiToolsPanel';
 import { TENANT_ADMIN_MODELS } from './AdminConfig';
 
 export function TenantAdminPage() {
@@ -21,6 +22,12 @@ export function TenantAdminPage() {
           label: 'Privacy Requests',
           group: 'Access Control',
           render: () => <PrivacyRequestsPanel />,
+        },
+        {
+          key: 'lti',
+          label: 'LTI Tools',
+          group: 'Courses & Content',
+          render: () => <LtiToolsPanel />,
         },
       ]}
     />

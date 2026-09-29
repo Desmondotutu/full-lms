@@ -34,6 +34,7 @@ SCORES_URL = "/api/lti/ags/lineitems/{deployment_id}/{li_id}/scores/"
 NRPS_URL = "/api/lti/nrps/membership/{deployment_id}/"
 TOOLS_URL = "/api/lti/tools/"
 DEPLOYMENTS_URL = "/api/lti/deployments/"
+DEPLOYMENTS_CREATE_URL = "/api/lti/deployments/create/"
 
 ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 
@@ -159,14 +160,24 @@ class TestToolAdmin:
     def test_create_deployment(self, admin_user, tool, offering):
         c = _spa_client()
         c.force_authenticate(admin_user)
-        r = c.post(DEPLOYMENTS_URL, {"tool_id": tool.id,
-                                     "course_offering": offering.id}, format="json")
+        r = c.post(DEPLOYMENTS_CREATE_URL, {"tool_id": tool.id,
+                                            "course_offering": offering.id}, format="json")
         assert r.status_code == 201, r.content
         assert r.data["deployment_id"]
         # Idempotent second placement
-        r2 = c.post(DEPLOYMENTS_URL, {"tool_id": tool.id,
-                                      "course_offering": offering.id}, format="json")
+        r2 = c.post(DEPLOYMENTS_CREATE_URL, {"tool_id": tool.id,
+                                             "course_offering": offering.id}, format="json")
         assert r2.status_code == 200 and r2.data["deployment_id"] == r.data["deployment_id"]
+
+    def test_list_deployments_for_offering(self, admin_user, deployment, offering):
+        c = _spa_client()
+        c.force_authenticate(admin_user)
+        r = c.get(f"{DEPLOYMENTS_URL}?offering={offering.id}")
+        assert r.status_code == 200, r.content
+        rows = r.data
+        assert len(rows) == 1
+        assert rows[0]["tool_name"] == "Publisher Tool"
+        assert rows[0]["deep_linking"] is True
 
 
 # ── Launch flow ──────────────────────────────────────────────────────────────

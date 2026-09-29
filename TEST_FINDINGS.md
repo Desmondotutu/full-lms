@@ -279,6 +279,32 @@ held throughout; 3 browser sessions (superadmin, tenant admin, students) exercis
 
 ---
 
+### LTI UI + live reference tool E2E (1 new test; 431 total)
+
+- **Admin SPA**: LTI Tools panel (Admin Panel → Courses & Content) —
+  register tools (OIDC/launch/DL/JWKS URLs, PEM fallback), AGS/NRPS
+  toggles, enable/disable/delete, deploy into offerings (idempotent).
+- **Course page**: "External tools" row on each offering card — Launch
+  opens the tool in a new tab via fresh OIDC state →
+  `/api/lti/launch/?state=` (now browser-navigable GET); staff also get
+  "+ Add content" (Deep Linking).
+- **Spec correction**: the DL return no longer hard-requires an unexpired
+  state (real tools sign a fresh return message after the launch state was
+  consumed); when a live state exists, deployment + nonce are still bound.
+- **scripts/dev_lti_tool.py** (:9001) — real external-tool behavior:
+  validates platform id_tokens against the platform JWKS, renders the
+  launch (sub/roles/context), returns two DL content items signed with its
+  own key, and demos AGS (private_key_jwt token → lineitem reuse → score).
+- **Live E2E (demo tenant, AVN101)**: platform→tool launch accepted with
+  correct claims (Administrator+Instructor roles); DL round trip stored 2
+  content items; AGS sent 9.5/20 into the gradebook for an enrolled
+  student — and correctly rejected a non-enrolled user with 400.
+- **Debugging lessons**: Windows dupes port listeners (two zombie tool
+  processes served stale code — kill by CommandLine match, not PID);
+  f-string `.get()` defaults evaluate eagerly (li_resp NameError); the
+  tool derives the platform origin from the Referer (SPA :3000 → API
+  :8000 normalization) plus a registry file for its client_id.
+
 ## 7. Not covered / remaining roadmap
 
 - LTI: SPA admin UI for tools/deployments (API is complete); resource

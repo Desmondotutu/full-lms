@@ -50,6 +50,9 @@ def login_initiation_view(request):
 
     Required params: iss, login_hint, target_link_uri.
     Optional: lti_message_hint, client_id, lti_deployment_id.
+
+    Browser navigations (Accept: text/html or ?browser=1) are 302-redirected
+    to the tool's initiation URL; API callers receive JSON.
     """
     iss = request.GET.get("iss") or request.POST.get("iss")
     login_hint = request.GET.get("login_hint") or request.POST.get("login_hint")
@@ -108,28 +111,32 @@ def login_initiation_view(request):
         "state": state,
         "nonce": nonce,
     }
-    # A real platform would redirect the BROWSER to the tool's OIDC
-    # initiation endpoint. For the embedded workflow we go straight to the
-    # tool's redirect_uri handling here; tools with a separate initiation
-    # URL can opt in by redirecting themselves.
     initiation = tool.oidc_initiation_url + "?" + urllib.parse.urlencode(params)
+
+    wants_html = ("text/html" in (request.headers.get("Accept") or "")
+                  or request.GET.get("browser") in ("1", "true"))
+    if wants_html and request.method == "GET":
+        from django.shortcuts import redirect
+        return redirect(initiation)
     return JsonResponse({"redirect_url": initiation})
 
 
 @csrf_exempt
-@require_http_methods(["POST"])
+@require_http_methods(["GET", "POST"])
 def launch_view(request):
-    """POST /api/lti/launch/ {state} — validate and emit the signed id_token.
+    """Complete a launch: POST {state} (SPA) or GET ?state= (browser).
 
-    Returns an auto-submitting form posting the token to the tool (form_post,
-    per the LTI spec).
+    Returns an auto-submitting form posting the signed id_token to the tool
+    (form_post, per the LTI spec).
     """
-    try:
-        payload = json.loads(request.body or b"{}")
-    except json.JSONDecodeError:
-        return JsonResponse({"error": "invalid_request"}, status=400)
-
-    state_value = payload.get("state") or ""
+    if request.method == "GET":
+        state_value = request.GET.get("state") or ""
+    else:
+        try:
+            payload = json.loads(request.body or b"{}")
+        except json.JSONDecodeError:
+            return JsonResponse({"error": "invalid_request"}, status=400)
+        state_value = payload.get("state") or ""
     oidc_state = Lti_oidc_state.objects.select_related(
         "tool", "user", "deployment", "deployment__course_offering__course").filter(
         state=state_value).first()
@@ -267,9 +274,14 @@ def deep_linking_return_view(request, deployment_id: str):
 
     if not id_token:
         return JsonResponse({"error": "invalid_request", "detail": "id_token required."}, status=400)
-    if oidc_state is None or oidc_state.deployment_id != deployment.id or oidc_state.is_expired():
+    # Per the LTI spec the tool signs a FRESH message for the return, so the
+    # launch state may already be consumed. When a live state row is present
+    # we additionally bind deployment + nonce; otherwise the trust anchors
+    # are the tool's signature, its registered client_id, and the
+    # unguessable per-deployment return URL.
+    if oidc_state is not None and oidc_state.deployment_id != deployment.id:
         return JsonResponse({"error": "invalid_state",
-                             "detail": "Deep linking session expired."}, status=400)
+                             "detail": "State belongs to a different deployment."}, status=400)
 
     try:
         claims = services.validate_tool_message(tool, id_token)
@@ -278,9 +290,9 @@ def deep_linking_return_view(request, deployment_id: str):
         return JsonResponse({"error": "invalid_token",
                              "detail": "Content message validation failed."}, status=400)
 
-    # Nonce must match the state we issued for this DL session
-    if claims.get("nonce") != oidc_state.nonce:
-        return JsonResponse({"error": "invalid_token", "detail": "Nonce mismatch."}, status=400)
+    if oidc_state is not None and not oidc_state.is_expired():
+        if claims.get("nonce") != oidc_state.nonce:
+            return JsonResponse({"error": "invalid_token", "detail": "Nonce mismatch."}, status=400)
 
     dl_claim = "https://purl.imsglobal.org/spec/lti-dl/claim/content_items"
     items = claims.get(dl_claim) or []
@@ -300,7 +312,8 @@ def deep_linking_return_view(request, deployment_id: str):
         )
         created.append({"id": link.id, "title": link.title, "type": link.content_type})
 
-    oidc_state.delete()  # single-use
+    if oidc_state is not None:
+        oidc_state.delete()  # consume when still live
     return JsonResponse({"detail": f"Stored {len(created)} content item(s).",
                          "items": created})
 
@@ -625,6 +638,26 @@ def tool_detail_view(request, tool_id: int):
         severity=AuditEventSeverity.INFO, request=request,
         metadata={"name": tool.name})
     return Response(_tool_payload(tool))
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def deployments_list_view(request):
+    """GET /api/lti/deployments/?offering=ID — deployments for a course page."""
+    offering_id = request.query_params.get("offering") or ""
+    qs = LtiDeployment.objects.select_related("tool", "course_offering")
+    if offering_id:
+        qs = qs.filter(course_offering_id=offering_id)
+    return Response([{
+        "id": d.id,
+        "deployment_id": d.deployment_id,
+        "tool_id": d.tool_id,
+        "tool_name": d.tool.name,
+        "launch_url": d.tool.launch_url,
+        "deep_linking": bool(d.tool.deep_linking_url) and d.tool.is_active,
+        "tool_active": d.tool.is_active,
+        "course_offering": d.course_offering_id,
+    } for d in qs if d.tool.is_active])
 
 
 @api_view(["POST"])
