@@ -142,6 +142,41 @@ WeasyPrint · Celery `-P solo` on Windows.
   jordan.smith@university.test → student dashboard; audit events
   `auth.sso_login_success` + `user.created` (flow=sso-jit) persisted.
 
+### GDPR/FERPA privacy pack (20 tests)
+
+- **Models** (schema-local, public + every tenant schema):
+  `ConsentRecord` (one row per purpose: terms/marketing/analytics/
+  third_party_sharing, grant+revoke timestamps, source) and
+  `PrivacyRequest` (export/erasure with pending → in_progress →
+  completed/rejected/cancelled admin workflow).
+- **Endpoints**: `GET /api/privacy/overview/`, `POST /api/privacy/consents/`
+  (upsert, audited), `GET|POST /api/privacy/requests/` (subjects see only
+  their own; admins see all; duplicate open requests → 409),
+  `POST /api/privacy/requests/{id}/cancel/`,
+  `POST /api/privacy/requests/{id}/review/` (TENANT_MANAGE_USERS; approval
+  executes immediately).
+- **Export (DSAR access)**: builds a single JSON document (subject,
+  profile, consents, enrollments, scores, grade records, add/drops,
+  announcements, audit events) into `privacy_exports/` — deliberately a
+  dedicated local directory, NOT shared S3 media, delivered out-of-band by
+  an admin. Export failure returns the request to `pending` (retryable).
+- **Erasure = anonymization, not deletion**: identity fields replaced with
+  non-reversible placeholders (`erased-{uuid}@invalid.example`, name
+  "Redacted", unusable password, account deactivated); profile, MFA
+  devices, consents destroyed; enrollments/scores/grade records/add-drops
+  and their audit trail are **retained** (legal significance) detached from
+  the erased identity. The audit event is written BEFORE the identity
+  disappears so the actor row reference survives.
+- **Retention sweep**: `Tenant.data_retention_enabled` +
+  `data_retention_years`; `manage.py apply_data_retention [--schema X]
+  [--execute]` anonymizes students/observers whose last_login AND
+  date_joined are past the cutoff; users with pending privacy requests are
+  excluded; dry run by default.
+- **Frontend**: "Privacy & your data" card on Profile (consent toggles,
+  file/cancel export & erasure requests, status badges) and a Privacy
+  Requests review panel in Admin Panel → Access Control (approve/reject
+  with note, erasure confirm dialog).
+
 ### django-otp API notes (v1.7.3)
 `TOTPDevice(user, name, digits, tolerance)` — no `valid_window` kwarg; recovery tokens via
 `random_number_token(8)` (no `StaticToken.generate_value`); no `django_otp.backends` module —
@@ -188,8 +223,9 @@ held throughout; 3 browser sessions (superadmin, tenant admin, students) exercis
 ## 7. Not covered / remaining roadmap
 
 - i18n scaffold (django-pl + i18next) with one proof locale; WCAG audit → VPAT/EN 301 549 statement
-- GDPR/FERPA DSAR endpoints (per-user export/erasure), per-tenant retention policies
 - LTI 1.3 platform role, QTI/Common Cartridge import, webhooks + API keys
 - SAML binding (SSO ships OIDC today); SSO session binding on the API's own
   domain vs the SPA origin (dev uses same-host proxy, prod to verify)
+- Privacy: scheduled (Celery beat) retention sweep + admin UI for retention
+  settings; erasure of users who only appear as enrollment actors
 - Playwright suite run + Locust baseline; S3 storage config; git remote/CI green run

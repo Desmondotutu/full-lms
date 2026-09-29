@@ -52,6 +52,14 @@ class AuditEventAction:
     SSO_LOGIN_FAILURE = "auth.sso_login_failure"
     SSO_CONFIGURED = "tenant.sso_configured"
 
+    # Privacy / GDPR-FERPA
+    PRIVACY_EXPORT_COMPLETED = "privacy.export_completed"
+    PRIVACY_ERASURE_REQUESTED = "privacy.erasure_requested"
+    PRIVACY_ERASURE_COMPLETED = "privacy.erasure_completed"
+    PRIVACY_REQUEST_REVIEWED = "privacy.request_reviewed"
+    CONSENT_CHANGED = "privacy.consent_changed"
+    RETENTION_APPLIED = "privacy.retention_applied"
+
     # Tenant lifecycle
     TENANT_CREATED = "tenant.created"
     TENANT_SUSPENDED = "tenant.suspended"

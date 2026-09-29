@@ -6,6 +6,7 @@ from . import views
 from . import password_reset_views
 from . import mfa_views
 from . import sso_views
+from . import privacy_views
 from .admin_views import AdminUserViewSet, AdminGroupViewSet, AdminPermissionViewSet
 from .tenant_admin_views import AdminTenantViewSet, EnrollmentAuditViewSet
 
@@ -38,6 +39,11 @@ urlpatterns = [
     path("auth/sso/callback/", sso_views.sso_callback_view, name="api-sso-callback"),
     path("auth/sso/config/", sso_views.sso_config_view, name="api-sso-config"),
     path("auth/sso/discover/", sso_views.sso_discover_view, name="api-sso-discover"),
+    path("privacy/overview/", privacy_views.privacy_overview_view, name="api-privacy-overview"),
+    path("privacy/consents/", privacy_views.consent_update_view, name="api-privacy-consents"),
+    path("privacy/requests/", privacy_views.privacy_requests_view, name="api-privacy-requests"),
+    path("privacy/requests/<int:request_id>/cancel/", privacy_views.privacy_request_cancel_view, name="api-privacy-request-cancel"),
+    path("privacy/requests/<int:request_id>/review/", privacy_views.privacy_request_review_view, name="api-privacy-request-review"),
     path("users/search/", views.user_search_view, name="api-user-search"),
     path("tenant-info/", views.tenant_info_view, name="api-tenant-info"),
 ]

@@ -43,3 +43,4 @@ htmlcov/
 # ── OS cruft ─────────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
+privacy_exports/

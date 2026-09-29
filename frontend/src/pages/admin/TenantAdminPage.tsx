@@ -1,5 +1,6 @@
 import { AdminDashboard } from './AdminDashboard';
 import { SsoSettings } from './SsoSettings';
+import { PrivacyRequestsPanel } from './PrivacyRequestsPanel';
 import { TENANT_ADMIN_MODELS } from './AdminConfig';
 
 export function TenantAdminPage() {
@@ -14,6 +15,12 @@ export function TenantAdminPage() {
           label: 'Single Sign-On',
           group: 'Access Control',
           render: () => <SsoSettings />,
+        },
+        {
+          key: 'privacy',
+          label: 'Privacy Requests',
+          group: 'Access Control',
+          render: () => <PrivacyRequestsPanel />,
         },
       ]}
     />

@@ -39,6 +39,18 @@ class Tenant(TenantMixin):
         help_text="If enabled, instructors can create and manage their own courses.",
     )
 
+    # Data retention (GDPR/FERPA) — applied by apply_data_retention
+    data_retention_years = models.PositiveIntegerField(
+        default=5,
+        help_text="Academic records are retained this many years after the "
+                  "user was last active before being flagged for anonymization.",
+    )
+    data_retention_enabled = models.BooleanField(
+        default=False,
+        help_text="When enabled, the apply_data_retention command anonymizes "
+                  "inactive users past the retention window.",
+    )
+
     # Status tracking
     STATUS_CHOICES = [
         ('pending', 'Pending Setup'),
