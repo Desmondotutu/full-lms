@@ -1,58 +1,59 @@
 import { NavLink } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 
 interface NavItem {
   to: string;
-  label: string;
+  labelKey: string;
   icon: string;
   external?: boolean;
 }
 
 const NAV_ITEMS_BY_ROLE: Record<string, NavItem[]> = {
   platform_admin: [
-    { to: '/', label: 'Dashboard', icon: '📊' },
-    { to: '/super-admin', label: 'Super Admin', icon: '⚙️' },
+    { to: '/', labelKey: 'nav.dashboard', icon: '📊' },
+    { to: '/super-admin', labelKey: 'nav.superAdmin', icon: '⚙️' },
   ],
   tenant_admin: [
-    { to: '/', label: 'Dashboard', icon: '📊' },
-    { to: '/courses', label: 'Courses', icon: '📚' },
-    { to: '/enrollments', label: 'Enrollments', icon: '📝' },
-    { to: '/gradebook', label: 'Gradebook', icon: '📈' },
-    { to: '/srs', label: 'SRS Practice', icon: '🃏' },
-    { to: '/diagnostics', label: 'Diagnostics', icon: '🔬' },
-    { to: '/analytics', label: 'Analytics', icon: '📊' },
-    { to: '/ai', label: 'AI', icon: '🤖' },
-    { to: '/announcements', label: 'Announcements', icon: '📢' },
-    { to: '/reference', label: 'Reference Data', icon: '🗂️' },
-    { to: '/bulk-import', label: 'Bulk Import', icon: '📤' },
-    { to: '/admin', label: 'Admin Panel', icon: '⚙️' },
+    { to: '/', labelKey: 'nav.dashboard', icon: '📊' },
+    { to: '/courses', labelKey: 'nav.courses', icon: '📚' },
+    { to: '/enrollments', labelKey: 'nav.enrollments', icon: '📝' },
+    { to: '/gradebook', labelKey: 'nav.gradebook', icon: '📈' },
+    { to: '/srs', labelKey: 'nav.srsPractice', icon: '🃏' },
+    { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: '🔬' },
+    { to: '/analytics', labelKey: 'nav.analytics', icon: '📊' },
+    { to: '/ai', labelKey: 'nav.ai', icon: '🤖' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: '📢' },
+    { to: '/reference', labelKey: 'nav.referenceData', icon: '🗂️' },
+    { to: '/bulk-import', labelKey: 'nav.bulkImport', icon: '📤' },
+    { to: '/admin', labelKey: 'nav.adminPanel', icon: '⚙️' },
   ],
   instructor: [
-    { to: '/', label: 'Dashboard', icon: '📊' },
-    { to: '/courses', label: 'Courses', icon: '📚' },
-    { to: '/gradebook', label: 'Gradebook', icon: '📈' },
-    { to: '/srs', label: 'SRS Practice', icon: '🃏' },
-    { to: '/diagnostics', label: 'Diagnostics', icon: '🔬' },
-    { to: '/analytics', label: 'Analytics', icon: '📊' },
-    { to: '/announcements', label: 'Announcements', icon: '📢' },
-    { to: '/admin', label: 'Admin Panel', icon: '⚙️' },
+    { to: '/', labelKey: 'nav.dashboard', icon: '📊' },
+    { to: '/courses', labelKey: 'nav.courses', icon: '📚' },
+    { to: '/gradebook', labelKey: 'nav.gradebook', icon: '📈' },
+    { to: '/srs', labelKey: 'nav.srsPractice', icon: '🃏' },
+    { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: '🔬' },
+    { to: '/analytics', labelKey: 'nav.analytics', icon: '📊' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: '📢' },
+    { to: '/admin', labelKey: 'nav.adminPanel', icon: '⚙️' },
   ],
   registrar: [
-    { to: '/', label: 'Dashboard', icon: '📊' },
-    { to: '/courses', label: 'Courses', icon: '📚' },
-    { to: '/enrollments', label: 'Enrollments', icon: '📝' },
-    { to: '/gradebook', label: 'Gradebook', icon: '📈' },
-    { to: '/announcements', label: 'Announcements', icon: '📢' },
-    { to: '/admin', label: 'Admin Panel', icon: '⚙️' },
+    { to: '/', labelKey: 'nav.dashboard', icon: '📊' },
+    { to: '/courses', labelKey: 'nav.courses', icon: '📚' },
+    { to: '/enrollments', labelKey: 'nav.enrollments', icon: '📝' },
+    { to: '/gradebook', labelKey: 'nav.gradebook', icon: '📈' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: '📢' },
+    { to: '/admin', labelKey: 'nav.adminPanel', icon: '⚙️' },
   ],
   student: [
-    { to: '/', label: 'Dashboard', icon: '📊' },
-    { to: '/learning', label: 'My Courses', icon: '🎓' },
-    { to: '/catalog', label: 'Catalog', icon: '📚' },
-    { to: '/srs', label: 'SRS Practice', icon: '🃏' },
-    { to: '/diagnostics', label: 'Diagnostics', icon: '🔬' },
-    { to: '/analytics', label: 'Analytics', icon: '📊' },
-    { to: '/announcements', label: 'Announcements', icon: '📢' },
-    { to: '/gradebook', label: 'Grades', icon: '📈' },
+    { to: '/', labelKey: 'nav.dashboard', icon: '📊' },
+    { to: '/learning', labelKey: 'nav.myCourses', icon: '🎓' },
+    { to: '/catalog', labelKey: 'nav.catalog', icon: '📚' },
+    { to: '/srs', labelKey: 'nav.srsPractice', icon: '🃏' },
+    { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: '🔬' },
+    { to: '/analytics', labelKey: 'nav.analytics', icon: '📊' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: '📢' },
+    { to: '/gradebook', labelKey: 'nav.grades', icon: '📈' },
   ],
 };
 
@@ -63,11 +64,12 @@ interface SidebarProps {
 }
 
 export function Sidebar({ role = 'student' }: SidebarProps) {
+  const { t } = useTranslation();
   const items = NAV_ITEMS_BY_ROLE[role] || DEFAULT_NAV;
 
   return (
     <aside className="fixed left-0 top-14 h-[calc(100vh-3.5rem)] w-64 bg-white border-r border-neutral-200 flex flex-col z-30">
-      <nav className="flex-1 px-3 py-4 space-y-1">
+      <nav aria-label="Main" className="flex-1 px-3 py-4 space-y-1">
         {items.map((item) =>
           item.external ? (
             <a
@@ -77,8 +79,8 @@ export function Sidebar({ role = 'student' }: SidebarProps) {
               rel="noopener noreferrer"
               className="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
             >
-              <span className="w-5 text-center">{item.icon}</span>
-              {item.label} ↗
+              <span className="w-5 text-center" aria-hidden="true">{item.icon}</span>
+              {t(item.labelKey)} ↗
             </a>
           ) : (
             <NavLink
@@ -93,8 +95,8 @@ export function Sidebar({ role = 'student' }: SidebarProps) {
                 }`
               }
             >
-              <span className="w-5 text-center">{item.icon}</span>
-              {item.label}
+              <span className="w-5 text-center" aria-hidden="true">{item.icon}</span>
+              {t(item.labelKey)}
             </NavLink>
           ),
         )}

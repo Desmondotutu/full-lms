@@ -177,6 +177,29 @@ WeasyPrint · Celery `-P solo` on Windows.
   Requests review panel in Admin Panel → Access Control (approve/reject
   with note, erasure confirm dialog).
 
+### i18n scaffold + accessibility baseline (8 tests)
+
+- **Backend**: `LANGUAGES = [en, es]`, `LOCALE_PATHS`, `TenantLocaleMiddleware`
+  (user preferred_language → Tenant.default_language → en) placed between
+  Session and Common middleware; `CustomUser.preferred_language`;
+  `Tenant.default_language`.
+- **API**: `GET /api/i18n/` (public; languages + resolved language),
+  `PATCH /api/auth/language/` (validated preference, activates the language).
+- **Emails translated per SUBJECT** (reset + invitation): activation happens
+  around send_mail with the subject's preferred_language, not the session's.
+- **Catalog**: `locale/es/LC_MESSAGES/django.{po,mo}` fully translated
+  (Windows console shows mojibake for accented output — codepage issue only;
+  the .mo is UTF-8 and verified through tests + email bodies).
+- **Frontend**: i18next + react-i18next scaffold (`src/i18n/`), language
+  resolution ?lang= → localStorage → `/api/i18n/` → browser → en; async init
+  before React mounts; LanguageSwitcher (buttons on Login, select in Header)
+  persisting to localStorage + server; Sidebar labels via translation keys.
+- **Accessibility (see ACCESSIBILITY.md)**: skip-to-content link, `role="alert"`
+  error regions on auth, `aria-expanded/haspopup/menuitem` menus, `aria-hidden`
+  decorative icons, `document.documentElement.lang` sync, nav `aria-label`.
+- Toolchain notes: msgfmt comes from Git-Bash's gettext (0.26);
+  `python -m django makemessages/compilemessages` work with PATH prepended.
+
 ### django-otp API notes (v1.7.3)
 `TOTPDevice(user, name, digits, tolerance)` — no `valid_window` kwarg; recovery tokens via
 `random_number_token(8)` (no `StaticToken.generate_value`); no `django_otp.backends` module —
@@ -222,7 +245,8 @@ held throughout; 3 browser sessions (superadmin, tenant admin, students) exercis
 
 ## 7. Not covered / remaining roadmap
 
-- i18n scaffold (django-pl + i18next) with one proof locale; WCAG audit → VPAT/EN 301 549 statement
+- Full translation of all SPA surfaces beyond the scaffold (nav + auth done)
+- WCAG: tool-based audit (axe/Playwright + screen readers) per ACCESSIBILITY.md gaps
 - LTI 1.3 platform role, QTI/Common Cartridge import, webhooks + API keys
 - SAML binding (SSO ships OIDC today); SSO session binding on the API's own
   domain vs the SPA origin (dev uses same-host proxy, prod to verify)

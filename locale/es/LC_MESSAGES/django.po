@@ -1,0 +1,75 @@
+# AviatoLMS — Spanish (es) translation catalog.
+# Covers transactional emails and language names; UI strings are translated
+# in the frontend i18next catalogs (frontend/src/i18n/).
+msgid ""
+msgstr ""
+"Project-Id-Version: AviatoLMS 1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-09-29 09:33+0100\n"
+"PO-Revision-Date: 2026-09-29 09:40+0100\n"
+"Last-Translator: AviatoLMS\n"
+"Language-Team: AviatoLMS\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: accounts/api/password_reset_views.py:97
+msgid "Reset your password"
+msgstr "Restablece tu contraseña"
+
+#: accounts/api/password_reset_views.py:99
+#, python-format
+msgid ""
+"Hi %(name)s,\n"
+"\n"
+"We received a request to reset your password. Open the link below within the "
+"next hour:\n"
+"\n"
+"%(link)s\n"
+"\n"
+"If you didn't request this, you can safely ignore this email."
+msgstr ""
+"Hola %(name)s:\n"
+"\n"
+"Hemos recibido una solicitud para restablecer tu contraseña. Abre el enlace "
+"de abajo dentro de la próxima hora:\n"
+"\n"
+"%(link)s\n"
+"\n"
+"Si no solicitaste esto, puedes ignorar este correo con tranquilidad."
+
+#: accounts/api/password_reset_views.py:288
+#, python-format
+msgid "You've been invited to %(org)s"
+msgstr "Te han invitado a %(org)s"
+
+#: accounts/api/password_reset_views.py:290
+#, python-format
+msgid ""
+"Hi %(name)s,\n"
+"\n"
+"You've been invited to join %(org)s on AviatoLMS.\n"
+"Set your password to activate your account:\n"
+"\n"
+"%(link)s\n"
+"\n"
+"This link expires in 72 hours."
+msgstr ""
+"Hola %(name)s:\n"
+"\n"
+"Te han invitado a unirte a %(org)s en AviatoLMS.\n"
+"Establece tu contraseña para activar tu cuenta:\n"
+"\n"
+"%(link)s\n"
+"\n"
+"Este enlace caduca en 72 horas."
+
+#: flexicash/settings.py:463
+msgid "English"
+msgstr "Inglés"
+
+#: flexicash/settings.py:464
+msgid "Spanish"
+msgstr "Español"

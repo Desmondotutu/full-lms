@@ -1,0 +1,63 @@
+{
+  "app": {
+    "name": "AviatoLMS"
+  },
+  "auth": {
+    "signInTitle": "Inicia sesión en tu cuenta",
+    "email": "Correo electrónico",
+    "password": "Contraseña",
+    "signIn": "Iniciar sesión",
+    "signingIn": "Iniciando sesión...",
+    "forgotPassword": "¿Olvidaste tu contraseña?",
+    "invalidCredentials": "Correo o contraseña incorrectos.",
+    "mfaTitle": "Verificación en dos pasos",
+    "mfaPrompt": "Introduce el código de 6 dígitos de tu aplicación de autenticación (o un código de recuperación).",
+    "mfaCodePlaceholder": "123456",
+    "verify": "Verificar",
+    "verifying": "Verificando...",
+    "mfaInvalidCode": "Código no válido.",
+    "orEmail": "o inicia sesión con correo electrónico",
+    "loading": "Cargando..."
+  },
+  "nav": {
+    "dashboard": "Panel",
+    "courses": "Cursos",
+    "myCourses": "Mis cursos",
+    "catalog": "Catálogo",
+    "enrollments": "Inscripciones",
+    "gradebook": "Calificaciones",
+    "grades": "Notas",
+    "srsPractice": "Práctica SRS",
+    "diagnostics": "Diagnóstico",
+    "analytics": "Analíticas",
+    "announcements": "Anuncios",
+    "referenceData": "Datos de referencia",
+    "bulkImport": "Importación masiva",
+    "adminPanel": "Panel de administración",
+    "superAdmin": "Superadministración",
+    "ai": "IA",
+    "profile": "Perfil",
+    "settings": "Ajustes",
+    "signOut": "Cerrar sesión",
+    "notifications": "Notificaciones",
+    "markAllRead": "Marcar todo como leído",
+    "noNotifications": "Aún no hay notificaciones.",
+    "justNow": "ahora mismo",
+    "minutesAgo": "hace {{count}} min",
+    "hoursAgo": "hace {{count}} h",
+    "daysAgo": "hace {{count}} d"
+  },
+  "language": {
+    "label": "Idioma",
+    "changed": "Idioma cambiado."
+  },
+  "common": {
+    "close": "Cerrar",
+    "cancel": "Cancelar",
+    "save": "Guardar",
+    "saving": "Guardando…",
+    "error": "Algo salió mal. Inténtalo de nuevo.",
+    "yes": "Sí",
+    "no": "No"
+  }
+}

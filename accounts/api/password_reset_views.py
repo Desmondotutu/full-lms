@@ -17,6 +17,7 @@ from django.contrib.auth.tokens import PasswordResetTokenGenerator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.utils.encoding import force_bytes, force_str
+from django.utils.translation import gettext as _
 from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
 
 from rest_framework import status
@@ -92,18 +93,29 @@ def forgot_password_view(request):
             token = _account_token_generator.make_token(user)
             uid = _encode_uid(user)
             reset_url = f"{_frontend_base_url(request)}/reset-password?uid={uid}&token={token}"
-            send_mail(
-                subject="Reset your password",
-                message=(
-                    f"Hi {user.first_name or user.email},\n\n"
-                    f"We received a request to reset your password. Open the link below "
-                    f"within the next hour:\n\n{reset_url}\n\n"
-                    f"If you didn't request this, you can safely ignore this email."
-                ),
-                from_email=DEFAULT_FROM_EMAIL,
-                recipient_list=[user.email],
-                fail_silently=False,
-            )
+            # Email in the SUBJECT's language (not the requester's session)
+            from django.utils.translation import activate, get_language
+            previous_language = get_language()
+            subject_language = getattr(user, "preferred_language", "") or None
+            if subject_language:
+                activate(subject_language)
+            try:
+                send_mail(
+                    subject=str(_("Reset your password")),
+                    message=(
+                        _("Hi %(name)s,\n\n"
+                          "We received a request to reset your password. Open the link below "
+                          "within the next hour:\n\n%(link)s\n\n"
+                          "If you didn't request this, you can safely ignore this email.")
+                        % {"name": user.first_name or user.email, "link": reset_url}
+                    ),
+                    from_email=DEFAULT_FROM_EMAIL,
+                    recipient_list=[user.email],
+                    fail_silently=False,
+                )
+            finally:
+                if subject_language:
+                    activate(previous_language)
             AuditLogger().log(
                 actor=CustomUserShim(email=email),
                 action=AuditEventAction.PASSWORD_RESET,
@@ -283,12 +295,14 @@ def invite_user_view(request):
     uid = _encode_uid(user)
     invite_url = f"{_frontend_base_url(request)}/accept-invite?uid={uid}&token={token}"
     send_mail(
-        subject=f"You've been invited to {request.tenant.organization_name}",
+        subject=str(_("You've been invited to %(org)s") % {"org": request.tenant.organization_name}),
         message=(
-            f"Hi {user.first_name or user.email},\n\n"
-            f"You've been invited to join {request.tenant.organization_name} on AviatoLMS.\n"
-            f"Set your password to activate your account:\n\n{invite_url}\n\n"
-            f"This link expires in 72 hours."
+            _("Hi %(name)s,\n\n"
+              "You've been invited to join %(org)s on AviatoLMS.\n"
+              "Set your password to activate your account:\n\n%(link)s\n\n"
+              "This link expires in 72 hours.")
+            % {"name": user.first_name or user.email,
+               "org": request.tenant.organization_name, "link": invite_url}
         ),
         from_email=DEFAULT_FROM_EMAIL,
         recipient_list=[user.email],

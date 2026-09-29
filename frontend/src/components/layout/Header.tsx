@@ -1,11 +1,20 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { tenantApi } from '@/api/tenant';
 import { getAvatarColor, getInitials } from '@/lib/avatar';
 import { notificationsApi, type InAppNotification } from '@/api/notifications';
 import type { User } from '@/types/models';
+
+const RELATIVE_TIME_KEYS = [
+  { limit: 1, key: 'nav.justNow' },
+  { limit: 60, key: 'nav.minutesAgo' },
+  { limit: 1440, key: 'nav.hoursAgo' },
+  { limit: Infinity, key: 'nav.daysAgo' },
+] as const;
 
 export function Header() {
   const { user, logout } = useAuth();
@@ -44,8 +53,9 @@ export function Header() {
         <span className="font-semibold text-neutral-900">{orgName}</span>
       </div>
 
-      {/* Right: Notification bell + User avatar */}
+      {/* Right: Language + Notification bell + User avatar */}
       <div className="flex items-center gap-3">
+        <LanguageSwitcher />
         <NotificationBell />
         <UserMenu user={user} onLogout={logout} />
       </div>
@@ -54,6 +64,7 @@ export function Header() {
 }
 
 function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promise<void> }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -86,12 +97,15 @@ function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promi
     <div className="relative" ref={menuRef}>
       <button
         onClick={() => setOpen(!open)}
+        aria-label={`${user.first_name} ${user.last_name}`.trim()}
+        aria-expanded={open}
+        aria-haspopup="menu"
         className="flex items-center gap-2 hover:bg-neutral-100 rounded-lg px-2 py-1.5 transition-colors"
       >
-        <div className={`w-8 h-8 rounded-full ${avatarColor} flex items-center justify-center text-white text-sm font-semibold`}>
+        <div aria-hidden="true" className={`w-8 h-8 rounded-full ${avatarColor} flex items-center justify-center text-white text-sm font-semibold`}>
           {initials}
         </div>
-        <svg className="w-4 h-4 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg aria-hidden="true" className="w-4 h-4 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </svg>
       </button>
@@ -110,16 +124,18 @@ function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promi
 
           <div className="py-1">
             <button
+              role="menuitem"
               onClick={() => { setOpen(false); navigate('/profile'); }}
               className="w-full text-left px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50 transition-colors"
             >
-              Profile
+              {t('nav.profile')}
             </button>
             <button
+              role="menuitem"
               disabled
               className="w-full text-left px-4 py-2 text-sm text-neutral-500 cursor-not-allowed"
             >
-              Settings
+              {t('nav.settings')}
             </button>
           </div>
 
@@ -129,9 +145,10 @@ function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promi
                 setOpen(false);
                 onLogout();
               }}
+              role="menuitem"
               className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"
             >
-              Sign Out
+              {t('nav.signOut')}
             </button>
           </div>
         </div>
@@ -141,6 +158,7 @@ function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promi
 }
 
 function NotificationBell() {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -206,11 +224,12 @@ function NotificationBell() {
   const timeAgo = (dateStr: string) => {
     const ms = Date.now() - new Date(dateStr).getTime();
     const mins = Math.floor(ms / 60000);
-    if (mins < 1) return 'just now';
-    if (mins < 60) return `${mins}m ago`;
-    const hours = Math.floor(mins / 60);
-    if (hours < 24) return `${hours}h ago`;
-    return `${Math.floor(hours / 24)}d ago`;
+    for (const { limit, key } of RELATIVE_TIME_KEYS) {
+      if (mins < limit) {
+        return key === 'nav.justNow' ? t(key) : t(key, { count: limit === Infinity ? Math.floor(mins / 1440) : limit === 1440 ? Math.floor(mins / 60) : mins });
+      }
+    }
+    return t('nav.justNow');
   };
 
   return (
@@ -218,7 +237,8 @@ function NotificationBell() {
       <button
         onClick={() => setOpen(!open)}
         className="relative p-2 rounded-lg hover:bg-neutral-100 transition-colors"
-        aria-label="Notifications"
+        aria-label={t('nav.notifications')}
+        aria-expanded={open}
       >
         <svg className="w-5 h-5 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
@@ -233,26 +253,26 @@ function NotificationBell() {
       {open && (
         <div className="absolute right-0 top-full mt-1 w-80 bg-white rounded-lg border border-neutral-200 shadow-lg z-50">
           <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-100">
-            <h3 className="text-sm font-semibold text-neutral-900">Notifications</h3>
+            <h3 className="text-sm font-semibold text-neutral-900">{t('nav.notifications')}</h3>
             {unreadCount > 0 && (
               <button
                 onClick={() => markAllReadMutation.mutate()}
                 className="text-xs text-primary-600 hover:text-primary-700 font-medium"
               >
-                Mark all read
+                {t('nav.markAllRead')}
               </button>
             )}
           </div>
 
           <div className="max-h-80 overflow-y-auto">
             {isLoading ? (
-              <div className="p-4 text-center text-sm text-neutral-500">Loading...</div>
+              <div className="p-4 text-center text-sm text-neutral-500">{t('auth.loading')}</div>
             ) : notifications.length === 0 ? (
               <div className="p-6 text-center text-sm text-neutral-500">
                 <svg className="w-8 h-8 mx-auto mb-2 text-neutral-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
                 </svg>
-                No notifications yet.
+                {t('nav.noNotifications')}
               </div>
             ) : (
               <div>

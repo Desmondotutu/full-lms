@@ -107,6 +107,32 @@ class RateLimitHeadersMiddleware:
         return response
 
 
+class TenantLocaleMiddleware:
+    """Per-user/per-tenant language resolution for API responses and emails.
+
+    Precedence: authenticated user's preferred_language → tenant's
+    default_language → settings.LANGUAGE_CODE. Placed after SessionMiddleware
+    and before CommonMiddleware so django.utils.translation is active for
+    every view.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        language = None
+        user = getattr(request, "user", None)
+        if user is not None and getattr(user, "is_authenticated", False):
+            language = getattr(user, "preferred_language", "")
+        if not language:
+            tenant = getattr(request, "tenant", None)
+            language = getattr(tenant, "default_language", "") or None
+        if language:
+            from django.utils.translation import activate
+            activate(language)
+        return self.get_response(request)
+
+
 class TenantNotFoundRedirectMiddleware:
     """Redirect unknown hostnames to the base domain.
 

@@ -1,0 +1,63 @@
+{
+  "app": {
+    "name": "AviatoLMS"
+  },
+  "auth": {
+    "signInTitle": "Sign in to your account",
+    "email": "Email",
+    "password": "Password",
+    "signIn": "Sign in",
+    "signingIn": "Signing in...",
+    "forgotPassword": "Forgot password?",
+    "invalidCredentials": "Invalid email or password.",
+    "mfaTitle": "Two-factor verification",
+    "mfaPrompt": "Enter the 6-digit code from your authenticator app (or a recovery code).",
+    "mfaCodePlaceholder": "123456",
+    "verify": "Verify",
+    "verifying": "Verifying...",
+    "mfaInvalidCode": "Invalid code.",
+    "orEmail": "or sign in with email",
+    "loading": "Loading..."
+  },
+  "nav": {
+    "dashboard": "Dashboard",
+    "courses": "Courses",
+    "myCourses": "My Courses",
+    "catalog": "Catalog",
+    "enrollments": "Enrollments",
+    "gradebook": "Gradebook",
+    "grades": "Grades",
+    "srsPractice": "SRS Practice",
+    "diagnostics": "Diagnostics",
+    "analytics": "Analytics",
+    "announcements": "Announcements",
+    "referenceData": "Reference Data",
+    "bulkImport": "Bulk Import",
+    "adminPanel": "Admin Panel",
+    "superAdmin": "Super Admin",
+    "ai": "AI",
+    "profile": "Profile",
+    "settings": "Settings",
+    "signOut": "Sign Out",
+    "notifications": "Notifications",
+    "markAllRead": "Mark all read",
+    "noNotifications": "No notifications yet.",
+    "justNow": "just now",
+    "minutesAgo": "{{count}}m ago",
+    "hoursAgo": "{{count}}h ago",
+    "daysAgo": "{{count}}d ago"
+  },
+  "language": {
+    "label": "Language",
+    "changed": "Language changed."
+  },
+  "common": {
+    "close": "Close",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving…",
+    "error": "Something went wrong. Please try again.",
+    "yes": "Yes",
+    "no": "No"
+  }
+}

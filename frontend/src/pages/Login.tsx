@@ -1,10 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, Navigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import apiClient from '@/api/client';
 
 export function Login() {
   const { login, verifyMfa, isAuthenticated, isLoading } = useAuth();
+  const { t } = useTranslation();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
@@ -52,7 +55,7 @@ export function Login() {
       const res = await apiClient.get('/auth/sso/begin/', { params: { next: '/' } });
       window.location.href = res.data.redirect_url; // off to the IdP
     } catch (err: any) {
-      setError(err?.response?.data?.detail || 'Could not start SSO sign-in.');
+      setError(err?.response?.data?.detail || t('common.error'));
       setSsoLoading(false);
     }
   };
@@ -69,7 +72,7 @@ export function Login() {
         navigate('/');
       }
     } catch {
-      setError('Invalid email or password.');
+      setError(t('auth.invalidCredentials'));
     } finally {
       setLoading(false);
     }
@@ -84,7 +87,7 @@ export function Login() {
       navigate('/');
     } catch (err) {
       const data = (err as any)?.response?.data;
-      setMfaError(data?.detail || 'Invalid code.');
+      setMfaError(data?.detail || t('auth.mfaInvalidCode'));
     } finally {
       setMfaLoading(false);
     }
@@ -93,7 +96,7 @@ export function Login() {
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <div className="text-neutral-500 text-lg animate-pulse">Loading...</div>
+        <div className="text-neutral-500 text-lg animate-pulse">{t('auth.loading')}</div>
       </div>
     );
   }
@@ -105,14 +108,14 @@ export function Login() {
           <div className="text-center mb-8">
             <h1 className="text-2xl font-bold text-primary-700">AviatoLMS</h1>
             <p className="text-sm text-neutral-500 mt-1">
-              {mfaStage ? 'Two-factor verification' : 'Sign in to your account'}
+              {mfaStage ? t('auth.mfaTitle') : t('auth.signInTitle')}
             </p>
           </div>
 
           {mfaStage && (
             <form onSubmit={handleMfaSubmit} className="space-y-4">
               <p className="text-sm text-neutral-600">
-                Enter the 6-digit code from your authenticator app (or a recovery code).
+                {t('auth.mfaPrompt')}
               </p>
               <input
                 type="text"
@@ -121,19 +124,19 @@ export function Login() {
                 autoFocus
                 value={mfaCode}
                 onChange={(e) => setMfaCode(e.target.value)}
-                placeholder="123456"
+                placeholder={t('auth.mfaCodePlaceholder')}
                 className="input text-center text-lg tracking-widest"
                 required
               />
               {mfaError && (
-                <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">{mfaError}</p>
+                <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">{mfaError}</p>
               )}
               <button
                 type="submit"
                 disabled={mfaLoading}
                 className="w-full py-2 px-4 bg-primary-600 text-white rounded-md text-sm font-medium hover:bg-primary-700 disabled:opacity-50 transition-colors"
               >
-                {mfaLoading ? 'Verifying...' : 'Verify'}
+                {mfaLoading ? t('auth.verifying') : t('auth.verify')}
               </button>
             </form>
           )}
@@ -143,7 +146,7 @@ export function Login() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-red-50 border border-red-200 text-sm text-red-700">
+            <div role="alert" className="mb-4 p-3 rounded-md bg-red-50 border border-red-200 text-sm text-red-700">
               {error}
             </div>
           )}
@@ -166,7 +169,7 @@ export function Login() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label htmlFor="email" className="block text-sm font-medium text-neutral-700 mb-1">
-                Email
+                {t('auth.email')}
               </label>
               <input
                 id="email"
@@ -180,7 +183,7 @@ export function Login() {
             </div>
             <div>
               <label htmlFor="password" className="block text-sm font-medium text-neutral-700 mb-1">
-                Password
+                {t('auth.password')}
               </label>
               <input
                 id="password"
@@ -197,14 +200,14 @@ export function Login() {
               disabled={loading}
               className="w-full py-2 px-4 bg-primary-600 text-white rounded-md text-sm font-medium hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              {loading ? 'Signing in...' : 'Sign in'}
+              {loading ? t('auth.signingIn') : t('auth.signIn')}
             </button>
           </form>
 
           {ssoAvailable && (
             <div className="my-4 flex items-center gap-3 text-xs text-neutral-400">
               <span className="flex-1 border-t border-neutral-200" />
-              or sign in with email
+              {t('auth.orEmail')}
               <span className="flex-1 border-t border-neutral-200" />
             </div>
           )}
@@ -214,8 +217,10 @@ export function Login() {
               to="/forgot-password"
               className="text-sm text-primary-600 hover:text-primary-700 font-medium"
             >
-              Forgot password?
+              {t('auth.forgotPassword')}
             </Link>
+
+            <LanguageSwitcher variant="buttons" />
           </div>
           </>)}
         </div>

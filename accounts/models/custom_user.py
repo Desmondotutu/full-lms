@@ -65,6 +65,10 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     is_global_user = models.BooleanField(default=False)
     is_email_verified = models.BooleanField(default=False)
     is_phone_verified = models.BooleanField(default=False)
+    preferred_language = models.CharField(
+        max_length=10, default='', blank=True,
+        help_text="UI + email language (ISO 639-1). Empty = tenant default.",
+    )
     date_joined = models.DateTimeField(default=timezone.now)
     last_login = models.DateTimeField(blank=True, null=True)
     pin = models.CharField(max_length=128, blank=True, null=True)

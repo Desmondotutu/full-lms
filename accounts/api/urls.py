@@ -20,6 +20,8 @@ router.register(r"admin/enrollment-audits", EnrollmentAuditViewSet, basename="ad
 urlpatterns = [
     path("", include(router.urls)),
     path("auth/csrf/", views.csrf_view, name="api-csrf"),
+    path("i18n/", views.i18n_view, name="api-i18n"),
+    path("auth/language/", views.language_update_view, name="api-language-update"),
     path("auth/login/", views.login_view, name="api-login"),
     path("auth/logout/", views.logout_view, name="api-logout"),
     path("auth/me/", views.me_view, name="api-me"),

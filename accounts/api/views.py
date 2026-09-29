@@ -1,5 +1,6 @@
 """Auth API views — login, logout, current-user, CSRF, tenant-info."""
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
+from django.conf import settings
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -23,6 +24,57 @@ from core_platform.audit import AuditLogger, AuditEventSeverity, AuditEventActio
 def csrf_view(request):
     """GET /api/auth/csrf/ — set CSRF cookie so the SPA can POST."""
     return Response({"detail": "CSRF cookie set."})
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@ensure_csrf_cookie
+def i18n_view(request):
+    """GET /api/i18n/ — public: available languages + the active language.
+
+    Resolution: user preference → tenant default → settings default. The SPA
+    reads this before mounting so first paint is already localized.
+    """
+    from django.utils.translation import get_language
+
+    languages = [
+        {"code": code, "name": str(name)} for code, name in settings.LANGUAGES
+    ]
+
+    language = None
+    user = getattr(request, "user", None)
+    if user is not None and getattr(user, "is_authenticated", False):
+        language = getattr(user, "preferred_language", "") or None
+    if not language:
+        tenant = getattr(request, "tenant", None)
+        language = getattr(tenant, "default_language", "") or None
+    if not language:
+        language = settings.LANGUAGE_CODE
+    return Response({"languages": languages, "language": language})
+
+
+@api_view(["PATCH"])
+@permission_classes([IsAuthenticated])
+def language_update_view(request):
+    """PATCH /api/auth/language/ {language} — set the user's preferred language.
+
+    Empty string resets to the tenant default. The response activates the
+    language so subsequent API messages on this session follow it too.
+    """
+    from django.utils.translation import activate, get_language
+
+    language = (request.data.get("language") or "").strip()
+    valid_codes = {code for code, _ in settings.LANGUAGES}
+    if language and language not in valid_codes:
+        return Response({"language": [f"Unsupported language. Valid: {', '.join(sorted(valid_codes))}."]},
+                        status=status.HTTP_400_BAD_REQUEST)
+
+    request.user.preferred_language = language
+    request.user.save(update_fields=["preferred_language"])
+    if language:
+        activate(language)
+    return Response({"language": language or get_language(),
+                     "detail": "Language preference saved."})
 
 
 @api_view(["GET"])

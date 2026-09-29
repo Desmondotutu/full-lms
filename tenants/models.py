@@ -51,6 +51,9 @@ class Tenant(TenantMixin):
                   "inactive users past the retention window.",
     )
 
+    # Localization: default UI/email language for users without a preference
+    default_language = models.CharField(max_length=10, default='en')
+
     # Status tracking
     STATUS_CHOICES = [
         ('pending', 'Pending Setup'),
