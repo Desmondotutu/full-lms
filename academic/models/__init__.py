@@ -22,6 +22,7 @@ from .chat import ChatChannel, ChatChannelMember, ChatMessage
 from .teaching import TeachingAssignment
 from .content_delivery import ContentAvailabilityRule, ContentProgress
 from .attendance import AttendanceMeeting, AttendanceRecord
+from .course_groups import GroupSet, CourseGroup, GroupMembership
 
 __all__ = [
     # Institution
@@ -50,4 +51,6 @@ __all__ = [
     "ContentAvailabilityRule", "ContentProgress",
     # Attendance
     "AttendanceMeeting", "AttendanceRecord",
+    # Course groups (Phase C)
+    "GroupSet", "CourseGroup", "GroupMembership",
 ]

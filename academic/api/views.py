@@ -59,6 +59,34 @@ class CourseViewSet(viewsets.ModelViewSet):
             return CourseListSerializer
         return CourseSerializer
 
+    @action(detail=True, methods=["post"])
+    def self_enroll(self, request, pk=None):
+        """
+        POST /api/offerings/{id}/self_enroll/ — direct student enrollment
+        (Blackboard parity row #12). Body: {"access_code": "…"} when the
+        offering requires one.
+        """
+        from academic.services.self_enrollment_service import self_enroll
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        offering = self.get_object()
+        try:
+            enrollment = self_enroll(
+                offering=offering,
+                student=request.user,
+                access_code=request.data.get("access_code", ""),
+            )
+        except DjangoValidationError as exc:
+            return Response(
+                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        return Response(
+            {"detail": "Enrolled.", "enrollment_id": enrollment.id},
+            status=status.HTTP_201_CREATED,
+        )
+
     @require_perm(Permission.COURSE_VIEW)
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
