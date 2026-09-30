@@ -74,6 +74,7 @@ class CourseOffering(models.Model):
         ("draft", "Draft"),
         ("open", "Open for Enrollment"),
         ("closed", "Closed"),
+        ("complete", "Complete (read-only)"),
         ("cancelled", "Cancelled"),
     ]
 
@@ -104,6 +105,22 @@ class CourseOffering(models.Model):
     schedule_start_time = models.TimeField(null=True, blank=True)
     schedule_end_time = models.TimeField(null=True, blank=True)
     location = models.CharField(max_length=255, blank=True)
+
+    # Ultra-style course image/banner (Blackboard parity #8)
+    banner_image = models.ImageField(
+        upload_to="course_banners/", null=True, blank=True,
+        help_text="Banner image shown on the course card (Ultra course picture).",
+    )
+
+    # Self-enrollment with access code (Blackboard parity row #12)
+    self_enrollment_enabled = models.BooleanField(
+        default=False,
+        help_text="Allow students to self-enroll directly (bypasses add/drop workflow).",
+    )
+    access_code = models.CharField(
+        max_length=32, blank=True,
+        help_text="Optional code required to self-enroll. Blank = no code needed.",
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -144,6 +161,14 @@ class CourseModule(models.Model):
     description = models.TextField(blank=True)
     order = models.PositiveSmallIntegerField(default=0)
     is_published = models.BooleanField(default=False)
+    # Release window (Blackboard parity #16 date-based release)
+    release_at = models.DateTimeField(null=True, blank=True)
+    hide_at = models.DateTimeField(null=True, blank=True)
+    # Appearance (Blackboard parity #17)
+    appearance = models.CharField(
+        max_length=30, blank=True, default="",
+        help_text="Optional UI style hint for this module (e.g. 'grid', 'list', 'highlight').",
+    )
     is_required = models.BooleanField(
         default=True,
         help_text="Whether this module is required to complete the course.",
@@ -206,6 +231,14 @@ class ContentItem(models.Model):
     )
 
     is_published = models.BooleanField(default=False)
+    # Release window (Blackboard parity #16 date-based release)
+    release_at = models.DateTimeField(null=True, blank=True)
+    hide_at = models.DateTimeField(null=True, blank=True)
+    # Formative vs summative classification (Blackboard parity #37)
+    is_formative = models.BooleanField(
+        default=False,
+        help_text="True if this item is formative (practice) rather than graded summative work.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

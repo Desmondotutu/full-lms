@@ -36,6 +36,11 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
     course_title = serializers.CharField(source="course.title", read_only=True)
     term_name = serializers.CharField(source="term.name", read_only=True)
     enrollment_count = serializers.IntegerField(read_only=True)
+    # Self-enrollment flags (row #12) — the access code itself is never exposed
+    requires_access_code = serializers.SerializerMethodField()
+
+    def get_requires_access_code(self, obj) -> bool:
+        return bool((obj.access_code or "").strip())
 
     class Meta:
         model = CourseOffering
@@ -43,7 +48,8 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
             "id", "course", "course_code", "course_title", "term", "term_name",
             "section", "instructor", "status", "capacity", "waitlist_capacity",
             "schedule_days", "schedule_start_time", "schedule_end_time",
-            "location", "enrollment_count", "created_at", "updated_at",
+            "location", "banner_image", "self_enrollment_enabled",
+            "requires_access_code", "enrollment_count", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -55,7 +61,8 @@ class CourseModuleSerializer(serializers.ModelSerializer):
         model = CourseModule
         fields = [
             "id", "course", "title", "description", "order",
-            "is_required", "content_count", "created_at", "updated_at",
+            "is_required", "is_published", "release_at", "hide_at", "appearance",
+            "content_count", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -72,7 +79,8 @@ class ContentItemSerializer(serializers.ModelSerializer):
         fields = [
             "id", "module", "title", "content_type", "content_url",
             "content_text", "order", "duration_minutes",
-            "is_published", "created_at", "updated_at",
+            "is_published", "release_at", "hide_at", "is_formative",
+            "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 

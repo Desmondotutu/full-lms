@@ -5,6 +5,7 @@ All endpoints are deny-by-default — each action is decorated with the
 appropriate RBAC permission via @require_perm.
 """
 from decimal import Decimal
+import logging
 
 from django.db import transaction
 from django.http import HttpResponse
@@ -25,6 +26,7 @@ from academic.models import (
 from accounts.models.custom_user import CustomUser
 from academic.models.gradebook import GradeCalculator
 from academic.services.enrollment_service import EnrollmentService
+from academic.api.phase_f_views import OfferingFreezeMixin
 from core_platform.rbac import require_perm, Permission
 
 from .course_serializers import (
@@ -36,6 +38,8 @@ from .gradebook_serializers import (
     AssessmentComponentSerializer, ScoreEntrySerializer,
     GradeRecordSerializer, GradingScaleSerializer, GradePointSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -138,8 +142,12 @@ class CourseViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
-class CourseOfferingViewSet(viewsets.ModelViewSet):
-    """CRUD for CourseOffering (sections of a course in a term)."""
+class CourseOfferingViewSet(OfferingFreezeMixin, viewsets.ModelViewSet):
+    """CRUD for CourseOffering (sections of a course in a term).
+
+    Offerings marked 'complete' are frozen: PUT/PATCH/DELETE respond
+    409 until the offering is reopened (read-only archive state).
+    """
     queryset = CourseOffering.objects.select_related("course", "term")
     serializer_class = CourseOfferingSerializer
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
@@ -159,6 +167,34 @@ class CourseOfferingViewSet(viewsets.ModelViewSet):
         if instructor_id:
             qs = qs.filter(instructor_id=instructor_id)
         return qs
+
+    @action(detail=True, methods=["post"])
+    def self_enroll(self, request, pk=None):
+        """
+        POST /api/offerings/{id}/self_enroll/ — direct student enrollment
+        (Blackboard parity row #12). Body: {"access_code": "…"} when the
+        offering requires one.
+        """
+        from academic.services.self_enrollment_service import self_enroll
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        offering = self.get_object()
+        try:
+            enrollment = self_enroll(
+                offering=offering,
+                student=request.user,
+                access_code=request.data.get("access_code", ""),
+            )
+        except DjangoValidationError as exc:
+            return Response(
+                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        return Response(
+            {"detail": "Enrolled.", "enrollment_id": enrollment.id},
+            status=status.HTTP_201_CREATED,
+        )
 
     @require_perm(Permission.COURSE_VIEW)
     def list(self, request, *args, **kwargs):
@@ -279,10 +315,22 @@ class StudentDashboardViewSet(viewsets.ViewSet):
     @require_perm(Permission.COURSE_VIEW)
     @action(detail=False, methods=["get"])
     def my_courses(self, request):
-        """GET /api/student/my-courses/ — enrolled courses with modules and content."""
+        """GET /api/student/my-courses/ — enrolled courses with modules and content.
+
+        Content is filtered through the conditional-availability engine
+        (release windows + availability rules). Locked items are returned
+        inline with a lock_reason so students see course structure without
+        accessing locked material (Blackboard Ultra behaviour).
+        """
+        from academic.services.content_delivery_service import visible_content_for_user
+
         enrollments = (
             Enrollment.objects
-            .filter(student=request.user, status="active")
+            .filter(
+                student=request.user,
+                status="active",
+            )
+            .exclude(course_offering__status__in=["complete", "cancelled"])
             .select_related("course_offering__course")
             .order_by("course_offering__course__code")
         )
@@ -290,32 +338,29 @@ class StudentDashboardViewSet(viewsets.ViewSet):
         for enrollment in enrollments:
             offering = enrollment.course_offering
             course = offering.course
-            modules = (
-                CourseModule.objects
-                .filter(course=course, is_published=True)
-                .order_by("order")
-            )
-            modules_data = []
-            for mod in modules:
-                items = (
-                    ContentItem.objects
-                    .filter(module=mod, is_published=True)
-                    .order_by("order")
-                )
-                modules_data.append({
-                    "id": mod.id,
-                    "title": mod.title,
-                    "order": mod.order,
+            visible = visible_content_for_user(course, request.user)
+            modules_data = [
+                {
+                    "id": mod["id"],
+                    "title": mod["title"],
+                    "order": mod["order"],
+                    "description": mod["description"],
                     "content_items": [
                         {
-                            "id": item.id,
-                            "title": item.title,
-                            "content_type": item.content_type,
-                            "order": item.order,
+                            "id": item["id"],
+                            "title": item["title"],
+                            "content_type": item["content_type"],
+                            "order": item["order"],
+                            "is_formative": item["is_formative"],
+                            "locked": item["locked"],
+                            "lock_reason": item["lock_reason"],
+                            "progress_status": item["progress_status"],
                         }
-                        for item in items
+                        for item in mod["content_items"]
                     ],
-                })
+                }
+                for mod in visible["modules"]
+            ]
             courses_data.append({
                 "enrollment_id": enrollment.id,
                 "course_id": course.id,
@@ -347,6 +392,10 @@ class ContentItemViewSet(viewsets.ModelViewSet):
         module_id = self.request.query_params.get("module_id")
         if module_id:
             qs = qs.filter(module_id=module_id)
+        # Content title search (Blackboard parity row #19)
+        search = self.request.query_params.get("search")
+        if search:
+            qs = qs.filter(title__icontains=search)
         return qs
 
     @require_perm(Permission.COURSE_VIEW)
@@ -372,6 +421,17 @@ class ContentItemViewSet(viewsets.ModelViewSet):
     @require_perm(Permission.COURSE_EDIT)
     def destroy(self, request, *args, **kwargs):
         return super().destroy(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        item = serializer.save()
+        # Auto-link a discussion channel to every new "activity" item
+        # (Blackboard Ultra conversation-per-activity parity).
+        if item.content_type == "activity":
+            try:
+                from academic.services import chat_link_service
+                chat_link_service.ensure_item_channel(item, actor=self.request.user)
+            except Exception:
+                logger.debug("item chat auto-link failed", exc_info=True)
 
 
 # ---------------------------------------------------------------------------
@@ -789,10 +849,17 @@ class GradeRecordViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     @require_perm(Permission.GRADEBOOK_EDIT)
     def publish(self, request, pk=None):
-        """POST /grade-records/{id}/publish/ — publish a grade record."""
+        """POST /grade-records/{id}/publish/ — publish a grade record.
+
+        Uses the course's bound grading scale (row #42): the scale is
+        snapshotted into the record at publication time for audit.
+        """
         record = self.get_object()
         try:
-            record.publish(published_by=request.user)
+            record.publish(
+                published_by=request.user,
+                grading_scale=record.course_offering.course.grading_scale,
+            )
         except Exception as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 

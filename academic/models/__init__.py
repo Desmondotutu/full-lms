@@ -20,6 +20,7 @@ from .announcement import Announcement
 from .calendar import CalendarEvent
 from .chat import ChatChannel, ChatChannelMember, ChatMessage
 from .teaching import TeachingAssignment
+from .content_delivery import ContentAvailabilityRule, ContentProgress
 
 __all__ = [
     # Institution
@@ -44,4 +45,6 @@ __all__ = [
     "ChatChannel", "ChatChannelMember", "ChatMessage",
     # Course-level teaching roles
     "TeachingAssignment",
+    # Content delivery (conditional availability & progress)
+    "ContentAvailabilityRule", "ContentProgress",
 ]

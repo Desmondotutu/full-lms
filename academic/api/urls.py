@@ -24,6 +24,9 @@ from .calendar_views import CalendarEventViewSet
 from .chat_views import ChatChannelViewSet, ChatMessageViewSet
 from .course_copy_views import CourseCopyViewSet
 from .teaching_views import TeachingAssignmentViewSet
+from .content_delivery_views import (
+    AvailabilityRuleViewSet, ContentProgressViewSet, ProgressReportViewSet,
+)
 
 router = DefaultRouter()
 
@@ -72,6 +75,11 @@ router.register(r"course-copy", CourseCopyViewSet, basename="course-copy")
 
 # Course-level teaching roles
 router.register(r"teaching-assignments", TeachingAssignmentViewSet, basename="teaching-assignment")
+
+# Content delivery (conditional availability & progress tracking)
+router.register(r"content-progress", ContentProgressViewSet, basename="content-progress")
+router.register(r"progress-reports", ProgressReportViewSet, basename="progress-report")
+router.register(r"availability-rules", AvailabilityRuleViewSet, basename="availability-rule")
 
 # Role-aware dashboard
 dashboard_router = DefaultRouter()
