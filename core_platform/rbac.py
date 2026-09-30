@@ -179,7 +179,29 @@ def has_permission(user: Any, permission: Permission) -> bool:
         return False
 
     role_perms = ROLE_PERMISSIONS.get(user.role, set())
-    return permission in role_perms
+    if permission in role_perms:
+        return True
+
+    # Tenant-defined custom roles (TG-6.4). A user holds a custom role via
+    # CustomUserRoleAssignment; the role's permission set is stored in DB.
+    try:
+        from accounts.models.custom_role import (
+            CustomRolePermission,
+            CustomUserRoleAssignment,
+        )
+
+        assignment_qs = CustomUserRoleAssignment.objects.filter(
+            user_id=getattr(user, "id", None), role__is_active=True
+        )
+        if not assignment_qs.exists():
+            return False
+        return CustomRolePermission.objects.filter(
+            roles__in=[a.role_id for a in assignment_qs],
+            permission=permission.value,
+        ).exists()
+    except Exception:
+        # Table missing (pre-migration) or schema error → default deny.
+        return False
 
 
 def authorize(

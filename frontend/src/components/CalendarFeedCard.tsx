@@ -34,9 +34,9 @@ export function CalendarFeedCard() {
   };
 
   return (
-    <div className="bg-white border border-neutral-200 rounded-lg p-4">
+    <div className="card p-5">
       <h3 className="text-sm font-semibold text-neutral-900">
-        📅 Calendar subscription
+        Calendar subscription
       </h3>
       <p className="text-xs text-neutral-500 mt-1">
         Paste this URL into Google Calendar, Outlook, or Apple Calendar to
@@ -47,20 +47,17 @@ export function CalendarFeedCard() {
           readOnly
           value={data?.url || 'Generating…'}
           onFocus={(e) => e.currentTarget.select()}
-          className="flex-1 text-xs font-mono text-neutral-600 bg-neutral-50 border border-neutral-200 rounded px-2 py-1.5"
+          className="flex-1 text-xs font-mono text-neutral-600 bg-neutral-50 border border-neutral-200 rounded-lg px-3 py-2"
           aria-label="Calendar feed URL"
         />
-        <button
-          onClick={copy}
-          className="text-xs px-3 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
-        >
+        <button onClick={copy} className="btn-primary text-xs px-3 py-1.5">
           {copied ? 'Copied!' : 'Copy'}
         </button>
       </div>
       <button
         onClick={() => rotate.mutate()}
         disabled={rotate.isPending}
-        className="mt-2 text-[11px] text-neutral-400 hover:text-red-500 transition-colors"
+        className="mt-2.5 text-xs text-neutral-400 hover:text-danger-600 transition-colors"
         title="Generates a new token; the old feed URL stops working"
       >
         Reset feed URL

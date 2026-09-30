@@ -1,7 +1,7 @@
 export function Footer() {
   return (
-    <footer className="border-t border-neutral-200 py-4 px-8 text-center">
-      <p className="text-xs text-neutral-500">
+    <footer className="border-t border-neutral-200/70 py-4 px-8">
+      <p className="text-xs text-neutral-400 text-center">
         &copy; {new Date().getFullYear()} AviatoLMS. All rights reserved.
       </p>
     </footer>

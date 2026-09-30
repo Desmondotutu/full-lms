@@ -9,6 +9,7 @@ import { NotificationPreferences } from '@/components/NotificationPreferences';
 
 export function Profile() {
   const { user } = useAuth();
+  const [editing, setEditing] = useState(false);
   const [firstName, setFirstName] = useState(user?.first_name || '');
   const [lastName, setLastName] = useState(user?.last_name || '');
   const [saved, setSaved] = useState(false);
@@ -17,10 +18,23 @@ export function Profile() {
     mutationFn: (data: { first_name: string; last_name: string }) =>
       apiClient.patch('/auth/me/update/', data),
     onSuccess: () => {
+      setEditing(false);
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     },
   });
+
+  const startEditing = () => {
+    setFirstName(user?.first_name || '');
+    setLastName(user?.last_name || '');
+    setEditing(true);
+  };
+
+  const cancelEditing = () => {
+    setFirstName(user?.first_name || '');
+    setLastName(user?.last_name || '');
+    setEditing(false);
+  };
 
   // ── Change password ───────────────────────────────────────────────
   const [currentPassword, setCurrentPassword] = useState('');
@@ -73,7 +87,7 @@ export function Profile() {
       <div className="bg-white border border-neutral-200 rounded-lg p-6 mb-6">
         <div className="flex items-center gap-4 mb-6">
           <div
-            className={`w-16 h-16 rounded-full ${avatarColor} flex items-center justify-center text-white text-xl font-bold`}
+            className={`w-16 h-16 rounded-full ${avatarColor} flex items-center justify-center text-white text-xl font-bold shadow-card`}
           >
             {initials}
           </div>
@@ -82,47 +96,76 @@ export function Profile() {
               {user.first_name} {user.last_name}
             </h2>
             <p className="text-sm text-neutral-500">{user.email}</p>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-primary-50 text-primary-700 mt-1 capitalize">
+            <span className="pill-primary capitalize mt-1">
               {user.role.replace('_', ' ')}
             </span>
           </div>
         </div>
 
-        {/* Edit form */}
+        {/* Identity — read-only until the user explicitly edits */}
         <div className="border-t border-neutral-100 pt-6">
-          <h3 className="text-sm font-medium text-neutral-700 mb-4">Edit Profile</h3>
-          <div className="grid grid-cols-2 gap-4 mb-4">
-            <Field label="First Name">
-              <input
-                className="input"
-                value={firstName}
-                onChange={(e) => setFirstName(e.target.value)}
-              />
-            </Field>
-            <Field label="Last Name">
-              <input
-                className="input"
-                value={lastName}
-                onChange={(e) => setLastName(e.target.value)}
-              />
-            </Field>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-semibold text-neutral-900">Personal Information</h3>
+            {!editing && (
+              <button
+                onClick={startEditing}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-primary-700 bg-primary-50 border border-primary-200 rounded-md hover:bg-primary-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                </svg>
+                Edit Profile
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => updateMutation.mutate({ first_name: firstName, last_name: lastName })}
-              disabled={updateMutation.isPending}
-              className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md transition-colors disabled:opacity-50"
-            >
-              {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
-            </button>
-            {saved && (
-              <span className="text-sm text-green-600 font-medium">✓ Saved</span>
-            )}
-            {updateMutation.isError && (
-              <span className="text-sm text-red-600">Failed to save.</span>
-            )}
-          </div>
+          {editing ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+                <Field label="First Name">
+                  <input
+                    className="input"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    autoFocus
+                    aria-label="First Name"
+                  />
+                </Field>
+                <Field label="Last Name">
+                  <input
+                    className="input"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    aria-label="Last Name"
+                  />
+                </Field>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => updateMutation.mutate({ first_name: firstName, last_name: lastName })}
+                  disabled={updateMutation.isPending}
+                  className="btn-primary"
+                >
+                  {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+                </button>
+                <button onClick={cancelEditing} disabled={updateMutation.isPending} className="btn-secondary">
+                  Cancel
+                </button>
+                {updateMutation.isError && (
+                  <span className="text-sm text-danger-600" role="alert">Failed to save.</span>
+                )}
+              </div>
+            </>
+          ) : (
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6">
+              <DetailRow label="First Name" value={user.first_name || '—'} />
+              <DetailRow label="Last Name" value={user.last_name || '—'} />
+            </dl>
+          )}
+          {saved && !editing && (
+            <p className="mt-3 text-sm text-green-600 font-medium" role="status">✓ Changes saved</p>
+          )}
         </div>
       </div>
 
@@ -132,8 +175,8 @@ export function Profile() {
       </div>
 
       {/* Change password */}
-      <div className="bg-white border border-neutral-200 rounded-lg p-6 mb-6">
-        <h3 className="text-sm font-medium text-neutral-700 mb-1">Change Password</h3>
+      <div className="card p-6 mb-6">
+        <h3 className="text-sm font-semibold text-neutral-900 mb-0.5">Change Password</h3>
         <p className="text-xs text-neutral-500 mb-4">
           Minimum 8 characters. Must not be too similar to your email or personal details.
         </p>
@@ -172,19 +215,15 @@ export function Profile() {
           </Field>
 
           {pwError && (
-            <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">{pwError}</p>
+            <p className="text-sm text-danger-600 bg-danger-50 border border-danger-600/20 rounded-lg px-3 py-2" role="alert">{pwError}</p>
           )}
           {pwSaved && (
-            <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-md px-3 py-2">
+            <p className="text-sm text-success-700 bg-success-50 border border-success-600/20 rounded-lg px-3 py-2" role="status">
               ✓ Password changed successfully.
             </p>
           )}
 
-          <button
-            type="submit"
-            disabled={passwordMutation.isPending}
-            className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md transition-colors disabled:opacity-50"
-          >
+          <button type="submit" disabled={passwordMutation.isPending} className="btn-primary">
             {passwordMutation.isPending ? 'Updating...' : 'Update Password'}
           </button>
         </form>
@@ -196,9 +235,9 @@ export function Profile() {
       <PrivacyCard />
 
       {/* Account info (read-only) */}
-      <div className="bg-white border border-neutral-200 rounded-lg p-6">
-        <h3 className="text-sm font-medium text-neutral-700 mb-4">Account Details</h3>
-        <dl className="space-y-3">
+      <div className="card p-6">
+        <h3 className="text-sm font-semibold text-neutral-900 mb-4">Account Details</h3>
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6">
           <DetailRow label="Email" value={user.email} />
           <DetailRow label="Staff ID" value={user.staff_id || '—'} />
           <DetailRow label="Role" value={user.role.replace('_', ' ')} />

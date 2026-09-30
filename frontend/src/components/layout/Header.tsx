@@ -33,7 +33,7 @@ export function Header() {
   const brandBg = tenant?.brand_color || '#000000';
 
   return (
-    <header className="fixed top-0 left-0 right-0 h-14 bg-white border-b border-neutral-200 flex items-center justify-between px-6 z-40">
+    <header className="fixed top-0 left-0 right-0 h-14 bg-white/95 backdrop-blur border-b border-neutral-200/80 shadow-xs flex items-center justify-between px-6 z-40">
       {/* Left: Tenant branding */}
       <div className="flex items-center gap-3">
         {tenant?.logo_url ? (
@@ -111,7 +111,7 @@ function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promi
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-64 bg-white rounded-lg border border-neutral-200 shadow-lg py-1 z-50">
+        <div className="absolute right-0 top-full mt-1 w-64 bg-white rounded-xl border border-neutral-200/80 shadow-dropdown py-1 z-50">
           <div className="px-4 py-3 border-b border-neutral-100">
             <p className="text-sm font-medium text-neutral-900">
               {user.first_name} {user.last_name}
@@ -251,7 +251,7 @@ function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-80 bg-white rounded-lg border border-neutral-200 shadow-lg z-50">
+        <div className="absolute right-0 top-full mt-1 w-80 bg-white rounded-xl border border-neutral-200/80 shadow-dropdown z-50">
           <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-100">
             <h3 className="text-sm font-semibold text-neutral-900">{t('nav.notifications')}</h3>
             {unreadCount > 0 && (

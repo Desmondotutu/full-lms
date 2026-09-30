@@ -1,44 +1,119 @@
 @import "tailwindcss";
 
 @theme {
-  --color-primary-50: #eff6ff;
-  --color-primary-100: #dbeafe;
-  --color-primary-200: #bfdbfe;
-  --color-primary-300: #93c5fd;
-  --color-primary-400: #60a5fa;
-  --color-primary-500: #3b82f6;
-  --color-primary-600: #2563eb;
-  --color-primary-700: #1d4ed8;
-  --color-primary-800: #1e40af;
-  --color-primary-900: #1e3a8a;
-  --color-primary-950: #172554;
+  /* Brand — a calm, professional indigo-blue with a grounded slate scale */
+  --color-primary-50: #eef4ff;
+  --color-primary-100: #dce7fd;
+  --color-primary-200: #c0d4fc;
+  --color-primary-300: #94b8fa;
+  --color-primary-400: #6191f6;
+  --color-primary-500: #3c6cf1;
+  --color-primary-600: #254ce5;
+  --color-primary-700: #1d3ad2;
+  --color-primary-800: #1e32aa;
+  --color-primary-900: #1e2f86;
+  --color-primary-950: #171e52;
 
-  --color-neutral-50: #fafafa;
-  --color-neutral-100: #f5f5f5;
-  --color-neutral-200: #e5e5e5;
-  --color-neutral-300: #d4d4d4;
-  --color-neutral-400: #a3a3a3;
-  --color-neutral-500: #737373;
-  --color-neutral-600: #525252;
-  --color-neutral-700: #404040;
-  --color-neutral-800: #262626;
-  --color-neutral-900: #171717;
-  --color-neutral-950: #0a0a0a;
+  --color-neutral-50: #f8fafc;
+  --color-neutral-100: #f1f5f9;
+  --color-neutral-200: #e2e8f0;
+  --color-neutral-300: #cbd5e1;
+  --color-neutral-400: #94a3b8;
+  --color-neutral-500: #64748b;
+  --color-neutral-600: #475569;
+  --color-neutral-700: #334155;
+  --color-neutral-800: #1e293b;
+  --color-neutral-900: #0f172a;
+  --color-neutral-950: #060b18;
+
+  /* Semantic accents used across dashboards */
+  --color-success-50: #ecfdf5;
+  --color-success-600: #059669;
+  --color-success-700: #047857;
+  --color-warning-50: #fffbeb;
+  --color-warning-600: #d97706;
+  --color-danger-50: #fef2f2;
+  --color-danger-600: #dc2626;
+
+  /* Elevation — layered, soft shadows instead of flat borders everywhere */
+  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.06);
+  --shadow-card-hover: 0 4px 6px -1px rgb(15 23 42 / 0.07), 0 10px 15px -3px rgb(15 23 42 / 0.08);
+  --shadow-dropdown: 0 10px 15px -3px rgb(15 23 42 / 0.10), 0 4px 6px -4px rgb(15 23 42 / 0.08);
 }
 
 @layer base {
   body {
-    @apply bg-neutral-50 text-neutral-900 antialiased;
+    @apply bg-neutral-100 text-neutral-900 antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  h1, h2, h3 {
+    @apply tracking-tight;
+  }
+  /* Consistent focus treatment for keyboard users across the app */
+  :focus-visible {
+    @apply outline-none ring-2 ring-primary-500/60 ring-offset-1;
   }
 }
 
 @layer components {
   .input {
-    @apply w-full rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-900
-           placeholder:text-neutral-500
+    @apply w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900
+           shadow-xs
+           placeholder:text-neutral-400
+           hover:border-neutral-400
            focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500
-           disabled:bg-neutral-100 disabled:text-neutral-500;
+           disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed
+           transition-colors;
   }
+
+  /* Primary / secondary / danger / ghost button styles */
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger,
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium
+           transition-colors disabled:opacity-50 disabled:cursor-not-allowed
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1;
+  }
+  .btn-primary {
+    @apply bg-primary-600 text-white shadow-xs hover:bg-primary-700 active:bg-primary-800;
+  }
+  .btn-secondary {
+    @apply bg-white text-neutral-700 border border-neutral-300 shadow-xs
+           hover:bg-neutral-50 hover:text-neutral-900 active:bg-neutral-100;
+  }
+  .btn-danger {
+    @apply bg-white text-danger-600 border border-neutral-300 shadow-xs
+           hover:bg-danger-50 hover:border-danger-600;
+  }
+  .btn-ghost {
+    @apply text-neutral-600 hover:bg-neutral-200/70 hover:text-neutral-900;
+  }
+
+  /* Card surfaces */
+  .card {
+    @apply bg-white rounded-xl border border-neutral-200/80 shadow-card;
+  }
+  .card-hover {
+    @apply bg-white rounded-xl border border-neutral-200/80 shadow-card
+           transition-shadow duration-200 hover:shadow-card-hover;
+  }
+
+  /* Status pills — consistent semantic colors */
+  .pill,
+  .pill-success,
+  .pill-warning,
+  .pill-danger,
+  .pill-neutral,
+  .pill-primary {
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium;
+  }
+  .pill-success { @apply bg-success-50 text-success-700; }
+  .pill-warning { @apply bg-warning-50 text-warning-600; }
+  .pill-danger  { @apply bg-danger-50 text-danger-600; }
+  .pill-neutral { @apply bg-neutral-100 text-neutral-600; }
+  .pill-primary { @apply bg-primary-50 text-primary-700; }
 }
 
 @keyframes slideIn {

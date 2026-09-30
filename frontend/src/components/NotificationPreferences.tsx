@@ -50,7 +50,7 @@ export function NotificationPreferences() {
 
   if (isLoading || !prefs) {
     return (
-      <div className="border border-neutral-200 rounded-lg bg-white p-4">
+      <div className="card p-4 mb-6">
         <p className="text-sm text-neutral-500">Loading notification settings…</p>
       </div>
     );
@@ -80,12 +80,12 @@ export function NotificationPreferences() {
   );
 
   return (
-    <div className="border border-neutral-200 rounded-lg bg-white">
-      <div className="px-4 py-3 border-b border-neutral-100">
+    <div className="card mb-6">
+      <div className="px-5 py-3.5 border-b border-neutral-100">
         <h3 className="text-sm font-semibold text-neutral-900">
           Notification settings
         </h3>
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-neutral-500 mt-0.5">
           Choose how each event reaches you. “Digest” batches events into a
           once-daily summary instead of immediate email.
         </p>
@@ -132,7 +132,7 @@ export function NotificationPreferences() {
       </div>
 
       {digest && (
-        <div className="px-4 py-3 border-t border-neutral-100">
+        <div className="px-5 py-3 border-t border-neutral-100">
           <h4 className="text-xs font-semibold text-neutral-500 uppercase tracking-wide">
             Today’s digest preview
           </h4>
@@ -141,7 +141,7 @@ export function NotificationPreferences() {
               Nothing unread — your digest would be empty.
             </p>
           ) : (
-            <pre className="mt-2 whitespace-pre-wrap text-xs text-neutral-600 bg-neutral-50 rounded-md p-2">
+            <pre className="mt-2 whitespace-pre-wrap text-xs text-neutral-600 bg-neutral-50 rounded-lg p-3">
               {digest.text}
             </pre>
           )}
