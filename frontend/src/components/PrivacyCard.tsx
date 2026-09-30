@@ -3,6 +3,7 @@
  * data subject requests (export / erasure) with status tracking.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import apiClient from '@/api/client';
 
 interface PrivacyRequestRow {
@@ -25,6 +26,7 @@ const inputClass =
   'w-full px-3 py-2 border border-neutral-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent';
 
 export function PrivacyCard() {
+  const { t } = useTranslation();
   const [data, setData] = useState<Overview | null>(null);
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -33,7 +35,7 @@ export function PrivacyCard() {
   const load = useCallback(() => {
     apiClient.get<Overview>('/privacy/overview/')
       .then((res) => setData(res.data))
-      .catch(() => setMessage({ kind: 'err', text: 'Could not load privacy settings.' }));
+      .catch(() => setMessage({ kind: 'err', text: t('privacy.loadFailed') }));
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -42,10 +44,10 @@ export function PrivacyCard() {
     setBusy(true);
     try {
       await apiClient.post('/privacy/consents/', { purpose, granted });
-      setMessage({ kind: 'ok', text: 'Preference saved.' });
+      setMessage({ kind: 'ok', text: t('privacy.prefSaved') });
       load();
     } catch {
-      setMessage({ kind: 'err', text: 'Could not save preference.' });
+      setMessage({ kind: 'err', text: t('privacy.prefSaveFailed') });
     } finally {
       setBusy(false);
     }
@@ -53,7 +55,7 @@ export function PrivacyCard() {
 
   const fileRequest = async (request_type: 'export' | 'erasure') => {
     if (request_type === 'erasure' &&
-        !window.confirm('Erasure permanently removes your personal data from this platform. An administrator must approve it. Continue?')) {
+        !window.confirm(t('privacy.erasureConfirm'))) {
       return;
     }
     setBusy(true);
@@ -63,13 +65,13 @@ export function PrivacyCard() {
       setMessage({
         kind: 'ok',
         text: request_type === 'export'
-          ? 'Export request filed — an administrator will review it.'
-          : 'Erasure request filed — an administrator will review it.',
+          ? t('privacy.exportFiled')
+          : t('privacy.erasureFiled'),
       });
       setReason('');
       load();
     } catch (err: any) {
-      setMessage({ kind: 'err', text: err?.response?.data?.detail || 'Could not file the request.' });
+      setMessage({ kind: 'err', text: err?.response?.data?.detail || t('privacy.requestFailed') });
     } finally {
       setBusy(false);
     }
@@ -86,7 +88,7 @@ export function PrivacyCard() {
   };
 
   if (!data) {
-    return <div className="bg-white border border-neutral-200 rounded-lg p-6 text-sm text-neutral-500 animate-pulse">Loading privacy settings…</div>;
+    return <div className="bg-white border border-neutral-200 rounded-lg p-6 text-sm text-neutral-500 animate-pulse">{t('privacy.loading')}</div>;
   }
 
   const statusBadge = (s: string) => {
@@ -103,18 +105,18 @@ export function PrivacyCard() {
   return (
     <div className="bg-white border border-neutral-200 rounded-lg p-6 space-y-6">
       <div>
-        <h3 className="text-base font-semibold text-neutral-900">Privacy &amp; your data</h3>
+        <h3 className="text-base font-semibold text-neutral-900">{t('privacy.title')}</h3>
         <p className="text-sm text-neutral-500">
-          Manage consent preferences and exercise your data rights (GDPR / FERPA).
+          {t('privacy.description')}
         </p>
       </div>
 
       {/* Consent preferences */}
       <div className="space-y-2">
-        <h4 className="text-sm font-medium text-neutral-700">Consent preferences</h4>
+        <h4 className="text-sm font-medium text-neutral-700">{t('privacy.consents')}</h4>
         {data.purposes.map((p) => (
           <label key={p.purpose} className="flex items-center justify-between gap-4 py-1.5">
-            <span className="text-sm text-neutral-700">{p.label}</span>
+            <span className="text-sm text-neutral-700">{t(`privacy.purpose.${p.purpose}`, { defaultValue: p.label })}</span>
             <input
               type="checkbox"
               checked={p.granted}
@@ -128,7 +130,7 @@ export function PrivacyCard() {
 
       {/* DSAR requests */}
       <div className="space-y-3">
-        <h4 className="text-sm font-medium text-neutral-700">Data requests</h4>
+        <h4 className="text-sm font-medium text-neutral-700">{t('privacy.dataRequests')}</h4>
         {data.requests.length > 0 && (
           <ul className="divide-y divide-neutral-100 border border-neutral-100 rounded-md">
             {data.requests.map((r) => (
@@ -142,7 +144,7 @@ export function PrivacyCard() {
                   {(r.status === 'pending' || r.status === 'in_progress') && (
                     <button type="button" onClick={() => cancelRequest(r.id)}
                             className="text-xs text-neutral-500 hover:text-red-600">
-                      Cancel
+                      {t('common.cancel')}
                     </button>
                   )}
                 </span>
@@ -154,7 +156,7 @@ export function PrivacyCard() {
         <textarea
           className={inputClass}
           rows={2}
-          placeholder="Reason (optional) — helps the administrator fulfill your request"
+          placeholder={t('privacy.requestReason')}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
@@ -162,12 +164,12 @@ export function PrivacyCard() {
           <button type="button" disabled={busy}
                   onClick={() => fileRequest('export')}
                   className="px-3 py-2 border border-neutral-300 rounded-md text-sm font-medium hover:bg-neutral-50 disabled:opacity-50">
-            Request data export
+            {t('privacy.requestExport')}
           </button>
           <button type="button" disabled={busy}
                   onClick={() => fileRequest('erasure')}
                   className="px-3 py-2 border border-red-200 text-red-700 rounded-md text-sm font-medium hover:bg-red-50 disabled:opacity-50">
-            Request erasure
+            {t('privacy.requestErasure')}
           </button>
         </div>
       </div>

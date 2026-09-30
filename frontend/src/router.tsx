@@ -1,4 +1,5 @@
 import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Dashboard } from '@/pages/Dashboard';
@@ -47,16 +48,15 @@ function AuthGuard() {
 
 /** Friendly 404 page for unknown routes. */
 function NotFound() {
+  const { t } = useTranslation();
   return (
     <div className="min-h-[50vh] flex items-center justify-center">
       <div className="text-center max-w-md mx-auto">
-        <div className="text-5xl mb-4">404</div>
-        <h2 className="text-lg font-semibold text-neutral-900 mb-2">Page Not Found</h2>
-        <p className="text-sm text-neutral-500 mb-6">
-          The page you're looking for doesn't exist or you may not have access.
-        </p>
-        <a href="/" className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md transition-colors inline-block">
-          Go to Dashboard
+        <div className="text-5xl mb-4">{t('notFound.code')}</div>
+        <h2 className="text-lg font-semibold text-neutral-900 mb-2">{t('notFound.title')}</h2>
+        <p className="text-sm text-neutral-500 mb-6">{t('notFound.body')}</p>
+        <a href="/" className="btn-primary inline-flex">
+          {t('notFound.goDashboard')}
         </a>
       </div>
     </div>

@@ -15,11 +15,23 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 
 import en from './locales/en/translation.json';
 import es from './locales/es/translation.json';
+import fr from './locales/fr/translation.json';
+import pt from './locales/pt/translation.json';
+import ar from './locales/ar/translation.json';
 
 export const SUPPORTED_LANGUAGES = [
-  { code: 'en', name: 'English' },
-  { code: 'es', name: 'Español' },
+  { code: 'en', name: 'English', dir: 'ltr' },
+  { code: 'es', name: 'Español', dir: 'ltr' },
+  { code: 'fr', name: 'Français', dir: 'ltr' },
+  { code: 'pt', name: 'Português', dir: 'ltr' },
+  { code: 'ar', name: 'العربية', dir: 'rtl' },
 ] as const;
+
+const RTL_LANGUAGES = new Set(['ar', 'he', 'fa', 'ur']);
+
+export function languageDir(code: string): 'ltr' | 'rtl' {
+  return RTL_LANGUAGES.has(code.split('-')[0]) ? 'rtl' : 'ltr';
+}
 
 const LANG_STORAGE_KEY = 'aviato-lang';
 
@@ -57,12 +69,19 @@ export async function initI18n(): Promise<void> {
       resources: {
         en: { translation: en },
         es: { translation: es },
+        fr: { translation: fr },
+        pt: { translation: pt },
+        ar: { translation: ar },
       },
       lng: initial,
       fallbackLng: 'en',
       interpolation: { escapeValue: false }, // React escapes already
       detection: { order: ['localStorage', 'navigator'], caches: [] },
     });
+
+  // Spec §5.9: the initial document lang/dir must match the resolved locale
+  document.documentElement.lang = initial.split('-')[0];
+  document.documentElement.dir = languageDir(initial);
 }
 
 export async function changeLanguage(code: string): Promise<void> {

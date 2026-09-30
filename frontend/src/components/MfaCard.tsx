@@ -7,6 +7,7 @@
  */
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import apiClient from '@/api/client';
 
 interface MfaStatus {
@@ -16,6 +17,7 @@ interface MfaStatus {
 }
 
 export function MfaCard() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [setupData, setSetupData] = useState<{ secret: string; otpauth_url: string; qr_data_url: string | null } | null>(null);
   const [code, setCode] = useState('');
@@ -39,7 +41,7 @@ export function MfaCard() {
       return res.data as { secret: string; otpauth_url: string; qr_data_url: string | null };
     },
     onSuccess: setSetupData,
-    onError: () => setError('Failed to start MFA setup.'),
+    onError: () => setError(t('mfa.setupFailed')),
   });
 
   const activateMutation = useMutation({
@@ -53,7 +55,7 @@ export function MfaCard() {
       setCode('');
       invalidate();
     },
-    onError: () => setError('Invalid code. Check your authenticator app.'),
+    onError: () => setError(t('mfa.invalidCode')),
   });
 
   const disableMutation = useMutation({
@@ -64,7 +66,7 @@ export function MfaCard() {
       setPassword('');
       invalidate();
     },
-    onError: () => setError('Incorrect password.'),
+    onError: () => setError(t('mfa.wrongPassword')),
   });
 
   const dismissError = () => {
@@ -76,15 +78,15 @@ export function MfaCard() {
   return (
     <div className="bg-white border border-neutral-200 rounded-lg p-6 mb-6">
       <div className="flex items-center justify-between mb-1">
-        <h3 className="text-sm font-medium text-neutral-700">Two-Factor Authentication</h3>
+        <h3 className="text-sm font-medium text-neutral-700">{t('mfa.title')}</h3>
         {status && (
           <span className={`text-xs px-2 py-0.5 rounded-full ${enabled ? 'bg-green-50 text-green-700' : 'bg-neutral-100 text-neutral-600'}`}>
-            {enabled ? 'Enabled' : 'Disabled'}
+            {enabled ? t('mfa.enabled') : t('mfa.disabled')}
           </span>
         )}
       </div>
       <p className="text-xs text-neutral-500 mb-4">
-        Add an extra layer of security using an authenticator app (Google Authenticator, Microsoft Authenticator, Authy…).
+        {t('mfa.description')}
       </p>
 
       {error && (
@@ -98,7 +100,7 @@ export function MfaCard() {
           disabled={setupMutation.isPending}
           className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md transition-colors disabled:opacity-50"
         >
-          {setupMutation.isPending ? 'Preparing…' : 'Enable Two-Factor'}
+          {setupMutation.isPending ? t('common.loading') : t('mfa.enable')}
         </button>
       )}
 
@@ -110,14 +112,14 @@ export function MfaCard() {
               <img src={setupData.qr_data_url} alt="QR code for authenticator app" className="w-40 h-40 border border-neutral-200 rounded-md" />
             )}
             <div className="text-sm text-neutral-600">
-              <p className="mb-2">Scan with your authenticator app, or enter this key manually:</p>
+              <p className="mb-2">{t('mfa.scanHint')}</p>
               <code className="block bg-neutral-50 border border-neutral-200 rounded px-2 py-1 text-xs break-all select-all">
                 {setupData.secret}
               </code>
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-neutral-700 mb-1">Enter the 6-digit code to confirm</label>
+            <label className="block text-sm font-medium text-neutral-700 mb-1">{t('mfa.confirmCode')}</label>
             <input
               type="text"
               inputMode="numeric"
@@ -135,13 +137,13 @@ export function MfaCard() {
               disabled={activateMutation.isPending || code.trim().length < 6}
               className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md disabled:opacity-50"
             >
-              {activateMutation.isPending ? 'Verifying…' : 'Confirm & Activate'}
+              {activateMutation.isPending ? t('auth.verifying') : t('mfa.confirmActivate')}
             </button>
             <button
               onClick={() => { setSetupData(null); setCode(''); }}
               className="px-4 py-2 text-sm border border-neutral-300 rounded-md hover:bg-neutral-50"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
         </div>
@@ -151,7 +153,7 @@ export function MfaCard() {
       {recoveryCodes && (
         <div className="max-w-md">
           <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-md px-3 py-2 mb-3">
-            ✓ Two-factor authentication is now active. Save your recovery codes — they are shown only once:
+            ✓ {t('mfa.recoverySaved')}
           </p>
           <div className="grid grid-cols-2 gap-2 bg-neutral-50 border border-neutral-200 rounded-md p-3 mb-4">
             {recoveryCodes.map((rc) => (
@@ -162,7 +164,7 @@ export function MfaCard() {
             onClick={() => setRecoveryCodes(null)}
             className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md"
           >
-            I've saved them
+            {t('mfa.savedCodes')}
           </button>
         </div>
       )}
@@ -171,11 +173,11 @@ export function MfaCard() {
       {enabled && !recoveryCodes && (
         <div className="max-w-md space-y-3">
           <p className="text-sm text-neutral-600">
-            Recovery codes remaining: <strong>{status?.recovery_codes_remaining ?? 0}</strong>
+            {t('mfa.codesRemaining')}: <strong>{status?.recovery_codes_remaining ?? 0}</strong>
           </p>
           <div className="flex items-end gap-2">
             <div>
-              <label className="block text-sm font-medium text-neutral-700 mb-1">Password to disable</label>
+              <label className="block text-sm font-medium text-neutral-700 mb-1">{t('mfa.disablePassword')}</label>
               <input
                 type="password"
                 value={password}
@@ -189,7 +191,7 @@ export function MfaCard() {
               disabled={disableMutation.isPending || !password}
               className="px-4 py-2 text-sm font-medium text-red-600 border border-red-200 hover:bg-red-50 rounded-md disabled:opacity-50"
             >
-              {disableMutation.isPending ? 'Disabling…' : 'Disable'}
+              {disableMutation.isPending ? t('mfa.disabling') : t('common.edit')}
             </button>
           </div>
         </div>

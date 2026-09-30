@@ -1,122 +1,370 @@
 @import "tailwindcss";
 
-@theme {
-  /* Brand — a calm, professional indigo-blue with a grounded slate scale */
-  --color-primary-50: #eef4ff;
-  --color-primary-100: #dce7fd;
-  --color-primary-200: #c0d4fc;
-  --color-primary-300: #94b8fa;
-  --color-primary-400: #6191f6;
-  --color-primary-500: #3c6cf1;
-  --color-primary-600: #254ce5;
-  --color-primary-700: #1d3ad2;
-  --color-primary-800: #1e32aa;
-  --color-primary-900: #1e2f86;
-  --color-primary-950: #171e52;
+/* ══════════════════════════════════════════════════════════════════════════
+   UI Design Specification v1.0 — Design tokens (§3, Appendix A)
 
-  --color-neutral-50: #f8fafc;
-  --color-neutral-100: #f1f5f9;
-  --color-neutral-200: #e2e8f0;
-  --color-neutral-300: #cbd5e1;
-  --color-neutral-400: #94a3b8;
-  --color-neutral-500: #64748b;
-  --color-neutral-600: #475569;
-  --color-neutral-700: #334155;
-  --color-neutral-800: #1e293b;
-  --color-neutral-900: #0f172a;
-  --color-neutral-950: #060b18;
+   Two layers:
+   - PRIMITIVE/SEMANTIC tokens below (:root light + [data-theme="dark"]).
+   - Tailwind utility mapping via `@theme inline` (bottom) so existing
+     utility classes (bg-primary-600, text-neutral-500…) resolve to the
+     semantic vars and follow the active theme automatically.
 
-  /* Semantic accents used across dashboards */
-  --color-success-50: #ecfdf5;
-  --color-success-600: #059669;
-  --color-success-700: #047857;
-  --color-warning-50: #fffbeb;
-  --color-warning-600: #d97706;
-  --color-danger-50: #fef2f2;
-  --color-danger-600: #dc2626;
+   No component may reference a raw color — everything flows through the
+   semantic tokens (spec §4.1).
+   ══════════════════════════════════════════════════════════════════════════ */
 
-  /* Elevation — layered, soft shadows instead of flat borders everywhere */
-  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.06);
-  --shadow-card-hover: 0 4px 6px -1px rgb(15 23 42 / 0.07), 0 10px 15px -3px rgb(15 23 42 / 0.08);
-  --shadow-dropdown: 0 10px 15px -3px rgb(15 23 42 / 0.10), 0 4px 6px -4px rgb(15 23 42 / 0.08);
+:root {
+  /* Color — light theme (spec §3.1) */
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --surface-2: #edf1f7;
+  --border: #6b7a93;
+  --text: #152238;
+  --text-muted: #46536b;
+  --primary: #003366;
+  --primary-hover: #00264d;
+  --primary-active: #00214a;
+  --on-primary: #ffffff;
+  --primary-soft: #e3ecf7;
+  --primary-soft-text: #003366;
+  --success: #1e7b34;
+  --success-hover: #17632a;
+  --danger: #b3261e;
+  --danger-hover: #8f1d17;
+  --focus: #2f6fed;
+
+  /* Status badges — tinted bg + dark text (never color alone) */
+  --badge-ok-bg: #e3f2e8;
+  --badge-ok-text: #14532d;
+  --badge-warn-bg: #fff4db;
+  --badge-warn-text: #7a4e00;
+  --badge-bad-bg: #fce8e6;
+  --badge-bad-text: #a02a20;
+  --badge-info-bg: #e3ecf7;
+  --badge-info-text: #003366;
+
+  /* Elevation (theme-aware, spec §3.3) */
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
+  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.08);
+  --shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.12);
+
+  /* Radius (4pt grid) */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 16px;
+  --r-full: 999px;
+
+  /* Motion */
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+
+  /* Typography — system stack, zero network dependency (spec §3.2) */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+}
+
+[data-theme="dark"] {
+  --bg: #0c1322;
+  --surface: #131c31;
+  --surface-2: #1a2540;
+  --border: #5a6e8f;
+  --text: #eaf0fa;
+  --text-muted: #a9b8d2;
+  --primary: #2f6fed;
+  --primary-hover: #245bc9;
+  --primary-active: #245bc9;
+  --on-primary: #ffffff;
+  --primary-soft: #1b2b4d;
+  --primary-soft-text: #a9c8ff;
+  --success: #1e7b34;
+  --success-hover: #17632a;
+  --danger: #c9332e;
+  --danger-hover: #a82a26;
+  --focus: #8fbeff;
+
+  --badge-ok-bg: #123b22;
+  --badge-ok-text: #bde5c8;
+  --badge-warn-bg: #3a2a08;
+  --badge-warn-text: #f2ce84;
+  --badge-bad-bg: #47100c;
+  --badge-bad-text: #f5b8b3;
+  --badge-info-bg: #1b2b4d;
+  --badge-info-text: #a9c8ff;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+/* ── Tailwind utility mapping ───────────────────────────────────────────────
+   `@theme inline` emits var() references into the generated utilities, so
+   every bg-primary-600 / text-neutral-500 / border-neutral-200 in the
+   codebase follows the active theme without per-file edits. */
+@theme inline {
+  --color-primary-50: var(--primary-soft);
+  --color-primary-100: var(--primary-soft);
+  --color-primary-200: var(--primary-soft);
+  --color-primary-300: var(--primary-soft);
+  --color-primary-400: var(--primary);
+  --color-primary-500: var(--primary);
+  --color-primary-600: var(--primary);
+  --color-primary-700: var(--primary);
+  --color-primary-800: var(--primary-hover);
+  --color-primary-900: var(--primary-hover);
+  --color-primary-950: var(--primary-active);
+
+  --color-neutral-50: var(--surface-2);
+  --color-neutral-100: var(--surface-2);
+  --color-neutral-200: var(--border);
+  --color-neutral-300: var(--border);
+  --color-neutral-400: var(--text-muted);
+  --color-neutral-500: var(--text-muted);
+  --color-neutral-600: var(--text-muted);
+  --color-neutral-700: var(--text);
+  --color-neutral-800: var(--text);
+  --color-neutral-900: var(--text);
+  --color-neutral-950: var(--text);
+
+  --color-success-50: var(--badge-ok-bg);
+  --color-success-600: var(--success);
+  --color-success-700: var(--badge-ok-text);
+  --color-warning-50: var(--badge-warn-bg);
+  --color-warning-600: var(--badge-warn-text);
+  --color-warning-700: var(--badge-warn-text);
+  --color-danger-50: var(--badge-bad-bg);
+  --color-danger-600: var(--danger);
+  --color-danger-700: var(--badge-bad-text);
+
+  --font-sans: var(--font-sans);
+}
+
+/* Dark-theme adapters for the handful of raw utilities Tailwind emits from
+   fixed values (bg-white). Everything else flows through the vars above. */
+[data-theme="dark"] .bg-white {
+  background-color: var(--surface);
+}
+[data-theme="dark"] .shadow-xs,
+[data-theme="dark"] .shadow-sm {
+  box-shadow: var(--shadow-sm);
 }
 
 @layer base {
+  html {
+    font-family: var(--font-sans);
+  }
   body {
-    @apply bg-neutral-100 text-neutral-900 antialiased;
+    background-color: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
-  h1, h2, h3 {
-    @apply tracking-tight;
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.01em;
   }
-  /* Consistent focus treatment for keyboard users across the app */
+
+  /* Spec §5.2 — visible focus, never removed */
   :focus-visible {
-    @apply outline-none ring-2 ring-primary-500/60 ring-offset-1;
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* Spec §5.5 — motion is functional only; honor reduced motion */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /* Spec §5.8 — forced colors (Windows High Contrast) */
+  @media (forced-colors: active) {
+    .btn-primary {
+      forced-color-adjust: none;
+      background: ButtonFace;
+      color: ButtonText;
+      border: 1px solid ButtonText;
+    }
   }
 }
 
 @layer components {
+  /* ── Forms (spec §6.2) ──────────────────────────────────────────────── */
   .input {
-    @apply w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900
-           shadow-xs
-           placeholder:text-neutral-400
-           hover:border-neutral-400
-           focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500
-           disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed
-           transition-colors;
+    width: 100%;
+    min-height: 44px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--border);
+    background-color: var(--surface);
+    color: var(--text);
+    padding: 10px 12px;
+    font-size: 14px;
+    transition: border-color var(--dur-fast) var(--ease-out);
+  }
+  .input::placeholder {
+    color: var(--text-muted);
+  }
+  .input:hover {
+    border-color: var(--text-muted);
+  }
+  .input:focus {
+    border-color: var(--primary);
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  .input:disabled {
+    background-color: var(--surface-2);
+    color: var(--text-muted);
+    cursor: not-allowed;
   }
 
-  /* Primary / secondary / danger / ghost button styles */
+  /* ── Buttons (spec §6.1) — 44px touch targets, weight 600 ───────────── */
   .btn,
   .btn-primary,
   .btn-secondary,
   .btn-danger,
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium
-           transition-colors disabled:opacity-50 disabled:cursor-not-allowed
-           focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 10px 20px;
+    border-radius: var(--r-md);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out);
+  }
+  .btn:disabled,
+  .btn-primary:disabled,
+  .btn-secondary:disabled,
+  .btn-danger:disabled,
+  .btn-ghost:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
   .btn-primary {
-    @apply bg-primary-600 text-white shadow-xs hover:bg-primary-700 active:bg-primary-800;
+    background-color: var(--primary);
+    color: var(--on-primary);
+    border: none;
+  }
+  .btn-primary:hover {
+    background-color: var(--primary-hover);
+  }
+  .btn-primary:active {
+    background-color: var(--primary-active);
   }
   .btn-secondary {
-    @apply bg-white text-neutral-700 border border-neutral-300 shadow-xs
-           hover:bg-neutral-50 hover:text-neutral-900 active:bg-neutral-100;
+    background-color: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-secondary:hover {
+    background-color: var(--surface-2);
   }
   .btn-danger {
-    @apply bg-white text-danger-600 border border-neutral-300 shadow-xs
-           hover:bg-danger-50 hover:border-danger-600;
+    background-color: var(--danger);
+    color: #ffffff;
+    border: none;
+  }
+  .btn-danger:hover {
+    background-color: var(--danger-hover);
   }
   .btn-ghost {
-    @apply text-neutral-600 hover:bg-neutral-200/70 hover:text-neutral-900;
+    background: transparent;
+    color: var(--primary);
+    border: none;
+  }
+  .btn-ghost:hover {
+    background-color: var(--surface-2);
   }
 
-  /* Card surfaces */
+  /* ── Cards (spec §6.4) — surface + shadow, never border AND shadow ──── */
   .card {
-    @apply bg-white rounded-xl border border-neutral-200/80 shadow-card;
+    background-color: var(--surface);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-sm);
+  }
+  .card-bordered {
+    background-color: var(--surface);
+    border-radius: var(--r-lg);
+    border: 1px solid var(--border);
   }
   .card-hover {
-    @apply bg-white rounded-xl border border-neutral-200/80 shadow-card
-           transition-shadow duration-200 hover:shadow-card-hover;
+    background-color: var(--surface);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-sm);
+    transition: box-shadow var(--dur-base) var(--ease-out);
+  }
+  .card-hover:hover {
+    box-shadow: var(--shadow-md);
   }
 
-  /* Status pills — consistent semantic colors */
+  /* ── Badges / status pills (spec §6.6) — icon + text + tint ─────────── */
   .pill,
   .pill-success,
   .pill-warning,
   .pill-danger,
   .pill-neutral,
   .pill-primary {
-    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: var(--r-full);
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
   }
-  .pill-success { @apply bg-success-50 text-success-700; }
-  .pill-warning { @apply bg-warning-50 text-warning-600; }
-  .pill-danger  { @apply bg-danger-50 text-danger-600; }
-  .pill-neutral { @apply bg-neutral-100 text-neutral-600; }
-  .pill-primary { @apply bg-primary-50 text-primary-700; }
+  .pill-success {
+    background-color: var(--badge-ok-bg);
+    color: var(--badge-ok-text);
+  }
+  .pill-warning {
+    background-color: var(--badge-warn-bg);
+    color: var(--badge-warn-text);
+  }
+  .pill-danger {
+    background-color: var(--badge-bad-bg);
+    color: var(--badge-bad-text);
+  }
+  .pill-neutral {
+    background-color: var(--surface-2);
+    color: var(--text-muted);
+  }
+  .pill-primary {
+    background-color: var(--badge-info-bg);
+    color: var(--badge-info-text);
+  }
+
+  /* ── Panels: card with consistent header row ────────────────────────── */
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--surface-2);
+  }
 }
 
 @keyframes slideIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }

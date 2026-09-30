@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
 import apiClient from '@/api/client';
 import { MfaCard } from '@/components/MfaCard';
@@ -9,6 +10,7 @@ import { NotificationPreferences } from '@/components/NotificationPreferences';
 
 export function Profile() {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [firstName, setFirstName] = useState(user?.first_name || '');
   const [lastName, setLastName] = useState(user?.last_name || '');
@@ -60,7 +62,7 @@ export function Profile() {
     e.preventDefault();
     setPwError('');
     if (newPassword !== confirmPassword) {
-      setPwError('New password and confirmation do not match.');
+      setPwError(t('profile.passwordMismatch'));
       return;
     }
     passwordMutation.mutate({
@@ -81,7 +83,7 @@ export function Profile() {
 
   return (
     <div className="max-w-2xl">
-      <h1 className="text-2xl font-bold text-neutral-900 mb-6">Profile</h1>
+      <h1 className="text-2xl font-bold text-neutral-900 mb-6">{t('profile.title')}</h1>
 
       {/* Avatar & identity */}
       <div className="bg-white border border-neutral-200 rounded-lg p-6 mb-6">
@@ -96,8 +98,8 @@ export function Profile() {
               {user.first_name} {user.last_name}
             </h2>
             <p className="text-sm text-neutral-500">{user.email}</p>
-            <span className="pill-primary capitalize mt-1">
-              {user.role.replace('_', ' ')}
+            <span className="pill-primary mt-1">
+              {t(`roles.${user.role}`, { defaultValue: user.role.replace('_', ' ') })}
             </span>
           </div>
         </div>
@@ -105,7 +107,7 @@ export function Profile() {
         {/* Identity — read-only until the user explicitly edits */}
         <div className="border-t border-neutral-100 pt-6">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-neutral-900">Personal Information</h3>
+            <h3 className="text-sm font-semibold text-neutral-900">{t('profile.personalInfo')}</h3>
             {!editing && (
               <button
                 onClick={startEditing}
@@ -114,7 +116,7 @@ export function Profile() {
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                 </svg>
-                Edit Profile
+                {t('profile.editProfile')}
               </button>
             )}
           </div>
@@ -122,7 +124,7 @@ export function Profile() {
           {editing ? (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
-                <Field label="First Name">
+                <Field label={t('profile.firstName')}>
                   <input
                     className="input"
                     value={firstName}
@@ -131,7 +133,7 @@ export function Profile() {
                     aria-label="First Name"
                   />
                 </Field>
-                <Field label="Last Name">
+                <Field label={t('profile.lastName')}>
                   <input
                     className="input"
                     value={lastName}
@@ -147,24 +149,24 @@ export function Profile() {
                   disabled={updateMutation.isPending}
                   className="btn-primary"
                 >
-                  {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+                  {updateMutation.isPending ? t('common.saving') : t('common.saveChanges')}
                 </button>
                 <button onClick={cancelEditing} disabled={updateMutation.isPending} className="btn-secondary">
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 {updateMutation.isError && (
-                  <span className="text-sm text-danger-600" role="alert">Failed to save.</span>
+                  <span className="text-sm text-danger-600" role="alert">{t('profile.saveFailed')}</span>
                 )}
               </div>
             </>
           ) : (
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6">
-              <DetailRow label="First Name" value={user.first_name || '—'} />
-              <DetailRow label="Last Name" value={user.last_name || '—'} />
+              <DetailRow label={t('profile.firstName')} value={user.first_name || '—'} />
+              <DetailRow label={t('profile.lastName')} value={user.last_name || '—'} />
             </dl>
           )}
           {saved && !editing && (
-            <p className="mt-3 text-sm text-green-600 font-medium" role="status">✓ Changes saved</p>
+            <p className="mt-3 text-sm text-success-700 font-medium" role="status">✓ {t('profile.changesSaved')}</p>
           )}
         </div>
       </div>
@@ -176,12 +178,12 @@ export function Profile() {
 
       {/* Change password */}
       <div className="card p-6 mb-6">
-        <h3 className="text-sm font-semibold text-neutral-900 mb-0.5">Change Password</h3>
+        <h3 className="text-sm font-semibold text-neutral-900 mb-0.5">{t('profile.changePassword')}</h3>
         <p className="text-xs text-neutral-500 mb-4">
-          Minimum 8 characters. Must not be too similar to your email or personal details.
+          {t('profile.passwordHint')}
         </p>
         <form onSubmit={handlePasswordSubmit} className="space-y-4 max-w-md">
-          <Field label="Current Password">
+          <Field label={t('profile.currentPassword')}>
             <input
               type="password"
               className="input"
@@ -191,7 +193,7 @@ export function Profile() {
               required
             />
           </Field>
-          <Field label="New Password">
+          <Field label={t('profile.newPassword')}>
             <input
               type="password"
               className="input"
@@ -202,7 +204,7 @@ export function Profile() {
               required
             />
           </Field>
-          <Field label="Confirm New Password">
+          <Field label={t('profile.confirmNewPassword')}>
             <input
               type="password"
               className="input"
@@ -219,12 +221,12 @@ export function Profile() {
           )}
           {pwSaved && (
             <p className="text-sm text-success-700 bg-success-50 border border-success-600/20 rounded-lg px-3 py-2" role="status">
-              ✓ Password changed successfully.
+              ✓ {t('profile.passwordChanged')}
             </p>
           )}
 
           <button type="submit" disabled={passwordMutation.isPending} className="btn-primary">
-            {passwordMutation.isPending ? 'Updating...' : 'Update Password'}
+            {passwordMutation.isPending ? t('profile.updating') : t('profile.updatePassword')}
           </button>
         </form>
       </div>
@@ -236,12 +238,12 @@ export function Profile() {
 
       {/* Account info (read-only) */}
       <div className="card p-6">
-        <h3 className="text-sm font-semibold text-neutral-900 mb-4">Account Details</h3>
+        <h3 className="text-sm font-semibold text-neutral-900 mb-4">{t('profile.accountDetails')}</h3>
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6">
-          <DetailRow label="Email" value={user.email} />
-          <DetailRow label="Staff ID" value={user.staff_id || '—'} />
-          <DetailRow label="Role" value={user.role.replace('_', ' ')} />
-          <DetailRow label="User ID" value={String(user.id)} />
+          <DetailRow label={t('common.email')} value={user.email} />
+          <DetailRow label={t('profile.staffId')} value={user.staff_id || '—'} />
+          <DetailRow label={t('common.role')} value={t(`roles.${user.role}`, { defaultValue: user.role.replace('_', ' ') })} />
+          <DetailRow label={t('profile.userId')} value={String(user.id)} />
         </dl>
       </div>
     </div>

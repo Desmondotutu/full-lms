@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
 import { dashboardApi, type DashboardData } from '@/api/dashboard';
 import { studentApi } from '@/api/student';
@@ -69,14 +70,17 @@ function EmptyHint({ children }: { children: React.ReactNode }) {
   return <p className="text-sm text-neutral-500 px-1 py-2">{children}</p>;
 }
 
+/** Status pill — translated status text (color + words, never color alone). */
 function StatusPill({ status }: { status: string }) {
+  const { t } = useTranslation();
+  const label = t(`statuses.${status}`, { defaultValue: status });
   const cls =
     status === 'open' || status === 'active' || status === 'completed'
       ? 'pill-success'
       : status === 'pending'
         ? 'pill-warning'
         : 'pill-neutral';
-  return <span className={cls}>{status}</span>;
+  return <span className={cls}>{label}</span>;
 }
 
 // ---------------------------------------------------------------------------
@@ -84,35 +88,39 @@ function StatusPill({ status }: { status: string }) {
 // ---------------------------------------------------------------------------
 
 function PlatformDashboard({ data }: { data: any }) {
+  const { t } = useTranslation();
   const { counts, recent_tenants } = data;
 
   return (
     <div>
-      <PageHeading title="Platform Dashboard" subtitle="Global platform overview" />
+      <PageHeading
+        title={t('dashboard.platformTitle')}
+        subtitle={t('dashboard.platformSubtitle')}
+      />
 
       <div className="grid grid-cols-2 gap-4 mb-6">
-        <StatCard label="Active Tenants" value={counts.total_tenants} icon={tenantsIcon} />
-        <StatCard label="Total Platform Users" value={counts.total_users} icon={usersIcon} />
+        <StatCard label={t('dashboard.activeTenants')} value={counts.total_tenants} icon={tenantsIcon} />
+        <StatCard label={t('dashboard.totalPlatformUsers')} value={counts.total_users} icon={usersIcon} />
       </div>
 
-      <Panel title="Recent Tenants">
+      <Panel title={t('dashboard.recentTenants')}>
         {recent_tenants?.length === 0 ? (
-          <EmptyHint>No tenants yet.</EmptyHint>
+          <EmptyHint>{t('dashboard.noTenants')}</EmptyHint>
         ) : (
           <div className="divide-y divide-neutral-100">
-            {recent_tenants?.map((t: any) => (
-              <div key={t.id} className="py-2.5 flex items-center justify-between">
+            {recent_tenants?.map((tenant: any) => (
+              <div key={tenant.id} className="py-2.5 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-lg bg-neutral-100 flex items-center justify-center text-sm font-semibold text-neutral-500">
-                    {t.organization_name?.charAt(0) ?? '?'}
+                    {tenant.organization_name?.charAt(0) ?? '?'}
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-neutral-900">{t.organization_name}</span>
-                    <span className="text-xs text-neutral-500 ml-2">{t.subdomain}</span>
+                    <span className="text-sm font-medium text-neutral-900">{tenant.organization_name}</span>
+                    <span className="text-xs text-neutral-500 ml-2">{tenant.subdomain}</span>
                   </div>
                 </div>
-                <span className={t.is_active ? 'pill-success' : 'pill-danger'}>
-                  {t.is_active ? 'active' : 'inactive'}
+                <span className={tenant.is_active ? 'pill-success' : 'pill-danger'}>
+                  {tenant.is_active ? t('dashboard.active') : t('dashboard.inactive')}
                 </span>
               </div>
             ))}
@@ -128,19 +136,20 @@ function PlatformDashboard({ data }: { data: any }) {
 // ---------------------------------------------------------------------------
 
 function AdminDashboard({ data }: { data: any }) {
+  const { t } = useTranslation();
   const { counts, offerings, recent_enrollments } = data;
 
   return (
     <div>
-      <PageHeading title="Admin Dashboard" subtitle="Overview of your institution" />
+      <PageHeading title={t('dashboard.adminTitle')} subtitle={t('dashboard.adminSubtitle')} />
 
       {/* Stat Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <StatCard label="Total Users" value={counts.total_users} icon={usersIcon} />
-        <StatCard label="Courses" value={counts.total_courses} icon={coursesIcon} />
-        <StatCard label="Offerings" value={counts.total_offerings} icon={calendarIcon} />
+        <StatCard label={t('dashboard.totalUsers')} value={counts.total_users} icon={usersIcon} />
+        <StatCard label={t('dashboard.courses')} value={counts.total_courses} icon={coursesIcon} />
+        <StatCard label={t('dashboard.offerings')} value={counts.total_offerings} icon={calendarIcon} />
         <StatCard
-          label="Active Enrollments"
+          label={t('dashboard.activeEnrollments')}
           value={`${counts.active_enrollments}/${counts.total_enrollments}`}
           icon={enrollIcon}
         />
@@ -148,12 +157,14 @@ function AdminDashboard({ data }: { data: any }) {
 
       {/* Users by Role */}
       <div className="mb-6">
-        <h2 className="text-base font-semibold text-neutral-900 mb-3">Users by Role</h2>
+        <h2 className="text-base font-semibold text-neutral-900 mb-3">{t('dashboard.usersByRole')}</h2>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          {Object.entries(counts.users_by_role).map(([role, count]) => (
-            <div key={role} className="card px-4 py-3.5">
+          {Object.entries(counts.users_by_role).map(([roleName, count]) => (
+            <div key={roleName} className="card px-4 py-3.5">
               <div className="text-2xl font-bold text-primary-700 tabular-nums">{count as number}</div>
-              <div className="text-xs text-neutral-500 mt-0.5 capitalize">{role.replace('_', ' ')}</div>
+              <div className="text-xs text-neutral-500 mt-0.5">
+                {t(`roles.${roleName}`, { defaultValue: roleName.replace('_', ' ') })}
+              </div>
             </div>
           ))}
         </div>
@@ -161,9 +172,9 @@ function AdminDashboard({ data }: { data: any }) {
 
       {/* Course Offerings + Recent Enrollments */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Panel title="Course Offerings">
+        <Panel title={t('dashboard.courseOfferings')}>
           {offerings.length === 0 ? (
-            <EmptyHint>No offerings yet.</EmptyHint>
+            <EmptyHint>{t('dashboard.noOfferings')}</EmptyHint>
           ) : (
             <div className="space-y-2.5">
               {offerings.map((o: any) => (
@@ -175,7 +186,7 @@ function AdminDashboard({ data }: { data: any }) {
                     <StatusPill status={o.status} />
                   </div>
                   <div className="text-xs text-neutral-500 mt-0.5">
-                    Section {o.section} · {o.instructor_name || 'Unassigned'}
+                    {t('common.section')} {o.section} · {o.instructor_name || t('common.unassigned')}
                   </div>
                   <div className="mt-2">
                     <CapacityBar count={o.enrollment_count} capacity={o.capacity} />
@@ -186,9 +197,9 @@ function AdminDashboard({ data }: { data: any }) {
           )}
         </Panel>
 
-        <Panel title="Recent Enrollments">
+        <Panel title={t('dashboard.recentEnrollments')}>
           {recent_enrollments.length === 0 ? (
-            <EmptyHint>No enrollments yet.</EmptyHint>
+            <EmptyHint>{t('dashboard.noEnrollments')}</EmptyHint>
           ) : (
             <div className="divide-y divide-neutral-100">
               {recent_enrollments.map((e: any) => (
@@ -218,21 +229,25 @@ function AdminDashboard({ data }: { data: any }) {
 // ---------------------------------------------------------------------------
 
 function InstructorDashboard({ data }: { data: any }) {
+  const { t } = useTranslation();
   const { instructor_name, total_offerings, total_students, my_courses, students } = data;
 
   return (
     <div>
-      <PageHeading title={`Welcome, ${instructor_name}`} subtitle="Your teaching overview" />
+      <PageHeading
+        title={t('dashboard.instructorTitle', { name: instructor_name })}
+        subtitle={t('dashboard.instructorSubtitle')}
+      />
 
       <div className="grid grid-cols-2 gap-4 mb-6">
-        <StatCard label="My Courses" value={total_offerings} icon={coursesIcon} />
-        <StatCard label="Active Students" value={total_students} icon={usersIcon} />
+        <StatCard label={t('dashboard.myCourses')} value={total_offerings} icon={coursesIcon} />
+        <StatCard label={t('dashboard.activeStudents')} value={total_students} icon={usersIcon} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Panel title="My Course Offerings">
+        <Panel title={t('dashboard.myCourseOfferings')}>
           {my_courses.length === 0 ? (
-            <EmptyHint>No courses assigned.</EmptyHint>
+            <EmptyHint>{t('dashboard.noCoursesAssigned')}</EmptyHint>
           ) : (
             <div className="space-y-2.5">
               {my_courses.map((c: any) => (
@@ -244,7 +259,7 @@ function InstructorDashboard({ data }: { data: any }) {
                     <StatusPill status={c.status} />
                   </div>
                   <div className="text-xs text-neutral-500 mt-0.5">
-                    Section {c.section} · {c.term} · {c.schedule} · {c.location}
+                    {t('common.section')} {c.section} · {c.term} · {c.schedule} · {c.location}
                   </div>
                   <div className="mt-2">
                     <CapacityBar count={c.enrollment_count} capacity={c.capacity} />
@@ -255,9 +270,9 @@ function InstructorDashboard({ data }: { data: any }) {
           )}
         </Panel>
 
-        <Panel title="My Students">
+        <Panel title={t('dashboard.myStudents')}>
           {students.length === 0 ? (
-            <EmptyHint>No students enrolled in your courses.</EmptyHint>
+            <EmptyHint>{t('dashboard.noStudents')}</EmptyHint>
           ) : (
             <div className="divide-y divide-neutral-100">
               {students.map((s: any) => (
@@ -289,6 +304,8 @@ function InstructorDashboard({ data }: { data: any }) {
 // ---------------------------------------------------------------------------
 
 function StudentDashboard({ data }: { data: any }) {
+  const { t } = useTranslation();
+
   const handleDownloadTranscript = async () => {
     const res = await studentApi.transcript();
     const url = URL.createObjectURL(res.data);
@@ -312,29 +329,29 @@ function StudentDashboard({ data }: { data: any }) {
   return (
     <div>
       <PageHeading
-        title={`Welcome, ${data?.student_name}`}
+        title={t('dashboard.studentTitle', { name: data?.student_name })}
         subtitle={data?.current_term.name}
         actions={
           <>
             <button onClick={handleDownloadTranscript} className="btn-secondary">
-              Transcript (PDF)
+              {t('dashboard.transcriptPdf')}
             </button>
             <button onClick={handleExportCsv} className="btn-secondary">
-              Export Grades (CSV)
+              {t('dashboard.exportGradesCsv')}
             </button>
           </>
         }
       />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        <StatCard label="Active Courses" value={data?.active_courses.length ?? '—'} icon={coursesIcon} />
-        <StatCard label="Courses Completed" value={data?.grades_summary.total_courses_completed ?? '—'} icon={checkIcon} />
-        <StatCard label="GPA" value={data?.grades_summary.gpa ?? '—'} icon={starIcon} highlight />
+        <StatCard label={t('dashboard.activeCourses')} value={data?.active_courses.length ?? '—'} icon={coursesIcon} />
+        <StatCard label={t('dashboard.coursesCompleted')} value={data?.grades_summary.total_courses_completed ?? '—'} icon={checkIcon} />
+        <StatCard label={t('dashboard.gpa')} value={data?.grades_summary.gpa ?? '—'} icon={starIcon} highlight />
       </div>
 
       {data?.upcoming_deadlines && data.upcoming_deadlines.length > 0 && (
         <div className="mb-6">
-          <h2 className="text-base font-semibold text-neutral-900 mb-3">Upcoming Deadlines</h2>
+          <h2 className="text-base font-semibold text-neutral-900 mb-3">{t('dashboard.upcomingDeadlines')}</h2>
           <div className="card divide-y divide-neutral-100">
             {data.upcoming_deadlines.map((d: any, i: number) => (
               <div key={i} className="px-4 py-2.5 flex items-center gap-3">
@@ -348,9 +365,9 @@ function StudentDashboard({ data }: { data: any }) {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Panel title="Active Courses">
+        <Panel title={t('dashboard.activeCourses')}>
           {data?.active_courses.length === 0 ? (
-            <EmptyHint>No active courses.</EmptyHint>
+            <EmptyHint>{t('dashboard.noActiveCourses')}</EmptyHint>
           ) : (
             <div className="space-y-2.5">
               {data?.active_courses.map((c: any) => (
@@ -363,7 +380,7 @@ function StudentDashboard({ data }: { data: any }) {
                     <StatusPill status={c.status} />
                   </div>
                   <div className="text-xs text-neutral-500 mt-0.5">
-                    {c.term} · {c.credits} credits · Section {c.section}
+                    {c.term} · {c.credits} {t('common.credits')} · {t('common.section')} {c.section}
                   </div>
                 </div>
               ))}
@@ -377,9 +394,9 @@ function StudentDashboard({ data }: { data: any }) {
       </div>
 
       <div className="mt-6">
-        <Panel title="Completed Grades">
+        <Panel title={t('dashboard.completedGrades')}>
           {data?.grades_summary.grades.length === 0 ? (
-            <EmptyHint>No grades published yet.</EmptyHint>
+            <EmptyHint>{t('dashboard.noGradesYet')}</EmptyHint>
           ) : (
             <div className="divide-y divide-neutral-100">
               {data?.grades_summary.grades.map((g: any, i: number) => (
@@ -466,9 +483,10 @@ function StatCard({ label, value, highlight, icon }: { label: string; value: num
 }
 
 function ErrorBanner() {
+  const { t } = useTranslation();
   return (
-    <div className="p-4 rounded-lg bg-danger-50 border border-danger-600/20 text-sm text-danger-600">
-      Failed to load dashboard. Please try refreshing the page.
+    <div className="p-4 rounded-lg bg-danger-50 border border-danger-600/20 text-sm text-danger-600" role="alert">
+      {t('dashboard.loadFailed')}
     </div>
   );
 }

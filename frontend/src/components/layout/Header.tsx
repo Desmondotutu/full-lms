@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { tenantApi } from '@/api/tenant';
 import { getAvatarColor, getInitials } from '@/lib/avatar';
 import { notificationsApi, type InAppNotification } from '@/api/notifications';
@@ -33,7 +34,7 @@ export function Header() {
   const brandBg = tenant?.brand_color || '#000000';
 
   return (
-    <header className="fixed top-0 left-0 right-0 h-14 bg-white/95 backdrop-blur border-b border-neutral-200/80 shadow-xs flex items-center justify-between px-6 z-40">
+    <header className="fixed top-0 inset-x-0 h-14 bg-white/95 backdrop-blur border-b border-neutral-200/80 shadow-xs flex items-center justify-between px-6 z-40">
       {/* Left: Tenant branding */}
       <div className="flex items-center gap-3">
         {tenant?.logo_url ? (
@@ -53,9 +54,10 @@ export function Header() {
         <span className="font-semibold text-neutral-900">{orgName}</span>
       </div>
 
-      {/* Right: Language + Notification bell + User avatar */}
+      {/* Right: Language + Theme + Notification bell + User avatar */}
       <div className="flex items-center gap-3">
         <LanguageSwitcher />
+        <ThemeToggle />
         <NotificationBell />
         <UserMenu user={user} onLogout={logout} />
       </div>
@@ -108,17 +110,15 @@ function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promi
         <svg aria-hidden="true" className="w-4 h-4 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </svg>
-      </button>
-
-      {open && (
-        <div className="absolute right-0 top-full mt-1 w-64 bg-white rounded-xl border border-neutral-200/80 shadow-dropdown py-1 z-50">
+      </button>        {open && (
+        <div className="absolute end-0 top-full mt-1 w-64 bg-white rounded-xl border border-neutral-200/80 shadow-lg py-1 z-50">
           <div className="px-4 py-3 border-b border-neutral-100">
             <p className="text-sm font-medium text-neutral-900">
               {user.first_name} {user.last_name}
             </p>
             <p className="text-xs text-neutral-500 mt-0.5">{user.email}</p>
             {user.staff_id && (
-              <p className="text-xs text-neutral-500 mt-0.5">Staff ID: {user.staff_id}</p>
+              <p className="text-xs text-neutral-500 mt-0.5">{t('profile.staffId')}: {user.staff_id}</p>
             )}
           </div>
 
@@ -251,7 +251,7 @@ function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-80 bg-white rounded-xl border border-neutral-200/80 shadow-dropdown z-50">
+        <div className="absolute end-0 top-full mt-1 w-80 bg-white rounded-xl border border-neutral-200/80 shadow-lg z-50">
           <div className="flex items-center justify-between px-4 py-3 border-b border-neutral-100">
             <h3 className="text-sm font-semibold text-neutral-900">{t('nav.notifications')}</h3>
             {unreadCount > 0 && (

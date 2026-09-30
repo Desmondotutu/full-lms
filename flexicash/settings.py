@@ -463,6 +463,9 @@ from django.utils.translation import gettext_lazy as _
 LANGUAGES = [
     ('en', _('English')),
     ('es', _('Spanish')),
+    ('fr', _('French')),
+    ('pt', _('Portuguese')),
+    ('ar', _('Arabic')),
 ]
 LOCALE_PATHS = [BASE_DIR / 'locale']
 

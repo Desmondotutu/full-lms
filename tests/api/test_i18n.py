@@ -53,7 +53,7 @@ class TestI18nEndpoint:
         data = self._get_json(_client())
         assert data["language"] == "en"
         codes = [l["code"] for l in data["languages"]]
-        assert codes == ["en", "es"]
+        assert codes == ["en", "es", "fr", "pt", "ar"]
 
     def test_user_preference_wins(self, user):
         user.preferred_language = "es"

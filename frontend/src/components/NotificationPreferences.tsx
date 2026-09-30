@@ -1,13 +1,14 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { notificationPrefsApi } from '@/api/phaseF';
 
-const EVENT_LABELS: Record<string, string> = {
-  grade_posted: 'Grades posted',
-  announcement: 'Announcements',
-  enrollment: 'Enrolment updates',
-  add_drop: 'Add/drop requests',
-  deadline: 'Deadlines & due dates',
-  system: 'System notices',
+const EVENT_KEYS: Record<string, string> = {
+  grade_posted: 'notifications.eventGradePosted',
+  announcement: 'notifications.eventAnnouncement',
+  enrollment: 'notifications.eventEnrollment',
+  add_drop: 'notifications.eventAddDrop',
+  deadline: 'notifications.eventDeadline',
+  system: 'notifications.eventSystem',
 };
 
 /**
@@ -16,6 +17,7 @@ const EVENT_LABELS: Record<string, string> = {
  * settings" parity.
  */
 export function NotificationPreferences() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
 
   const { data: prefs, isLoading } = useQuery({
@@ -51,12 +53,12 @@ export function NotificationPreferences() {
   if (isLoading || !prefs) {
     return (
       <div className="card p-4 mb-6">
-        <p className="text-sm text-neutral-500">Loading notification settings…</p>
+        <p className="text-sm text-neutral-500">{t('notifications.loadingSettings')}</p>
       </div>
     );
   }
 
-  const rows = prefs.filter((p) => EVENT_LABELS[p.event]);
+  const rows = prefs.filter((p) => EVENT_KEYS[p.event]);
   const checkbox = (
     checked: boolean,
     label: string,
@@ -66,7 +68,7 @@ export function NotificationPreferences() {
     <label
       key={label}
       className="flex items-center gap-1.5 text-xs text-neutral-600"
-      title={disabled ? 'In-app notifications are always on' : undefined}
+      title={disabled ? t('notifications.inAppAlwaysOn') : undefined}
     >
       <input
         type="checkbox"
@@ -83,20 +85,19 @@ export function NotificationPreferences() {
     <div className="card mb-6">
       <div className="px-5 py-3.5 border-b border-neutral-100">
         <h3 className="text-sm font-semibold text-neutral-900">
-          Notification settings
+          {t('notifications.settings')}
         </h3>
         <p className="text-xs text-neutral-500 mt-0.5">
-          Choose how each event reaches you. “Digest” batches events into a
-          once-daily summary instead of immediate email.
+          {t('notifications.settingsHint')}
         </p>
       </div>
 
       <div className="px-4 py-2">
         <div className="grid grid-cols-[1fr_repeat(3,minmax(0,5rem))] gap-x-2 py-1.5 text-xs font-medium text-neutral-400 border-b border-neutral-100">
-          <span>Event</span>
-          <span className="text-center">In-app</span>
-          <span className="text-center">Email</span>
-          <span className="text-center">Digest</span>
+          <span>{t('notifications.event')}</span>
+          <span className="text-center">{t('notifications.inApp')}</span>
+          <span className="text-center">{t('notifications.email')}</span>
+          <span className="text-center">{t('notifications.digest')}</span>
         </div>
         {rows.map((pref) => (
           <div
@@ -104,23 +105,23 @@ export function NotificationPreferences() {
             className="grid grid-cols-[1fr_repeat(3,minmax(0,5rem))] gap-x-2 items-center py-2 border-b border-neutral-50"
           >
             <span className="text-sm text-neutral-700">
-              {EVENT_LABELS[pref.event]}
+              {t(EVENT_KEYS[pref.event] ?? pref.event)}
             </span>
-            {checkbox(pref.in_app, 'In-app', () =>
+            {checkbox(pref.in_app, t('notifications.inApp'), () =>
               update.mutate({
                 event: pref.event,
                 field: 'in_app',
                 value: !pref.in_app,
               }),
             )}
-            {checkbox(pref.email, 'Email', () =>
+            {checkbox(pref.email, t('notifications.email'), () =>
               update.mutate({
                 event: pref.event,
                 field: 'email',
                 value: !pref.email,
               }),
             )}
-            {checkbox(pref.digest, 'Digest', () =>
+            {checkbox(pref.digest, t('notifications.digest'), () =>
               update.mutate({
                 event: pref.event,
                 field: 'digest',
@@ -134,11 +135,11 @@ export function NotificationPreferences() {
       {digest && (
         <div className="px-5 py-3 border-t border-neutral-100">
           <h4 className="text-xs font-semibold text-neutral-500 uppercase tracking-wide">
-            Today’s digest preview
+            {t('notifications.digestPreview')}
           </h4>
           {digest.total_unread === 0 ? (
             <p className="text-xs text-neutral-500 mt-1">
-              Nothing unread — your digest would be empty.
+              {t('notifications.digestEmpty')}
             </p>
           ) : (
             <pre className="mt-2 whitespace-pre-wrap text-xs text-neutral-600 bg-neutral-50 rounded-lg p-3">

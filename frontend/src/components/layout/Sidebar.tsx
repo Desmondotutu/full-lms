@@ -157,13 +157,13 @@ export function Sidebar({ role = 'student' }: SidebarProps) {
   const sections = NAV_SECTIONS_BY_ROLE[role] || DEFAULT_NAV;
 
   return (
-    <aside className="fixed left-0 top-14 h-[calc(100vh-3.5rem)] w-64 bg-white border-r border-neutral-200/80 flex flex-col z-30">
-      <nav aria-label="Main" className="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
+    <aside className="fixed start-0 top-14 h-[calc(100vh-3.5rem)] w-64 bg-white border-e border-neutral-200/80 flex flex-col z-30">
+      <nav aria-label={t('nav.mainNav')} className="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
         {sections.map((section, si) => (
           <div key={section.headingKey ?? si}>
             {section.headingKey && (
               <p className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                {t(section.headingKey, { defaultValue: section.headingKey })}
+                {t(`nav.section${section.headingKey}`, { defaultValue: section.headingKey })}
               </p>
             )}
             <div className="space-y-0.5">
@@ -197,7 +197,7 @@ export function Sidebar({ role = 'student' }: SidebarProps) {
                         {isActive && (
                           <span
                             aria-hidden="true"
-                            className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-0.5 rounded-full bg-primary-600"
+                            className="absolute start-0 top-1/2 -translate-y-1/2 h-5 w-0.5 rounded-full bg-primary-600"
                           />
                         )}
                         <NavIcon name={item.icon} active={isActive} />
@@ -225,8 +225,8 @@ export function Sidebar({ role = 'student' }: SidebarProps) {
               <p className="text-sm font-medium text-neutral-900 truncate">
                 {user.first_name} {user.last_name}
               </p>
-              <p className="text-xs text-neutral-500 capitalize truncate">
-                {user.role.replace('_', ' ')}
+              <p className="text-xs text-neutral-500 truncate">
+                {t(`roles.${user.role}`, { defaultValue: user.role.replace('_', ' ') })}
               </p>
             </div>
           </div>
