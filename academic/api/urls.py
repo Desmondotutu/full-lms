@@ -29,6 +29,7 @@ from .content_delivery_views import (
 )
 from .attendance_views import AttendanceMeetingViewSet
 from .group_views import GroupSetViewSet
+from .calculation_views import CalculationColumnViewSet, CourseActivityViewSet
 
 router = DefaultRouter()
 
@@ -51,6 +52,10 @@ router.register(r"attendance-meetings", AttendanceMeetingViewSet, basename="atte
 
 # Course groups (Phase C — Blackboard rows #43–47)
 router.register(r"group-sets", GroupSetViewSet, basename="group-set")
+
+# Calculation columns + activity report (Phase D — rows #67, #51)
+router.register(r"calculation-columns", CalculationColumnViewSet, basename="calculation-column")
+router.register(r"activity-reports", CourseActivityViewSet, basename="activity-report")
 
 # Enrollment
 router.register(r"enrollments", EnrollmentViewSet, basename="enrollment")

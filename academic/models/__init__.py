@@ -23,6 +23,10 @@ from .teaching import TeachingAssignment
 from .content_delivery import ContentAvailabilityRule, ContentProgress
 from .attendance import AttendanceMeeting, AttendanceRecord
 from .course_groups import GroupSet, CourseGroup, GroupMembership
+from .calculation import CalculationColumn
+from .integrations import (
+    CalendarFeedToken, OriginalityReport, SCORMAttempt, SCORMPackage,
+)
 
 __all__ = [
     # Institution
@@ -53,4 +57,8 @@ __all__ = [
     "AttendanceMeeting", "AttendanceRecord",
     # Course groups (Phase C)
     "GroupSet", "CourseGroup", "GroupMembership",
+    # Calculation columns (Phase D)
+    "CalculationColumn",
+    # Integrations (Phase E)
+    "CalendarFeedToken", "OriginalityReport", "SCORMAttempt", "SCORMPackage",
 ]
