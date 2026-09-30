@@ -35,6 +35,7 @@ from .scoring import (
     GradeAppeal,
 )
 from .exceptions import AssessmentException
+from .peer_review import PeerReview
 
 __all__ = [
     # TG-3.1: Question Bank
@@ -62,4 +63,6 @@ __all__ = [
     "GradeAppeal",
     # Phase B: per-student exceptions
     "AssessmentException",
+    # Phase D: peer review
+    "PeerReview",
 ]

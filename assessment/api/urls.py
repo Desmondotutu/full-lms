@@ -13,6 +13,7 @@ from .question_views import (
     QuestionMediaViewSet,
 )
 from .exception_views import AssessmentExceptionViewSet
+from .peer_review_views import PeerReviewViewSet
 from .assessment_views import (
     AssessmentViewSet,
     AssessmentSectionViewSet,
@@ -49,6 +50,9 @@ router.register(r"receipts", SubmissionReceiptViewSet, basename="submission-rece
 
 # Phase B: per-student exceptions (Blackboard row #61)
 router.register(r"assessment-exceptions", AssessmentExceptionViewSet, basename="assessment-exception")
+
+# Phase D: peer review (row #32)
+router.register(r"peer-reviews", PeerReviewViewSet, basename="peer-review")
 
 # TG-3.3: Scoring & Marking
 router.register(r"answer-keys", ObjectiveAnswerKeyViewSet, basename="answer-key")

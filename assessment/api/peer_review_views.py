@@ -1,0 +1,157 @@
+"""
+Peer review API (Blackboard parity row #32).
+
+Staff:   POST /api/peer-reviews/distribute/   {assessment_id}
+Student: GET  /api/peer-reviews/my_reviews/    → assigned reviews
+         GET  /api/peer-reviews/{id}/payload/  → anonymized attempt
+         POST /api/peer-reviews/{id}/submit/    {score, rubric_scores, comments}
+"""
+import logging
+
+from django.core.exceptions import ValidationError
+from rest_framework import serializers, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from core_platform.rbac import Permission, require_perm
+from assessment.models import Assessment, PeerReview
+from assessment.services import peer_review_service
+
+logger = logging.getLogger(__name__)
+
+
+class PeerReviewSerializer(serializers.ModelSerializer):
+    reviewer_name = serializers.CharField(
+        source="reviewer.get_full_name", read_only=True,
+    )
+    attempt_student_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PeerReview
+        fields = [
+            "id", "assessment", "reviewer", "reviewer_name",
+            "reviewee_attempt", "attempt_student_name", "rubric", "status",
+            "score", "rubric_scores", "comments", "submitted_at",
+        ]
+        read_only_fields = ["id", "status", "score", "rubric_scores",
+                            "comments", "submitted_at"]
+
+    def get_attempt_student_name(self, obj):
+        # Staff-only anonymity mask (row #32): reviewers never receive this
+        # field's value through review_payload; the list endpoint masks it.
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user and (
+            user.role == "tenant_admin"
+            or obj.assessment.course_offering.instructor_id == user.id
+        ):
+            return obj.reviewee_attempt.student.get_full_name()
+        return None
+
+
+class PeerReviewViewSet(viewsets.ReadOnlyModelViewSet):
+    """Peer review assignments and submissions."""
+
+    serializer_class = PeerReviewSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = PeerReview.objects.select_related(
+            "assessment__course_offering", "reviewer", "reviewee_attempt__student",
+        )
+        assessment_id = self.request.query_params.get("assessment")
+        if assessment_id:
+            qs = qs.filter(assessment_id=assessment_id)
+        if user.role == "tenant_admin":
+            return qs
+        if user.role == "instructor":
+            return qs.filter(
+                assessment__course_offering__instructor=user,
+            )
+        # students see only their own assignments
+        return qs.filter(reviewer=user)
+
+    @require_perm(Permission.COURSE_VIEW)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @require_perm(Permission.COURSE_VIEW)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
+
+    @require_perm(Permission.COURSE_EDIT)
+    @action(detail=False, methods=["post"])
+    def distribute(self, request):
+        assessment_id = request.data.get("assessment_id")
+        if not assessment_id:
+            return Response(
+                {"detail": "assessment_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        assessment = Assessment.objects.filter(pk=assessment_id).first()
+        if assessment is None:
+            return Response(
+                {"detail": "Assessment not found."}, status=404,
+            )
+        try:
+            created = peer_review_service.distribute(
+                assessment=assessment, actor=request.user,
+            )
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except ValidationError as exc:
+            return Response(
+                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response({
+            "created": len(created),
+            "assessment_id": assessment.id,
+        })
+
+    @action(detail=False, methods=["get"])
+    def my_reviews(self, request):
+        """The requesting student's assigned (anonymized) reviews."""
+        reviews = (
+            self.get_queryset().filter(reviewer=request.user)
+            .exclude(reviewee_attempt__student=request.user)
+        )
+        return Response([
+            {
+                "review_id": r.id,
+                "assessment_id": r.assessment_id,
+                "assessment_title": r.assessment.title,
+                "status": r.status,
+                "submitted": r.status == "submitted",
+                "my_score": r.score,
+            }
+            for r in reviews
+        ])
+
+    @action(detail=True, methods=["get"])
+    def payload(self, request, pk=None):
+        review = self.get_object()
+        if review.reviewer_id != request.user.id:
+            return Response(
+                {"detail": "This review is not assigned to you."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return Response(peer_review_service.review_payload(review))
+
+    @action(detail=True, methods=["post"])
+    def submit(self, request, pk=None):
+        review = self.get_object()
+        try:
+            review = peer_review_service.submit_review(
+                review=review,
+                reviewer=request.user,
+                score=request.data.get("score"),
+                rubric_scores=request.data.get("rubric_scores"),
+                comments=request.data.get("comments", ""),
+            )
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except ValidationError as exc:
+            return Response(
+                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response({"id": review.id, "status": review.status})
