@@ -41,7 +41,7 @@ class AssessmentSectionSerializer(serializers.ModelSerializer):
         fields = [
             "id", "assessment", "title", "description", "instructions",
             "order", "time_limit_minutes", "randomize_questions",
-            "pool_count", "assigned_questions", "question_count",
+            "pool_count", "page_breaks", "assigned_questions", "question_count",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
@@ -70,6 +70,11 @@ class AssessmentListSerializer(serializers.ModelSerializer):
 class AssessmentSerializer(serializers.ModelSerializer):
     sections = AssessmentSectionSerializer(many=True, read_only=True)
     created_by_name = serializers.CharField(source="created_by.get_full_name", read_only=True)
+    # Access code (row #29): write-only — never leaked to any client
+    access_code = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, max_length=32,
+    )
+    requires_access_code = serializers.SerializerMethodField()
 
     class Meta:
         model = Assessment
@@ -80,6 +85,8 @@ class AssessmentSerializer(serializers.ModelSerializer):
             "total_points", "passing_score_pct",
             "show_results_after", "show_correct_answers",
             "shuffle_questions", "shuffle_options",
+            "access_code", "requires_access_code",
+            "anonymous_grading", "peer_review_enabled", "peer_review_count",
             "status", "sections",
             "created_by", "created_by_name",
             "created_at", "updated_at",
@@ -88,6 +95,9 @@ class AssessmentSerializer(serializers.ModelSerializer):
             "id", "total_points", "created_by", "created_by_name",
             "created_at", "updated_at",
         ]
+
+    def get_requires_access_code(self, obj) -> bool:
+        return bool((obj.access_code or "").strip())
 
 
 # ── Accommodations ────────────────────────────────────────────────────────────

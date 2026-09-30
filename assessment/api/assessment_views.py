@@ -220,11 +220,22 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Check attempt count
+        # Access code gate (Blackboard parity row #29)
+        expected_code = (assessment.access_code or "").strip()
+        if expected_code:
+            provided = (request.data.get("access_code") or "").strip()
+            if provided != expected_code:
+                return Response(
+                    {"error": "Invalid or missing access code."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        # Check attempt count (honours per-student exceptions, row #61)
         existing = AssessmentAttempt.objects.filter(
             assessment=assessment, student=request.user,
         ).count()
-        if assessment.max_attempts > 0 and existing >= assessment.max_attempts:
+        from assessment.services.exception_service import attempt_limit_reached
+        if attempt_limit_reached(assessment, request.user, existing):
             return Response(
                 {"error": "Maximum attempts reached."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -260,6 +271,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                 sec_data = {
                     "title": section.title,
                     "instructions": section.instructions,
+                    "page_breaks": section.page_breaks,
                     "questions": [],
                 }
                 for sq in section.assigned_questions.all():

@@ -27,6 +27,7 @@ from .teaching_views import TeachingAssignmentViewSet
 from .content_delivery_views import (
     AvailabilityRuleViewSet, ContentProgressViewSet, ProgressReportViewSet,
 )
+from .attendance_views import AttendanceMeetingViewSet
 
 router = DefaultRouter()
 
@@ -43,6 +44,9 @@ router.register(r"course-versions", CourseVersionViewSet, basename="course-versi
 router.register(r"offerings", CourseOfferingViewSet, basename="offering")
 router.register(r"modules", CourseModuleViewSet, basename="module")
 router.register(r"content-items", ContentItemViewSet, basename="content-item")
+
+# Attendance (Phase B — Blackboard row #66)
+router.register(r"attendance-meetings", AttendanceMeetingViewSet, basename="attendance-meeting")
 
 # Enrollment
 router.register(r"enrollments", EnrollmentViewSet, basename="enrollment")

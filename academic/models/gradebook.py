@@ -59,6 +59,18 @@ class AssessmentComponent(models.Model):
         help_text="Weight as percentage, e.g. 30.00 for 30%",
     )
     order = models.PositiveSmallIntegerField(default=0)
+    # Offline submissions (Blackboard parity row #38): grades are entered
+    # manually by the instructor; no online submission is expected.
+    is_offline = models.BooleanField(
+        default=False,
+        help_text="Work submitted outside the system (e.g. paper); graded manually.",
+    )
+    # Offline submissions (Blackboard parity row #38): grades are entered
+    # manually by the instructor; no online submission is expected.
+    is_offline = models.BooleanField(
+        default=False,
+        help_text="Work submitted outside the system (e.g. paper); graded manually.",
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

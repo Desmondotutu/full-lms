@@ -91,6 +91,34 @@ class Assessment(models.Model):
     shuffle_questions = models.BooleanField(default=False)
     shuffle_options = models.BooleanField(default=True)
 
+    # Access code (Blackboard parity row #29): students must supply this to start
+    access_code = models.CharField(
+        max_length=32, blank=True,
+        help_text="Optional. Students must enter this code to start an attempt.",
+    )
+
+    # Grading anonymity (rows #30/#31)
+    ANONYMOUS_CHOICES = [
+        ("none", "Not anonymous"),
+        ("blind", "Anonymous — graders cannot see student identity"),
+        ("double", "Parallel — two independent graders per submission"),
+    ]
+    anonymous_grading = models.CharField(
+        max_length=10, choices=ANONYMOUS_CHOICES, default="none",
+        help_text="Blind hides student identity from graders; parallel adds "
+                  "double-marking with discrepancy flagging (ManualMarking).",
+    )
+
+    # Peer review (row #32)
+    peer_review_enabled = models.BooleanField(
+        default=False,
+        help_text="Distribute submitted attempts among students for review.",
+    )
+    peer_review_count = models.PositiveSmallIntegerField(
+        default=3,
+        help_text="How many classmates each student reviews when peer review is enabled.",
+    )
+
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="draft")
 
     created_by = models.ForeignKey(
@@ -146,6 +174,14 @@ class AssessmentSection(models.Model):
     pool_count = models.PositiveIntegerField(
         null=True, blank=True,
         help_text="If set, randomly select this many questions from the assigned pool.",
+    )
+
+    # Page breaks (Blackboard parity row #28): each section can render as
+    # one or more pages; a positive page_breaks value inserts that many
+    # page boundaries between the section's questions.
+    page_breaks = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="Number of page breaks inside this section (0 = single page).",
     )
 
     created_at = models.DateTimeField(auto_now_add=True)

@@ -34,6 +34,7 @@ from .scoring import (
     ModerationAction,
     GradeAppeal,
 )
+from .exceptions import AssessmentException
 
 __all__ = [
     # TG-3.1: Question Bank
@@ -59,4 +60,6 @@ __all__ = [
     "ManualMarkingQueue",
     "ModerationAction",
     "GradeAppeal",
+    # Phase B: per-student exceptions
+    "AssessmentException",
 ]
