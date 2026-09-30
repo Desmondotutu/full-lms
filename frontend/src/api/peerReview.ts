@@ -1,0 +1,126 @@
+import apiClient from './client';
+
+export interface PeerReviewSummary {
+  review_id: number;
+  assessment_id: number;
+  assessment_title: string;
+  status: 'pending' | 'in_progress' | 'submitted';
+  submitted: boolean;
+  my_score: string | null;
+}
+
+export interface PeerReviewPayload {
+  review_id: number;
+  status: string;
+  sections: Array<{
+    title: string;
+    instructions: string;
+    questions: Array<Record<string, unknown>>;
+  }>;
+  answers: Array<{
+    question_version_id: number;
+    answer_data: Record<string, unknown>;
+    status: string;
+  }>;
+  rubric_id: number | null;
+  submitted: boolean;
+  my_score: string | null;
+  my_comments: string;
+}
+
+export const peerReviewApi = {
+  myReviews() {
+    return apiClient.get<PeerReviewSummary[]>('/peer-reviews/my_reviews/');
+  },
+  payload(reviewId: number) {
+    return apiClient.get<PeerReviewPayload>(`/peer-reviews/${reviewId}/payload/`);
+  },
+  submit(
+    reviewId: number,
+    data: { score?: string; rubric_scores?: Record<string, number>; comments?: string },
+  ) {
+    return apiClient.post<{ id: number; status: string }>(
+      `/peer-reviews/${reviewId}/submit/`,
+      data,
+    );
+  },
+  distribute(assessmentId: number) {
+    return apiClient.post<{ created: number; assessment_id: number }>(
+      '/peer-reviews/distribute/',
+      { assessment_id: assessmentId },
+    );
+  },
+};
+
+export interface CalculationColumn {
+  id: number;
+  offering: number;
+  name: string;
+  formula: string;
+  is_published: boolean;
+}
+
+export const calculationsApi = {
+  list(offeringId: number) {
+    return apiClient.get<CalculationColumn[]>('/calculation-columns/', {
+      params: { offering: String(offeringId) },
+    });
+  },
+  create(data: { offering: number; name: string; formula: string }) {
+    return apiClient.post<CalculationColumn>('/calculation-columns/', data);
+  },
+  remove(id: number) {
+    return apiClient.delete(`/calculation-columns/${id}/`);
+  },
+  values(id: number) {
+    return apiClient.get<{
+      column: string;
+      rows: Array<{
+        enrollment_id: number;
+        student_name: string;
+        value: number | null;
+      }>;
+    }>(`/calculation-columns/${id}/values/`);
+  },
+};
+
+export interface ActivityReport {
+  offering_id: number;
+  weeks: Array<{
+    week: string;
+    completions: Record<string, number>;
+    submissions: Record<string, number>;
+  }>;
+}
+
+export const activityApi = {
+  course(offeringId: number) {
+    return apiClient.get<ActivityReport>('/activity-reports/course/', {
+      params: { offering_id: String(offeringId) },
+    });
+  },
+};
+
+export const previewApi = {
+  studentPreview(courseId: number) {
+    return apiClient.get<{
+      course_id: number;
+      preview: boolean;
+      modules: Array<{
+        id: number;
+        title: string;
+        order: number;
+        content_items: Array<{
+          id: number;
+          title: string;
+          content_type: string;
+          locked: boolean;
+          lock_reason: string;
+          progress_status: string;
+        }>;
+      }>;
+    }>('/progress-reports/student-preview/', {
+      params: { course_id: String(courseId) },
+    });
+  },
+};

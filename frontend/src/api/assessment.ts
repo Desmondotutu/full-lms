@@ -163,6 +163,13 @@ export const sectionsApi = {
   removeQuestion(id: number, data: { section_question_id: number }) {
     return apiClient.post<{ deleted: boolean }>(`/sections/${id}/remove_question/`, data);
   },
+  pages(id: number) {
+    return apiClient.get<{
+      section: number;
+      page_breaks: number;
+      pages: Array<Array<{ id: number; stem: string; question_type: string; points: string }>>;
+    }>(`/assessment-sections/${id}/pages/`);
+  },
 };
 
 export const accommodationsApi = {
@@ -190,7 +197,7 @@ export const attemptsApi = {
   get(id: number) {
     return apiClient.get<AssessmentAttempt>(`/attempts/${id}/`);
   },
-  start(data: { assessment_id: number }) {
+  start(data: { assessment_id: number; access_code?: string }) {
     return apiClient.post<AssessmentAttempt>('/attempts/start/', data);
   },
   submit(id: number, data: { idempotency_key: string }) {
@@ -314,5 +321,49 @@ export const gradeAppealsApi = {
   },
   withdraw(id: number) {
     return apiClient.post<GradeAppeal>(`/grade-appeals/${id}/withdraw/`);
+  },
+};
+
+// ── Assessment exceptions (row #61) ───────────────────────────────────
+
+export interface AssessmentException {
+  id: number;
+  assessment: number;
+  student: number;
+  student_name: string;
+  extra_attempts: number;
+  show_results_at: string | null;
+  hide_results_at: string | null;
+  reason: string;
+  granted_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const assessmentExceptionsApi = {
+  list(params?: Record<string, string>) {
+    return apiClient.get<PaginatedResponse<AssessmentException>>(
+      '/assessment-exceptions/',
+      { params },
+    );
+  },
+  create(data: {
+    assessment: number;
+    student: number;
+    extra_attempts?: number;
+    show_results_at?: string | null;
+    hide_results_at?: string | null;
+    reason?: string;
+  }) {
+    return apiClient.post<AssessmentException>('/assessment-exceptions/', data);
+  },
+  update(id: number, data: Partial<AssessmentException>) {
+    return apiClient.patch<AssessmentException>(
+      `/assessment-exceptions/${id}/`,
+      data,
+    );
+  },
+  remove(id: number) {
+    return apiClient.delete(`/assessment-exceptions/${id}/`);
   },
 };

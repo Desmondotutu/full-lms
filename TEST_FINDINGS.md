@@ -1,6 +1,6 @@
 # AviatoLMS — Final Test Report & Defect Log
 
-**Date:** 2026-09-28 · **Scope:** full functional verification, live workflow simulation, and feature hardening of backend, frontend, infrastructure, and E2E flows
+**Date:** 2026-09-30 · **Scope:** full functional verification, live workflow simulation, and feature hardening of backend, frontend, infrastructure, and E2E flows (updated through Blackboard-parity Phase F)
 **Result: ✅ 363 passed / 0 failed (pytest) · frontend build + tsc green · all major workflows verified in real browser**
 
 ---
@@ -305,8 +305,265 @@ held throughout; 3 browser sessions (superadmin, tenant admin, students) exercis
   tool derives the platform origin from the Referer (SPA :3000 → API
   :8000 normalization) plus a registry file for its client_id.
 
+## 6b. Instructor tooling & communication (chat, course copy, roles)
+
+**Status: implemented + tested (32 new tests; full suite 463 passing).**
+
+- **Course group chat (TG-6.1)**: instructor-configured per-offering
+  channels with two membership policies — `all_students` (any actively
+  enrolled student) and `selected_members` (explicit membership rows via
+  `POST /api/chat/channels/{id}/set_members/`). Polling REST feed
+  (`GET/POST /api/chat/channels/{id}/messages/`, `?after=<id>` incremental
+  cursor, 4000-char limit, soft-delete moderation, pin by staff). Access
+  rules centralized in `academic/services/chat_service.py`; hidden channels
+  404 (no existence leak). Audit events for post/delete/pin/member changes.
+  SPA: `# Chat` tab in CourseDetail with channel sidebar, 4s polling,
+  composer, hover moderation (delete own; staff delete/pin any).
+- **Course copy (TG-6.2)**: `POST /api/course-copy/copy/` duplicates an
+  offering into a target term/section — assessment components always;
+  modules+content only on cross-course copies (they're course-scoped,
+  same-course rollover shares content by design — response includes a
+  warning). Copied modules/content start unpublished; new offering starts
+  draft. Duplicate (course, term, section) → 400. UI: “Copy →” on each
+  offering card with term picker.
+- **Course-level teaching roles (TG-6.3)**: `TeachingAssignment` model
+  (instructor / course_builder / ta / assistant / examiner, one row per
+  user per offering, `assigned_by` audit trail). API
+  `/api/teaching-assignments/`; staff or tenant admins manage; students
+  rejected; primary-instructor duplicate guarded (model clean + serializer).
+  Integration: TAs get chat read/post/moderate rights across the offering —
+  covered by a dedicated test.
+- **Tenant custom roles (TG-6.4)**: `CustomRole` (tenant-scoped FK,
+  base_role, is_active) + `CustomRolePermission` (validated against the
+  canonical Permission catalogue) + `CustomUserRoleAssignment`. RBAC engine
+  `has_permission()` now falls back to custom roles after the built-in
+  matrix (deny-by-default preserved; table-missing → deny). Admin API
+  `/api/admin/roles/` with `permissions/`, `assign/`, `unassign/` actions
+  (TENANT_MANAGE gated). Tests prove an observer+custom-role can gain
+  `gradebook.edit` while unknown permissions/inactive roles grant nothing.
+- **Test gotchas**: the pytest `test` schema must be migrated explicitly
+  (`migrate_schemas --schema test`) after adding tenant-app models — the
+  suite reuses the pre-seeded schema and won't create new tables itself;
+  DRF serializers hard-fail on declared-but-not-listed fields (495s are
+  actually 500s from the assert); two smoke isolation tests are order-
+  sensitive in the full run but pass standalone and in smoke+isolation.
+
+## 6c. Content delivery — conditional availability & progress tracking
+
+**Status: implemented + tested (24 new tests; full suite 487 passing).**
+Blackboard Ultra parity Phase A (traceability matrix:
+`docs/compare/blackboard-gap-analysis.md`, rows #8, #11, #16–17, #19,
+#21, #37, #48–49).
+
+- **Release windows**: `release_at` / `hide_at` on CourseModule and
+  ContentItem. Learners see future-dated or expired items locked inline
+  with a reason; staff bypass every window.
+- **Conditional availability rules**: `ContentAvailabilityRule`
+  (date / performance / sequence / user / group) with a params-JSON
+  contract validated at the model and serializer layer. Evaluation is
+  centralized in `academic/services/content_delivery_service.py`
+  (`item_state`, `module_state`, `visible_content_for_user`). Group rules
+  fail **closed** until Phase C course groups exist. All rules AND
+  together; staff (primary instructor, TeachingAssignment roles,
+  tenant admins) bypass.
+- **Learner experience**: `/api/student/my_courses/` now returns
+  `locked` / `lock_reason` / `progress_status` / `is_formative` per item;
+  `complete` and `cancelled` offerings are excluded. SPA course list got
+  a completion bar, per-item circular check-off buttons, 🔒 lock rows,
+  and formative tags.
+- **Progress tracking**: `ContentProgress` (unique enrollment × item,
+  started_at/completed_at) with
+  `POST /api/content-progress/{item}/mark-started/ | mark-completed/`
+  and a per-course summary. Unenrolled users get 400; audit log records
+  completions.
+- **Instructor progress matrix**: `GET
+  /api/progress-reports/offering/?offering_id=` returns the student ×
+  item grid (Blackboard “Student progress” tab); rendered as an
+  expandable 📊 panel on each offering card. Non-staff → 403.
+- **Content search**: `?search=` icontains filter on
+  `/api/content-items/`.
+- **Course shell**: CourseOffering gains `complete` status and
+  `banner_image`; CourseModule gains `appearance`.
+- **Gotchas**: DRF default router derives action URLs from `url_path`
+  (hyphens: `mark-started`) — the SPA client must match exactly; a
+  learner-scoped progress summary only returns items with a progress row
+  (absence = not started); `courses_taught` is offering-related, so
+  scoping must map through `course_id`.
+
+## 6d. Instructor operations — attendance, exceptions, non-starters
+
+**Status: implemented + tested (21 new tests; full suite 508 passing).**
+Blackboard parity Phase B (traceability matrix:
+`docs/compare/blackboard-gap-analysis.md`, rows #38, #50, #61, #66).
+
+- **Attendance (row #66)**: `AttendanceMeeting` (per-offering class date,
+  topic, lock flag) + `AttendanceRecord` (present/late/absent/excused,
+  unique per meeting × enrollment, ownership-validated via model.clean).
+  Service contract: ratio = (present + late×0.5) / (marked − excused).
+  API `/api/attendance-meetings/` — CRUD (staff-scoped), `mark/` bulk
+  upsert, `grid/` roster + ratios, `lock/`/`unlock/`, `sync_gradebook/`
+  (creates/refreshes a weighted "Attendance" component, is_offline=True,
+  writes ScoreEntry per active student; idempotent). SPA: Attendance
+  panel on each offering card (date picker, per-student status buttons,
+  lock, sync).
+- **Assessment exceptions (row #61)**: `AssessmentException` — extra
+  attempts + show_results_at + hide_results_at per student per assessment,
+  must grant something (model.clean), show < hide validated, granted_by
+  audit. `effective_max_attempts` / `attempt_limit_reached` now gate
+  attempt starts (unlimited assessments stay unlimited); 
+  `results_visible_to` precedence: hide-at > show-at > show_results_after.
+  API `/api/assessment-exceptions/` (assessment-staff scoped; create
+  re-checks staff on the target assessment).
+- **Non-starters messaging (row #50)**:
+  `POST /api/assessment-exceptions/message-non-starters/` — staff-only;
+  finds active enrollees with zero started content, creates in-app
+  notifications (delivery failure never aborts the batch).
+- **Offline submissions (row #38)**: `is_offline` flag on
+  AssessmentComponent.
+- **Gotchas**: DRF router action URLs derive from method names — pass
+  `url_path="message-non-starters"` explicitly (underscore method names
+  yield underscore URLs by default); a list-type ValidationError has no
+  `message_dict` (guard with hasattr before converting to a serializer
+  error); Response payload keys come from serializer field names
+  (`enrollment`, not `enrollment_id`).
+
+## 6e. Collaboration & enrollment — groups, group grades, self-enroll codes
+
+**Status: implemented + tested (16 new tests; full suite 524 passing).**
+Blackboard parity Phase C (traceability matrix:
+`docs/compare/blackboard-gap-analysis.md`, rows #12, #33, #43–47).
+
+- **Course groups (rows #43–45)**: `GroupSet` (manual / random /
+  self_enrollment with open/close window, max_group_size), `CourseGroup`,
+  `GroupMembership` (enrollment-scoped, unique per (group, enrollment),
+  one group per set enforced in the service). API `/api/group-sets/` —
+  CRUD + `add_group/`, `distribute/` (random-enroll ungrouped students
+  into N groups), `copy/` (Reuse: duplicates groups, not members),
+  `assign/`, and student `join/` / `leave/` / `my_group/`. Queryset scoped
+  to taught-or-enrolled offerings. SPA `Groups` panel on offering cards.
+- **Group assignments (rows #33/#46/#47)**:
+  `group_service.apply_group_grade` applies one score to every member via
+  `ScoreEntry` (so the weighted engine, moderation, and publication all
+  work unchanged), with per-member `overrides`
+  ({enrollment_id: {earned_score, status}}) — excused members keep the
+  exclusion semantics. Staff-only, audited.
+- **Self-enrollment + access codes (row #12)**: `self_enrollment_enabled`
+  + `access_code` (write-only by contract — never serialized) on
+  CourseOffering; `POST /api/offerings/{id}/self_enroll/` verifies the
+  flag, open status, and code (case-sensitive), then enrolls through
+  `EnrollmentService.enroll_student` — capacity, duplicate,
+  prerequisite, and add-deadline rules all apply and audit. Serializer
+  exposes `self_enrollment_enabled` + `requires_access_code` only.
+  Catalog: Join button + code prompt; success/error banners.
+- **Phase A activation**: `ContentAvailabilityRule` type `group` now
+  evaluates real `GroupMembership` (member → unlocked, non-member →
+  locked) — the previous fail-closed behaviour is covered by a live
+  two-student test.
+- **Gotchas**: `get_object_or_404` needs the model class, not a string
+  label (unlike `get_object_or_404("app.Model")` in some codebases);
+  test terms must have future add/drop deadlines or enrollment rules
+  reject the fixtures; DRF `SerializerMethodField` is the safe way to
+  expose a boolean derived from a secret field.
+
+## 6f. Advanced assessment & grading — codes, peer review, preview, calculations
+
+**Status: implemented + tested (15 new tests; full suite 539 passing).**
+Blackboard parity Phase D (traceability matrix:
+`docs/compare/blackboard-gap-analysis.md`, rows #29–32, #41, #42, #51, #67).
+
+- **Assessment access codes (row #29)**: `access_code` on Assessment
+  (write-only serializer field; `requires_access_code` boolean out).
+  Attempt start returns 403 on wrong/missing code; no-code assessments
+  unchanged.
+- **Anonymous / parallel grading (rows #30–31)**: `anonymous_grading`
+  none/blind/double. Blind masks student identity from graders
+  (ManualMarking.is_blind); double marks the assessment for two-marker
+  flows with the existing discrepancy-threshold machinery.
+- **Peer review (row #32)**: `PeerReview` (unique reviewer × attempt,
+  model clean bans self-review). `distribute` round-robins each submitted
+  attempt to `peer_review_count` distinct other submitters (idempotent);
+  `my_reviews` lists assignments; `payload` returns the anonymized
+  attempt (sections + answers, no identity); `submit` enforces ownership
+  and single submission (score or rubric_scores required). Students see
+  only their own rows in the queryset.
+- **Student preview (row #41)**:
+  `/api/progress-reports/student-preview/?course_id=` renders the exact
+  learner view (staff bypass off, no progress, lock reasons included) for
+  course staff.
+- **Per-course grading schemas (row #42)**: grade-record publication now
+  passes `course_offering.course.grading_scale` so every published record
+  snapshots its course's scale (audit data was already modeled).
+- **Course activity report (row #51)**:
+  `/api/activity-reports/course/?offering_id=` — 8 ISO-week buckets of
+  content completions (by enrollment) and assessment submissions (by
+  student); SPA bar chart in the offering panel.
+- **Calculation columns (row #67)**: `CalculationColumn` per offering with
+  formula syntax `[Component] * 0.4 + [Final] * 0.6` evaluated by a
+  whitelisted AST walker (Constants, + - * /, unary minus, column refs
+  only — calls/attributes/subscripts raise). Values endpoint computes
+  per-student results from ScoreEntry ratios; injection and unknown-
+  column attempts are unit-tested. Model clean() smoke-evaluates the
+  formula at save time.
+- **Gotchas**: `AssessmentAttempt.deadline_at` is NOT NULL — fixtures must
+  set it; a preview stub object needs every attribute `is_course_staff`
+  probes (simpler: pass user=None for pure learner semantics); AST
+  evaluator must raise (not NameError) on unknown identifiers so DRF
+  surfaces a 400.
+
+## 6g. Integrations & platform polish — ICS, activity stream, receipts, SCORM, originality
+
+**Status: implemented + tested (16 new tests; full suite 555 passing).**
+Blackboard parity Phase E (traceability matrix:
+`docs/compare/blackboard-gap-analysis.md`, rows #1, #6–7, #18, #34, #65).
+
+- **Activity stream (row #1)**:
+  `academic/services/activity_stream_service.py` — pure read-model
+  aggregation (no new state): students get upcoming deadlines (14 days,
+  with done flags), own completed content, announcements, calendar
+  events; staff get recent submissions to grade. Role-aware, capped,
+  newest-first. SPA panel on both dashboards (60s auto-refresh).
+- **ICS calendar feed (rows #6–7)**: `CalendarFeedToken` (OneToOne per
+  user, `secrets.token_urlsafe`, rotation endpoint). The feed view is
+  session-free — the token IS the credential — and merges tenant-wide
+  events with enrolled/taught-course events, rendered by
+  `ics_service.build_ics` (RFC 5545 escaping incl. commas/semicolons/
+  newlines; UTC basic format). SPA subscribe card with copy + reset.
+- **Originality interface (row #34)**: `OriginalityProvider` ABC with a
+  built-in `internal` provider (SequenceMatcher over other submissions'
+  free-text answers, ≥40-char guard, top-5 matches, synchronous
+  complete). External providers register in `PROVIDERS` — the API
+  accepts `provider` passthrough. Student-owned reports visible only to
+  owner/staff.
+- **Submission receipts (row #65)**: WeasyPrint PDF (same pipeline as
+  transcripts) with receipt id, submitted-at, counts, time spent;
+  owner or assessment staff only (403 otherwise).
+- **SCORM (row #18)**: `SCORMPackage` CRUD (staff-scoped by course;
+  `courses_taught` yields offering ids — map `course_id`!). Zip manifest
+  parsing + player remain roadmap.
+- **Gotchas**: fixtures sharing one assessment must reuse the assessment
+  object (the originality pool is per-assessment); `Question` requires
+  `title` + `question_type` only; `QuestionVersion` uses
+  `version_number`; ICS `timezone.utc` is deprecated in this Django —
+  use `datetime.timezone.utc`.
+
 ## 7. Not covered / remaining roadmap
 
+### ✅ Shipped in Phase F (2026-09-30) — tests/api/test_phase_f.py (21 tests)
+- Availability-rule + exception authoring UI (Authoring tab in
+  CourseDetail: AvailabilityRulesEditor, ExceptionsPanel); SCORM manager
+  UI; offering 'complete' read-only freeze enforcement (409 on
+  PUT/PATCH/DELETE); notification channel preferences + digest endpoint
+  + Profile card; per-item auto-linked chat channels (activity items);
+  SCORM zip manifest parsing + runtime commit + rollup analytics;
+  assessment page breaks (row #28 now ✅).
+
+### Still open
+- Banner upload UI (field ships); group-set member move/remove buttons;
+  peer-review inline grading view (payload API shipped); in-app SCORM
+  player (runtime + rollup shipped); per-course locale override;
+  automated accessibility (Ally-style) scores
+- Chat: websocket delivery (Django Channels) — polling REST today; unread
+  counts / read markers; per-channel member picker UI (API done)
 - LTI: SPA admin UI for tools/deployments (API is complete); resource
   launch from the student course page; Assignment & Grade Service results
   (readonly) endpoint; key rotation UI

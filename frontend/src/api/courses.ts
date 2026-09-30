@@ -36,6 +36,12 @@ export const offeringsApi = {
   create(data: Partial<CourseOffering>) {
     return apiClient.post<CourseOffering>('/offerings/', data);
   },
+  selfEnroll(offeringId: number, accessCode?: string) {
+    return apiClient.post<{ detail: string; enrollment_id: number }>(
+      `/offerings/${offeringId}/self_enroll/`,
+      accessCode ? { access_code: accessCode } : {},
+    );
+  },
   update(id: number, data: Partial<CourseOffering>) {
     return apiClient.patch<CourseOffering>(`/offerings/${id}/`, data);
   },

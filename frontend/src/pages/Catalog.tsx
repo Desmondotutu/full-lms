@@ -137,6 +137,26 @@ function CatalogDetailModal({
     },
   });
 
+  // Direct self-enrollment (Blackboard parity #12) — bypasses add/drop review
+  const selfEnrollMutation = useMutation({
+    mutationFn: async ({ offering, code }: { offering: CourseOffering; code?: string }) => {
+      const res = await offeringsApi.selfEnroll(offering.id, code);
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['student-my-courses'] });
+      queryClient.invalidateQueries({ queryKey: ['course-offerings'] });
+    },
+  });
+
+  const handleSelfEnroll = (offering: CourseOffering) => {
+    const code = offering.requires_access_code
+      ? window.prompt('This course requires an access code:') ?? undefined
+      : undefined;
+    if (offering.requires_access_code && !code) return;
+    selfEnrollMutation.mutate({ offering, code });
+  };
+
   // Filter offerings to only open ones (students shouldn't self-enroll into closed/cancelled)
   const openOfferings = offerings?.filter((o) => o.status === 'open') ?? [];
 
@@ -176,8 +196,13 @@ function CatalogDetailModal({
                   key={off.id}
                   offering={off}
                   alreadyEnrolled={enrolledOfferingIds.has(off.id)}
-                  pending={enrollMutation.variables === off.id || enrollMutation.isPending}
-                  onEnroll={() => enrollMutation.mutate(off.id)}
+                  pending={enrollMutation.variables === off.id || enrollMutation.isPending || (selfEnrollMutation.variables as any)?.offering?.id === off.id && selfEnrollMutation.isPending}
+                  onEnroll={() =>
+                    off.self_enrollment_enabled
+                      ? handleSelfEnroll(off)
+                      : enrollMutation.mutate(off.id)
+                  }
+                  isSelfEnroll={!!off.self_enrollment_enabled}
                   isStudent={isStudent}
                 />
               ))}
@@ -186,6 +211,18 @@ function CatalogDetailModal({
           {enrollMutation.isSuccess && (
             <div className="p-3 mt-3 text-sm rounded-md bg-green-50 border border-green-200 text-green-700">
               ✓ Enrollment request submitted! An administrator will review it.
+            </div>
+          )}
+          {selfEnrollMutation.isSuccess && (
+            <div className="p-3 mt-3 text-sm rounded-md bg-green-50 border border-green-200 text-green-700">
+              ✓ You are enrolled! Find the course under My Courses.
+            </div>
+          )}
+          {selfEnrollMutation.isError && (
+            <div className="p-3 mt-3 text-sm rounded-md bg-red-50 border border-red-200 text-red-700">
+              {(selfEnrollMutation.error as any)?.response?.data?.detail?.[0]
+                || (selfEnrollMutation.error as any)?.response?.data?.detail
+                || 'Self-enrollment failed.'}
             </div>
           )}
           {enrollMutation.isError && (
@@ -204,12 +241,14 @@ function OfferingCard({
   alreadyEnrolled,
   pending,
   onEnroll,
+  isSelfEnroll,
   isStudent,
 }: {
   offering: CourseOffering;
   alreadyEnrolled: boolean;
   pending: boolean;
   onEnroll: () => void;
+  isSelfEnroll?: boolean;
   isStudent: boolean;
 }) {
   const pct = offering.capacity > 0 ? offering.enrollment_count / offering.capacity : 0;
@@ -238,7 +277,9 @@ function OfferingCard({
               disabled={pending}
               className="text-xs px-3 py-1 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors disabled:opacity-50"
             >
-              {pending ? 'Requesting...' : 'Enroll'}
+              {pending
+                ? isSelfEnroll ? 'Joining...' : 'Requesting...'
+                : isSelfEnroll ? 'Join' : 'Enroll'}
             </button>
           )
         )}

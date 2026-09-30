@@ -4,6 +4,8 @@ import { useAuth } from '@/hooks/useAuth';
 import apiClient from '@/api/client';
 import { MfaCard } from '@/components/MfaCard';
 import { PrivacyCard } from '@/components/PrivacyCard';
+import { CalendarFeedCard } from '@/components/CalendarFeedCard';
+import { NotificationPreferences } from '@/components/NotificationPreferences';
 
 export function Profile() {
   const { user } = useAuth();
@@ -124,6 +126,11 @@ export function Profile() {
         </div>
       </div>
 
+      {/* Calendar subscription */}
+      <div className="mb-6">
+        <CalendarFeedCard />
+      </div>
+
       {/* Change password */}
       <div className="bg-white border border-neutral-200 rounded-lg p-6 mb-6">
         <h3 className="text-sm font-medium text-neutral-700 mb-1">Change Password</h3>
@@ -184,6 +191,7 @@ export function Profile() {
       </div>
 
       {/* Two-factor authentication */}
+      <NotificationPreferences />
       <MfaCard />
       <PrivacyCard />
 

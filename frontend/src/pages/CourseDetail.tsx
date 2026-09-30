@@ -6,13 +6,23 @@ import { termsApi } from '@/api/reference';
 import { CourseForm } from '@/components/CourseForm';
 import { Modal } from '@/components/Modal';
 import { LtiLaunchButtons } from '@/components/LtiLaunch';
+import { CourseChat } from '@/components/CourseChat';
+import { TeachingStaff } from '@/components/TeachingStaff';
+import { ProgressReport } from '@/components/ProgressReport';
+import { Attendance } from '@/components/Attendance';
+import { Groups } from '@/components/Groups';
+import { ActivityReport } from '@/components/ActivityReport';
+import { AvailabilityRulesEditor } from '@/components/AvailabilityRulesEditor';
+import { ExceptionsPanel } from '@/components/ExceptionsPanel';
+import { ScormManager } from '@/components/ScormManager';
 import { useAuth } from '@/hooks/useAuth';
 import apiClient from '@/api/client';
 import { unpackList } from '@/api/pagination';
 import { DetailSkeleton } from '@/components/Skeletons';
+import { teachingApi } from '@/api/teaching';
 import type { CourseOffering } from '@/types/models';
 
-type Tab = 'modules' | 'offerings' | 'details';
+type Tab = 'modules' | 'offerings' | 'chat' | 'authoring' | 'details';
 
 export function CourseDetail() {
   const { id } = useParams<{ id: string }>();
@@ -107,7 +117,7 @@ export function CourseDetail() {
 
       {/* Tabs */}
       <div className="flex gap-0 border-b border-neutral-200 mb-6">
-        {(['modules', 'offerings', 'details'] as Tab[]).map((t) => (
+        {(['modules', 'offerings', 'chat', 'authoring', 'details'] as Tab[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -147,16 +157,31 @@ export function CourseDetail() {
         />
       )}
 
-      {/* Tab: Details */}
-      {tab === 'details' && (
-        <div className="bg-white border border-neutral-200 rounded-lg p-6">
-          <dl className="space-y-4">
-            <DetailRow label="Description" value={course.description} />
-            <DetailRow label="Learning Objectives" value={course.learning_objectives} />
-            <DetailRow label="Institution ID" value={String(course.institution)} />
-            <DetailRow label="Credits" value={String(course.credits)} />
-            <DetailRow label="Level" value={course.level} />
-          </dl>
+      {/* Tab: Chat */}
+      {tab === 'chat' && (
+        <CourseChat
+          offeringIds={(offerings ?? []).map((o) => o.id)}
+          isStaff={canEdit}
+          currentUserId={user?.id ?? 0}
+        />
+      )}
+
+      {/* Tab: Authoring (availability rules / exceptions / SCORM) */}
+      {tab === 'authoring' && (
+        <div className="space-y-6">
+          <section>
+            <ScormManager courseId={courseId} offeringId={offerings[0]?.id} />
+          </section>
+          <section>
+            {offerings.map((off) => (
+              <div key={off.id} className="mb-4">
+                <p className="text-xs text-neutral-500 mb-1">
+                  Offering — Section {off.section} · {off.term_name}
+                </p>
+                <ExceptionsPanel offeringId={off.id} />
+              </div>
+            ))}
+          </section>
         </div>
       )}
 
@@ -211,6 +236,7 @@ function ModulesTab({
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [showContentForm, setShowContentForm] = useState(false);
   const [contentModuleId, setContentModuleId] = useState<number | null>(null);
+  const [rulesItemId, setRulesItemId] = useState<number | null>(null);
 
   const { data: contentItemsResp } = useQuery({
     queryKey: ['content-items', expandedId],
@@ -246,9 +272,18 @@ function ModulesTab({
         <div className="space-y-2">
           {modules.map((mod) => (
             <div key={mod.id} className="bg-white border border-neutral-200 rounded-lg">
-              <button
+              <div
+                role="button"
+                tabIndex={0}
+                aria-expanded={expandedId === mod.id}
                 onClick={() => setExpandedId(expandedId === mod.id ? null : mod.id)}
-                className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-neutral-50 transition-colors"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setExpandedId(expandedId === mod.id ? null : mod.id);
+                  }
+                }}
+                className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-neutral-50 transition-colors cursor-pointer"
               >
                 <div>
                   <span className="text-sm font-medium text-neutral-900">
@@ -278,7 +313,7 @@ function ModulesTab({
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                   </svg>
                 </div>
-              </button>
+              </div>
 
               {expandedId === mod.id && (
                 <div className="border-t border-neutral-100 px-4 py-3">
@@ -288,6 +323,7 @@ function ModulesTab({
                   <ContentItemList
                     items={contentItems ?? []}
                     canEdit={canEdit}
+                    onEditRules={(itemId) => setRulesItemId(itemId)}
                     onDelete={(_itemId) => {
                       // handled inline
                     }}
@@ -304,6 +340,17 @@ function ModulesTab({
         onClose={() => { setShowContentForm(false); setContentModuleId(null); }}
         moduleId={contentModuleId!}
       />
+      {rulesItemId !== null && (
+        <AvailabilityRulesEditor
+          open
+          itemId={rulesItemId}
+          itemTitle={
+            (contentItems ?? []).find((i) => i.id === rulesItemId)?.title ??
+            `Item #${rulesItemId}`
+          }
+          onClose={() => setRulesItemId(null)}
+        />
+      )}
     </div>
   );
 }
@@ -311,10 +358,12 @@ function ModulesTab({
 function ContentItemList({
   items,
   canEdit,
+  onEditRules,
   onDelete: _onDelete,
 }: {
   items: any[];
   canEdit: boolean;
+  onEditRules: (itemId: number) => void;
   onDelete: (id: number) => void;
 }) {
   const queryClient = useQueryClient();
@@ -341,12 +390,21 @@ function ContentItemList({
             </span>
           </div>
           {canEdit && (
-            <button
-              onClick={() => deleteItem.mutate(item.id)}
-              className="text-xs text-red-500 hover:text-red-700 transition-colors"
-            >
-              Delete
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => onEditRules(item.id)}
+                className="text-xs text-primary-600 hover:text-primary-700 transition-colors"
+                aria-label={`Availability rules for ${item.title}`}
+              >
+                Rules
+              </button>
+              <button
+                onClick={() => deleteItem.mutate(item.id)}
+                className="text-xs text-red-500 hover:text-red-700 transition-colors"
+              >
+                Delete
+              </button>
+            </div>
           )}
         </div>
       ))}
@@ -408,6 +466,7 @@ function OfferingsTab({
                 </div>
                 <div className="flex items-center gap-4">
                   <CapacityBar count={off.enrollment_count} capacity={off.capacity} />
+                  {canEdit && <CopyOfferingButton offering={off} />}
                   <button
                     onClick={() => onSelectOffering(off.id)}
                     className="text-xs text-primary-600 hover:text-primary-700 font-medium"
@@ -416,8 +475,13 @@ function OfferingsTab({
                   </button>
                 </div>
               </div>
-              <div className="border-t border-neutral-100 px-4 py-2 bg-neutral-50/50">
+              <div className="border-t border-neutral-100 px-4 py-2 bg-neutral-50/50 space-y-2">
                 <LtiLaunchButtons offeringId={off.id} canEdit={canEdit} />
+                <TeachingStaff offeringId={off.id} canManage={canEdit} />
+                <ProgressReport offeringId={off.id} canView={canEdit} />
+                <Attendance offeringId={off.id} canManage={canEdit} />
+                <Groups offeringId={off.id} isStaff={canEdit} isStudent={false} />
+                <ActivityReport offeringId={off.id} canView={canEdit} />
               </div>
             </div>
           ))}
@@ -788,5 +852,101 @@ function CapacityBar({ count, capacity }: { count: number; capacity: number }) {
         {count}/{capacity}
       </span>
     </div>
+  );
+}
+
+// ── Copy Offering ─────────────────────────────────────────────────
+
+function CopyOfferingButton({ offering }: { offering: CourseOffering }) {
+  const [open, setOpen] = useState(false);
+  const [section, setSection] = useState('');
+  const [termId, setTermId] = useState<number | ''>('');
+  const queryClient = useQueryClient();
+
+  const { data: termsResp } = useQuery({
+    queryKey: ['terms'],
+    queryFn: async () => {
+      const res = await termsApi.list();
+      return res.data;
+    },
+    enabled: open,
+  });
+  const terms = unpackList(termsResp);
+
+  const copyMutation = useMutation({
+    mutationFn: () =>
+      teachingApi.copyCourse({
+        source_offering: offering.id,
+        target_term: Number(termId),
+        section: section.trim() || undefined,
+      }),
+    onSuccess: () => {
+      setOpen(false);
+      setSection('');
+      queryClient.invalidateQueries({ queryKey: ['offerings', offering.course] });
+    },
+    meta: { toast: { success: 'Offering copied.' } },
+  });
+
+  return (
+    <>
+      <button
+        onClick={() => setOpen(true)}
+        className="text-xs text-neutral-500 hover:text-primary-700 font-medium"
+        aria-label={`Copy offering ${offering.id} to a new term`}
+      >
+        Copy →
+      </button>
+      {open && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50" role="dialog" aria-modal="true" aria-label="Copy offering">
+          <div className="bg-white rounded-lg p-4 w-80" role="document">
+            <h3 className="text-sm font-semibold mb-3">
+              Copy Section {offering.section} to a new term
+            </h3>
+            <label className="block text-xs text-neutral-600 mb-1" htmlFor="copy-term">Target term</label>
+            <select
+              id="copy-term"
+              value={termId}
+              onChange={(e) => setTermId(e.target.value ? Number(e.target.value) : '')}
+              className="w-full border border-neutral-300 rounded px-2 py-1.5 text-sm mb-3"
+            >
+              <option value="">Select term…</option>
+              {terms.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+            <label className="block text-xs text-neutral-600 mb-1" htmlFor="copy-section">Section code (optional)</label>
+            <input
+              id="copy-section"
+              value={section}
+              onChange={(e) => setSection(e.target.value)}
+              placeholder={offering.section}
+              className="w-full border border-neutral-300 rounded px-2 py-1.5 text-sm mb-4"
+              maxLength={10}
+            />
+            {copyMutation.error && (
+              <p className="text-xs text-red-600 mb-2" role="alert">
+                {String(
+                  (copyMutation.error as { response?: { data?: { detail?: string } } })
+                    ?.response?.data?.detail ?? 'Copy failed.',
+                )}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setOpen(false)} className="text-sm px-3 py-1.5 text-neutral-600 hover:text-neutral-800">
+                Cancel
+              </button>
+              <button
+                onClick={() => termId && copyMutation.mutate()}
+                disabled={!termId || copyMutation.isPending}
+                className="text-sm px-3 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 disabled:opacity-50"
+              >
+                Copy
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

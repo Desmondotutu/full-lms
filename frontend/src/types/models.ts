@@ -41,9 +41,36 @@ export interface CourseOffering {
   schedule_start_time: string | null;
   schedule_end_time: string | null;
   location: string;
+  banner_image?: string | null;
+  self_enrollment_enabled?: boolean;
+  requires_access_code?: boolean;
   enrollment_count: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface GroupSet {
+  id: number;
+  offering: number;
+  name: string;
+  enroll_type: 'manual' | 'random' | 'self_enrollment';
+  max_group_size: number | null;
+  self_enroll_from: string | null;
+  self_enroll_until: string | null;
+  is_active: boolean;
+  groups: Array<{
+    id: number;
+    group_set: number;
+    name: string;
+    description: string;
+    member_count: number;
+    memberships: Array<{
+      id: number;
+      enrollment: number;
+      student_name: string;
+      student_id: number;
+    }>;
+  }>;
 }
 
 export interface CourseModule {
@@ -293,6 +320,50 @@ export interface Announcement {
   updated_at: string;
 }
 
+export interface ChatChannel {
+  id: number;
+  offering: number;
+  name: string;
+  description: string;
+  membership_policy: 'all_students' | 'selected_members';
+  policy_display: string;
+  offering_label: string;
+  is_active: boolean;
+  created_by: number | null;
+  created_by_name: string;
+  member_count: number;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatMessage {
+  id: number;
+  channel: number;
+  author: number;
+  author_name: string;
+  author_role: string;
+  body: string;
+  is_pinned: boolean;
+  is_deleted: boolean;
+  deleted_by: number | null;
+  created_at: string;
+}
+
+export interface TeachingAssignment {
+  id: number;
+  offering: number;
+  offering_label: string;
+  user: number;
+  user_name: string;
+  user_email: string;
+  role: 'instructor' | 'course_builder' | 'ta' | 'assistant' | 'examiner';
+  role_display: string;
+  assigned_by: number | null;
+  assigned_by_name: string;
+  assigned_at: string;
+}
+
 export interface ScoringGridCell {
   student_id: number;
   student_name: string;
@@ -331,8 +402,46 @@ export interface StudentCourse {
       title: string;
       content_type: string;
       order: number;
+      is_formative?: boolean;
+      locked?: boolean;
+      lock_reason?: string;
+      progress_status?: 'not_started' | 'started' | 'completed';
     }>;
   }>;
+}
+
+export interface ContentProgressEntry {
+  id: number;
+  content_item: number;
+  enrollment: number;
+  status: 'not_started' | 'started' | 'completed';
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface ProgressMatrixRow {
+  enrollment_id: number;
+  student_id: number;
+  student_name: string;
+  cells: Array<'not_started' | 'started' | 'completed'>;
+  completed: number;
+  total: number;
+}
+
+export interface ProgressMatrix {
+  offering_id: number;
+  items: Array<{ id: number; title: string; module: string }>;
+  rows: ProgressMatrixRow[];
+}
+
+export interface AvailabilityRule {
+  id: number;
+  content_item: number;
+  rule_type: 'date' | 'performance' | 'sequence' | 'user' | 'group';
+  params: Record<string, unknown>;
+  description: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface MyCoursesResponse {

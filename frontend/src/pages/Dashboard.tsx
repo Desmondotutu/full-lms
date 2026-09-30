@@ -3,6 +3,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { dashboardApi, type DashboardData } from '@/api/dashboard';
 import { studentApi } from '@/api/student';
 import { PageSkeleton } from '@/components/Skeletons';
+import { ActivityStreamPanel } from '@/components/ActivityStreamPanel';
 
 export function Dashboard() {
   const { user } = useAuth();
@@ -224,6 +225,10 @@ function InstructorDashboard({ data }: { data: any }) {
           )}
         </div>
       </div>
+
+      <div className="mt-8 max-w-2xl">
+        <ActivityStreamPanel limit={10} />
+      </div>
     </div>
   );
 }
@@ -317,6 +322,13 @@ function StudentDashboard({ data }: { data: any }) {
             </div>
           )}
         </div>
+        <div>
+          <h2 className="text-lg font-semibold text-neutral-900 mb-3">Activity</h2>
+          <ActivityStreamPanel limit={8} />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mt-8">
         <div>
           <h2 className="text-lg font-semibold text-neutral-900 mb-3">Completed Grades</h2>
           {data?.grades_summary.grades.length === 0 ? (

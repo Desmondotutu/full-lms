@@ -94,6 +94,10 @@ export interface Assessment {
   show_correct_answers: boolean;
   shuffle_questions: boolean;
   shuffle_options: boolean;
+  requires_access_code?: boolean;
+  anonymous_grading?: 'none' | 'blind' | 'double';
+  peer_review_enabled?: boolean;
+  peer_review_count?: number;
   status: 'draft' | 'published' | 'closed';
   sections: AssessmentSection[];
   created_by: number;
@@ -112,6 +116,7 @@ export interface AssessmentSection {
   time_limit_minutes: number | null;
   randomize_questions: boolean;
   pool_count: number | null;
+  page_breaks: number;
   assigned_questions: AssessmentSectionQuestion[];
   question_count: number;
   created_at: string;

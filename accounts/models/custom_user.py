@@ -69,6 +69,14 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
         max_length=10, default='', blank=True,
         help_text="UI + email language (ISO 639-1). Empty = tenant default.",
     )
+    notification_preferences = models.JSONField(
+        default=dict, blank=True,
+        help_text=(
+            "Per-event notification routing. Keys are event slugs "
+            "(grade_posted, announcement, …); values are "
+            "{in_app: bool, email: bool, digest: bool}."
+        ),
+    )
     date_joined = models.DateTimeField(default=timezone.now)
     last_login = models.DateTimeField(blank=True, null=True)
     pin = models.CharField(max_length=128, blank=True, null=True)
