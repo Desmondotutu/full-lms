@@ -9,6 +9,7 @@ from . import sso_views
 from . import privacy_views
 from .admin_views import AdminUserViewSet, AdminGroupViewSet, AdminPermissionViewSet
 from .tenant_admin_views import AdminTenantViewSet, EnrollmentAuditViewSet
+from .custom_role_views import CustomRoleViewSet
 
 router = DefaultRouter()
 router.register(r"admin/users", AdminUserViewSet, basename="admin-user")
@@ -16,6 +17,7 @@ router.register(r"admin/groups", AdminGroupViewSet, basename="admin-group")
 router.register(r"admin/permissions", AdminPermissionViewSet, basename="admin-permission")
 router.register(r"admin/tenants", AdminTenantViewSet, basename="admin-tenant")
 router.register(r"admin/enrollment-audits", EnrollmentAuditViewSet, basename="admin-enrollment-audit")
+router.register(r"admin/roles", CustomRoleViewSet, basename="admin-custom-role")
 
 urlpatterns = [
     path("", include(router.urls)),

@@ -21,6 +21,9 @@ from .views import (
 from .bulk_import_views import BulkImportViewSet
 from .announcement_views import AnnouncementViewSet
 from .calendar_views import CalendarEventViewSet
+from .chat_views import ChatChannelViewSet, ChatMessageViewSet
+from .course_copy_views import CourseCopyViewSet
+from .teaching_views import TeachingAssignmentViewSet
 
 router = DefaultRouter()
 
@@ -59,6 +62,17 @@ router.register(r"announcements", AnnouncementViewSet, basename="announcement")
 # Calendar
 router.register(r"calendar-events", CalendarEventViewSet, basename="calendar-event")
 
+# Course group chat
+chat_router = DefaultRouter()
+chat_router.register(r"chat/channels", ChatChannelViewSet, basename="chat-channel")
+chat_router.register(r"chat/messages", ChatMessageViewSet, basename="chat-message")
+
+# Course copy
+router.register(r"course-copy", CourseCopyViewSet, basename="course-copy")
+
+# Course-level teaching roles
+router.register(r"teaching-assignments", TeachingAssignmentViewSet, basename="teaching-assignment")
+
 # Role-aware dashboard
 dashboard_router = DefaultRouter()
 dashboard_router.register(r"dashboard", DashboardViewSet, basename="dashboard")
@@ -66,4 +80,5 @@ dashboard_router.register(r"dashboard", DashboardViewSet, basename="dashboard")
 urlpatterns = [
     path("", include(router.urls)),
     path("", include(dashboard_router.urls)),
+    path("", include(chat_router.urls)),
 ]

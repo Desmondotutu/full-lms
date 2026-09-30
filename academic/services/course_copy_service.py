@@ -1,0 +1,156 @@
+"""
+Course copy service (TG-6.2).
+
+Duplicates a course's teaching structure — modules, content items and
+assessment components — into a new offering of the same course (typically a
+new term/section). Enrollments, grades and chat history are never copied:
+those belong to the source offering's students, not the course design.
+
+Used by POST /api/course-copy/ (CourseCopyViewSet) and unit-testable directly.
+"""
+
+from dataclasses import dataclass, field
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+
+from academic.models import (
+    AssessmentComponent,
+    ContentItem,
+    Course,
+    CourseModule,
+    CourseOffering,
+    Term,
+)
+
+
+@dataclass
+class CopyResult:
+    source_offering_id: int
+    target_offering_id: int
+    modules_copied: int = 0
+    content_items_copied: int = 0
+    assessment_components_copied: int = 0
+    warnings: list[str] = field(default_factory=list)
+
+
+def copy_course(
+    *,
+    source_offering: CourseOffering,
+    target_term: Term,
+    section: str = "",
+    target_course: Course | None = None,
+    actor=None,
+) -> tuple[CourseOffering, CopyResult]:
+    """
+    Copy `source_offering` into a new offering in `target_term`.
+
+    Args:
+        source_offering: The offering to duplicate.
+        target_term: Term the new offering is scheduled in.
+        section: Section code; defaults to the source's section.
+        target_course: Defaults to the source course (copy within course).
+        actor: User performing the copy (for audit metadata).
+
+    Returns:
+        (new CourseOffering, CopyResult summary).
+
+    Raises:
+        DjangoValidationError: If the (course, term, section) combination
+            already exists.
+    """
+    course = target_course or source_offering.course
+    section = section or source_offering.section
+
+    if CourseOffering.objects.filter(
+        course=course, term=target_term, section=section
+    ).exists():
+        raise DjangoValidationError(
+            f"{course.code} section {section} already exists in "
+            f"{target_term.code}. Choose a different section."
+        )
+
+    with transaction.atomic():
+        new_offering = CourseOffering.objects.create(
+            course=course,
+            term=target_term,
+            section=section,
+            instructor=(
+                actor
+                if actor is not None
+                and actor.role in ("instructor", "tenant_admin")
+                else source_offering.instructor
+            ),
+            status="draft",
+            capacity=source_offering.capacity,
+            waitlist_capacity=source_offering.waitlist_capacity,
+            schedule_days=source_offering.schedule_days,
+            schedule_start_time=source_offering.schedule_start_time,
+            schedule_end_time=source_offering.schedule_end_time,
+            location=source_offering.location,
+        )
+
+        result = CopyResult(
+            source_offering_id=source_offering.id,
+            target_offering_id=new_offering.id,
+        )
+
+        # Modules & content belong to the COURSE, not the offering. When
+        # copying within the same course (term rollover) the content is
+        # already shared — only offering-scoped data is duplicated. Modules
+        # are only copied when the target is a different course.
+        if target_course is not None and target_course.id != source_offering.course_id:
+            for module in CourseModule.objects.filter(
+                course=source_offering.course
+            ).order_by("order"):
+                new_module = CourseModule.objects.create(
+                    course=target_course,
+                    title=module.title,
+                    description=module.description,
+                    order=module.order,
+                    is_published=False,  # copied modules start unpublished
+                    is_required=module.is_required,
+                )
+                result.modules_copied += 1
+                for item in ContentItem.objects.filter(module=module).order_by("order"):
+                    ContentItem.objects.create(
+                        module=new_module,
+                        title=item.title,
+                        content_type=item.content_type,
+                        order=item.order,
+                        duration_minutes=item.duration_minutes,
+                        body=item.body,
+                        video_url=item.video_url,
+                        external_url=item.external_url,
+                        document=item.document,
+                        activity_reference=item.activity_reference,
+                        is_published=False,
+                    )
+                    result.content_items_copied += 1
+
+        # Assessment components belong to the offering, not the course.
+        for comp in AssessmentComponent.objects.filter(
+            course_offering=source_offering
+        ).order_by("order"):
+            AssessmentComponent.objects.create(
+                course_offering=new_offering,
+                name=comp.name,
+                description=comp.description,
+                max_score=comp.max_score,
+                weight=comp.weight,
+                order=comp.order,
+            )
+            result.assessment_components_copied += 1
+
+        if target_course is None or target_course.id == source_offering.course_id:
+            result.warnings.append(
+                "Same-course copy: modules and content items are shared at the "
+                "course level and were not duplicated. Only the offering shell "
+                "and assessment components were copied."
+            )
+        elif not result.modules_copied:
+            result.warnings.append(
+                "Source course has no modules; nothing but the offering shell was copied."
+            )
+
+    return new_offering, result

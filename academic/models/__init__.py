@@ -18,6 +18,8 @@ from .gradebook import (
 )
 from .announcement import Announcement
 from .calendar import CalendarEvent
+from .chat import ChatChannel, ChatChannelMember, ChatMessage
+from .teaching import TeachingAssignment
 
 __all__ = [
     # Institution
@@ -38,4 +40,8 @@ __all__ = [
     "Announcement",
     # Calendar
     "CalendarEvent",
+    # Course group chat
+    "ChatChannel", "ChatChannelMember", "ChatMessage",
+    # Course-level teaching roles
+    "TeachingAssignment",
 ]

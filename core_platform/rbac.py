@@ -171,6 +171,9 @@ def has_permission(user: Any, permission: Permission) -> bool:
     This is the core permission check. It looks up the user's role in
     ROLE_PERMISSIONS and returns True only if the permission is explicitly
     granted. Platform admins get all permissions when in the public schema.
+
+    Custom roles (tenant-defined, accounts.models.CustomRole) are consulted
+    last so tenants can grant extra permissions to users via custom roles.
     """
     if not user or not user.is_active:
         return False
