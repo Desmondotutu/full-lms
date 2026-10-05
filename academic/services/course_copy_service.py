@@ -31,7 +31,22 @@ class CopyResult:
     modules_copied: int = 0
     content_items_copied: int = 0
     assessment_components_copied: int = 0
+    dates_shifted: int = 0
     warnings: list[str] = field(default_factory=list)
+
+
+def compute_date_shift(
+    *,
+    source_term: Term,
+    target_term: Term,
+) -> int:
+    """Suggested-feature 4.2: smart date-shift offset in days.
+
+    Aligns the source term's first day with the target term's first day, so
+    module release dates and other dated content land in the same week of the
+    new term automatically.
+    """
+    return (target_term.start_date - source_term.start_date).days
 
 
 def copy_course(
@@ -41,6 +56,8 @@ def copy_course(
     section: str = "",
     target_course: Course | None = None,
     actor=None,
+    shift_dates: bool = True,
+    shift_days: int | None = None,
 ) -> tuple[CourseOffering, CopyResult]:
     """
     Copy `source_offering` into a new offering in `target_term`.
@@ -51,6 +68,12 @@ def copy_course(
         section: Section code; defaults to the source's section.
         target_course: Defaults to the source course (copy within course).
         actor: User performing the copy (for audit metadata).
+        shift_dates: When True (default), dated content is shifted by the
+            offset between the two terms' start dates (suggested-feature 4.2
+            smart date shifting). Content dates are copied verbatim only when
+            False.
+        shift_days: Explicit override for the shift offset in days; when None
+            the offset is computed from the terms.
 
     Returns:
         (new CourseOffering, CopyResult summary).
@@ -69,6 +92,30 @@ def copy_course(
             f"{course.code} section {section} already exists in "
             f"{target_term.code}. Choose a different section."
         )
+
+    # Suggested-feature 4.2: date-shift offset (explicit override wins).
+    offset_days = (
+        shift_days
+        if shift_days is not None
+        else compute_date_shift(
+            source_term=source_offering.term, target_term=target_term,
+        )
+    )
+    if not shift_dates:
+        offset_days = 0
+
+    def _shift(value):
+        """Shift a date/datetime by offset_days; None passes through."""
+        from datetime import timedelta
+        from django.utils import timezone as dj_tz
+
+        if value is None or offset_days == 0:
+            return value
+        result = value + timedelta(days=offset_days)
+        # DateTimeFields are aware; a shifted aware datetime must stay aware.
+        if dj_tz.is_aware(value) and hasattr(result, "tzinfo") and result.tzinfo is None:
+            result = dj_tz.make_aware(result)
+        return result
 
     with transaction.atomic():
         new_offering = CourseOffering.objects.create(
@@ -113,6 +160,8 @@ def copy_course(
                 )
                 result.modules_copied += 1
                 for item in ContentItem.objects.filter(module=module).order_by("order"):
+                    release = _shift(item.release_at)
+                    hide = _shift(item.hide_at)
                     ContentItem.objects.create(
                         module=new_module,
                         title=item.title,
@@ -124,9 +173,12 @@ def copy_course(
                         external_url=item.external_url,
                         document=item.document,
                         activity_reference=item.activity_reference,
+                        release_at=release,
+                        hide_at=hide,
                         is_published=False,
                     )
                     result.content_items_copied += 1
+                    result.dates_shifted += 1 if (release or hide) else 0
 
         # Assessment components belong to the offering, not the course.
         for comp in AssessmentComponent.objects.filter(

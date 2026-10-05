@@ -15,6 +15,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from accounts.api.serializers import avatar_url_for
 from core_platform.audit import AuditLogger
 from core_platform.rbac import Permission, require_perm
 from academic.models import AttendanceMeeting, CourseOffering
@@ -161,6 +162,7 @@ class AttendanceMeetingViewSet(viewsets.ModelViewSet):
                 "enrollment_id": enrollment.id,
                 "student_id": enrollment.student_id,
                 "student_name": enrollment.student.get_full_name(),
+                "avatar_url": avatar_url_for(enrollment.student),
                 "status": marks.get(enrollment.id, ""),
                 "total_meetings": summary["total_meetings"],
                 "attendance_ratio": summary["attendance_ratio"],

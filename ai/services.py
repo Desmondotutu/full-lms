@@ -1,5 +1,5 @@
 """
-AI provider backends — OpenAI, Anthropic, and abstract base.
+AI provider backends — OpenAI, Anthropic, self-hosted, and abstract base.
 
 Each backend handles:
 - Connection pooling (httpx)
@@ -9,11 +9,18 @@ Each backend handles:
 - Token counting (tiktoken for OpenAI, approximation for Anthropic)
 - Cost calculation from model pricing
 - Response parsing into structured score/feedback
+
+Phase 2 Sprint 12 (§3.8): before every call the base class runs the
+hardening pipeline from `ai.hardening` — region pinning, PII redaction and
+zero-retention — and every attempt lands in the immutable invocation log
+(`ai.audit`). A provider that is not allowed to see the data never gets a
+request at all.
 """
 
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import time
 import threading
@@ -24,6 +31,13 @@ from typing import Any, Optional
 
 import httpx
 
+from .hardening import (
+    SELF_HOSTED_PROVIDERS,
+    DataPolicy,
+    PreparedCall,
+    RegionRefusal,
+    prepare_call,
+)
 from .provider_config import (
     ModelInfo,
     ProviderConfig,
@@ -109,9 +123,22 @@ class AIProviderBackend(ABC):
     timing, and cost calculation.
     """
 
-    def __init__(self, config: ProviderConfig, model_info: ModelInfo):
+    def __init__(
+        self,
+        config: ProviderConfig,
+        model_info: ModelInfo,
+        *,
+        policy: Optional[DataPolicy] = None,
+        actor=None,
+        feature: str = "",
+        institution=None,
+    ):
         self._config = config
         self._model_info = model_info
+        self._policy = policy or DataPolicy()
+        self._actor = actor
+        self._feature = feature
+        self._institution = institution
         self._circuit_breaker = CircuitBreaker(
             threshold=config.circuit_breaker_threshold,
             cooldown_seconds=config.circuit_breaker_cooldown,
@@ -152,9 +179,33 @@ class AIProviderBackend(ABC):
         """
         Evaluate input content using this backend.
 
-        Handles: circuit breaker, retry with backoff, timing, token counting,
-        cost calculation, and structured response parsing.
+        Handles: the Sprint 12 hardening preflight (region pinning, PII
+        redaction, zero retention), the circuit breaker, retry with
+        backoff, timing, token counting, cost calculation, structured
+        response parsing, and the immutable invocation log.
         """
+        # ── Hardening preflight (before anything leaves the process) ──
+        prepared: PreparedCall = prepare_call(
+            provider=self.provider_name,
+            model=self.model_id,
+            prompt=prompt,
+            input_content=input_content,
+            policy=self._policy,
+        )
+        if prepared.redaction.total:
+            logger.info(
+                "Redacted %d PII item(s) before calling %s/%s: %s",
+                prepared.redaction.total,
+                self.provider_name,
+                self.model_id,
+                ", ".join(prepared.redaction.labels),
+            )
+        extras = prepared.extras or {}
+        kwargs["extra_body"] = {**(kwargs.get("extra_body") or {}),
+                                **(extras.get("body") or {})}
+        kwargs["extra_headers"] = {**(kwargs.get("extra_headers") or {}),
+                                   **(extras.get("headers") or {})}
+
         if self._circuit_breaker.is_open:
             raise CircuitBreakerOpen(
                 f"Circuit breaker open for {self.provider_name}/{self.model_id}"
@@ -169,7 +220,9 @@ class AIProviderBackend(ABC):
 
         for attempt in range(max_retries):
             try:
-                raw_response, request_id = self._call_api(prompt, input_content, **kwargs)
+                raw_response, request_id = self._call_api(
+                    prepared.prompt, prepared.input_content, **kwargs
+                )
 
                 # Success — reset circuit breaker
                 self._circuit_breaker.record_success()
@@ -177,7 +230,9 @@ class AIProviderBackend(ABC):
                 latency_ms = int((time.monotonic() - start_time) * 1000)
 
                 # Count tokens
-                input_tokens = self.count_tokens(prompt + "\n" + input_content)
+                input_tokens = self.count_tokens(
+                    prepared.prompt + "\n" + prepared.input_content
+                )
                 output_tokens = self.count_tokens(raw_response)
 
                 # Parse structured response
@@ -185,6 +240,15 @@ class AIProviderBackend(ABC):
 
                 # Calculate cost
                 cost_usd = self._calculate_cost(input_tokens, output_tokens)
+
+                self._record_invocation(
+                    prepared=prepared,
+                    status="completed",
+                    request_id=request_id,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    latency_ms=latency_ms,
+                )
 
                 return AIResponse(
                     score=parsed.get("score"),
@@ -227,10 +291,62 @@ class AIProviderBackend(ABC):
                         exc,
                     )
 
+        self._record_invocation(
+            prepared=prepared,
+            status="failed",
+            request_id="",
+            input_tokens=0,
+            output_tokens=0,
+            latency_ms=int((time.monotonic() - start_time) * 1000),
+            error=str(last_error)[:500],
+        )
         raise RuntimeError(
             f"AI call to {self.provider_name}/{self.model_id} failed after "
             f"{max_retries} attempts. Last error: {last_error}"
         )
+
+    def _record_invocation(
+        self,
+        *,
+        prepared: PreparedCall,
+        status: str,
+        request_id: str,
+        input_tokens: int,
+        output_tokens: int,
+        latency_ms: int,
+        error: str = "",
+    ) -> None:
+        """Append one row to the immutable AI invocation log.
+
+        Logging must never be the reason an evaluation fails, so any error
+        here is swallowed after being reported.
+        """
+        try:
+            from .audit import record_invocation
+
+            record_invocation(
+                actor=self._actor,
+                institution=self._institution,
+                feature=self._feature,
+                provider=self.provider_name,
+                model=self.model_id,
+                region=prepared.region,
+                self_hosted=prepared.self_hosted,
+                zero_retention=prepared.zero_retention,
+                redactions=prepared.redaction.as_dict(),
+                prompt_hash=hashlib.sha256(
+                    prepared.prompt.encode("utf-8")).hexdigest(),
+                input_hash=hashlib.sha256(
+                    prepared.input_content.encode("utf-8")).hexdigest(),
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                latency_ms=latency_ms,
+                status=status,
+                request_id=request_id,
+                error=error,
+            )
+        except Exception:  # pragma: no cover - logging must not break a call
+            logger.exception("Could not write the AI invocation log")
 
     @abstractmethod
     def _call_api(self, prompt: str, input_content: str, **kwargs) -> tuple[str, str]:
@@ -322,10 +438,14 @@ class OpenAIBackend(AIProviderBackend):
         if use_json_mode:
             payload["response_format"] = {"type": "json_object"}
 
+        # Sprint 12: zero-retention body/header extras (store=false, marker).
+        payload.update(kwargs.get("extra_body") or {})
+
         headers = {
             "Authorization": f"Bearer {self._config.api_key}",
             "Content-Type": "application/json",
         }
+        headers.update(kwargs.get("extra_headers") or {})
 
         response = client.post(
             f"{base_url}/chat/completions",
@@ -392,12 +512,14 @@ class AnthropicBackend(AIProviderBackend):
             "system": prompt,
             "messages": [{"role": "user", "content": input_content}],
         }
+        payload.update(kwargs.get("extra_body") or {})
 
         headers = {
             "x-api-key": self._config.api_key,
             "anthropic-version": self.ANTHROPIC_VERSION,
             "Content-Type": "application/json",
         }
+        headers.update(kwargs.get("extra_headers") or {})
 
         response = client.post(
             f"{base_url}/messages",
@@ -436,16 +558,62 @@ class AnthropicBackend(AIProviderBackend):
         return len(text) // 4
 
 
+# ── Self-hosted backends (Phase 2 Sprint 12 §3.8) ───────────────────────────
+
+
+class SelfHostedBackend(OpenAIBackend):
+    """Ollama / vLLM / LM Studio — OpenAI-compatible, inside the network.
+
+    Differences from the hosted OpenAI backend, all of them consequences of
+    the inference being local:
+    - no vendor API key (the endpoint is the operator's own machine),
+    - JSON mode is opt-in because small open-weight models do not always
+      honour ``response_format``; the base class falls back to extracting a
+      JSON object out of the text,
+    - no real tokenizer, so tokens are approximated (and cost is zero),
+    - a long read timeout, because a 14B model on a laptop is slow but not
+      broken.
+    """
+
+    def __init__(self, config: ProviderConfig, model_info: ModelInfo, **kwargs):
+        super().__init__(config, model_info, **kwargs)
+        # Local generation is slower than an API round trip.
+        self._config.timeout_read = max(self._config.timeout_read, 300)
+
+    def _call_api(self, prompt: str, input_content: str, **kwargs) -> tuple[str, str]:
+        # JSON mode off by default: the OpenAI-compatible servers accept the
+        # field but smaller local models frequently ignore it.
+        kwargs.setdefault("json_mode", False)
+        return super()._call_api(prompt, input_content, **kwargs)
+
+    def count_tokens(self, text: str) -> int:
+        """~4 characters per token is close enough for local models."""
+        return max(1, len(text) // 4) if text else 0
+
+
 # ── Backend factory ───────────────────────────────────────────────────────────
 
 
-def create_backend(provider: str, model_key: str) -> Optional[AIProviderBackend]:
+def create_backend(
+    provider: str,
+    model_key: str,
+    *,
+    policy: Optional[DataPolicy] = None,
+    actor=None,
+    feature: str = "",
+    institution=None,
+) -> Optional[AIProviderBackend]:
     """
     Create an AI backend instance for the given provider and model.
 
     Args:
-        provider: 'openai' or 'anthropic'
-        model_key: Model registry key (e.g., 'gpt-4o', 'claude-3-5-sonnet-20241022')
+        provider: 'openai', 'anthropic' or a self-hosted name
+            ('ollama', 'vllm', 'lmstudio').
+        model_key: Model registry key (e.g. 'gpt-4o', 'llama3.1').
+        policy: Tenant data-handling policy — region pinning, PII redaction
+            and zero retention. Defaults to `DEFAULT_POLICY`.
+        actor: The user on whose behalf the call is made (invocation log).
+        feature: Capability/feature label for the invocation log.
 
     Returns:
         Configured backend instance, or None if provider/model not found.
@@ -455,7 +623,7 @@ def create_backend(provider: str, model_key: str) -> Optional[AIProviderBackend]
         logger.error("No provider configuration found for '%s'", provider)
         return None
 
-    if not config.api_key:
+    if config.requires_api_key and not config.api_key:
         logger.error("No API key configured for provider '%s'", provider)
         return None
 
@@ -464,10 +632,18 @@ def create_backend(provider: str, model_key: str) -> Optional[AIProviderBackend]
         logger.error("No model info found for '%s'", model_key)
         return None
 
+    extra = {
+        "policy": policy,
+        "actor": actor,
+        "feature": feature,
+        "institution": institution,
+    }
     if provider == "openai":
-        return OpenAIBackend(config, model_info)
+        return OpenAIBackend(config, model_info, **extra)
     elif provider == "anthropic":
-        return AnthropicBackend(config, model_info)
+        return AnthropicBackend(config, model_info, **extra)
+    elif provider in SELF_HOSTED_PROVIDERS:
+        return SelfHostedBackend(config, model_info, **extra)
     else:
         logger.error("Unsupported provider: '%s'", provider)
         return None

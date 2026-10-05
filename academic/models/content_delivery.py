@@ -153,6 +153,88 @@ class ContentProgress(models.Model):
     def status(self) -> str:
         if self.completed_at:
             return "completed"
-        if self.started_at:
-            return "started"
-        return "not_started"
+        if self.started_at:            return "started"        return "not_started"
+
+
+# ---------------------------------------------------------------------------
+# Accessibility (WCAG 2.2 AA / Ally parity)# ---------------------------------------------------------------------------
+
+class ContentAccessibilityReport(models.Model):
+    """
+    Accessibility audit result for one ContentItem (Blackboard Ally parity,
+    docs/compare/blackboard-gap-analysis.md row #23).
+
+    Two check modes:
+      - html:       scans the rich-text ``body`` of the item for missing alt
+                    text, heading hierarchy, low-contrast patterns, table
+                    header structures, and duration warnings.
+      - document:   inspects an uploaded ``document`` for OCR-able text,
+                    heading structure, and alt-text on embedded images.
+
+    The report is immutable once saved (re-check creates a new row); the
+    latest report per item is what the UI surfaces. Every check is audited
+    via ``AuditLogger`` at the view layer.
+    """
+
+    CHECK_TYPE_CHOICES = [
+        ("html", "Rich Text / HTML"),
+        ("document", "Uploaded Document"),
+    ]
+
+    SEVERITY_CHOICES = [
+        ("error", "Error"),       # WCAG failure — blocks screen readers
+        ("warning", "Warning"),   # degraded experience
+        ("info", "Info"),         # best-practice suggestion
+    ]
+
+    content_item = models.ForeignKey(
+        "academic.ContentItem", on_delete=models.CASCADE,
+        related_name="accessibility_reports",
+    )
+    check_type = models.CharField(max_length=20, choices=CHECK_TYPE_CHOICES)
+    score = models.PositiveSmallIntegerField(
+        default=0, help_text="0–100 accessibility score (100 = perfect).",
+    )
+    issues = models.JSONField(
+        default=list, blank=True,
+        help_text=(
+            "[{severity, code, message, selector?, line?, fix?}]"
+        ),
+    )
+    suggestions = models.JSONField(
+        default=list, blank=True,
+        help_text="[{severity, code, message, selector?, fix?} — Ally-style tips.",
+    )
+    checked_at = models.DateTimeField(auto_now_add=True)
+    checked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="accessibility_checks_performed",
+    )
+
+    class Meta:
+        ordering = ["-checked_at"]
+        indexes = [
+            models.Index(fields=["content_item", "check_type", "-checked_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.content_item} — {self.get_check_type_display()} ({self.score}/100)"
+
+    @property
+    def has_errors(self) -> bool:
+        return any(i.get("severity") == "error" for i in self.issues)
+
+    @property
+    def error_count(self) -> int:
+        return sum(1 for i in self.issues if i.get("severity") == "error")
+
+    @property
+    def warning_count(self) -> int:
+        return sum(1 for i in self.issues if i.get("severity") == "warning")
+
+    @classmethod
+    def latest_for(cls, content_item, check_type=None):
+        qs = cls.objects.filter(content_item=content_item)
+        if check_type:
+            qs = qs.filter(check_type=check_type)
+        return qs.first()

@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -15,17 +15,33 @@ import { AcceptInvite } from '@/pages/AcceptInvite';
 import { SsoCallback } from '@/pages/SsoCallback';
 import { StudentLearning } from '@/pages/StudentLearning';
 import { ReferenceData } from '@/pages/ReferenceData';
+import TrainingPrograms from '@/pages/TrainingPrograms';
+import CompetencyDashboard from '@/pages/CompetencyDashboard';
+import Scheduling from '@/pages/Scheduling';
+import Compliance from '@/pages/Compliance';
+import Classrooms from '@/pages/Classrooms';
+import Instructors from '@/pages/Instructors';
+import Simulators from '@/pages/Simulators';
+import LiveClasses from '@/pages/LiveClasses';
+import AiOperations from '@/pages/AiOperations';
+import Certificates from '@/pages/Certificates';
 import { BulkImport } from '@/pages/BulkImport';
 import { Profile } from '@/pages/Profile';
 import { Catalog } from '@/pages/Catalog';
+import { ActivityStream } from '@/pages/ActivityStream';
+import { PrivacyPolicyPage, TermsPage, AccessibilityPage } from '@/pages/StaticPages';
+import { MessagesPage } from '@/pages/MessagesPage';
 import { SRSPractice } from '@/pages/SRSPractice';
 import { Diagnostics } from '@/pages/Diagnostics';
 import { Analytics } from '@/pages/Analytics';
 import { AIInfrastructure } from '@/pages/AIInfrastructure';
 import { SuperAdminPage } from '@/pages/admin/SuperAdminPage';
 import { TenantAdminPage } from '@/pages/admin/TenantAdminPage';
+import { AdminEntryPage } from '@/pages/admin/AdminEntryPage';
 import { useAuth } from '@/hooks/useAuth';
 import { RoleGuard } from '@/components/RoleGuard';
+import { ADMIN_ROLES, ROUTE_ROLES } from '@/hooks/useRoles';
+import { hasBackgroundLocation } from '@/lib/courseNav';
 
 /** Wraps protected routes — redirects to /login if not authenticated. */
 function AuthGuard() {
@@ -63,55 +79,129 @@ function NotFound() {
   );
 }
 
-export const router = createBrowserRouter([
-  {
-    path: '/login',
-    element: <Login />,
-  },
-  {
-    path: '/forgot-password',
-    element: <ForgotPassword />,
-  },
-  {
-    path: '/reset-password',
-    element: <ResetPassword />,
-  },
-  {
-    path: '/accept-invite',
-    element: <AcceptInvite />,
-  },
-  {
-    path: '/sso/callback',
-    element: <SsoCallback />,
-  },
-  {
-    element: <AuthGuard />,
-    errorElement: <ErrorBoundary><NotFound /></ErrorBoundary>,
-    children: [
-      {
-        path: '/',
-        element: <AppLayout />,
-        children: [
-          { index: true, element: <Dashboard /> },
-          { path: 'courses', element: <Courses /> },
-          { path: 'courses/:id', element: <CourseDetail /> },
-          { path: 'enrollments', element: <Enrollments /> },
-          { path: 'gradebook', element: <Gradebook /> },
-          { path: 'announcements', element: <Announcements /> },
-          { path: 'learning', element: <StudentLearning /> },
-          { path: 'reference', element: <RoleGuard roles={['tenant_admin']}><ReferenceData /></RoleGuard> },
-          { path: 'bulk-import', element: <RoleGuard roles={['tenant_admin']}><BulkImport /></RoleGuard> },
-          { path: 'srs', element: <SRSPractice /> },
-          { path: 'diagnostics', element: <Diagnostics /> },
-          { path: 'analytics', element: <Analytics /> },
-          { path: 'ai', element: <RoleGuard roles={['tenant_admin']}><AIInfrastructure /></RoleGuard> },
-          { path: 'admin', element: <RoleGuard roles={['tenant_admin', 'instructor', 'registrar']}><TenantAdminPage /></RoleGuard> },
-          { path: 'super-admin', element: <RoleGuard roles={['platform_admin']}><SuperAdminPage /></RoleGuard> },
-          { path: 'profile', element: <Profile /> },
-          { path: 'catalog', element: <Catalog /> },
-          { path: '*', element: <NotFound /> },
-        ],
-      },
-    ],
-  },
-]);
+/**
+ * COURSE-DETAIL-VIEW-SPEC §1 — modal entry pattern.
+ *
+ * When a route carries `state.backgroundLocation` (every course card/row click
+ * passes it), the PREVIOUS page stays mounted and rendered underneath — dimmed
+ * and inert — while the Course Detail View overlay renders on top at the
+ * current location. Closing (✕ / Esc / browser-back) returns to the previous
+ * URL, which unmounts the overlay and restores the background page.
+ */
+function AppRoutes() {
+  const location = useLocation();
+  const hasBackground = hasBackgroundLocation(location.state);
+
+  return (
+    <>
+      {/* Previous screen — dimmed + inert while an overlay is open. */}
+      <div
+        aria-hidden={hasBackground}
+        className={hasBackground ? 'pointer-events-none select-none' : undefined}
+      >
+        <Routes
+          location={hasBackground ? (location.state as { backgroundLocation: never }).backgroundLocation : location}
+        >
+          <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/accept-invite" element={<AcceptInvite />} />
+          <Route path="/sso/callback" element={<SsoCallback />} />
+          <Route element={<AuthGuard />}>
+            <Route element={<AppLayout />}>
+              <Route index element={<Dashboard />} />
+              <Route path="courses" element={<Courses />} />
+              {/* Deep link / refresh: the Course Detail View is a
+                  self-contained full-screen overlay, so it renders standalone
+                  over the backdrop (no background screen behind it). */}
+              <Route path="courses/:id" element={<CourseDetail />} />
+              <Route path="enrollments" element={<Enrollments />} />
+              <Route path="gradebook" element={<Gradebook />} />
+              <Route path="announcements" element={<Announcements />} />
+              <Route path="learning" element={<StudentLearning />} />
+              <Route path="reference" element={<RoleGuard roles={ROUTE_ROLES['/reference']}><ReferenceData /></RoleGuard>} />
+              {/* Phase 2 Sprint 7: training programs (TG-7.1). Backend gates
+                  authoring on course.create/schedule.manage; the guard keeps
+                  the page out of navigation for pure learners. */}
+              <Route path="training-programs" element={<RoleGuard roles={ROUTE_ROLES['/training-programs']}><TrainingPrograms /></RoleGuard>} />
+              <Route path="competencies" element={<RoleGuard roles={['tenant_admin', 'platform_admin', 'course_admin', 'training_coordinator', 'instructor', 'chief_flight_instructor', 'student']}><CompetencyDashboard /></RoleGuard>} />
+              {/* Phase 2 Sprint 10: scheduling & duty time. Instructors read
+                  their own slots and duty ledger; authoring needs
+                  schedule.manage (coordinators/admins), enforced by the API. */}
+              <Route path="scheduling" element={<RoleGuard roles={ROUTE_ROLES['/scheduling']}><Scheduling /></RoleGuard>} />
+              {/* Phase 2 Sprint 11: QMS/SMS + licensing. Writes are gated
+                  server-side on schedule.manage OR audit.export (compliance
+                  officers), plus the chief flight instructor. */}
+              <Route path="compliance" element={<RoleGuard roles={ROUTE_ROLES['/compliance']}><Compliance /></RoleGuard>} />
+              {/* Phase 3 Sprint 13: classrooms & sessions. Reading the estate
+                  is open to anyone enrolled; booking a room needs
+                  schedule.manage, enforced by the API (409 with alternatives
+                  when the room is already held). */}
+              <Route path="classrooms" element={<RoleGuard roles={ROUTE_ROLES['/classrooms']}><Classrooms /></RoleGuard>} />
+              {/* Phase 3 Sprint 14: instructor availability. An instructor
+                  may declare their own hours and read their own board; the
+                  full board and any on-behalf edit need schedule.manage. */}
+              <Route path="instructors" element={<RoleGuard roles={ROUTE_ROLES['/instructors']}><Instructors /></RoleGuard>} />
+              {/* Phase 3 Sprint 15: simulator fleet. Reading the board, the
+                  bookings and the maintenance record is open (a student
+                  checks what is free); reserving a unit, logging a session
+                  and scheduling maintenance need schedule.manage, which the
+                  API re-checks on every write. */}
+              <Route path="simulators" element={<RoleGuard roles={ROUTE_ROLES['/simulators']}><Simulators /></RoleGuard>} />
+              <Route path="live-classes" element={<RoleGuard roles={ROUTE_ROLES['/live-classes']}><LiveClasses /></RoleGuard>} />
+              <Route path="ai-operations" element={<RoleGuard roles={ROUTE_ROLES['/ai-operations']}><AiOperations /></RoleGuard>} />
+              {/* Phase 3 Sprint 16: the six-stage certificate lifecycle. A
+                  student lands on "My certificates" only — the desk needs
+                  certificate.view, and every transition is re-checked by the
+                  API rather than by this guard. */}
+              <Route path="certificates" element={<RoleGuard roles={ROUTE_ROLES['/certificates']}><Certificates /></RoleGuard>} />
+              <Route path="bulk-import" element={<RoleGuard roles={ROUTE_ROLES['/bulk-import']}><BulkImport /></RoleGuard>} />
+              <Route path="srs" element={<SRSPractice />} />
+              <Route path="diagnostics" element={<Diagnostics />} />
+              <Route path="analytics" element={<Analytics />} />
+              {/* AI governance (Sprint 12): the data policy, the provider residency
+                  matrix and the invocation log are an auditor's desk, so the
+                  route reads ROUTE_ROLES rather than repeating a list — the
+                  Sidebar already filters through it, and two sources drift. */}
+              <Route path="ai" element={<RoleGuard roles={ROUTE_ROLES['/ai']}><AIInfrastructure /></RoleGuard>} />
+              <Route path="admin" element={<RoleGuard roles={ADMIN_ROLES}><TenantAdminPage /></RoleGuard>} />
+              {/* ADMIN-TAB-UI-SPEC §1.3 — direct URLs resolve to the same
+                  shell; the entry's privilege gate applies inside. */}
+              <Route path="admin/:entry" element={<RoleGuard roles={ADMIN_ROLES}><AdminEntryPage variant="tenant" /></RoleGuard>} />
+              <Route path="super-admin" element={<RoleGuard roles={['platform_admin']}><SuperAdminPage /></RoleGuard>} />
+              <Route path="profile" element={<Profile />} />
+              <Route path="catalog" element={<Catalog />} />
+              {/* GLOBAL-VIEWS-SPEC §1/§3 — global nav surfaces */}
+              <Route path="activity" element={<ActivityStream />} />
+              <Route path="messages" element={<MessagesPage />} />
+              {/* §1.5 footer links resolve to real content (no dead ends) */}
+              <Route path="privacy" element={<PrivacyPolicyPage />} />
+              <Route path="terms" element={<TermsPage />} />
+              <Route path="accessibility" element={<AccessibilityPage />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
+          </Route>
+        </Routes>
+      </div>
+
+      {/* Detail overlays render ABOVE the background screen, matched at the
+          CURRENT location. Only mounted when a background screen exists —
+          a refresh/deep-link renders the overlay via the standalone route. */}
+      {hasBackground && (
+        <Routes>
+          <Route path="/courses/:id" element={<CourseDetail />} />
+        </Routes>
+      )}
+    </>
+  );
+}
+
+export function AppRouter() {
+  return (
+    <ErrorBoundary>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </ErrorBoundary>
+  );
+}

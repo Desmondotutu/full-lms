@@ -159,12 +159,24 @@ def launch_view(request):
 
     id_token, kid = services.sign_platform_id_token(claims)
 
-    LtiLaunchRecord.objects.create(
+    launch_record = LtiLaunchRecord.objects.create(
         tool=oidc_state.tool, user=user,
         course_offering=oidc_state.deployment.course_offering,
         lti_roles=services.lti_role_for(user),
         context_label=claims["https://purl.imsglobal.org/spec/lti/claim/context"]["label"],
     )
+    # A launch that resolves to a live session is also an attendance mark
+    # (Sprint 17). Most launches are publishers and labs, and this answers
+    # "no" to all of them — but the launch is the evidence, so capturing it
+    # here is what makes the register automatic rather than a thing an
+    # instructor has to remember to tick.
+    try:
+        from .services_live import record_launch_attendance
+
+        record_launch_attendance(launch_record)
+    except Exception:  # pragma: no cover - attendance must never block a launch
+        logger.exception("live attendance capture failed for launch %s",
+                         launch_record.pk)
     AuditLogger().log(
         actor=user, action=AuditEventAction.LTI_LAUNCHED,
         target_type="lti_tool", target_id=oidc_state.tool.id,

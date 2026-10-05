@@ -50,6 +50,7 @@ class PrivacyRequest(models.Model):
 
     REQUEST_TYPES = [
         ("export", "Data export (DSAR access)"),
+        ("education_record", "Education record export (FERPA)"),
         ("erasure", "Erasure / right to be forgotten"),
     ]
     STATUS_CHOICES = [

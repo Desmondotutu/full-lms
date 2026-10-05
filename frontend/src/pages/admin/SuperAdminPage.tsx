@@ -1,12 +1,9 @@
-import { AdminDashboard } from './AdminDashboard';
-import { SUPER_ADMIN_MODELS } from './AdminConfig';
+import { AdminToolsPage } from './adminModules';
 
+/**
+ * SuperAdminPage — platform variant of the ADMIN-TAB-UI-SPEC §2 landing:
+ * tenants + platform-scoped tools, same entry/privilege pattern.
+ */
 export function SuperAdminPage() {
-  return (
-    <AdminDashboard
-      models={SUPER_ADMIN_MODELS}
-      title="Super Admin"
-      subtitle="Manage tenants, users, and platform settings"
-    />
-  );
+  return <AdminToolsPage variant="platform" />;
 }

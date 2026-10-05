@@ -30,6 +30,15 @@ from .content_delivery_views import (
 from .attendance_views import AttendanceMeetingViewSet
 from .group_views import GroupSetViewSet
 from .calculation_views import CalculationColumnViewSet, CourseActivityViewSet
+from .accessibility_views import AccessibilityCheckView, AlternativeFormatsView
+from .education_record_views import (
+    EducationRecordBatchPdfView,
+    EducationRecordSelfView, EducationRecordStaffView,
+)
+from .attendance_report_views import (
+    AttendanceOfferingReportView, AttendanceStudentReportView,
+    AttendanceStudentSummaryView,
+)
 
 router = DefaultRouter()
 
@@ -102,4 +111,63 @@ urlpatterns = [
     path("", include(router.urls)),
     path("", include(dashboard_router.urls)),
     path("", include(chat_router.urls)),
+]
+
+# Accessibility (Ally parity #23) — explicit paths, not a router prefix,
+# so the URLs read /api/content/accessibility-check/ and
+# /api/content/{id}/alternative-formats/
+urlpatterns += [
+    path(
+        "content/accessibility-check/",
+        AccessibilityCheckView.as_view(),
+        name="accessibility-check",
+    ),
+    path(
+        "content/<int:pk>/alternative-formats/",
+        AlternativeFormatsView.as_view(),
+        name="content-alternative-formats",
+    ),
+]
+
+# Education-record export (FERPA/GDPR §5.1) — explicit paths:
+# /api/student/education-record/ (self) and
+# /api/students/{id}/education-record/ (school officials)
+urlpatterns += [
+    path(
+        "student/education-record/",
+        EducationRecordSelfView.as_view(),
+        name="education-record",
+    ),
+    path(
+        "students/<int:student_id>/education-record/",
+        EducationRecordStaffView.as_view(),
+        name="student-education-record",
+    ),
+    # Async batch PDF pipeline (suggested-feature 3.1)
+    path(
+        "students/education-record/batch-pdf/",
+        EducationRecordBatchPdfView.as_view(),
+        name="education-record-batch-pdf",
+    ),
+]
+
+# Per-course attendance print/export (Unified Upgrade §5.1 / §5.2).
+# Read (?format=json) draws the FERPA read budget; pdf/csv draw the
+# export budget. Every generation is audited.
+urlpatterns += [
+    path(
+        "courses/<int:offering_id>/attendance/print/",
+        AttendanceOfferingReportView.as_view(),
+        name="attendance-offering-print",
+    ),
+    path(
+        "students/<int:student_id>/attendance/",
+        AttendanceStudentReportView.as_view(),
+        name="student-attendance",
+    ),
+    path(
+        "students/<int:student_id>/attendance/summary/",
+        AttendanceStudentSummaryView.as_view(),
+        name="student-attendance-summary",
+    ),
 ]

@@ -18,8 +18,16 @@ import json
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
+
+from .hardening import (
+    SELF_HOSTED_PROVIDERS,
+    RegionRefusal,
+    assert_region_allowed,
+)
 
 
 # ── Model Registry ──────────────────────────────────────────────────────────
@@ -302,6 +310,18 @@ class AIUsageLog(models.Model):
     tenant_schema = models.CharField(max_length=63, blank=True)
     capability = models.CharField(max_length=50)
 
+    # Sprint 18: who the spend is *for*. A budget is scoped to a course or a
+    # user, and an unattributed cost cannot be charged to either — so these two
+    # columns are what make `AIBudget` enforceable rather than decorative.
+    course_offering = models.ForeignKey(
+        "academic.CourseOffering", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="ai_usage_logs",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="ai_usage_logs",
+    )
+
     input_tokens = models.PositiveIntegerField(default=0)
     output_tokens = models.PositiveIntegerField(default=0)
     latency_ms = models.PositiveIntegerField(default=0)
@@ -318,6 +338,8 @@ class AIUsageLog(models.Model):
         indexes = [
             models.Index(fields=["model", "-created_at"]),
             models.Index(fields=["tenant_schema", "-created_at"]),
+            models.Index(fields=["course_offering", "-created_at"]),
+            models.Index(fields=["actor", "-created_at"]),
         ]
 
     def __str__(self):
@@ -526,8 +548,25 @@ class AIServiceProvider:
             resolved_provider = model.provider
 
         try:
+            # Sprint 12: the tenant's data-handling policy is resolved here
+            # so region pinning, PII redaction and zero retention apply to
+            # every call, whichever feature triggered it.
+            data_policy = AIDataPolicy.resolve()
+            policy = data_policy.as_hardening_policy() if data_policy else None
+
+            # Region pinning happens BEFORE a backend is built: a call the
+            # policy forbids must be refused (and logged as a refusal)
+            # whether or not the provider happens to be configured.
+            region = assert_region_allowed(resolved_provider, policy)
+
             # Attempt real AI evaluation
-            backend = create_backend(resolved_provider, model_key)
+            backend = create_backend(
+                resolved_provider,
+                model_key,
+                policy=policy,
+                actor=getattr(context, "actor", None) if context else None,
+                feature=capability,
+            )
             if backend is None:
                 AIServiceProvider.handle_failure(
                     result,
@@ -586,6 +625,30 @@ class AIServiceProvider:
             backend.close()
             return result
 
+        except RegionRefusal as exc:
+            # The policy refused the call: record it as a refusal (never as
+            # a provider failure) so an auditor can see attempts that were
+            # stopped before any data was sent.
+            logger.warning("AI evaluation refused by data policy: %s", exc)
+            AIServiceProvider.handle_failure(result, str(exc))
+            try:
+                from .audit import record_invocation
+
+                record_invocation(
+                    feature=capability,
+                    provider=resolved_provider,
+                    model=model_key,
+                    region=exc.region,
+                    self_hosted=resolved_provider in SELF_HOSTED_PROVIDERS,
+                    prompt_hash=prompt_hash,
+                    input_hash=input_hash,
+                    status="refused",
+                    error=str(exc),
+                )
+            except Exception:  # pragma: no cover - logging must not mask the refusal
+                logger.exception("Could not record the refused AI invocation")
+            return result
+
         except Exception as exc:
             logger.exception(
                 "AI evaluation failed for capability=%s, provider=%s, model=%s: %s",
@@ -621,3 +684,179 @@ class AIServiceProvider:
 
         # Fallback: create a manual marking item (stub — requires manual marking queue)
         return result
+
+
+# ── Provider Registry (Unified Upgrade, Sprint 1) ──────────────────────────
+
+
+class AIProviderCredential(models.Model):
+    """
+    Admin-managed registry of AI providers (Admin → Integrations → AI Providers).
+
+    Sprint 1 task 6: provider name/type, API key encrypted at rest with
+    AES-256-GCM (ai.crypto), enable/disable toggle, and a default model.
+    The plaintext key is write-only: after save it can never be read through
+    the model or API — only a short fingerprint is exposed so operators can
+    tell configured keys apart.
+
+    NOTE: the table lives in each tenant schema (ai is a tenant app) — every
+    institution brings and governs its own provider keys (BYOK). Per-tenant
+    spend limits/budgets arrive with the Phase 3 AI-operations phase.
+    """
+
+    PROVIDER_TYPE_CHOICES = [
+        ("openai", "OpenAI"),
+        ("anthropic", "Anthropic"),
+        ("azure_openai", "Azure OpenAI"),
+        ("google", "Google (Gemini)"),
+        ("custom", "Custom / self-hosted"),
+    ]
+
+    provider_type = models.CharField(max_length=30, choices=PROVIDER_TYPE_CHOICES, unique=True)
+    display_name = models.CharField(max_length=120, help_text="Operator-facing label, e.g. 'OpenAI (prod)'.")
+
+    # Secrets — never serialized. api_key_ciphertext = nonce||AES-GCM blob.
+    api_key_ciphertext = models.BinaryField(null=True, blank=True, editable=False)
+    api_key_fingerprint = models.CharField(
+        max_length=32, blank=True, editable=False,
+        help_text="Short hash of the saved key so operators can tell keys apart.",
+    )
+    key_set_at = models.DateTimeField(null=True, blank=True, editable=False)
+    key_set_by = models.ForeignKey(
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="ai_keys_set", editable=False,
+    )
+
+    base_url = models.URLField(blank=True, help_text="Override the provider's default endpoint (Azure, proxies).")
+    default_model = models.CharField(max_length=100, blank=True)
+    enabled = models.BooleanField(default=False)
+
+    # Health bookkeeping (updated by ping/check tasks later phases)
+    last_checked_at = models.DateTimeField(null=True, blank=True)
+    last_check_ok = models.BooleanField(null=True, blank=True)
+    last_check_message = models.CharField(max_length=255, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["provider_type"]
+
+    def __str__(self):
+        return f"{self.display_name} ({self.provider_type}) — {'ON' if self.enabled else 'OFF'}"
+
+    # ── Secret handling ────────────────────────────────────────────────
+
+    def set_api_key(self, plaintext: str, *, actor=None) -> None:
+        """Encrypt + store a new key (plaintext is never persisted)."""
+        from .crypto import encrypt_value, key_fingerprint
+
+        if not plaintext or not plaintext.strip():
+            raise ValueError("API key must not be empty.")
+        self.api_key_ciphertext = encrypt_value(plaintext.strip())
+        self.api_key_fingerprint = key_fingerprint(plaintext.strip())
+        self.key_set_at = timezone.now()
+        self.key_set_by = actor
+
+    def get_api_key(self) -> str:
+        """Decrypt the stored key for outbound calls ONLY (never serialize this)."""
+        from .crypto import decrypt_value
+
+        if not self.api_key_ciphertext:
+            return ""
+        return decrypt_value(bytes(self.api_key_ciphertext))
+
+    @property
+    def key_configured(self) -> bool:
+        return bool(self.api_key_ciphertext)
+
+
+class FeatureFlag(models.Model):
+    """
+    Generic capability flag (Sprint 1 task 4): dark-deploy any new capability
+    and enable it by role, institution, tenant, percentage, or globally.
+
+    Unlike AIFeatureFlag (AI-capability-specific), this is the platform-wide
+    mechanism the upgrade program requires for every new feature. Resolution
+    order: tenant → institution → global (most specific enabled rule wins;
+    a global kill switch overrides everything).
+    """
+
+    SCOPE_CHOICES = [
+        ("global", "Global (all tenants)"),
+        ("tenant", "Tenant"),
+        ("institution", "Institution"),
+    ]
+
+    key = models.CharField(
+        max_length=100,
+        validators=[RegexValidator(
+            regex=r"^[a-z0-9]+([._-][a-z0-9]+)*$",
+            message=("Key must be lowercase letters/digits separated by dots, "
+                     "underscores, or hyphens — e.g. 'certificates.lifecycle'."),
+        )],
+        help_text="Stable capability key, e.g. 'certificates.lifecycle'.",
+    )
+    scope = models.CharField(max_length=20, choices=SCOPE_CHOICES, default="global")
+    scope_id = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="Tenant or institution PK (ignored for global scope).",
+    )
+    enabled = models.BooleanField(default=False)
+
+    rollout_percentage = models.PositiveIntegerField(
+        default=100,
+        validators=[MaxValueValidator(100)],
+        help_text="Percentage rollout for the covered population (0-100).",
+    )
+    roles = models.JSONField(
+        default=list, blank=True,
+        help_text="Restrict to these CustomUser roles; empty list = all roles.",
+    )
+
+    description = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="feature_flags_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [("key", "scope", "scope_id")]
+        ordering = ["key", "scope", "scope_id"]
+        indexes = [models.Index(fields=["key"])]
+
+    def __str__(self):
+        target = self.scope if self.scope_id is None else f"{self.scope}#{self.scope_id}"
+        return f"{self.key} @ {target}: {'ON' if self.enabled else 'OFF'} ({self.rollout_percentage}%)"
+
+    def clean(self):
+        if self.scope in ("tenant", "institution") and not self.scope_id:
+            raise ValidationError(f"{self.get_scope_display()} flags require scope_id.")
+        if self.scope == "global":
+            self.scope_id = None
+
+    def save(self, *args, **kwargs):
+        # Scope integrity only — full_clean() here would turn API validation
+        # failures into 500s; the serializer (ai.api) answers 400s instead and
+        # Django admin runs full_clean itself before saving.
+        self.clean()
+        super().save(*args, **kwargs)
+
+
+# Phase 2 Sprint 12: data-handling policy + immutable invocation log.
+from .governance_models import AIInvocationLog, AIDataPolicy  # noqa: E402
+
+# Phase 3 Sprint 18: operational layer — routing, budgets, incidents, approval.
+from .ops_models import (  # noqa: E402
+    AIBudget,
+    AIBudgetAlert,
+    AIContentDraft,
+    AIDraftEvent,
+    AI_FEATURE_CHOICES,
+    AIIncident,
+    AIFeatureRoute,
+    TutorConversation,
+    TutorMessage,
+)

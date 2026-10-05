@@ -72,14 +72,21 @@ def mark_attendance(
         if status_value not in valid_statuses:
             raise ValidationError(f"Invalid attendance status: {status_value!r}")
 
+        defaults = {
+            "status": status_value,
+            "recorded_by": actor,
+            "recorded_at": timezone.now(),
+        }
+        # Reason is optional (absence/excuse note — §5.1). Re-marking
+        # without one clears the prior note rather than silently
+        # keeping stale text against a new status.
+        if "reason" in entry:
+            defaults["reason"] = entry["reason"] or ""
+
         record, _ = AttendanceRecord.objects.update_or_create(
             meeting=meeting,
             enrollment=enrollment,
-            defaults={
-                "status": status_value,
-                "recorded_by": actor,
-                "recorded_at": timezone.now(),
-            },
+            defaults=defaults,
         )
         records.append(record)
 

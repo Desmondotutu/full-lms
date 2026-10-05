@@ -23,6 +23,19 @@ export interface CourseListEntry {
   institution_name: string;
   department_name: string;
   is_active: boolean;
+  favorited?: boolean;
+  /**
+   * Banner for the card, taken from the course's representative offering
+   * (academic/api/course_serializers.CourseListSerializer). Images live on
+   * CourseOffering, so a course with several sections surfaces the newest
+   * one that actually has a banner.
+   */
+  banner_image?: string | null;
+  banner_alt_text?: string;
+  banner_is_decorative?: boolean;
+  section?: string | null;
+  term_name?: string | null;
+  offering_count?: number;
 }
 
 export interface CourseOffering {
@@ -34,6 +47,7 @@ export interface CourseOffering {
   term_name: string;
   section: string;
   instructor: number | null;
+  instructor_name?: string | null;
   status: string;
   capacity: number;
   waitlist_capacity: number;
@@ -42,6 +56,12 @@ export interface CourseOffering {
   schedule_end_time: string | null;
   location: string;
   banner_image?: string | null;
+  banner_alt_text?: string;
+  banner_is_decorative?: boolean;
+  course_image?: string | null;
+  course_image_alt_text?: string;
+  course_image_is_decorative?: boolean;
+  roster_visible_to_students?: boolean;
   self_enrollment_enabled?: boolean;
   requires_access_code?: boolean;
   enrollment_count: number;
@@ -69,6 +89,7 @@ export interface GroupSet {
       enrollment: number;
       student_name: string;
       student_id: number;
+      avatar_url?: string | null;
     }>;
   }>;
 }
@@ -103,6 +124,7 @@ export interface Enrollment {
   id: number;
   student: number;
   student_name: string;
+  avatar_url?: string | null;
   course_offering: number;
   course_code: string;
   course_title: string;
@@ -145,6 +167,7 @@ export interface ScoreEntry {
   id: number;
   student: number;
   student_name: string;
+  avatar_url?: string | null;
   component: number;
   component_name: string;
   earned_score: string | null;
@@ -206,7 +229,45 @@ export interface TenantInfo {
   brand_color: string;
   features: {
     allow_instructor_course_creation: boolean;
+    sso_enabled?: boolean;
+    sso_label?: string;
   };
+  /**
+   * Catalogue authority for the current caller, decided server-side
+   * (accounts.api.views.tenant_info → academic.services.course_access).
+   * Optional because an older response omits it; consumers fall back to
+   * their own role check rather than assuming false, so a stale API cannot
+   * silently hide an admin's button.
+   */
+  permissions?: {
+    can_create_courses: boolean;
+    can_delete_courses: boolean;
+  };
+}
+
+export interface Profile {
+  bio: string;
+  job_title: string;
+  pronouns: string;
+  phone_number_secondary: string;
+  timezone: string;
+  website_url: string;
+  linkedin_url: string;
+  office_location: string;
+  avatar: string | null;
+  avatar_url: string | null;
+  /** GLOBAL-VIEWS-SPEC §2 — Additional / Contact / Job information. */
+  pronunciation?: string;
+  gender?: string;
+  middle_name?: string;
+  education_level?: string;
+  business_fax?: string;
+  company?: string;
+  department?: string;
+  address?: string;
+  date_of_birth?: string | null;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface User {
@@ -214,8 +275,19 @@ export interface User {
   email: string;
   first_name: string;
   last_name: string;
+  /** Primary role — what the UI labels the person as. */
   role: string;
+  /**
+   * Every system role held, primary first, retired slugs already resolved
+   * (accounts.api.serializers.UserSerializer.all_roles). Navigation is
+   * built from this set, not from `role`, so a Student who is also a
+   * Compliance Officer sees both surfaces — the Union Rule in
+   * docs/role_extract_for_reference.txt Part I §1.1.
+   */
+  all_roles?: string[];
   staff_id: string;
+  avatar_url?: string | null;
+  profile?: Profile;
 }
 
 export interface Institution {
@@ -343,6 +415,7 @@ export interface ChatMessage {
   author: number;
   author_name: string;
   author_role: string;
+  avatar_url: string | null;
   body: string;
   is_pinned: boolean;
   is_deleted: boolean;
@@ -357,6 +430,7 @@ export interface TeachingAssignment {
   user: number;
   user_name: string;
   user_email: string;
+  avatar_url: string | null;
   role: 'instructor' | 'course_builder' | 'ta' | 'assistant' | 'examiner';
   role_display: string;
   assigned_by: number | null;
@@ -444,7 +518,51 @@ export interface AvailabilityRule {
   updated_at: string;
 }
 
+export interface AccessibilityIssue {
+  severity: 'error' | 'warning' | 'info';
+  code: string;
+  message: string;
+  selector?: string;
+  line?: number;
+  fix?: string;
+}
+
+export interface AccessibilityReport {
+  id: number;
+  content_item: number;
+  check_type: 'html' | 'document';
+  score: number;
+  issues: AccessibilityIssue[];
+  suggestions: AccessibilityIssue[];
+  checked_at: string;
+  checked_by: number | null;
+  checked_by_name: string | null;
+  has_errors: boolean;
+  error_count: number;
+  warning_count: number;
+}
+
+export interface AlternativeFormat {
+  format: string;
+  label: string;
+  available: boolean;
+  reason?: string;
+}
+
+export interface AlternativeFormatsResponse {
+  content_item: number;
+  content_type: string;
+  title: string;
+  formats: AlternativeFormat[];
+}
+
+export interface StudentPreviewCourse extends Omit<StudentCourse, 'enrollment_id'> {
+  course_id: number;
+  preview?: boolean;
+}
+
 export interface MyCoursesResponse {
   role: string;
   enrolled_courses: StudentCourse[];
+  student_preview?: StudentPreviewCourse;
 }

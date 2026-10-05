@@ -166,11 +166,24 @@ class TenantAdminSite(AdminSite):
     index_title = "Welcome Tenant Admin"
 
     def has_permission(self, request):
-        """Only tenant staff can access this admin"""
-        return (request.user.is_active and
-                request.user.is_staff and
-                not request.user.is_superuser and
-                request.user.role in ['tenant_admin', 'instructor', 'registrar'])
+        """Only tenant staff can access this admin
+
+        Checks the *union* of the user's system roles, not just the
+        primary one, so a user whose admin authority comes from an
+        additional role is not locked out of the console they need.
+        """
+        if not (request.user.is_active and request.user.is_staff
+                and not request.user.is_superuser):
+            return False
+        from core_platform.rbac import effective_system_roles
+
+        # Same three roles as before the realignment: `registrar` is now
+        # `transcript_officer`, which effective_system_roles resolves for
+        # un-migrated rows. Deliberately NOT widened to the new
+        # course_admin/user_admin roles — granting a legacy Django admin
+        # console is a separate decision from the role realignment.
+        allowed = {"tenant_admin", "instructor", "transcript_officer"}
+        return bool(allowed & set(effective_system_roles(request.user)))
 
 tenant_admin_site = TenantAdminSite(name="tenant_admin_site")
 tenant_admin_site.register(CustomUser, TenantAdminUserAdmin)

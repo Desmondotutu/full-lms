@@ -4,8 +4,13 @@ Assessment Engine API routes — Phase 3.
 TG-3.1: Question bank categories, questions, versions, media, answer keys
 TG-3.2: Assessments, sections, accommodations, attempts, answers, autosave, receipts
 TG-3.3: Rubrics, manual marking, marking queues, moderation, grade appeals
+§5.1/§5.2: per-assessment result print/export (PDF, JSON)
 """
+from django.urls import path
 from rest_framework.routers import DefaultRouter
+from .assessment_result_views import (
+    AssessmentResultSelfView, AssessmentResultStudentView,
+)
 from .question_views import (
     QuestionCategoryViewSet,
     QuestionViewSet,
@@ -63,4 +68,21 @@ router.register(r"marking-queues", ManualMarkingQueueViewSet, basename="marking-
 router.register(r"moderation-actions", ModerationActionViewSet, basename="moderation-action")
 router.register(r"grade-appeals", GradeAppealViewSet, basename="grade-appeal")
 
-urlpatterns = router.urls
+urlpatterns = list(router.urls)
+
+# §5.1 / §5.2 per-assessment result print/export. Explicit paths
+# (not router actions) so the URLs read /result/ and /result/{id}/
+# rather than a nested action suffix, and so ?format=pdf reaches the
+# view's own renderer instead of DRF content negotiation.
+urlpatterns += [
+    path(
+        "assessments/<int:assessment_id>/result/",
+        AssessmentResultSelfView.as_view(),
+        name="assessment-result-self",
+    ),
+    path(
+        "assessments/<int:assessment_id>/result/<int:student_id>/",
+        AssessmentResultStudentView.as_view(),
+        name="assessment-result-student",
+    ),
+]

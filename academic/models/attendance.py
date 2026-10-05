@@ -31,6 +31,16 @@ class AttendanceMeeting(models.Model):
         max_length=255, blank=True,
         help_text="Optional agenda/topic for the meeting.",
     )
+    duration_minutes = models.PositiveSmallIntegerField(
+        null=True, blank=True,
+        help_text=(
+            "Length of this meeting in minutes. Drives the "
+            "'hours attended' figure in the per-course attendance "
+            "report (Unified_System_Upgrade §5.1). Sessions with no "
+            "recorded duration are excluded from the hours total so "
+            "an un-set duration never inflates attendance hours."
+        ),
+    )
     notes = models.TextField(blank=True)
     records_locked = models.BooleanField(
         default=False,
@@ -75,6 +85,14 @@ class AttendanceRecord(models.Model):
         help_text="The active enrollment of the student in the meeting's offering.",
     )
     status = models.CharField(max_length=10, choices=STATUS_CHOICES)
+    reason = models.CharField(
+        max_length=255, blank=True,
+        help_text=(
+            "Absence/excuse reason shown in the attendance report "
+            "(Unified_System_Upgrade §5.1 'absence reasons'). Recorded "
+            "for any status; most useful for absent/excused."
+        ),
+    )
     recorded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="attendance_records_entered",

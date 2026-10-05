@@ -24,11 +24,16 @@ interface SsoConfigResponse {
   updated_at?: string;
 }
 
+// Must stay in sync with accounts.api.sso_views.ROLE_VALUES: the roles an
+// externally-asserted identity may be JIT-provisioned into. Deliberately
+// narrower than the full role list — an IdP assertion should not be able
+// to mint every privileged role. `registrar`/`observer` retired into
+// `transcript_officer`/`guest` (docs/role_extract_for_reference.txt VII).
 const ROLE_OPTIONS: [string, string][] = [
   ['student', 'Student'],
   ['instructor', 'Instructor'],
-  ['registrar', 'Registrar'],
-  ['observer', 'Observer'],
+  ['transcript_officer', 'Transcript Officer'],
+  ['guest', 'Guest'],
   ['tenant_admin', 'Tenant Admin'],
 ];
 

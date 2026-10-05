@@ -61,9 +61,22 @@ def _totp_code_next_window(device: TOTPDevice) -> str:
 
     Needed because django-otp enforces single-use: the code consumed during
     activation (last_t) can never be verified again, even within tolerance.
+
+    The instant is passed as a *datetime* with an explicit UTC tzinfo, not as
+    an integer. pyotp's `.at(int)` round-trips the epoch through naive
+    `fromtimestamp` + `time.mktime`, and under freezegun those two disagree:
+    `fromtimestamp` returns the frozen instant in UTC wall time while `mktime`
+    interprets it as machine-local (UTC+1 on this machine), shifting the
+    window back an hour and the code out of reach. An aware datetime takes
+    pyotp's `calendar.timegm` path, which is correct under freeze and under a
+    real clock alike.
     """
+    import datetime as dt
+
     totp = pyotp.TOTP(base64.b32encode(device.bin_key).decode())
-    return totp.at(int(time.time()) + device.step)
+    return totp.at(
+        dt.datetime.fromtimestamp(int(time.time()) + device.step, dt.timezone.utc)
+    )
 
 
 @pytest.fixture

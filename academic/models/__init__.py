@@ -6,6 +6,7 @@ from .institution import (
 from .course import (
     Course, CourseOffering,
     CourseModule, ContentItem,
+    CourseFavorite,
     CourseVersion,
 )
 from .enrollment import (
@@ -20,7 +21,10 @@ from .announcement import Announcement
 from .calendar import CalendarEvent
 from .chat import ChatChannel, ChatChannelMember, ChatMessage
 from .teaching import TeachingAssignment
-from .content_delivery import ContentAvailabilityRule, ContentProgress
+from .content_delivery import (
+    ContentAvailabilityRule, ContentProgress,
+    ContentAccessibilityReport,
+)
 from .attendance import AttendanceMeeting, AttendanceRecord
 from .course_groups import GroupSet, CourseGroup, GroupMembership
 from .calculation import CalculationColumn
@@ -53,6 +57,8 @@ __all__ = [
     "TeachingAssignment",
     # Content delivery (conditional availability & progress)
     "ContentAvailabilityRule", "ContentProgress",
+    # Accessibility (WCAG 2.2 AA / Ally parity)
+    "ContentAccessibilityReport",
     # Attendance
     "AttendanceMeeting", "AttendanceRecord",
     # Course groups (Phase C)

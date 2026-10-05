@@ -5,6 +5,7 @@ import {
   type AttendanceGrid,
   type AttendanceMeeting,
 } from '@/api/attendance';
+import { Avatar } from '@/components/Avatar';
 
 const STATUSES = ['present', 'late', 'absent', 'excused'] as const;
 
@@ -190,7 +191,16 @@ function MeetingCard({
             {gridData.rows.map((row) => (
               <tr key={row.enrollment_id} className="border-b border-neutral-50">
                 <td className="px-3 py-1.5 text-neutral-700">
-                  {row.student_name}
+                  <span className="flex items-center gap-2">
+                    <Avatar
+                      src={row.avatar_url}
+                      firstName={row.student_name}
+                      lastName=""
+                      userId={row.student_id}
+                      size="xs"
+                    />
+                    {row.student_name}
+                  </span>
                 </td>
                 {STATUSES.map((status) => (
                   <td key={status} className="px-1 py-1.5">

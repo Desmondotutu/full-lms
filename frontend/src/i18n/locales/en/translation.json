@@ -10,6 +10,7 @@
     "signingIn": "Signing in...",
     "forgotPassword": "Forgot password?",
     "invalidCredentials": "Invalid email or password.",
+    "tooManyAttempts": "Too many sign-in attempts. Wait a moment and try again.",
     "mfaTitle": "Two-factor verification",
     "mfaPrompt": "Enter the 6-digit code from your authenticator app (or a recovery code).",
     "mfaCodePlaceholder": "123456",
@@ -31,6 +32,8 @@
     "diagnostics": "Diagnostics",
     "analytics": "Analytics",
     "announcements": "Announcements",
+    "compliance": "Compliance",
+    "admin": "Admin",
     "referenceData": "Reference Data",
     "bulkImport": "Bulk Import",
     "adminPanel": "Admin Panel",
@@ -53,7 +56,22 @@
     "sectionTools": "Tools",
     "sectionMore": "More",
     "sectionAdministration": "Administration",
-    "mainNav": "Main"
+    "mainNav": "Main",
+    "trainingPrograms": "Training Programs",
+    "scheduling": "Scheduling",
+    "classrooms": "Classrooms",
+    "instructors": "Instructors",
+    "simulators": "Simulators",
+    "competencies": "Competencies",
+    "messages": "Messages",
+    "certificates": "Certificates",
+    "liveClasses": "Live classes",
+    "aiOperations": "AI operations",
+    "activity": "Activity",
+    "users": "Users",
+    "help": "Help & Support",
+    "institutionPage": "Institution Page",
+    "tools": "Tools"
   },
   "theme": {
     "label": "Theme",
@@ -179,7 +197,17 @@
     "updating": "Updating...",
     "accountDetails": "Account Details",
     "staffId": "Staff ID",
-    "userId": "User ID"
+    "userId": "User ID",
+    "bio": "Bio",
+    "jobTitle": "Job title",
+    "officeLocation": "Office",
+    "phoneNumber": "Phone",
+    "secondaryPhone": "Second phone",
+    "website": "Website",
+    "pronouns": "Pronouns",
+    "timezone": "Time zone",
+    "changePhoto": "Change photo",
+    "removePhoto": "Remove photo"
   },
   "notifications": {
     "settings": "Notification settings",
@@ -249,7 +277,10 @@
     "user": "Signed in"
   },
   "footer": {
-    "copyright": "© {{year}} AviatoLMS. All rights reserved."
+    "copyright": "© {{year}} AviatoLMS. All rights reserved.",
+    "accessibility": "Accessibility",
+    "privacy": "Privacy",
+    "terms": "Terms"
   },
   "notFound": {
     "code": "404",
@@ -289,6 +320,89 @@
       "progress": "Progress",
       "announcement": "Announcement",
       "calendar": "Calendar"
-    }
+    },
+    "recent": "Recent",
+    "older": "Earlier",
+    "systemNotifications": "System notifications",
+    "filter": "Filter",
+    "filterShowAll": "Show everything",
+    "loadMore": "Load more",
+    "loadingMore": "Loading…",
+    "emptyFiltered": "Nothing matches this filter."
+  },
+  "accessibility": {
+    "title": "Accessibility report",
+    "runCheck": "Run check",
+    "running": "Checking…",
+    "recheck": "Check again",
+    "checkDone": "Check complete",
+    "available": "Available",
+    "unavailable": "Unavailable",
+    "loading": "Loading the report…",
+    "loadError": "The report could not be loaded.",
+    "noReport": "No check has been run on this item yet.",
+    "noIssues": "No issues found.",
+    "issueCount": "{{count}} issue(s)",
+    "issues": "Issues",
+    "scoreLabel": "Score",
+    "checkedBy": "Checked by {{name}}",
+    "formatsLabel": "Available formats",
+    "formats": "Formats",
+    "fixHint": "Fix what is listed, then run the check again.",
+    "staffOnlyHint": "Reports are visible to teaching staff.",
+    "reportLabel": "Accessibility report",
+    "checkType.html": "Rich text / HTML",
+    "checkType.document": "Uploaded document"
+  },
+  "admin": {
+    "landingTitle": "Administration",
+    "landingSubtitle": "People, tenants and policy in one place.",
+    "searchLabel": "Search",
+    "searchPlaceholder": "Search by name or email…",
+    "noMatches": "Nothing matches that search."
+  },
+  "catalogue": {
+    "title": "Course catalogue",
+    "subtitle": "Every course this institution offers.",
+    "newCourse": "New course",
+    "results": "{{count}} course(s)",
+    "empty": "No courses yet.",
+    "searchPlaceholder": "Search courses…",
+    "filters": "Filters",
+    "filterAll": "All",
+    "filterOpen": "Open",
+    "filterClosed": "Closed",
+    "filterFavorites": "Favourites",
+    "allTerms": "All terms",
+    "itemsPerPage": "Per page",
+    "favorite": "Add to favourites",
+    "unfavorite": "Remove from favourites",
+    "favorites": "Favourites",
+    "viewGrid": "Grid",
+    "viewList": "List",
+    "others": "Others",
+    "quickFacts": "At a glance",
+    "closed": "Closed",
+    "open": "Open"
+  },
+  "display": {
+    "sizeWarning": "This content was written for a smaller screen."
+  },
+  "palette": {
+    "label": "Command palette",
+    "placeholder": "Type a command or go to a page…",
+    "open": "Open the command palette",
+    "close": "Close the command palette",
+    "navigate": "to navigate",
+    "select": "to select",
+    "noResults": "No matching commands."
+  },
+  "preview": {
+    "enterButton": "Enter student preview",
+    "exiting": "Leaving preview…",
+    "starting": "Starting preview…",
+    "exit": "Exit preview",
+    "buttonHint": "See the course exactly as a student does.",
+    "activeBanner": "You are viewing this course as a student."
   }
 }

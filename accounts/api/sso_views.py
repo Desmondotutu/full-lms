@@ -481,7 +481,19 @@ SSO_EDITABLE_FIELDS = {
     "default_role", "allow_jit_provisioning", "restrict_email_domain",
     "authorization_endpoint", "token_endpoint", "userinfo_endpoint", "jwks_uri",
 }
-ROLE_VALUES = {"platform_admin", "tenant_admin", "instructor", "student", "registrar", "observer"}
+# Roles an SSO identity may be auto-provisioned into. Deliberately a
+# subset of CustomUser.ROLE_CHOICES rather than the whole set: JIT
+# provisioning is driven by an external IdP's assertion, so it must not be
+# able to mint a platform or tenant administrator by default. `registrar`
+# and `observer` were retired into `transcript_officer` and `guest`
+# (docs/role_extract_for_reference.txt Part VII); the retired slugs stay
+# accepted so an existing SsoConfig row keeps validating instead of being
+# silently downgraded to "student" on the next unrelated PUT.
+ROLE_VALUES = {
+    "platform_admin", "tenant_admin", "instructor", "student",
+    "transcript_officer", "guest",
+    "registrar", "observer",
+}
 
 
 def _config_payload(config: SsoConfig, *, include_endpoints: bool = True) -> dict:

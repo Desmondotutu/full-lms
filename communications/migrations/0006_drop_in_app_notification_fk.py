@@ -18,12 +18,15 @@ class Migration(migrations.Migration):
                 ALTER TABLE in_app_notifications
                 DROP CONSTRAINT IF EXISTS in_app_notifications_recipient_id_4f970f97_fk_accounts_;
             """,
-            reverse_sql="""
-                ALTER TABLE in_app_notifications
-                ADD CONSTRAINT in_app_notifications_recipient_id_4f970f97_fk_accounts_
-                FOREIGN KEY (recipient_id) REFERENCES accounts_customuser(id)
-                DEFERRABLE INITIALLY DEFERRED;
-            """,
+            # The forward direction drops a constraint that 0005 had already
+            # dropped, so there is nothing to restore: the state after 0005
+            # also has no constraint. Re-adding it here (as this once did)
+            # made the next rollback step — 0005's own reverse, which must
+            # re-add the constraint 0005 dropped — fail with "constraint ...
+            # already exists", and that failure cascaded into the rollback of
+            # every app that depends on accounts. Found by the Phase 3
+            # rollback rehearsal.
+            reverse_sql=migrations.RunSQL.noop,
             state_operations=[
                 migrations.AlterField(
                     model_name="inappnotification",

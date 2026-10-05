@@ -38,8 +38,9 @@ def tenant_admin(db):
 
 
 @pytest.fixture
-def observer_user(db):
-    return _user("roleobserver", "observer")
+def guest_user(db):
+    # `observer` was retired into `guest` (Part VII of the role reference).
+    return _user("roleguest", "guest")
 
 
 def _client(user):
@@ -72,10 +73,10 @@ class TestCustomRoleCRUD:
         )
         assert r.status_code == 400
 
-    def test_set_permissions_and_assign(self, tenant_admin, observer_user):
+    def test_set_permissions_and_assign(self, tenant_admin, guest_user):
         c = _client(tenant_admin)
         r = c.post(
-            ROLES_URL, {"name": "Grade Viewer", "base_role": "observer"},
+            ROLES_URL, {"name": "Grade Viewer", "base_role": "guest"},
             format="json",
         )
         role_id = r.data["id"]
@@ -91,7 +92,7 @@ class TestCustomRoleCRUD:
 
         r3 = c.post(
             f"{ROLES_URL}{role_id}/assign/",
-            {"user_ids": [observer_user.id]},
+            {"user_ids": [guest_user.id]},
             format="json",
         )
         assert r3.status_code == 200 and r3.data["assigned"] == 1
@@ -113,35 +114,35 @@ class TestCustomRoleRBACIntegration:
             CustomRole, CustomRolePermission, CustomUserRoleAssignment,
         )
 
-        observer = _user("rbacobserver", "observer")
+        guest = _user("rbacguest", "guest")
         role = CustomRole.objects.create(
-            name=f"Grader{uuid.uuid4().hex[:6]}", base_role="observer",
+            name=f"Grader{uuid.uuid4().hex[:6]}", base_role="guest",
         )
         perm = CustomRolePermission.objects.create(permission="gradebook.edit")
         role.permissions.add(perm)
-        CustomUserRoleAssignment.objects.create(user=observer, role=role)
+        CustomUserRoleAssignment.objects.create(user=guest, role=role)
 
-        # Built-in matrix denies gradebook.edit to observers...
+        # Built-in matrix denies gradebook.edit to guests...
         assert Permission.GRADEBOOK_EDIT not in __import__(
             "core_platform.rbac", fromlist=["ROLE_PERMISSIONS"]
-        ).ROLE_PERMISSIONS["observer"]
+        ).ROLE_PERMISSIONS["guest"]
         # ...but the custom role grants it.
-        assert has_permission(observer, Permission.GRADEBOOK_EDIT) is True
-        assert has_permission(observer, Permission.COURSE_DELETE) is False
+        assert has_permission(guest, Permission.GRADEBOOK_EDIT) is True
+        assert has_permission(guest, Permission.COURSE_DELETE) is False
 
     def test_inactive_role_grants_nothing(self, db):
         from accounts.models.custom_role import (
             CustomRole, CustomRolePermission, CustomUserRoleAssignment,
         )
 
-        observer = _user("rbacoff", "observer")
+        guest = _user("rbacoff", "guest")
         role = CustomRole.objects.create(
             name=f"Sleepy{uuid.uuid4().hex[:6]}", is_active=False,
         )
         perm = CustomRolePermission.objects.create(permission="gradebook.edit")
         role.permissions.add(perm)
-        CustomUserRoleAssignment.objects.create(user=observer, role=role)
-        assert has_permission(observer, Permission.GRADEBOOK_EDIT) is False
+        CustomUserRoleAssignment.objects.create(user=guest, role=role)
+        assert has_permission(guest, Permission.GRADEBOOK_EDIT) is False
 
     def test_builtin_role_permissions_unchanged(self, db):
         instructor = _user("rbacinstr", "instructor")

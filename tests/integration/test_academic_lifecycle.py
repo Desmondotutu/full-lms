@@ -57,10 +57,11 @@ def pilot_users(db):
             role="student", is_active=True,
             staff_id=f"STU{i:04d}",
         ))
+    # `registrar` retired into `transcript_officer` (Part VII).
     registrar = User.objects.create(
         email="registrar_pilot@test.com",
         first_name="Reg", last_name="Istrar",
-        role="registrar", is_active=True,
+        role="transcript_officer", is_active=True,
     )
     return {
         "admin": admin,
@@ -99,11 +100,19 @@ def pilot_institution(db):
 
 @pytest.fixture
 def pilot_program(pilot_institution):
-    """Create a CS degree program."""
+    """Create a CS degree program.
+
+    Program.code is globally unique, not per-institution, so the code must be
+    unique per run — a literal "BSCS" collides with any other test (or seed
+    run) that created the same code in the shared test database.
+    """
+    import uuid as _uuid
+
     return Program.objects.create(
         institution=pilot_institution["institution"],
         department=pilot_institution["cs_dept"],
-        name="B.Sc. Computer Science", code="BSCS",
+        name="B.Sc. Computer Science",
+        code=f"BSCS{_uuid.uuid4().hex[:6]}",
         program_type="bachelor",
         total_credits_required=120,
         core_credits_required=75,
@@ -831,13 +840,21 @@ class TestEndToEndLifecycle:
         5. Calculate grades, publish, correct one ✓
         6. Verify audit trails exist ✓
         """
-        # 1-2. Structural integrity
-        assert Institution.objects.count() == 1
-        assert Program.objects.count() == 1
-        assert GradingScale.objects.count() == 1
-        assert Course.objects.count() == 4
-        assert CourseOffering.objects.count() == 4
-        assert Term.objects.count() == 1
+        # 1-2. Structural integrity — scoped to the pilot's institution,
+        # NOT global table counts. This test was written when it ran alone
+        # against an empty schema; against the seeded `test` schema (which
+        # the nightly full-tree run shares) an unscoped count() sees the
+        # demo's rows too and fails on whatever ran before it. Same lesson
+        # as TEST_FINDINGS.md §6v: an assertion over a whole shared table
+        # belongs to whoever ran last, not to this test.
+        pilot_inst = pilot_institution["institution"]
+        assert Institution.objects.filter(pk=pilot_inst.pk).count() == 1
+        assert Program.objects.filter(institution=pilot_inst).count() == 1
+        assert GradingScale.objects.filter(institution=pilot_inst).count() >= 1
+        assert Course.objects.filter(institution=pilot_inst).count() == 4
+        assert CourseOffering.objects.filter(
+            course__institution=pilot_inst).count() == 4
+        assert Term.objects.filter(session__institution=pilot_inst).count() == 1
 
         # 3. Enroll 5 students in CS101, CS201, MATH101
         service = EnrollmentService()
@@ -886,7 +903,8 @@ class TestEndToEndLifecycle:
                     earned_score=score, status="graded",
                 )
 
-        assert ScoreEntry.objects.count() == 15  # 5 students × 3 components
+        assert ScoreEntry.objects.filter(component__in=comps).count() == 15
+        # 5 students × 3 components
 
         # 5. Calculate and publish grades
         for student in students:
@@ -902,8 +920,13 @@ class TestEndToEndLifecycle:
             grade.publish(published_by=pilot_users["admin"],
                          grading_scale=pilot_grading_scale)
 
-        published = GradeRecord.objects.filter(state="published").count()
-        assert published == 5
+        # Scoped to the offering: the shared schema carries demo grades, so
+        # a global `state == "published"` count belongs to whoever ran last.
+        published = GradeRecord.objects.filter(
+            course_offering=o_cs101, student__in=[s.pk for s in students],
+            state="published",
+        )
+        assert published.count() == 5
 
         # Correct one grade
         grade = GradeRecord.objects.filter(

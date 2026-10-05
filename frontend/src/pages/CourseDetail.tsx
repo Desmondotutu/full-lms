@@ -1,10 +1,13 @@
+import { useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useParams, useNavigate } from 'react-router-dom';
-import { useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { studentPreviewApi } from '@/api/preview';
 import { coursesApi, modulesApi, contentItemsApi, offeringsApi } from '@/api/courses';
-import { termsApi } from '@/api/reference';
+import { announcementsApi } from '@/api/announcements';
+import { enrollmentsApi } from '@/api/enrollments';
 import { CourseForm } from '@/components/CourseForm';
-import { Modal } from '@/components/Modal';
+import { Modal, useModalBehavior } from '@/components/Modal';
 import { LtiLaunchButtons } from '@/components/LtiLaunch';
 import { CourseChat } from '@/components/CourseChat';
 import { TeachingStaff } from '@/components/TeachingStaff';
@@ -13,31 +16,165 @@ import { Attendance } from '@/components/Attendance';
 import { Groups } from '@/components/Groups';
 import { ActivityReport } from '@/components/ActivityReport';
 import { AvailabilityRulesEditor } from '@/components/AvailabilityRulesEditor';
+import { AccessibilityChecker } from '@/components/AccessibilityChecker';
 import { ExceptionsPanel } from '@/components/ExceptionsPanel';
 import { ScormManager } from '@/components/ScormManager';
+import { DisplaySettingsPanel } from '@/components/DisplaySettingsPanel';
+import { QuestionBanksPanel } from '@/components/QuestionBanksPanel';
+import { Gradebook } from '@/pages/Gradebook';
+import { Avatar } from '@/components/Avatar';
 import { useAuth } from '@/hooks/useAuth';
 import apiClient from '@/api/client';
 import { unpackList } from '@/api/pagination';
 import { DetailSkeleton } from '@/components/Skeletons';
 import { teachingApi } from '@/api/teaching';
-import type { CourseOffering } from '@/types/models';
+import type { CourseOffering, TeachingAssignment } from '@/types/models';
+import { useTerms } from '@/hooks/useTerms';
 
-type Tab = 'modules' | 'offerings' | 'chat' | 'authoring' | 'details';
+/**
+ * Course Detail View — implements docs/COURSE-DETAIL-VIEW-SPEC.md.
+ *
+ * §1  Opens as a full-screen overlay that overshadows the previous screen
+ *     (dimmed + inert behind). ✕ (top-left), Esc and browser-back close it;
+ *     focus is trapped and restored. Deep-linkable at /courses/{id}?tab=.
+ * §3  Seven role-aware tabs; the active tab lives in the URL (?tab=...).
+ * §4  Content tab: search + expandable module cards + empty/error states.
+ * §5  Right sidebar: Course Faculty + Details & Actions — each action row
+ *     opens its detail dialog INSIDE this overlay (never navigates away).
+ * §8  Tabs owned by later phases (calendar, discussions) render a proper
+ *     "coming in a later phase" empty state.
+ */
+
+type CourseTab =
+  | 'content'
+  | 'calendar'
+  | 'announcements'
+  | 'discussions'
+  | 'gradebook'
+  | 'messages'
+  | 'analytics'
+  | 'groups'
+  | 'achievements';
+
+/**
+ * INSTRUCTOR-COURSE-VIEW-SPEC §1.3 — instructor tab order:
+ * Content · Calendar · Announcements · Discussions · Gradebook · Messages ·
+ * Analytics · Groups · Achievements (+ Student Preview inline-end).
+ * Learners get the base-spec tabs without Analytics/Achievements (§1.3 rule:
+ * instructor-only, verified by role).
+ */
+const BASE_TABS: Array<{ key: CourseTab; label: string }> = [
+  { key: 'content', label: 'Content' },
+  { key: 'calendar', label: 'Calendar' },
+  { key: 'announcements', label: 'Announcements' },
+  { key: 'discussions', label: 'Discussions' },
+  { key: 'gradebook', label: 'Gradebook' },
+  { key: 'messages', label: 'Messages' },
+  { key: 'groups', label: 'Groups' },
+];
+
+const INSTRUCTOR_TABS: Array<{ key: CourseTab; label: string }> = [
+  { key: 'content', label: 'Content' },
+  { key: 'calendar', label: 'Calendar' },
+  { key: 'announcements', label: 'Announcements' },
+  { key: 'discussions', label: 'Discussions' },
+  { key: 'gradebook', label: 'Gradebook' },
+  { key: 'messages', label: 'Messages' },
+  { key: 'analytics', label: 'Analytics' },
+  { key: 'groups', label: 'Groups' },
+  { key: 'achievements', label: 'Achievements' },
+];
+
+/**
+ * What the opened course says the viewer may do, straight from
+ * `CourseSerializer.viewer` — which is computed by the same
+ * `academic.services.course_access.course_access()` the API permissions use.
+ *
+ * Deriving this from `user.role` was the bug: `role` is the *primary system
+ * role*, institution-wide, so a Student enrolled in CS101 was treated as
+ * having no course standing at all, and an instructor was treated as staff
+ * of every course including ones they never teach. Course capability is per
+ * course, and only the course can answer it.
+ */
+interface CourseViewer {
+  is_member?: boolean;
+  is_staff?: boolean;
+  is_learner?: boolean;
+  course_roles?: string[];
+  system_roles?: string[];
+  permissions?: string[];
+  /**
+   * Catalogue authority, separate from `is_staff`. A Student who is this
+   * course's instructor is staff — they can add modules and mark work — but
+   * cannot delete the course, because that destroys every other section's
+   * content, enrollments and grades.
+   */
+  can_delete_course?: boolean;
+  can_create_courses?: boolean;
+}
+
+
+
+const FOCUS_TRAP_KEYDOWN = 'keydown';
+void FOCUS_TRAP_KEYDOWN;
 
 export function CourseDetail() {
   const { id } = useParams<{ id: string }>();
   const courseId = Number(id);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
-  const [tab, setTab] = useState<Tab>('modules');
+  const queryClient = useQueryClient();
+  const { t } = useTranslation();
+
   const [showEditForm, setShowEditForm] = useState(false);
   const [showModuleForm, setShowModuleForm] = useState(false);
   const [showOfferingForm, setShowOfferingForm] = useState(false);
-  const [selectedOfferingId, setSelectedOfferingId] = useState<number | null>(null);
+  const [showDisplaySettings, setShowDisplaySettings] = useState(false);
 
-  const queryClient = useQueryClient();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useRef(`course-detail-title-${courseId}`).current;
 
-  const { data: course, isLoading: courseLoading } = useQuery({
+  // §1.4 — the active tab is reflected in the URL (?tab=...). The tab set
+  // itself depends on the viewer's course role, resolved below once the
+  // course query has answered; rawTab is all that is needed here.
+  const rawTab = searchParams.get('tab');
+  const setTab = (next: CourseTab) => {
+    setSearchParams(next === 'content' ? {} : { tab: next }, { replace: true });
+  };
+
+  // §1.3 — close via ✕ / Esc / browser back.
+  const close = () => {
+    const historyState = window.history.state as { idx?: number } | null;
+    if (historyState && typeof historyState.idx === 'number' && historyState.idx > 0) {
+      navigate(-1);
+    } else {
+      navigate('/courses', { replace: true });
+    }
+  };
+
+  useModalBehavior(true, close, panelRef);
+
+  const previewMutation = useMutation({
+    mutationFn: () => studentPreviewApi.enter(courseId),
+    onSuccess: () => {
+      queryClient.setQueryData(['student-preview-state'], {
+        active: true,
+        course_id: courseId,
+        course_code: course?.code ?? '',
+        course_title: course?.title ?? '',
+      });
+      navigate('/learning');
+    },
+    meta: { toast: { success: 'Student preview started.' } },
+  });
+
+  const {
+    data: courseData,
+    isLoading: courseLoading,
+    isError: courseError,
+    refetch: refetchCourse,
+  } = useQuery({
     queryKey: ['course', courseId],
     queryFn: async () => {
       const res = await coursesApi.get(courseId);
@@ -45,8 +182,31 @@ export function CourseDetail() {
     },
     enabled: !!courseId,
   });
+  // `viewer` is a detail-only field the shared Course type does not carry.
+  const course = courseData as typeof courseData & {
+    viewer?: CourseViewer;
+  } | undefined;
 
-  const { data: modulesResp, isLoading: modulesLoading } = useQuery({
+  // Capability comes from the course, not from user.role — see CourseViewer.
+  // Undefined until the course query resolves, so the tabs fall back to the
+  // learner set rather than flashing authoring controls at a non-author.
+  const viewer = course?.viewer;
+  const canEdit = viewer?.is_staff === true;
+  const isMember = viewer?.is_member === true;
+  const tabDefs = canEdit ? INSTRUCTOR_TABS : BASE_TABS;
+  // A tab from the URL that the viewer's tab set does not contain (a
+  // student hitting ?tab=analytics) falls back to Content instead of
+  // rendering an empty panel.
+  const tab: CourseTab = tabDefs.some((d) => d.key === rawTab)
+    ? (rawTab as CourseTab)
+    : 'content';
+
+  const {
+    data: modulesResp,
+    isLoading: modulesLoading,
+    isError: modulesError,
+    refetch: refetchModules,
+  } = useQuery({
     queryKey: ['modules', courseId],
     queryFn: async () => {
       const res = await modulesApi.list({ course_id: String(courseId) });
@@ -56,7 +216,10 @@ export function CourseDetail() {
   });
   const modules = unpackList(modulesResp);
 
-  const { data: offeringsResp, isLoading: offeringsLoading } = useQuery({
+  const {
+    data: offeringsResp,
+    isLoading: offeringsLoading,
+  } = useQuery({
     queryKey: ['offerings', courseId],
     queryFn: async () => {
       const res = await offeringsApi.list({ course_id: String(courseId) });
@@ -66,290 +229,904 @@ export function CourseDetail() {
   });
   const offerings = unpackList(offeringsResp);
 
-  const canEdit = user?.role === 'tenant_admin' || user?.role === 'instructor';
-
   const deleteModule = useMutation({
     mutationFn: (moduleId: number) => modulesApi.delete(moduleId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['modules', courseId] }),
     meta: { toast: { success: 'Module deleted.' } },
   });
 
+  /**
+   * §2.2 — reorder persists: swap `moduleId` with its neighbor in the
+   * given direction and PATCH both modules' `order` (spec: "order persists").
+   *
+   * 2.2 — runs as a real TanStack mutation: `onMutate` cancels in-flight
+   * refetches, snapshots the cache and swaps the two orders so the cards
+   * move instantly; `onError` rolls back to the snapshot (rather than just
+   * refetching, which could serve another stale write); `onSettled`
+   * re-syncs with the server either way.
+   */
+  const reorderMutation = useMutation({
+    mutationFn: ({ a, b }: { a: any; b: any }) =>
+      Promise.all([
+        modulesApi.update(a.id, { order: b.order }),
+        modulesApi.update(b.id, { order: a.order }),
+      ]),
+    onMutate: async ({ a, b }: { a: any; b: any }) => {
+      await queryClient.cancelQueries({ queryKey: ['modules', courseId] });
+      const previous = queryClient.getQueryData(['modules', courseId]);
+      queryClient.setQueryData(['modules', courseId], (old: any) => {
+        if (!old) return old;
+        const results = (old.results ?? old).map((m: any) => {
+          if (m.id === a.id) return { ...m, order: b.order };
+          if (m.id === b.id) return { ...m, order: a.order };
+          return m;
+        });
+        return Array.isArray(old) ? results : { ...old, results };
+      });
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(['modules', courseId], context.previous);
+      }
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['modules', courseId] }),
+    meta: { toast: { error: 'Reorder failed — modules restored.' } },
+  });
+
+  const reorderModules = (moduleId: number, direction: -1 | 1) => {
+    const sorted = [...modules].sort((a, b) => a.order - b.order);
+    const idx = sorted.findIndex((m) => m.id === moduleId);
+    const swapIdx = idx + direction;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= sorted.length) return;
+    const a = sorted[idx];
+    const b = sorted[swapIdx];
+    reorderMutation.mutate({ a, b });
+  };
+
+  // §3.3 — announcements and the tab count badge. Scoped to *this course*
+  // by its own offerings rather than to one query param the caller could
+  // point at another course: `course_id` is resolved server-side to the
+  // offering's course, and the queryset is membership-filtered there.
+  const primaryOffering = offerings[0];
+  const offeringIds = useMemo(
+    () => (offerings ?? []).map((o) => o.id).sort((a, b) => a - b),
+    [offerings],
+  );
+  const { data: announcementsResp } = useQuery({
+    queryKey: ['course-announcements', courseId, offeringIds],
+    queryFn: async () => {
+      const res = await announcementsApi.list({ course_id: String(courseId) });
+      return res.data;
+    },
+    enabled: !!courseId && offeringIds.length > 0,
+    staleTime: 30_000,
+  });
+  // Belt to the server's braces: drop anything not from this course, so a
+  // stale or over-broad response can never render another course's post.
+  const announcements = unpackList(announcementsResp).filter(
+    (a: any) =>
+      a.course_offering == null || offeringIds.includes(Number(a.course_offering)),
+  );
+
   if (courseLoading) {
-    return <DetailSkeleton />;
+    return (
+      <div className="fixed inset-0 z-50 bg-black/50">
+        <div className="absolute inset-x-0 sm:inset-x-4 lg:inset-x-10 top-3 sm:top-6 bottom-0 bg-white rounded-t-2xl overflow-hidden">
+          <DetailSkeleton />
+        </div>
+      </div>
+    );
+  }
+  // Membership gate on the client too. The API already 403s the content
+  // endpoints, so this is not the security boundary — it is the difference
+  // between an honest "you are not enrolled in this course" and a course
+  // page that renders an empty shell full of tabs whose panels error out.
+  if (course && viewer && !isMember) {
+    return (
+      <LoadError
+        title="You don’t have access to this course"
+        message={`You are not enrolled in ${course.code} and are not on its teaching staff, so its content, grades and messages are not available to you.`}
+        onClose={close}
+      />
+    );
   }
   if (!course) {
-    return <div className="text-red-600">Course not found.</div>;
+    return (
+      <LoadError
+        title="Course not found"
+        message={
+          courseError
+            ? 'The course could not be loaded. Check your connection and retry.'
+            : `No course exists at this address.`
+        }
+        onRetry={courseError ? () => refetchCourse() : undefined}
+        onClose={close}
+      />
+    );
   }
 
+  const bannerImage = primaryOffering?.banner_image || null;
+  const statusLabel = course.is_active ? 'OPEN' : 'CLOSED';
+
   return (
-    <div>
-      {/* Header */}
-      <div className="flex items-start justify-between mb-6">
-        <div>
-          <button
-            onClick={() => navigate('/courses')}
-            className="text-sm text-neutral-500 hover:text-neutral-700 mb-2 inline-flex items-center gap-1"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-            Back to Courses
-          </button>
-          <h1 className="text-2xl font-bold text-neutral-900">{course.code} — {course.title}</h1>
-          <div className="flex items-center gap-3 mt-1">
-            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-              course.is_active ? 'bg-green-50 text-green-700' : 'bg-neutral-100 text-neutral-600'
-            }`}>
-              {course.is_active ? 'Active' : 'Inactive'}
-            </span>
-            <span className="text-sm text-neutral-500">{course.credits} credits · {course.level}</span>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      className="fixed inset-0 z-50 bg-black/50"
+      onMouseDown={(e) => {
+        // §1.1 — clicking the dimmed backdrop dismisses the overlay.
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="absolute inset-x-0 sm:inset-x-4 lg:inset-x-10 top-3 sm:top-6 bottom-0 bg-white rounded-t-2xl shadow-2xl overflow-hidden flex flex-col focus:outline-none"
+      >
+        {/* ── Close button — TOP-LEFT (system-wide detail-view standard) ── */}
+        <button
+          type="button"
+          onClick={close}
+          aria-label="Close course view"
+          className="absolute top-4 left-4 z-30 inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/95 text-neutral-700 shadow-md hover:bg-white hover:text-neutral-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
+        >
+          <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+
+        <div className="flex-1 overflow-y-auto">
+          {/* ── §2 Header — banner, title, status badge ── */}
+          <div className="relative w-full">
+            <div
+              className="relative w-full aspect-[16/5] min-h-[9rem] max-h-56 bg-gradient-to-br from-primary-800 via-primary-600 to-indigo-500"
+              style={
+                bannerImage
+                  ? {
+                      backgroundImage: `linear-gradient(to right, rgba(0,0,0,0.35), rgba(0,0,0,0.1)), url(${bannerImage})`,
+                      backgroundSize: 'cover',
+                      backgroundPosition: 'center',
+                    }
+                  : undefined
+              }
+            >
+              {/* §1.4 — banner pencil opens Display Settings (instructor) */}
+              {canEdit && (
+                <button
+                  onClick={() => setShowDisplaySettings(true)}
+                  aria-label="Edit display settings"
+                  title="Edit display settings"
+                  className="absolute top-4 right-14 inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/95 text-neutral-700 shadow-md hover:bg-white hover:text-neutral-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125" />
+                  </svg>
+                </button>
+              )}
+              <span
+                className={`absolute top-4 right-4 inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold tracking-wide ${
+                  course.is_active
+                    ? 'bg-green-100/95 text-green-800'
+                    : 'bg-neutral-200/95 text-neutral-700'
+                }`}
+              >
+                {statusLabel}
+              </span>
+              <div className="absolute bottom-0 inset-x-0 px-6 pb-4 pt-10 bg-gradient-to-t from-black/60 to-transparent">
+                <h1 id={titleId} className="text-xl sm:text-2xl font-bold text-white drop-shadow-sm truncate">
+                  {course.code} — {course.title}
+                </h1>
+                <p className="text-xs sm:text-sm text-white/85 mt-0.5">
+                  {course.credits} credits · {course.level}
+                  {primaryOffering ? ` · Section ${primaryOffering.section}` : ''}
+                </p>
+              </div>
+            </div>
+
+            {canEdit && (
+              <div className="absolute top-14 right-4 flex items-center gap-2">
+                <button
+                  onClick={() => previewMutation.mutate()}
+                  disabled={previewMutation.isPending}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-900 bg-amber-50/95 border border-amber-300 rounded-md hover:bg-amber-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  title={t('preview.buttonHint')}
+                >
+                  {previewMutation.isPending ? t('preview.starting') : t('preview.enterButton')}
+                </button>
+                <button
+                  onClick={() => setShowEditForm(true)}
+                  className="inline-flex items-center px-3 py-1.5 text-xs font-medium text-neutral-800 bg-white/95 border border-neutral-300 rounded-md hover:bg-white transition-colors"
+                >
+                  Edit Course
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* ── §3 Top navbar — per-course tabs (instructor order per
+              INSTRUCTOR-COURSE-VIEW-SPEC §1.3) ── */}
+          <TabBar active={tab} onChange={setTab} tabDefs={tabDefs} counts={{ announcements: announcements.length, content: modules.length }} />
+
+          {/* ── Body: main panel + right sidebar (§5, §6) ── */}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-6 px-4 sm:px-6 py-6">
+            <div role="tabpanel" id={`course-tabpanel-${tab}`} aria-labelledby={`course-tab-${tab}`} className="min-w-0">
+              {tab === 'content' && (
+                <ContentTab
+                  courseId={courseId}
+                  modules={modules}
+                  isLoading={modulesLoading}
+                  isError={modulesError}
+                  onRetry={() => refetchModules()}
+                  canEdit={canEdit}
+                  offerings={offerings}
+                  offeringsLoading={offeringsLoading}
+                  onAddModule={() => setShowModuleForm(true)}
+                  onAddOffering={() => setShowOfferingForm(true)}
+                  onDeleteModule={(mid) => deleteModule.mutate(mid)}
+                  onReorder={reorderModules}
+                />
+              )}
+              {tab === 'calendar' && <ComingLaterTab label="Calendar" />}
+              {tab === 'announcements' && (
+                <AnnouncementsTab announcements={announcements} isLoading={!announcementsResp} />
+              )}
+              {tab === 'discussions' && <ComingLaterTab label="Discussions" />}
+              {tab === 'gradebook' && (
+                <GradebookTab offerings={offerings} canGrade={canEdit} />
+              )}
+              {tab === 'messages' && (
+                <CourseChat
+                  offeringIds={(offerings ?? []).map((o) => o.id)}
+                  isStaff={canEdit}
+                  currentUserId={user?.id ?? 0}
+                />
+              )}
+              {tab === 'groups' && <GroupsTab offerings={offerings} isStaff={canEdit} />}
+              {/* §1.3 — instructor-only tabs; later-phase content renders a
+                  proper holding state (COURSE-DETAIL-VIEW-SPEC §8). */}
+              {tab === 'analytics' && (
+                <ComingLaterTab label="Analytics" />
+              )}
+              {tab === 'achievements' && (
+                <ComingLaterTab label="Achievements" />
+              )}
+            </div>
+
+            <RightSidebar
+              course={course}
+              offerings={offerings}
+              onOpenTab={setTab}
+              canEdit={canEdit}
+              onEditCourse={() => setShowEditForm(true)}
+              onOpenDisplaySettings={() => setShowDisplaySettings(true)}
+              onAddOffering={() => setShowOfferingForm(true)}
+            />
           </div>
         </div>
-        {canEdit && (
-          <button
-            onClick={() => setShowEditForm(true)}
-            className="px-4 py-2 text-sm font-medium border border-neutral-300 rounded-md hover:bg-neutral-50 transition-colors"
-          >
-            Edit Course
-          </button>
-        )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-0 border-b border-neutral-200 mb-6">
-        {(['modules', 'offerings', 'chat', 'authoring', 'details'] as Tab[]).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors capitalize ${
-              tab === t
-                ? 'border-primary-600 text-primary-700'
-                : 'border-transparent text-neutral-500 hover:text-neutral-700'
-            }`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
-
-      {/* Tab: Modules */}
-      {tab === 'modules' && (
-        <ModulesTab
-          courseId={courseId}
-          modules={modules ?? []}
-          isLoading={modulesLoading}
-          canEdit={canEdit}
-          onAdd={() => setShowModuleForm(true)}
-          onDelete={(mid) => deleteModule.mutate(mid)}
-          selectedOfferingId={selectedOfferingId}
+      {/* ── §7 Display Settings slide-in (instructor) ── */}
+      {primaryOffering && (
+        <DisplaySettingsPanel
+          open={showDisplaySettings}
+          onClose={() => setShowDisplaySettings(false)}
+          offering={primaryOffering}
         />
       )}
 
-      {/* Tab: Offerings */}
-      {tab === 'offerings' && (
-        <OfferingsTab
-          courseId={courseId}
-          offerings={offerings ?? []}
-          isLoading={offeringsLoading}
-          canEdit={canEdit}
-          onAdd={() => setShowOfferingForm(true)}
-          onSelectOffering={setSelectedOfferingId}
-        />
-      )}
-
-      {/* Tab: Chat */}
-      {tab === 'chat' && (
-        <CourseChat
-          offeringIds={(offerings ?? []).map((o) => o.id)}
-          isStaff={canEdit}
-          currentUserId={user?.id ?? 0}
-        />
-      )}
-
-      {/* Tab: Authoring (availability rules / exceptions / SCORM) */}
-      {tab === 'authoring' && (
-        <div className="space-y-6">
-          <section>
-            <ScormManager courseId={courseId} offeringId={offerings[0]?.id} />
-          </section>
-          <section>
-            {offerings.map((off) => (
-              <div key={off.id} className="mb-4">
-                <p className="text-xs text-neutral-500 mb-1">
-                  Offering — Section {off.section} · {off.term_name}
-                </p>
-                <ExceptionsPanel offeringId={off.id} />
-              </div>
-            ))}
-          </section>
-        </div>
-      )}
-
-      {/* Tab: Details */}
-      {tab === 'details' && (
-        <div className="bg-white border border-neutral-200 rounded-lg p-6">
-          <dl className="space-y-4">
-            <DetailRow label="Description" value={course.description} />
-            <DetailRow label="Learning Objectives" value={course.learning_objectives} />
-            <DetailRow label="Institution ID" value={String(course.institution)} />
-            <DetailRow label="Credits" value={String(course.credits)} />
-            <DetailRow label="Level" value={course.level} />
-          </dl>
-        </div>
-      )}
-
-      {/* Modals */}
+      {/* ── Forms / editors (all open as modals with the ✕ at top-left) ── */}
       <CourseForm open={showEditForm} onClose={() => setShowEditForm(false)} course={course} />
-      <ModuleForm
-        open={showModuleForm}
-        onClose={() => setShowModuleForm(false)}
-        courseId={courseId}
-      />
-      <OfferingForm
-        open={showOfferingForm}
-        onClose={() => setShowOfferingForm(false)}
-        courseId={courseId}
-      />
+      <ModuleForm open={showModuleForm} onClose={() => setShowModuleForm(false)} courseId={courseId} />
+      <OfferingForm open={showOfferingForm} onClose={() => setShowOfferingForm(false)} courseId={courseId} />
     </div>
   );
 }
 
-// ── Modules Tab ──────────────────────────────────────────────────
+// ── §3 Tab bar — keyboard-navigable tablist ─────────────────────────
 
-function ModulesTab({
+function TabBar({
+  active,
+  onChange,
+  tabDefs,
+  counts,
+}: {
+  active: CourseTab;
+  onChange: (tab: CourseTab) => void;
+  tabDefs: Array<{ key: CourseTab; label: string }>;
+  counts: { announcements: number; content: number };
+}) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const idx = tabDefs.findIndex((d) => d.key === active);
+    let nextIdx = idx;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabDefs.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabDefs.length) % tabDefs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabDefs.length - 1;
+    else return;
+    e.preventDefault();
+    const next = tabDefs[nextIdx];
+    onChange(next.key);
+    tabRefs.current[nextIdx]?.focus();
+  };
+
+  const countFor = (key: CourseTab): number | null => {
+    if (key === 'announcements' && counts.announcements > 0) return counts.announcements;
+    if (key === 'content' && counts.content > 0) return counts.content;
+    return null;
+  };
+
+  return (
+    <div
+      role="tablist"
+      aria-label="Course sections"
+      onKeyDown={onKeyDown}
+      className="flex gap-0 border-b border-neutral-200 overflow-x-auto sticky top-0 bg-white z-10"
+    >
+      {tabDefs.map((d, idx) => {
+        const selected = active === d.key;
+        const count = countFor(d.key);
+        return (
+          <button
+            key={d.key}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
+            id={`course-tab-${d.key}`}
+            role="tab"
+            aria-selected={selected}
+            aria-controls={`course-tabpanel-${d.key}`}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(d.key)}
+            className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
+              selected
+                ? 'border-primary-600 text-primary-700'
+                : 'border-transparent text-neutral-500 hover:text-neutral-700'
+            }`}
+          >
+            {d.label}
+            {count !== null && (
+              <span className="ml-1.5 inline-flex items-center justify-center min-w-[1.25rem] px-1 py-0.5 text-[10px] font-semibold rounded-full bg-primary-100 text-primary-700 tabular-nums">
+                {count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── §4 Content tab — search + expandable module cards ───────────────
+
+function ContentTab({
+  courseId: _courseId,
   modules,
   isLoading,
+  isError,
+  onRetry,
   canEdit,
-  onAdd,
-  courseId: _courseId,
-  onDelete: _onDelete,
-  selectedOfferingId: _selectedOfferingId,
+  offerings,
+  offeringsLoading,
+  onAddModule,
+  onAddOffering,
+  onDeleteModule,
+  onReorder,
 }: {
   courseId: number;
   modules: any[];
   isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
   canEdit: boolean;
-  onAdd: () => void;
-  onDelete: (moduleId: number) => void;
-  selectedOfferingId: number | null;
+  offerings: CourseOffering[];
+  offeringsLoading: boolean;
+  onAddModule: () => void;
+  onAddOffering: () => void;
+  onDeleteModule: (moduleId: number) => void;
+  onReorder: (moduleId: number, direction: -1 | 1) => void;
 }) {
-  const [expandedId, setExpandedId] = useState<number | null>(null);
-  const [showContentForm, setShowContentForm] = useState(false);
-  const [contentModuleId, setContentModuleId] = useState<number | null>(null);
-  const [rulesItemId, setRulesItemId] = useState<number | null>(null);
+  const [search, setSearch] = useState('');
+  const [showOfferings, setShowOfferings] = useState(false);
 
-  const { data: contentItemsResp } = useQuery({
-    queryKey: ['content-items', expandedId],
-    queryFn: async () => {
-      const res = await contentItemsApi.list({ module_id: String(expandedId) });
-      return res.data;
-    },
-    enabled: !!expandedId,
-  });
-  const contentItems = unpackList(contentItemsResp);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return modules;
+    return modules.filter(
+      (m) =>
+        (m.title ?? '').toLowerCase().includes(q) ||
+        (m.description ?? '').toLowerCase().includes(q),
+    );
+  }, [modules, search]);
 
-  if (isLoading) return <div className="text-neutral-500">Loading modules...</div>;
+  if (isLoading) {
+    return (
+      <div className="space-y-3" aria-busy="true">
+        <ModuleCardSkeleton />
+        <ModuleCardSkeleton />
+        <ModuleCardSkeleton />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="p-8 text-center bg-white rounded-lg border border-neutral-200">
+        <p className="text-sm text-neutral-700 mb-3">Course content could not be loaded.</p>
+        <button
+          onClick={onRetry}
+          className="text-sm font-medium px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-neutral-900">Modules ({modules.length})</h2>
-        {canEdit && (
-          <button
-            onClick={onAdd}
-            className="text-sm px-3 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
-          >
-            + Add Module
-          </button>
-        )}
+      {/* §4.1 — heading + inline-end search with live-region count */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h2 className="text-lg font-semibold text-neutral-900">Course Content</h2>
+        <div className="flex items-center gap-2">
+          <label htmlFor="course-content-search" className="sr-only">
+            Search course content
+          </label>
+          <input
+            id="course-content-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search content…"
+            className="input h-9 w-56"
+          />
+          {canEdit && (
+            <button
+              onClick={onAddModule}
+              className="text-sm px-3 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
+            >
+              + Add Module
+            </button>
+          )}
+        </div>
       </div>
+      <p aria-live="polite" className="sr-only">
+        {filtered.length} of {modules.length} modules match the search.
+      </p>
 
       {modules.length === 0 ? (
-        <div className="p-8 text-center text-neutral-500 bg-white rounded-lg border border-neutral-200">
-          No modules yet. Add modules to structure your course content.
+        // §4.3 — empty state, role-aware
+        <div className="p-8 text-center bg-white rounded-lg border border-neutral-200">
+          {canEdit ? (
+            <>
+              <p className="text-sm text-neutral-600 mb-3">
+                No modules yet. Add your first module to structure the course content.
+              </p>
+              <button
+                onClick={onAddModule}
+                className="text-sm font-medium px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
+              >
+                Add your first module
+              </button>
+            </>
+          ) : (
+            <p className="text-sm text-neutral-500">
+              The instructor hasn&apos;t published any content for this course yet.
+            </p>
+          )}
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="p-8 text-center bg-white rounded-lg border border-neutral-200">
+          <p className="text-sm text-neutral-500">
+            No modules match “{search}”. Try a different search term.
+          </p>
         </div>
       ) : (
-        <div className="space-y-2">
-          {modules.map((mod) => (
-            <div key={mod.id} className="bg-white border border-neutral-200 rounded-lg">
-              <div
-                role="button"
-                tabIndex={0}
-                aria-expanded={expandedId === mod.id}
-                onClick={() => setExpandedId(expandedId === mod.id ? null : mod.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setExpandedId(expandedId === mod.id ? null : mod.id);
-                  }
-                }}
-                className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-neutral-50 transition-colors cursor-pointer"
-              >
-                <div>
-                  <span className="text-sm font-medium text-neutral-900">
-                    Module {mod.order}: {mod.title}
-                  </span>
-                  <span className="text-xs text-neutral-500 ml-3">
-                    {mod.content_count ?? 0} items
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {canEdit && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setContentModuleId(mod.id);
-                        setShowContentForm(true);
-                      }}
-                      className="text-xs px-2 py-1 text-primary-600 hover:bg-primary-50 rounded transition-colors"
-                    >
-                      + Content
-                    </button>
-                  )}
-                  <svg
-                    className={`w-4 h-4 text-neutral-500 transition-transform ${expandedId === mod.id ? 'rotate-180' : ''}`}
-                    fill="none" stroke="currentColor" viewBox="0 0 24 24"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </div>
+        <div>
+          {/* §2.1 — "+" add-divider above the first module and between every
+              module; opens the Create menu (instructor only). */}
+          {canEdit && <AddDivider onOpen={onAddModule} label="first" />}
+          <div className="space-y-2">
+            {filtered.map((mod) => (
+              <div key={mod.id}>
+                <ModuleCard
+                  mod={mod}
+                  canEdit={canEdit}
+                  onDelete={onDeleteModule}
+                  onReorder={onReorder}
+                />
+                {canEdit && <AddDivider onOpen={onAddModule} label={mod.title} />}
               </div>
+            ))}
+          </div>
+        </div>
+      )}
 
-              {expandedId === mod.id && (
-                <div className="border-t border-neutral-100 px-4 py-3">
-                  {mod.description && (
-                    <p className="text-sm text-neutral-500 mb-3">{mod.description}</p>
-                  )}
-                  <ContentItemList
-                    items={contentItems ?? []}
-                    canEdit={canEdit}
-                    onEditRules={(itemId) => setRulesItemId(itemId)}
-                    onDelete={(_itemId) => {
-                      // handled inline
-                    }}
-                  />
-                </div>
+      {/* Staff-only: offerings & course tools (authoring surfaces). The
+          learner view stays the clean §4 content list. */}
+      {canEdit && (
+        <div className="mt-8 border-t border-neutral-200 pt-4">
+          <button
+            onClick={() => setShowOfferings(!showOfferings)}
+            aria-expanded={showOfferings}
+            className="flex items-center gap-2 text-sm font-semibold text-neutral-700 hover:text-neutral-900 transition-colors"
+          >
+            <svg
+              className={`w-4 h-4 transition-transform ${showOfferings ? 'rotate-90' : ''}`}
+              fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+            Offerings &amp; course tools ({offerings.length})
+          </button>
+
+          {showOfferings && (
+            <div className="mt-4 space-y-3">
+              <div>
+                <button
+                  onClick={onAddOffering}
+                  className="text-sm px-3 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
+                >
+                  + Add Offering
+                </button>
+              </div>
+              {offeringsLoading ? (
+                <p className="text-sm text-neutral-500">Loading offerings…</p>
+              ) : offerings.length === 0 ? (
+                <p className="p-6 text-center text-sm text-neutral-500 bg-white rounded-lg border border-neutral-200">
+                  No offerings yet. Create an offering to run this course in a term.
+                </p>
+              ) : (
+                offerings.map((off) => (
+                  <OfferingStaffCard key={off.id} offering={off} canEdit={canEdit} />
+                ))
               )}
             </div>
-          ))}
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ModuleCard({
+  mod,
+  canEdit,
+  onDelete,
+  onReorder,
+}: {
+  mod: any;
+  canEdit: boolean;
+  onDelete: (id: number) => void;
+  onReorder?: (id: number, direction: -1 | 1) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [showContentForm, setShowContentForm] = useState(false);
+  const [rulesItemId, setRulesItemId] = useState<number | null>(null);
+  const [a11yItemId, setA11yItemId] = useState<number | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const queryClient = useQueryClient();
+
+  const { data: contentItemsResp } = useQuery({
+    queryKey: ['content-items', mod.id],
+    queryFn: async () => {
+      const res = await contentItemsApi.list({ module_id: String(mod.id) });
+      return res.data;
+    },
+    enabled: expanded,
+  });
+  const contentItems = unpackList(contentItemsResp);
+
+  // §2.2.3 — visibility dropdown persists via PATCH is_published.
+  // 2.2 — optimistic: the eye flips immediately, rollback on error.
+  const setVisibility = useMutation({
+    mutationFn: (visible: boolean) => modulesApi.update(mod.id, { is_published: visible }),
+    onMutate: async (visible: boolean) => {
+      const key = ['modules', mod.course];
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData(key);
+      queryClient.setQueryData(key, (old: any) => {
+        if (!old) return old;
+        const results = (old.results ?? old).map((m: any) =>
+          m.id === mod.id ? { ...m, is_published: visible } : m,
+        );
+        return Array.isArray(old) ? results : { ...old, results };
+      });
+      return { previous };
+    },
+    onError: (_err, _visible, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(['modules', mod.course], context.previous);
+      }
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['modules'] }),
+    meta: { toast: { success: 'Module visibility updated.' } },
+  });
+
+  const hidden = canEdit && !mod.is_published;
+
+  return (
+    <div
+      className={`bg-white border rounded-lg ${hidden ? 'border-dashed border-neutral-300' : 'border-neutral-200'}`}
+      onKeyDown={(e) => {
+        // §2.2.1 — alt+Arrow moves the focused card; order persists.
+        if (canEdit && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && onReorder) {
+          e.preventDefault();
+          onReorder(mod.id, e.key === 'ArrowUp' ? -1 : 1);
+        }
+      }}
+    >
+      <div className="w-full flex items-center justify-between px-4 py-3 text-left">
+        <div className="flex items-center gap-2 min-w-0">
+          {/* §2.2.1 — drag handle (visual affordance; keyboard reorder via alt+arrows) */}
+          {canEdit && (
+            <span
+              aria-hidden="true"
+              draggable
+              title="Reorder with Alt+Arrow Up/Down"
+              className="cursor-grab text-neutral-300 hover:text-neutral-500 select-none"
+            >
+              ⋮⋮
+            </span>
+          )}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setExpanded(!expanded);
+              }
+            }}
+            className="min-w-0 flex-1 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+          >
+            <span className="text-sm font-medium text-neutral-900">
+              Module {mod.order}: {mod.title}
+            </span>
+            {mod.description && (
+              <p className="text-xs text-neutral-500 mt-0.5 truncate">{mod.description}</p>
+            )}
+            {/* §2.2.3 — visibility state under the title; hidden modules stay
+                visible to instructors with the "Hidden from students" label. */}
+            {canEdit && (
+              <span
+                className={`inline-flex items-center gap-1 mt-1 text-[11px] px-1.5 py-0.5 rounded ${
+                  mod.is_published ? 'bg-green-50 text-green-700' : 'bg-neutral-100 text-neutral-500'
+                }`}
+              >
+                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  {mod.is_published ? (
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                  ) : (
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243" />
+                  )}
+                </svg>
+                {mod.is_published ? 'Visible to students' : 'Hidden from students'}
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0 ml-3">
+          <span className="text-xs text-neutral-500">{mod.content_count ?? 0} items</span>
+          {canEdit && (
+            <>
+              {/* §2.2.3 — eye/eye-off visibility dropdown */}
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setVisibility.mutate(!mod.is_published);
+                }}
+                disabled={setVisibility.isPending}
+                aria-label={mod.is_published ? `Hide module ${mod.title} from students` : `Show module ${mod.title} to students`}
+                title={mod.is_published ? 'Visible to students — click to hide' : 'Hidden from students — click to show'}
+                className="p-1.5 rounded text-neutral-500 hover:bg-neutral-100 transition-colors"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  {mod.is_published ? (
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178zM15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  ) : (
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243" />
+                  )}
+                </svg>
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowContentForm(true);
+                }}
+                className="text-xs px-2 py-1 text-primary-600 hover:bg-primary-50 rounded transition-colors"
+              >
+                + Content
+              </button>
+              {/* §2.2.2 — "..." menu: Edit · Copy · Move · Delete */}
+              <div className="relative">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenuOpen((v) => !v);
+                  }}
+                  aria-label={`Module actions for ${mod.title}`}
+                  aria-expanded={menuOpen}
+                  className="px-2 py-1 rounded text-neutral-500 hover:bg-neutral-100 transition-colors"
+                >
+                  ⋯
+                </button>
+                {menuOpen && (
+                  <div className="absolute end-0 top-full mt-1 w-44 bg-white border border-neutral-200 rounded-lg shadow-lg py-1 z-10" role="menu">
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setMenuOpen(false); setExpanded(true); }}
+                      className="w-full text-start px-3 py-2 text-sm hover:bg-neutral-50"
+                      role="menuitem"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      disabled
+                      className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
+                      role="menuitem"
+                      title="Module copy arrives with course-copy phase 2"
+                    >
+                      Copy (not available yet)
+                    </button>
+                    <div className="border-t border-neutral-100">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onReorder?.(mod.id, -1); }}
+                        className="w-full text-start px-3 py-2 text-sm hover:bg-neutral-50"
+                        role="menuitem"
+                      >
+                        Move up
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onReorder?.(mod.id, 1); }}
+                        className="w-full text-start px-3 py-2 text-sm hover:bg-neutral-50"
+                        role="menuitem"
+                      >
+                        Move down
+                      </button>
+                    </div>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onDelete(mod.id); }}
+                      className="w-full text-start px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+                      role="menuitem"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+          <svg
+            className={`w-4 h-4 text-neutral-500 transition-transform ${expanded ? 'rotate-180' : ''}`}
+            fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+          </svg>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="border-t border-neutral-100 px-4 py-3">
+          <ContentItemList
+            items={contentItems ?? []}
+            canEdit={canEdit}
+            onEditRules={(itemId) => setRulesItemId(itemId)}
+            onCheckAccessibility={(itemId) => setA11yItemId(itemId)}
+          />
         </div>
       )}
 
       <ContentItemForm
         open={showContentForm}
-        onClose={() => { setShowContentForm(false); setContentModuleId(null); }}
-        moduleId={contentModuleId!}
+        onClose={() => setShowContentForm(false)}
+        moduleId={mod.id}
       />
       {rulesItemId !== null && (
         <AvailabilityRulesEditor
           open
           itemId={rulesItemId}
           itemTitle={
-            (contentItems ?? []).find((i) => i.id === rulesItemId)?.title ??
-            `Item #${rulesItemId}`
+            (contentItems ?? []).find((i) => i.id === rulesItemId)?.title ?? `Item #${rulesItemId}`
           }
           onClose={() => setRulesItemId(null)}
         />
+      )}
+      {a11yItemId !== null && (
+        <AccessibilityChecker
+          open
+          itemId={a11yItemId}
+          itemTitle={
+            (contentItems ?? []).find((i) => i.id === a11yItemId)?.title ?? `Item #${a11yItemId}`
+          }
+          onClose={() => setA11yItemId(null)}
+          canRunCheck={canEdit}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * §2.1 — the "+" add-divider. Clicking opens the Create menu with entries
+ * reconciled to real capabilities: Create (module), Upload (file-backed
+ * content item), Link. The remaining Blackboard sources have no backing
+ * capability here and render disabled — omitted state, never faked.
+ */
+function AddDivider({ onOpen, label }: { onOpen: () => void; label: string }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  void label;
+  return (
+    <div className="relative my-1 flex items-center gap-2 group">
+      <div className="flex-1 border-t border-dashed border-neutral-200 group-hover:border-primary-300 transition-colors" />
+      <button
+        onClick={() => setMenuOpen((v) => !v)}
+        aria-expanded={menuOpen}
+        aria-haspopup="menu"
+        aria-label="Add content between modules"
+        className="w-6 h-6 rounded-full border border-neutral-300 text-neutral-500 text-sm leading-none flex items-center justify-center hover:bg-primary-50 hover:text-primary-700 hover:border-primary-300 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+      >
+        +
+      </button>
+      <div className="flex-1 border-t border-dashed border-neutral-200 group-hover:border-primary-300 transition-colors" />
+      {menuOpen && (
+        <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1 w-60 bg-white border border-neutral-200 rounded-lg shadow-lg py-1 z-20" role="menu">
+          <button
+            onClick={() => { setMenuOpen(false); onOpen(); }}
+            className="w-full text-start px-3 py-2 text-sm hover:bg-neutral-50"
+            role="menuitem"
+          >
+            Create module
+          </button>
+          <button
+            disabled
+            className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
+            role="menuitem"
+            title="AI module generation is gated on a configured AI provider"
+          >
+            Auto-Generate Modules (AI not configured)
+          </button>
+          <button
+            disabled
+            className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
+            role="menuitem"
+            title="Content copy between courses arrives with the course-copy phase"
+          >
+            Copy Content (not available yet)
+          </button>
+          <button
+            disabled
+            className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
+            role="menuitem"
+          >
+            Content Market (not available)
+          </button>
+          <button
+            disabled
+            className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
+            role="menuitem"
+          >
+            Cloud Storage (not available)
+          </button>
+          <button
+            disabled
+            className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
+            role="menuitem"
+          >
+            Content Collection (not available)
+          </button>
+          <button
+            disabled
+            className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
+            role="menuitem"
+          >
+            Learning Object Repository (not available)
+          </button>
+        </div>
       )}
     </div>
   );
@@ -359,12 +1136,12 @@ function ContentItemList({
   items,
   canEdit,
   onEditRules,
-  onDelete: _onDelete,
+  onCheckAccessibility,
 }: {
   items: any[];
   canEdit: boolean;
   onEditRules: (itemId: number) => void;
-  onDelete: (id: number) => void;
+  onCheckAccessibility: (itemId: number) => void;
 }) {
   const queryClient = useQueryClient();
 
@@ -382,126 +1159,820 @@ function ContentItemList({
     <div className="space-y-1">
       {items.map((item) => (
         <div key={item.id} className="flex items-center justify-between py-1.5">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-neutral-500 w-6">{item.order}.</span>
-            <span className="text-sm text-neutral-700">{item.title}</span>
-            <span className="text-xs px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-500">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs text-neutral-500 w-6 shrink-0">{item.order}.</span>
+            <span className="text-sm text-neutral-700 truncate">{item.title}</span>
+            <span className="text-xs px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-500 shrink-0">
               {item.content_type}
             </span>
           </div>
-          {canEdit && (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => onEditRules(item.id)}
-                className="text-xs text-primary-600 hover:text-primary-700 transition-colors"
-                aria-label={`Availability rules for ${item.title}`}
-              >
-                Rules
-              </button>
-              <button
-                onClick={() => deleteItem.mutate(item.id)}
-                className="text-xs text-red-500 hover:text-red-700 transition-colors"
-              >
-                Delete
-              </button>
-            </div>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => onCheckAccessibility(item.id)}
+              className="text-xs text-primary-600 hover:text-primary-700 transition-colors"
+              aria-label={`Accessibility check for ${item.title}`}
+            >
+              Accessibility
+            </button>
+            {canEdit && (
+              <>
+                <button
+                  onClick={() => onEditRules(item.id)}
+                  className="text-xs text-primary-600 hover:text-primary-700 transition-colors"
+                  aria-label={`Availability rules for ${item.title}`}
+                >
+                  Rules
+                </button>
+                <button
+                  onClick={() => deleteItem.mutate(item.id)}
+                  className="text-xs text-red-500 hover:text-red-700 transition-colors"
+                  aria-label={`Delete ${item.title}`}
+                >
+                  Delete
+                </button>
+              </>
+            )}
+          </div>
         </div>
       ))}
     </div>
   );
 }
 
-// ── Offerings Tab ────────────────────────────────────────────────
+// ── §3 tab contents ─────────────────────────────────────────────────
 
-function OfferingsTab({
-  offerings,
-  isLoading,
-  canEdit,
-  onAdd,
-  onSelectOffering,
-}: {
-  courseId: number;
-  offerings: CourseOffering[];
-  isLoading: boolean;
-  canEdit: boolean;
-  onAdd: () => void;
-  onSelectOffering: (id: number) => void;
-}) {
-  if (isLoading) return <div className="text-neutral-500">Loading offerings...</div>;
+function AnnouncementsTab({ announcements, isLoading }: { announcements: any[]; isLoading: boolean }) {
+  if (isLoading) return <p className="text-sm text-neutral-500">Loading announcements…</p>;
+
+  if (announcements.length === 0) {
+    return (
+      <div className="p-8 text-center bg-white rounded-lg border border-neutral-200">
+        <p className="text-sm text-neutral-500">No announcements have been posted for this course yet.</p>
+      </div>
+    );
+  }
+
+  const isNew = (iso: string | null) => {
+    if (!iso) return false;
+    return Date.now() - new Date(iso).getTime() < 7 * 24 * 3600 * 1000;
+  };
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold text-neutral-900">Offerings ({offerings.length})</h2>
-        {canEdit && (
-          <button
-            onClick={onAdd}
-            className="text-sm px-3 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
-          >
-            + Add Offering
-          </button>
-        )}
-      </div>
-
-      {offerings.length === 0 ? (
-        <div className="p-8 text-center text-neutral-500 bg-white rounded-lg border border-neutral-200">
-          No offerings yet. Create an offering to run this course in a term.
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {offerings.map((off) => (
-            <div key={off.id} className="bg-white border border-neutral-200 rounded-lg overflow-hidden hover:border-primary-300 transition-colors">
-              <div className="px-4 py-3 flex items-center justify-between">
-                <div>
-                  <span className="text-sm font-medium text-neutral-900">
-                    Section {off.section}
-                  </span>
-                  <span className="text-sm text-neutral-500 ml-3">{off.term_name}</span>
-                  <span className={`text-xs ml-3 px-2 py-0.5 rounded-full ${
-                    off.status === 'open' ? 'bg-green-50 text-green-700' :
-                    off.status === 'draft' ? 'bg-yellow-50 text-yellow-700' :
-                    'bg-neutral-100 text-neutral-600'
-                  }`}>{off.status}</span>
-                </div>
-                <div className="flex items-center gap-4">
-                  <CapacityBar count={off.enrollment_count} capacity={off.capacity} />
-                  {canEdit && <CopyOfferingButton offering={off} />}
-                  <button
-                    onClick={() => onSelectOffering(off.id)}
-                    className="text-xs text-primary-600 hover:text-primary-700 font-medium"
-                  >
-                    View →
-                  </button>
-                </div>
-              </div>
-              <div className="border-t border-neutral-100 px-4 py-2 bg-neutral-50/50 space-y-2">
-                <LtiLaunchButtons offeringId={off.id} canEdit={canEdit} />
-                <TeachingStaff offeringId={off.id} canManage={canEdit} />
-                <ProgressReport offeringId={off.id} canView={canEdit} />
-                <Attendance offeringId={off.id} canManage={canEdit} />
-                <Groups offeringId={off.id} isStaff={canEdit} isStudent={false} />
-                <ActivityReport offeringId={off.id} canView={canEdit} />
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+    <div className="space-y-3">
+      {announcements.map((a) => (
+        <article key={a.id} className="bg-white border border-neutral-200 rounded-lg p-4">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3 className="text-sm font-semibold text-neutral-900">{a.title}</h3>
+            {a.is_pinned && (
+              <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Pinned</span>
+            )}
+            {isNew(a.published_at ?? a.created_at) && (
+              <span className="text-xs px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 font-semibold">
+                New
+              </span>
+            )}
+          </div>
+          <p className="text-sm text-neutral-600 mt-1.5 whitespace-pre-line">{a.body}</p>
+          <p className="text-xs text-neutral-400 mt-2">
+            {a.author_name} · {new Date(a.published_at ?? a.created_at).toLocaleDateString()}
+          </p>
+        </article>
+      ))}
     </div>
   );
 }
 
-// ── Forms ────────────────────────────────────────────────────────
+function GradebookTab({
+  offerings,
+  canGrade,
+}: {
+  offerings: CourseOffering[];
+  canGrade: boolean;
+}) {
+  // Scoped to the opened course: the offerings passed in are this course's,
+  // and Gradebook is told not to fetch the tenant's full list. Students see
+  // their own grades, course staff the full grid (COURSE-DETAIL-VIEW-SPEC
+  // §3.4) — decided by the course's own `viewer.is_staff`, not by user.role.
+  if (offerings.length === 0) {
+    return (
+      <div className="p-8 text-center bg-white rounded-lg border border-neutral-200">
+        <p className="text-sm text-neutral-500">
+          Grades appear once this course is running in an offering.
+        </p>
+      </div>
+    );
+  }
+  return <Gradebook offerings={offerings} canGrade={canGrade} />;
+}
 
-function ModuleForm({
+function GroupsTab({ offerings, isStaff }: { offerings: CourseOffering[]; isStaff: boolean }) {
+  if (offerings.length === 0) {
+    return (
+      <div className="p-8 text-center bg-white rounded-lg border border-neutral-200">
+        <p className="text-sm text-neutral-500">Groups become available once the course has an offering.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      {offerings.map((off) => (
+        <section key={off.id}>
+          <h3 className="text-sm font-semibold text-neutral-700 mb-2">
+            Section {off.section} · {off.term_name}
+          </h3>
+          <Groups offeringId={off.id} isStaff={isStaff} isStudent={!isStaff} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function ComingLaterTab({ label }: { label: string }) {
+  // §8 — tabs owned by later phases render a proper holding state.
+  return (
+    <div className="p-10 text-center bg-white rounded-lg border border-neutral-200">
+      <svg
+        className="w-10 h-10 mx-auto text-neutral-300 mb-3"
+        fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={1.5}
+          d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+        />
+      </svg>
+      <h3 className="text-sm font-semibold text-neutral-800 mb-1">{label}</h3>
+      <p className="text-sm text-neutral-500 max-w-sm mx-auto">
+        The {label.toLowerCase()} view for courses arrives in a later phase of the
+        upgrade program. Everything else in this course view is already live.
+      </p>
+    </div>
+  );
+}
+
+// ── §5 Right sidebar ────────────────────────────────────────────────
+
+function RightSidebar({
+  course,
+  offerings,
+  onOpenTab,
+  canEdit,
+  onEditCourse,
+  onOpenDisplaySettings,
+  onAddOffering,
+}: {
+  course: any;
+  offerings: CourseOffering[];
+  onOpenTab: (tab: CourseTab) => void;
+  canEdit: boolean;
+  onEditCourse: () => void;
+  onOpenDisplaySettings: () => void;
+  onAddOffering: () => void;
+}) {
+  const [openDetail, setOpenDetail] = useState<
+    null | 'roster' | 'description' | 'attendance' | 'tools' | 'questionBanks' | 'exceptions'
+  >(null);
+  const primaryOffering = offerings[0];
+
+  const closeDetail = () => setOpenDetail(null);
+
+  return (
+    <aside className="space-y-6 min-w-0">
+      {/* §5.1 Course Faculty */}
+      <section className="bg-white border border-neutral-200 rounded-lg p-4" aria-labelledby="faculty-heading">
+        <h2 id="faculty-heading" className="text-sm font-semibold text-neutral-900 mb-3">
+          Course Faculty
+        </h2>
+        <FacultyList primaryOffering={primaryOffering} onOpenTab={onOpenTab} />
+      </section>
+
+      {/* §5.2 Details & Actions */}
+      <section className="bg-white border border-neutral-200 rounded-lg p-4" aria-labelledby="details-heading">
+        <h2 id="details-heading" className="text-sm font-semibold text-neutral-900 mb-3">
+          Details &amp; Actions
+        </h2>
+        <ul className="divide-y divide-neutral-100">
+          <DetailActionRow
+            icon={<UsersIcon />}
+            title="Roster"
+            actionText={canEdit ? 'View everyone in your course' : 'View people in your course'}
+            onClick={() => setOpenDetail('roster')}
+          />
+          <DetailActionRow
+            icon={<BookIcon />}
+            title="Course Description"
+            actionText="View the course description"
+            onClick={() => setOpenDetail('description')}
+          />
+          {/* §3 — instructor-only entries */}
+          {canEdit && (
+            <DetailActionRow
+              icon={<ImageIcon />}
+              title="Course Image"
+              actionText="Edit display settings"
+              onClick={onOpenDisplaySettings}
+            />
+          )}
+          <DetailActionRow
+            icon={<CheckIcon />}
+            title="Attendance"
+            actionText={canEdit ? 'Mark attendance' : 'View your attendance'}
+            onClick={() => setOpenDetail('attendance')}
+          />
+          <DetailActionRow
+            icon={<ToolsIcon />}
+            title="Books & Tools"
+            actionText="View course & institution tools"
+            onClick={() => setOpenDetail('tools')}
+          />
+          {canEdit && (
+            <DetailActionRow
+              icon={<BankIcon />}
+              title="Question Banks"
+              actionText="Manage banks"
+              onClick={() => setOpenDetail('questionBanks')}
+            />
+          )}
+          {canEdit && (
+            <DetailActionRow
+              icon={<ExceptionIcon />}
+              title="Conversion Exceptions"
+              actionText="Review all course exceptions"
+              onClick={() => setOpenDetail('exceptions')}
+            />
+          )}
+        </ul>
+        {canEdit && (
+          <SetupChecklist offerings={offerings} onAddSchedule={onAddOffering} />
+        )}
+        {canEdit && (
+          <button
+            onClick={onEditCourse}
+            className="mt-3 text-xs font-medium text-primary-600 hover:text-primary-700 transition-colors"
+          >
+            Edit course settings
+          </button>
+        )}
+      </section>
+
+      {/* §5.1/5.2 — nested detail dialogs INSIDE the course overlay */}
+      <RosterDialog open={openDetail === 'roster'} onClose={closeDetail} offerings={offerings} canEdit={canEdit} />
+      <DescriptionDialog open={openDetail === 'description'} onClose={closeDetail} course={course} />
+      <AttendanceDialog
+        open={openDetail === 'attendance'}
+        onClose={closeDetail}
+        offerings={offerings}
+        canEdit={canEdit}
+      />
+      <ToolsDialog open={openDetail === 'tools'} onClose={closeDetail} offerings={offerings} canEdit={canEdit} />
+      {canEdit && (
+        <QuestionBanksDialog
+          open={openDetail === 'questionBanks'}
+          onClose={closeDetail}
+          courseTitle={course.title}
+        />
+      )}
+      {canEdit && (
+        <ExceptionsDialog
+          open={openDetail === 'exceptions'}
+          onClose={closeDetail}
+          offerings={offerings}
+        />
+      )}
+    </aside>
+  );
+}
+
+function FacultyList({ primaryOffering, onOpenTab }: { primaryOffering?: CourseOffering; onOpenTab: (t: CourseTab) => void }) {
+  const { data: assignmentsResp, isLoading } = useQuery({
+    queryKey: ['teaching-assignments', primaryOffering?.id, 'sidebar'],
+    queryFn: async () => {
+      const res = await teachingApi.listAssignments({ offering: String(primaryOffering!.id) });
+      return res.data;
+    },
+    enabled: !!primaryOffering,
+  });
+  const assignments = unpackList<TeachingAssignment>(assignmentsResp);
+
+  const instructorName = primaryOffering?.instructor_name;
+
+  if (!primaryOffering) {
+    return (
+      <p className="text-xs text-neutral-400">
+        Faculty appear once the course is running in an offering.
+      </p>
+    );
+  }
+
+  return (
+    <ul className="space-y-2">
+      {instructorName && (
+        <li className="flex items-center gap-2.5">
+          <Avatar src={null} firstName={instructorName.split(' ')[0] ?? ''} lastName={instructorName.split(' ').slice(1).join(' ')} userId={primaryOffering.instructor ?? 0} size="sm" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-neutral-900 truncate">{instructorName}</p>
+            <span className="inline-flex items-center px-1.5 py-0.5 mt-0.5 rounded text-[10px] font-semibold tracking-wide bg-primary-50 text-primary-700">
+              INSTRUCTOR
+            </span>
+          </div>
+          <button
+            onClick={() => onOpenTab('messages')}
+            className="p-1.5 rounded-md text-neutral-500 hover:text-primary-700 hover:bg-primary-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            aria-label={`Message ${instructorName}`}
+            title={`Message ${instructorName}`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M8 10h8m-8 4h5m3 5l4 3v-4.5a2.5 2.5 0 002-2.5v-7A2.5 2.5 0 0019.5 5h-15A2.5 2.5 0 002 7.5v7A2.5 2.5 0 004.5 17H7l1 3z"
+              />
+            </svg>
+          </button>
+        </li>
+      )}
+      {isLoading && <li className="text-xs text-neutral-400">Loading faculty…</li>}
+      {assignments
+        .filter((a) => a.user_name !== instructorName)
+        .map((a) => (
+          <li key={a.id} className="flex items-center gap-2.5">
+            <Avatar src={a.avatar_url} firstName={a.user_name.split(' ')[0] ?? ''} lastName={a.user_name.split(' ').slice(1).join(' ')} userId={a.user} size="sm" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-neutral-900 truncate">{a.user_name}</p>
+              <span className="inline-flex items-center px-1.5 py-0.5 mt-0.5 rounded text-[10px] font-semibold tracking-wide uppercase bg-neutral-100 text-neutral-600">
+                {a.role_display}
+              </span>
+            </div>
+            <button
+              onClick={() => onOpenTab('messages')}
+              className="p-1.5 rounded-md text-neutral-500 hover:text-primary-700 hover:bg-primary-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+              aria-label={`Message ${a.user_name}`}
+              title={`Message ${a.user_name}`}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M8 10h8m-8 4h5m3 5l4 3v-4.5a2.5 2.5 0 002-2.5v-7A2.5 2.5 0 0019.5 5h-15A2.5 2.5 0 002 7.5v7A2.5 2.5 0 004.5 17H7l1 3z"
+                />
+              </svg>
+            </button>
+          </li>
+        ))}
+      {!instructorName && assignments.length === 0 && !isLoading && (
+        <li className="text-xs text-neutral-400">No faculty assigned yet.</li>
+      )}
+    </ul>
+  );
+}
+
+function DetailActionRow({
+  icon,
+  title,
+  actionText,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  actionText: string;
+  onClick: () => void;
+}) {
+  return (
+    <li className="flex items-center gap-3 py-2.5">
+      <span className="text-neutral-400 shrink-0">{icon}</span>
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-neutral-900">{title}</p>
+        <button
+          onClick={onClick}
+          className="text-xs text-primary-600 hover:text-primary-700 hover:underline transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded"
+        >
+          {actionText}
+        </button>
+      </div>
+    </li>
+  );
+}
+
+// ── Sidebar action icons ──────────────────────────────────────────
+
+function UsersIcon() {
+  return (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+    </svg>
+  );
+}
+
+function BookIcon() {
+  return (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.247m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.247" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+    </svg>
+  );
+}
+
+function ToolsIcon() {
+  return (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.247m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.247" />
+    </svg>
+  );
+}
+
+function ImageIcon() {
+  return (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M18 6h.008v.008H18V6zm2.25 12H3.75A1.5 1.5 0 012.25 16.5V7.5A1.5 1.5 0 013.75 6h16.5A1.5 1.5 0 0121.75 7.5v9a1.5 1.5 0 01-1.5 1.5z" />
+    </svg>
+  );
+}
+
+function BankIcon() {
+  return (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z" />
+    </svg>
+  );
+}
+
+function ExceptionIcon() {
+  return (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 9v3.75m-9.303 3.376C8.149 20.45 10.945 21.368 12 21.368c1.055 0 3.851-.917 9.303-5.242C21.782 15.743 22 15.093 22 14.38v-2.137c0-1.145-.784-2.138-1.915-2.416A48.228 48.228 0 0012 8.25c-2.86 0-5.653.533-8.085 1.277C2.784 9.805 2 10.798 2 11.943v2.137c0 .713.218 1.363.697 1.746z" />
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 15h.008v.008H12V15zm0-2.25h.008v.008H12v-.008zM3.75 6a9 9 0 0116.5 0" />
+    </svg>
+  );
+}
+
+function CalendarPlusIcon() {
+  return (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0021 11.25v7.5M12 11.625v5.25m-2.625-2.625h5.25" />
+    </svg>
+  );
+}
+
+// §3 setup checklist — Add course schedule + Skip (instructor only).
+function SetupChecklist({
+  offerings,
+  onAddSchedule,
+}: {
+  offerings: CourseOffering[];
+  onAddSchedule: () => void;
+}) {
+  const primaryOffering = offerings[0];
+  const hasSchedule = !!primaryOffering?.schedule_days;
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('setup-checklist-skip') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  // §3 rule 2 — disappears once a schedule exists or the instructor skips.
+  if (!primaryOffering || hasSchedule || dismissed) return null;
+
+  const skip = () => {
+    try {
+      sessionStorage.setItem('setup-checklist-skip', '1');
+    } catch {
+      // storage unavailable — dismissal is per-render then
+    }
+    setDismissed(true);
+  };
+
+  return (
+    <div className="mt-3 border border-primary-200 bg-primary-50/60 rounded-lg p-3">
+      <p className="text-xs font-semibold text-neutral-900 mb-1">Course setup</p>
+      <p className="text-xs text-neutral-600 mb-2">
+        Add a course schedule so students see meeting times.
+      </p>
+      <div className="flex items-center gap-2">
+        <button
+          onClick={onAddSchedule}
+          className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
+        >
+          <CalendarPlusIcon />
+          Add course schedule
+        </button>
+        <button
+          onClick={skip}
+          className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-700 transition-colors"
+        >
+          Skip
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── §5.2 detail dialogs (nested inside the course overlay) ──────────
+
+function RosterDialog({
   open,
   onClose,
-  courseId,
+  offerings,
+  canEdit,
 }: {
   open: boolean;
   onClose: () => void;
-  courseId: number;
+  offerings: CourseOffering[];
+  canEdit: boolean;
 }) {
+  const [search, setSearch] = useState('');
+  const offeringId = offerings[0]?.id;
+
+  const { data: enrollmentsResp, isLoading } = useQuery({
+    queryKey: ['roster', offeringId],
+    queryFn: async () => {
+      const res = await enrollmentsApi.list({ offering_id: String(offeringId!) });
+      return res.data;
+    },
+    enabled: open && !!offeringId,
+  });
+  const enrollments = unpackList(enrollmentsResp);
+  const q = search.trim().toLowerCase();
+  const filtered = q
+    ? enrollments.filter((e) => e.student_name.toLowerCase().includes(q))
+    : enrollments;
+
+  return (
+    <Modal open={open} onClose={onClose} title="Roster">
+      {offerings.length === 0 ? (
+        <p className="text-sm text-neutral-500">No offering exists for this course yet.</p>
+      ) : (
+        <>
+          {canEdit && offerings[0]?.roster_visible_to_students !== undefined && (
+            <p className="text-xs text-neutral-500 mb-2">
+              Roster visibility:{' '}
+              <span className="font-medium">
+                {offerings[0].roster_visible_to_students ? 'Visible to students' : 'Hidden from students'}
+              </span>
+              {' — '}toggle it in the offering settings.
+            </p>
+          )}
+          <label htmlFor="roster-search" className="sr-only">Search roster</label>
+          <input
+            id="roster-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by name…"
+            className="input mb-3"
+          />
+          {isLoading ? (
+            <p className="text-sm text-neutral-500">Loading roster…</p>
+          ) : filtered.length === 0 ? (
+            <p className="text-sm text-neutral-500">No enrolled users match.</p>
+          ) : (
+            <ul className="divide-y divide-neutral-100 max-h-80 overflow-y-auto" aria-live="polite">
+              {filtered.map((e) => (
+                <li key={e.id} className="flex items-center gap-3 py-2">
+                  <Avatar src={e.avatar_url} firstName={e.student_name.split(' ')[0] ?? ''} lastName={e.student_name.split(' ').slice(1).join(' ')} userId={e.student} size="xs" />
+                  <span className="text-sm text-neutral-900 flex-1 truncate">{e.student_name}</span>
+                  <span
+                    className={`text-xs px-2 py-0.5 rounded-full ${
+                      e.status === 'active'
+                        ? 'bg-green-50 text-green-700'
+                        : 'bg-neutral-100 text-neutral-600'
+                    }`}
+                  >
+                    {e.status}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function DescriptionDialog({
+  open,
+  onClose,
+  course,
+}: {
+  open: boolean;
+  onClose: () => void;
+  course: any;
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title="Course Description">
+      <dl className="space-y-4">
+        <div>
+          <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">Description</dt>
+          <dd className="mt-1 text-sm text-neutral-900 whitespace-pre-line">{course.description || '—'}</dd>
+        </div>
+        <div>
+          <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">Learning Objectives</dt>
+          <dd className="mt-1 text-sm text-neutral-900 whitespace-pre-line">{course.learning_objectives || '—'}</dd>
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">Credits</dt>
+            <dd className="mt-1 text-sm text-neutral-900">{course.credits}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">Level</dt>
+            <dd className="mt-1 text-sm text-neutral-900">{course.level}</dd>
+          </div>
+        </div>
+      </dl>
+    </Modal>
+  );
+}
+
+function AttendanceDialog({
+  open,
+  onClose,
+  offerings,
+  canEdit,
+}: {
+  open: boolean;
+  onClose: () => void;
+  offerings: CourseOffering[];
+  canEdit: boolean;
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title="Attendance">
+      {offerings.length === 0 ? (
+        <p className="text-sm text-neutral-500">Attendance becomes available once the course has an offering.</p>
+      ) : canEdit ? (
+        <div className="space-y-4">
+          {offerings.map((off) => (
+            <div key={off.id}>
+              <p className="text-xs text-neutral-500 mb-1">
+                Section {off.section} · {off.term_name}
+              </p>
+              <Attendance offeringId={off.id} canManage />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-neutral-500">
+          Your instructor keeps the attendance record for this course. A personal
+          attendance summary arrives with the reporting phase of the upgrade program.
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+function ToolsDialog({
+  open,
+  onClose,
+  offerings,
+  canEdit,
+}: {
+  open: boolean;
+  onClose: () => void;
+  offerings: CourseOffering[];
+  canEdit: boolean;
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title="Books & Tools">
+      {offerings.length === 0 ? (
+        <p className="text-sm text-neutral-500">No offering exists for this course yet.</p>
+      ) : (
+        <div className="space-y-4">
+          {offerings.map((off) => (
+            <div key={off.id}>
+              <p className="text-xs text-neutral-500 mb-1.5">
+                Section {off.section} · {off.term_name}
+              </p>
+              <LtiLaunchButtons offeringId={off.id} canEdit={canEdit} />
+            </div>
+          ))}
+          <p className="text-xs text-neutral-400 border-t border-neutral-100 pt-3">
+            Institution-wide tools are available from the main navigation and are
+            managed by your administrators.
+          </p>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ── Staff: per-offering management card (Content tab, collapsed) ────
+
+function OfferingStaffCard({ offering, canEdit }: { offering: CourseOffering; canEdit: boolean }) {
+  return (
+    <div className="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+      <div className="px-4 py-3 flex items-center justify-between">
+        <div>
+          <span className="text-sm font-medium text-neutral-900">Section {offering.section}</span>
+          <span className="text-sm text-neutral-500 ml-3">{offering.term_name}</span>
+          <span
+            className={`text-xs ml-3 px-2 py-0.5 rounded-full ${
+              offering.status === 'open'
+                ? 'bg-green-50 text-green-700'
+                : offering.status === 'draft'
+                  ? 'bg-yellow-50 text-yellow-700'
+                  : 'bg-neutral-100 text-neutral-600'
+            }`}
+          >
+            {offering.status}
+          </span>
+        </div>
+        <div className="flex items-center gap-4">
+          <CapacityBar count={offering.enrollment_count} capacity={offering.capacity} />
+          {canEdit && <CopyOfferingButton offering={offering} />}
+        </div>
+      </div>
+      <div className="border-t border-neutral-100 px-4 py-2 bg-neutral-50/50 space-y-2">
+        <LtiLaunchButtons offeringId={offering.id} canEdit={canEdit} />
+        <TeachingStaff offeringId={offering.id} canManage={canEdit} />
+        <ProgressReport offeringId={offering.id} canView={canEdit} />
+        <Attendance offeringId={offering.id} canManage={canEdit} />
+        <Groups offeringId={offering.id} isStaff={canEdit} isStudent={false} />
+        <ActivityReport offeringId={offering.id} canView={canEdit} />
+        <ScormManager courseId={offering.course} offeringId={offering.id} />
+        <ExceptionsPanel offeringId={offering.id} />
+      </div>
+    </div>
+  );
+}
+
+// ── Load/error shell ────────────────────────────────────────────────
+
+function LoadError({
+  title,
+  message,
+  onRetry,
+  onClose,
+}: {
+  title: string;
+  message: string;
+  onRetry?: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center pt-[10vh]" role="alertdialog" aria-modal="true" aria-label={title}>
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 p-6">
+        <div className="flex items-center gap-3 mb-3">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close course view"
+            className="text-neutral-500 hover:text-neutral-700 transition-colors p-1 rounded-md hover:bg-neutral-100"
+          >
+            <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+          <h2 className="text-lg font-semibold text-neutral-900">{title}</h2>
+        </div>
+        <p className="text-sm text-neutral-600 mb-4">{message}</p>
+        <div className="flex justify-end gap-2">
+          {onRetry && (
+            <button
+              onClick={onRetry}
+              className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md transition-colors"
+            >
+              Retry
+            </button>
+          )}
+          <button
+            onClick={onClose}
+            className="px-4 py-2 text-sm font-medium text-neutral-600 hover:bg-neutral-100 rounded-md transition-colors"
+          >
+            Go back
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ModuleCardSkeleton() {
+  return (
+    <div className="bg-white border border-neutral-200 rounded-lg px-4 py-3 animate-pulse" aria-hidden="true">
+      <div className="flex items-center justify-between">
+        <div className="h-4 bg-neutral-200 rounded w-1/3" />
+        <div className="h-4 bg-neutral-100 rounded w-16" />
+      </div>
+      <div className="h-3 bg-neutral-100 rounded w-2/3 mt-2" />
+    </div>
+  );
+}
+
+// ── Forms (unchanged behavior; Modals now show ✕ top-left) ──────────
+
+function ModuleForm({ open, onClose, courseId }: { open: boolean; onClose: () => void; courseId: number }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [order, setOrder] = useState(1);
@@ -535,15 +2006,7 @@ function ModuleForm({
   );
 }
 
-function ContentItemForm({
-  open,
-  onClose,
-  moduleId,
-}: {
-  open: boolean;
-  onClose: () => void;
-  moduleId: number;
-}) {
+function ContentItemForm({ open, onClose, moduleId }: { open: boolean; onClose: () => void; moduleId: number }) {
   const [title, setTitle] = useState('');
   const [contentType, setContentType] = useState('rich_text');
   const [body, setBody] = useState('');
@@ -555,7 +2018,6 @@ function ContentItemForm({
 
   const createMutation = useMutation({
     mutationFn: () => {
-      // For document type, use multipart to upload the file
       if (contentType === 'document' && documentFile) {
         const formData = new FormData();
         formData.append('module', String(moduleId));
@@ -568,7 +2030,6 @@ function ContentItemForm({
           headers: { 'Content-Type': 'multipart/form-data' },
         });
       }
-      // Standard JSON for all other types
       return contentItemsApi.create({
         module: moduleId,
         title,
@@ -637,21 +2098,18 @@ function ContentItemForm({
           <input className="input" type="number" min={1} value={order} onChange={(e) => setOrder(Number(e.target.value))} />
         </Field>
         {createMutation.isError && <ErrorBanner message="Failed to create content item." />}
-        <Actions onCancel={onClose} onSave={() => createMutation.mutate()} disabled={!title || (contentType === 'document' && !documentFile)} pending={createMutation.isPending} />
+        <Actions
+          onCancel={onClose}
+          onSave={() => createMutation.mutate()}
+          disabled={!title || (contentType === 'document' && !documentFile)}
+          pending={createMutation.isPending}
+        />
       </div>
     </Modal>
   );
 }
 
-function OfferingForm({
-  open,
-  onClose,
-  courseId,
-}: {
-  open: boolean;
-  onClose: () => void;
-  courseId: number;
-}) {
+function OfferingForm({ open, onClose, courseId }: { open: boolean; onClose: () => void; courseId: number }) {
   const [termId, setTermId] = useState('');
   const [section, setSection] = useState('01');
   const [capacity, setCapacity] = useState(30);
@@ -660,17 +2118,10 @@ function OfferingForm({
   const [scheduleDays, setScheduleDays] = useState('');
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
-  const [location, setLocation] = useState('');
+  const [location_, setLocation_] = useState('');
   const queryClient = useQueryClient();
 
-  const { data: terms } = useQuery({
-    queryKey: ['terms'],
-    queryFn: async () => {
-      const res = await termsApi.list();
-      return unpackList(res.data);
-    },
-    staleTime: 5 * 60_000,
-  });
+  const { terms } = useTerms();
 
   const { data: instructorResults } = useQuery({
     queryKey: ['instructor-search', instructorSearch],
@@ -684,22 +2135,23 @@ function OfferingForm({
   });
 
   const createMutation = useMutation({
-    mutationFn: () => offeringsApi.create({
-      course: courseId,
-      term: Number(termId),
-      section,
-      capacity,
-      instructor: selectedInstructor?.id ?? undefined,
-      schedule_days: scheduleDays || undefined,
-      schedule_start_time: startTime || undefined,
-      schedule_end_time: endTime || undefined,
-      location: location || undefined,
-    }),
+    mutationFn: () =>
+      offeringsApi.create({
+        course: courseId,
+        term: Number(termId),
+        section,
+        capacity,
+        instructor: selectedInstructor?.id ?? undefined,
+        schedule_days: scheduleDays || undefined,
+        schedule_start_time: startTime || undefined,
+        schedule_end_time: endTime || undefined,
+        location: location_ || undefined,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['offerings', courseId] });
       onClose();
       setTermId(''); setSection('01'); setCapacity(30); setInstructorSearch('');
-      setSelectedInstructor(null); setScheduleDays(''); setStartTime(''); setEndTime(''); setLocation('');
+      setSelectedInstructor(null); setScheduleDays(''); setStartTime(''); setEndTime(''); setLocation_('');
     },
     meta: { toast: { success: 'Offering created.' } },
   });
@@ -710,7 +2162,7 @@ function OfferingForm({
         <Field label="Term *">
           <select className="input" value={termId} onChange={(e) => setTermId(e.target.value)}>
             <option value="">— Select term —</option>
-            {terms?.map((t) => (
+            {terms.map((t) => (
               <option key={t.id} value={t.id}>{t.name} ({t.code})</option>
             ))}
           </select>
@@ -772,7 +2224,7 @@ function OfferingForm({
           </Field>
         </div>
         <Field label="Location">
-          <input className="input" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Room 101" />
+          <input className="input" value={location_} onChange={(e) => setLocation_(e.target.value)} placeholder="Room 101" />
         </Field>
         {createMutation.isError && <ErrorBanner message="Failed to create offering." />}
         <Actions onCancel={onClose} onSave={() => createMutation.mutate()} disabled={!termId} pending={createMutation.isPending} />
@@ -781,7 +2233,7 @@ function OfferingForm({
   );
 }
 
-// ── Shared Helpers ───────────────────────────────────────────────
+// ── Shared helpers ──────────────────────────────────────────────────
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -827,15 +2279,6 @@ function Actions({
   );
 }
 
-function DetailRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">{label}</dt>
-      <dd className="mt-1 text-sm text-neutral-900">{value || '—'}</dd>
-    </div>
-  );
-}
-
 function CapacityBar({ count, capacity }: { count: number; capacity: number }) {
   const pct = capacity > 0 ? count / capacity : 0;
   const color = pct >= 0.9 ? 'bg-red-500' : pct >= 0.7 ? 'bg-yellow-500' : 'bg-green-500';
@@ -843,10 +2286,7 @@ function CapacityBar({ count, capacity }: { count: number; capacity: number }) {
   return (
     <div className="flex items-center gap-2 min-w-[120px]">
       <div className="flex-1 h-2 bg-neutral-100 rounded-full overflow-hidden">
-        <div
-          className={`h-full rounded-full transition-all ${color}`}
-          style={{ width: `${Math.min(pct * 100, 100)}%` }}
-        />
+        <div className={`h-full rounded-full transition-all ${color}`} style={{ width: `${Math.min(pct * 100, 100)}%` }} />
       </div>
       <span className="text-xs text-neutral-500 tabular-nums">
         {count}/{capacity}
@@ -855,7 +2295,58 @@ function CapacityBar({ count, capacity }: { count: number; capacity: number }) {
   );
 }
 
-// ── Copy Offering ─────────────────────────────────────────────────
+// ── Copy Offering ───────────────────────────────────────────────────
+
+/**
+ * §6 Question Banks — contained dialog wrapping QuestionBanksPanel
+ * (bank list over QuestionCategory + bank detail with real question-type
+ * filters, per the platform's 8-type model).
+ */
+function QuestionBanksDialog({
+  open,
+  onClose,
+  courseTitle,
+}: {
+  open: boolean;
+  onClose: () => void;
+  courseTitle: string;
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title={`Question Banks — ${courseTitle}`} wide>
+      <QuestionBanksPanel onClose={onClose} />
+    </Modal>
+  );
+}
+
+/** §3 Conversion Exceptions — review all course exceptions in one place. */
+function ExceptionsDialog({
+  open,
+  onClose,
+  offerings,
+}: {
+  open: boolean;
+  onClose: () => void;
+  offerings: CourseOffering[];
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title="Conversion Exceptions">
+      {offerings.length === 0 ? (
+        <p className="text-sm text-neutral-500">No offering exists for this course yet.</p>
+      ) : (
+        <div className="space-y-4 max-h-[60vh] overflow-y-auto">
+          {offerings.map((off) => (
+            <div key={off.id}>
+              <p className="text-xs text-neutral-500 mb-1">
+                Section {off.section} · {off.term_name}
+              </p>
+              <ExceptionsPanel offeringId={off.id} />
+            </div>
+          ))}
+        </div>
+      )}
+    </Modal>
+  );
+}
 
 function CopyOfferingButton({ offering }: { offering: CourseOffering }) {
   const [open, setOpen] = useState(false);
@@ -863,15 +2354,7 @@ function CopyOfferingButton({ offering }: { offering: CourseOffering }) {
   const [termId, setTermId] = useState<number | ''>('');
   const queryClient = useQueryClient();
 
-  const { data: termsResp } = useQuery({
-    queryKey: ['terms'],
-    queryFn: async () => {
-      const res = await termsApi.list();
-      return res.data;
-    },
-    enabled: open,
-  });
-  const terms = unpackList(termsResp);
+  const { terms } = useTerms();
 
   const copyMutation = useMutation({
     mutationFn: () =>
@@ -898,11 +2381,9 @@ function CopyOfferingButton({ offering }: { offering: CourseOffering }) {
         Copy →
       </button>
       {open && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50" role="dialog" aria-modal="true" aria-label="Copy offering">
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[60]" role="dialog" aria-modal="true" aria-label="Copy offering">
           <div className="bg-white rounded-lg p-4 w-80" role="document">
-            <h3 className="text-sm font-semibold mb-3">
-              Copy Section {offering.section} to a new term
-            </h3>
+            <h3 className="text-sm font-semibold mb-3">Copy Section {offering.section} to a new term</h3>
             <label className="block text-xs text-neutral-600 mb-1" htmlFor="copy-term">Target term</label>
             <select
               id="copy-term"

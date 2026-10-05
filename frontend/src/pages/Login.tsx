@@ -71,8 +71,18 @@ export function Login() {
       } else {
         navigate('/');
       }
-    } catch {
-      setError(t('auth.invalidCredentials'));
+    } catch (err: any) {
+      // Do not flatten every failure into "bad password": a throttled (429) or
+      // unavailable (5xx) server must say so, otherwise a locked-out user is
+      // told their credentials are wrong and keeps retrying into the throttle.
+      const detail = err?.response?.data?.detail;
+      setError(
+        typeof detail === 'string' && detail
+          ? detail
+          : err?.response?.status === 429
+            ? t('auth.tooManyAttempts')
+            : t('auth.invalidCredentials'),
+      );
     } finally {
       setLoading(false);
     }

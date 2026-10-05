@@ -137,16 +137,35 @@ def validate_tool_message(tool, id_token: str) -> dict:
 
 def lti_role_for(user) -> list[str]:
     """Map an AviatoLMS role onto LTI LIS context roles (simple system + context roles)."""
+    from core_platform.rbac import resolve_role_slug
+
     mapping = {
         "instructor": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Instructor",
                        "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
+        "chief_flight_instructor": [
+            "http://purl.imsglobal.org/vocab/lis/v2/institution/person#Instructor",
+            "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
         "tenant_admin": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator",
                          "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
-        "registrar": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Staff"],
+        "platform_admin": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator",
+                           "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
+        # `registrar` was retired into `transcript_officer`; LIS has no
+        # transcript role, so it stays #Staff.
+        "transcript_officer": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Staff"],
+        "course_admin": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator"],
+        "user_admin": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator"],
+        "training_coordinator": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Instructor",
+                                 "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
+        "compliance_officer": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Observer"],
+        "examiner": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Evaluator"],
         "student": ["http://purl.imsglobal.org/vocab/lis/v2/membership#Learner"],
-        "observer": ["http://purl.imsglobal.org/vocab/lis/v2/membership#Member"],
+        # `observer` was retired into `guest`; both are non-participating.
+        "guest": ["http://purl.imsglobal.org/vocab/lis/v2/membership#Member"],
     }
-    return mapping.get(user.role, ["http://purl.imsglobal.org/vocab/lis/v2/membership#Member"])
+    return mapping.get(
+        resolve_role_slug(user.role),
+        ["http://purl.imsglobal.org/vocab/lis/v2/membership#Member"],
+    )
 
 
 def build_launch_claims(request, *, user, deployment, nonce: str,

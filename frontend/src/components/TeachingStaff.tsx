@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import apiClient from '@/api/client';
 import { teachingApi } from '@/api/teaching';
 import { unpackList } from '@/api/pagination';
+import { Avatar } from '@/components/Avatar';
 import type { TeachingAssignment } from '@/types/models';
 
 const ROLE_OPTIONS = [
@@ -99,7 +100,14 @@ export function TeachingStaff({ offeringId, canManage }: TeachingStaffProps) {
           ) : (
             assignments.map((a) => (
               <div key={a.id} className="flex items-center justify-between">
-                <span className="text-xs text-neutral-700">
+                <span className="text-xs text-neutral-700 flex items-center gap-1.5">
+                  <Avatar
+                    src={a.avatar_url}
+                    firstName={a.user_name}
+                    lastName=""
+                    userId={a.user}
+                    size="xs"
+                  />
                   {a.user_name} — <span className="text-neutral-500">{a.role_display}</span>
                 </span>
                 {canManage && (
@@ -152,8 +160,15 @@ export function TeachingStaff({ offeringId, canManage }: TeachingStaffProps) {
                     <li key={u.id}>
                       <button
                         onClick={() => setSelectedUser(u)}
-                        className="w-full text-left text-xs px-2 py-1 hover:bg-neutral-50"
+                        className="w-full text-left text-xs px-2 py-1 hover:bg-neutral-50 flex items-center gap-1.5"
                       >
+                        <Avatar
+                          src={(u as any).avatar_url}
+                          firstName={u.first_name}
+                          lastName={u.last_name}
+                          userId={u.id}
+                          size="xs"
+                        />
                         {u.first_name} {u.last_name} · {u.email}
                       </button>
                     </li>

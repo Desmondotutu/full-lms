@@ -202,8 +202,16 @@ def _drive_callback(client, state, id_token):
 
 
 def _totp_code_next_window(device: TOTPDevice) -> str:
+    # Aware-UTC datetime, not an int: see tests/api/test_mfa.py
+    # `_totp_code_next_window` for why (pyotp's `.at(int)` round-trips the
+    # epoch through naive-fromtimestamp + mktime, which disagree under
+    # freezegun and shift the window an hour on non-UTC machines).
+    import datetime as dt
+
     totp = pyotp.TOTP(__import__("base64").b32encode(device.bin_key).decode())
-    return totp.at(int(time.time()) + device.step)
+    return totp.at(
+        dt.datetime.fromtimestamp(int(time.time()) + device.step, dt.timezone.utc)
+    )
 
 
 # ── begin ────────────────────────────────────────────────────────────────────

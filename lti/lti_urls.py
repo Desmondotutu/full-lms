@@ -1,9 +1,20 @@
 """LTI 1.3 platform URL routes (tenant + public schemas)."""
 from django.urls import path
 
-from . import api_views
+from . import api_views, live_views
+from rest_framework.routers import DefaultRouter
+
+# Live classroom (Sprint 17). A router rather than hand-written paths: the
+# session has seven actions and hand-written urls drift out of step with the
+# viewset's action names immediately.
+_live_router = DefaultRouter()
+_live_router.register("live-sessions", live_views.LiveSessionViewSet,
+                      basename="live-session")
+_live_router.register("live-providers", live_views.LiveProviderViewSet,
+                      basename="live-provider")
 
 urlpatterns = [
+    *_live_router.urls,
     # Platform ↔ tool protocol endpoints (JWT-authenticated, csrf-exempt)
     path("login/", api_views.login_initiation_view, name="lti-login-initiation"),
     path("launch/", api_views.launch_view, name="lti-launch"),

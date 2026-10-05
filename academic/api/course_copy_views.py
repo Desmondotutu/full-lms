@@ -10,7 +10,20 @@ POST /api/course-copy/
     }
 → 201 with the new offering id and a copy summary.
 
-Only teaching staff of the source offering (or tenant admins) may copy.
+Two authorities are needed, and they are different things:
+
+* **staff of the source offering** (or an institution-wide admin) — you
+  cannot duplicate a course you do not teach;
+* **edit rights on the target course** — but only when the copy crosses into
+  a different course, because then it writes modules and content items into
+  that course.
+
+Creating the new *section* is not creating a catalogue course: the Course row
+already exists. That is why this endpoint is gated on ``COURSE_EDIT`` rather
+than ``COURSE_CREATE`` — a course's teachers roll their sections over into
+new terms without being able to add courses to the institution's catalogue
+(see :func:`academic.services.course_access.can_create_courses`, which is what
+``/api/courses/`` POST consults).
 """
 
 from django.core.exceptions import ValidationError
@@ -22,6 +35,7 @@ from rest_framework.response import Response
 
 from academic.models import Course, CourseOffering, Term
 from core_platform.rbac import Permission, require_perm
+from academic.services.course_access import course_access
 from academic.services.course_copy_service import copy_course
 
 
@@ -31,7 +45,7 @@ class CourseCopyViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
 
     @action(detail=False, methods=["post"], url_path="")
-    @require_perm(Permission.COURSE_CREATE)
+    @require_perm(Permission.COURSE_EDIT)
     def copy(self, request):
         source_id = request.data.get("source_offering")
         term_id = request.data.get("target_term")
@@ -60,12 +74,34 @@ class CourseCopyViewSet(viewsets.GenericViewSet):
                 target_course = get_object_or_404(
                     Course, pk=request.data["target_course"]
                 )
+            if (
+                target_course is not None
+                and target_course.id != source.course_id
+                and not _may_edit_course(user, target_course)
+            ):
+                # Copying across courses writes content into a course the
+                # caller may not belong to. Their standing in the *source*
+                # says nothing about the destination.
+                return Response(
+                    {"detail": "You are not a member of the target course, "
+                               "so its content cannot be written to."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            # Suggested-feature 4.2: shift_dates (default True) aligns dated
+            # content to the target term; shift_days overrides the offset.
+            shift_dates = request.data.get("shift_dates", True)
+            if isinstance(shift_dates, str):
+                shift_dates = shift_dates.lower() not in ("false", "0", "no")
+            raw_shift_days = request.data.get("shift_days")
+            shift_days = int(raw_shift_days) if raw_shift_days not in (None, "") else None
             new_offering, result = copy_course(
                 source_offering=source,
                 target_term=term,
                 section=request.data.get("section") or "",
                 target_course=target_course,
                 actor=user,
+                shift_dates=bool(shift_dates),
+                shift_days=shift_days,
             )
         except ValidationError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -78,6 +114,7 @@ class CourseCopyViewSet(viewsets.GenericViewSet):
                 "modules_copied": result.modules_copied,
                 "content_items_copied": result.content_items_copied,
                 "assessment_components_copied": result.assessment_components_copied,
+                "dates_shifted": result.dates_shifted,
                 "warnings": result.warnings,
             },
             status=status.HTTP_201_CREATED,
@@ -88,3 +125,18 @@ def _is_offering_staff(user, offering) -> bool:
     from academic.services.chat_service import is_offering_staff
 
     return is_offering_staff(user, offering)
+
+
+def _may_edit_course(user, course) -> bool:
+    """May this user write content into ``course``?
+
+    Uses the per-course layer, so an instructor of one course can copy into
+    another course only if they also teach it (or hold an institution-wide
+    admin role). A system COURSE_EDIT grant is deliberately not enough on its
+    own — ``require_perm`` above already checked the user is *the kind of
+    person* who edits courses; this checks this course is theirs.
+    """
+    access = course_access(user, course.id)
+    return access.can(Permission.COURSE_EDIT) or access.can(
+        Permission.CONTENT_BUILD
+    )

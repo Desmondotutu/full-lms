@@ -1,23 +1,40 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   componentsApi, gradeRecordsApi, scoringApi,
+  type CsvDiffResult,
 } from '@/api/gradebook';
 import { offeringsApi } from '@/api/courses';
 import { Modal } from '@/components/Modal';
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/useToast';
 import { unpackList } from '@/api/pagination';
 import { TableSkeleton } from '@/components/Skeletons';
-import type { GradeRecord } from '@/types/models';
+import type { CourseOffering, GradeRecord } from '@/types/models';
 
 type Tab = 'grid' | 'grades' | 'components';
 
-export function Gradebook() {
+interface GradebookProps {
+  /**
+   * When set, the gradebook is scoped to these offerings — the course view
+   * passes the opened course's own offerings so the tab can never show
+   * another course's grades, and the selector disappears when there is only
+   * one (which it always is for a single section).
+   */
+  offerings?: CourseOffering[];
+  /** Whether the viewer may mark grades *in this course*. */
+  canGrade?: boolean;
+}
+
+export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }: GradebookProps = {}) {
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>('grid');
   const [selectedOfferingId, setSelectedOfferingId] = useState<string>('');
 
-  const canGrade = user?.role === 'tenant_admin' || user?.role === 'instructor';
+  // Course-scoped when the caller says so; otherwise fall back to the
+  // role-derived default, which is the standalone /gradebook page.
+  const canGrade = canGradeProp ?? (user?.role === 'tenant_admin' || user?.role === 'instructor');
 
   const { data: offeringsResp } = useQuery({
     queryKey: ['offerings', user?.role],
@@ -27,9 +44,32 @@ export function Gradebook() {
       const res = await offeringsApi.list(params);
       return res.data;
     },
+    // The course view already has this course's offerings; fetching every
+    // offering in the tenant here is what let the tab show unrelated ones.
+    enabled: scopedOfferings === undefined,
     staleTime: 60_000,
   });
-  const offerings = unpackList(offeringsResp);
+  const offerings = scopedOfferings ?? unpackList(offeringsResp);
+  // Nothing to choose when the list has exactly one entry — which is the
+  // usual case for a single-section course view. The standalone page keeps
+  // its selector so a multi-course instructor can switch.
+  const showSelector = (offerings?.length ?? 0) > 1;
+
+  // Auto-select the single offering so the tab renders grades immediately
+  // instead of "Select an offering" above a selector that isn't shown.
+  useEffect(() => {
+    if (selectedOfferingId) return;
+    if (offerings?.length === 1) setSelectedOfferingId(String(offerings[0].id));
+  }, [offerings, selectedOfferingId]);
+
+  // Drop a stale selection if the scoped list changes underneath it (a
+  // second section added, or the course view switching courses).
+  useEffect(() => {
+    if (!selectedOfferingId || !offerings?.length) return;
+    if (!offerings.some((o) => String(o.id) === selectedOfferingId)) {
+      setSelectedOfferingId('');
+    }
+  }, [offerings, selectedOfferingId]);
 
   const { data: gridData, isLoading: gridLoading } = useQuery({
     queryKey: ['scoring-grid', selectedOfferingId],
@@ -66,8 +106,9 @@ export function Gradebook() {
         <h1 className="text-2xl font-bold text-neutral-900">Gradebook</h1>
       </div>
 
-      {/* Offering Selector */}
-      <div className="mb-6 flex items-center gap-3">
+      {/* Offering Selector — hidden when there is only one to pick (the
+          usual case for a single-section course view). */}
+      <div className={`mb-6 flex items-center gap-3 ${showSelector ? '' : 'sr-only'}`}>
         <label className="text-sm font-medium text-neutral-700">Offering:</label>
         <select
           className="input max-w-sm"
@@ -106,12 +147,20 @@ export function Gradebook() {
           </div>
 
           {tab === 'grid' && (
-            <ScoringGrid
-              offeringId={Number(selectedOfferingId)}
-              data={gridData}
-              isLoading={gridLoading}
-              canGrade={canGrade}
-            />
+            <>
+              {canGrade && (
+                <GradebookToolbar
+                  key={`toolbar-${selectedOfferingId}`}
+                  offeringId={Number(selectedOfferingId)}
+                />
+              )}
+              <ScoringGrid
+                offeringId={Number(selectedOfferingId)}
+                data={gridData}
+                isLoading={gridLoading}
+                canGrade={canGrade}
+              />
+            </>
           )}
           {tab === 'grades' && (
             <GradeRecordsList
@@ -133,7 +182,271 @@ export function Gradebook() {
   );
 }
 
+// ── Gradebook toolbar: CSV sync + grade-entry lock ──────────────
+// 4.1 (export/diff/apply) and 4.3 (soft-lock) surfaced as controls.
+// Rendered only for graders, above the scoring grid.
+
+function GradebookToolbar({ offeringId }: { offeringId: number }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [diff, setDiff] = useState<CsvDiffResult | null>(null);
+  const [applyErrors, setApplyErrors] = useState<string[]>([]);
+
+  // 4.3 — who holds the editing lock right now (cheap GET; status badge).
+  const { data: lockStatus } = useQuery({
+    queryKey: ['grade-lock', String(offeringId)],
+    queryFn: async () => {
+      const res = await scoringApi.lockStatus(offeringId);
+      return res.data;
+    },
+    staleTime: 10_000,
+  });
+
+  const lockMutation = useMutation({
+    mutationFn: (next: boolean) =>
+      next ? scoringApi.lock(offeringId) : scoringApi.unlock(offeringId),
+    onSuccess: (_d, next) => {
+      queryClient.invalidateQueries({ queryKey: ['grade-lock', String(offeringId)] });
+      toast(next ? 'Editing lock held (expires in 2 min).' : 'Editing lock released.', 'success');
+    },
+    // 409 from a competing grader → global toast shows the server detail.
+    onError: () =>
+      queryClient.invalidateQueries({ queryKey: ['grade-lock', String(offeringId)] }),
+  });
+
+  // 4.1 — download the current grading matrix for offline editing.
+  const exportMutation = useMutation({
+    mutationFn: async () => {
+      const res = await scoringApi.csvExport(offeringId);
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `gradebook-${offeringId}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    },
+    meta: { toast: { success: 'Gradebook CSV downloaded.' } },
+  });
+
+  // 4.1 — upload → server-side diff → review modal → apply.
+  const diffMutation = useMutation({
+    mutationFn: (file: File) => scoringApi.csvDiff(offeringId, file),
+    onSuccess: (res) => {
+      setApplyErrors([]);
+      setDiff(res.data);
+    },
+  });
+
+  const applyMutation = useMutation({
+    mutationFn: () => {
+      const cells = (diff?.cells ?? [])
+        .filter((c) => c.new_score !== '')
+        .map((c) => ({
+          student_id: c.student_id,
+          component_id: c.component_id,
+          earned_score: c.new_score,
+        }));
+      return scoringApi.csvApply(offeringId, cells);
+    },
+    onSuccess: (res) => {
+      if (res.data.rejected > 0) {
+        // Keep the modal open so the grader sees which cells failed.
+        setApplyErrors(res.data.errors);
+        queryClient.invalidateQueries({ queryKey: ['scoring-grid'] });
+        return;
+      }
+      toast(`Applied ${res.data.applied} score change(s).`, 'success');
+      setDiff(null);
+      setApplyErrors([]);
+      queryClient.invalidateQueries({ queryKey: ['scoring-grid'] });
+    },
+  });
+
+  const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) diffMutation.mutate(file);
+    // Allow re-selecting the same file after a cancel.
+    e.target.value = '';
+  };
+
+  const lockBadge = !lockStatus?.locked ? (
+    <span className="text-xs text-neutral-500">No editing lock</span>
+  ) : lockStatus.mine ? (
+    <span className="text-xs font-medium text-green-700 bg-green-50 border border-green-200 rounded-full px-2 py-0.5">
+      Locked by you
+    </span>
+  ) : (
+    <span className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">
+      {lockStatus.lock_holder} is editing
+    </span>
+  );
+
+  const lockHeld = !!lockStatus?.locked && !lockStatus.mine;
+
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      <button
+        onClick={() => exportMutation.mutate()}
+        disabled={exportMutation.isPending}
+        className="px-3 py-1.5 text-sm font-medium text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md transition-colors disabled:opacity-50"
+      >
+        {exportMutation.isPending ? 'Exporting…' : '⤓ Export CSV'}
+      </button>
+      <button
+        onClick={() => fileRef.current?.click()}
+        disabled={diffMutation.isPending || applyMutation.isPending}
+        className="px-3 py-1.5 text-sm font-medium text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md transition-colors disabled:opacity-50"
+      >
+        {diffMutation.isPending ? 'Diffing…' : '⤒ Import CSV'}
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".csv,text/csv"
+        className="hidden"
+        aria-label="Choose gradebook CSV to import"
+        onChange={handleFile}
+      />
+
+      <span className="ml-auto flex items-center gap-2">
+        {lockBadge}
+        <button
+          onClick={() => lockMutation.mutate(!lockStatus?.mine)}
+          disabled={lockMutation.isPending || lockHeld}
+          title={lockHeld ? 'Another grader holds the editing lock' : undefined}
+          className={`px-3 py-1.5 text-sm font-medium rounded-md border transition-colors disabled:opacity-50 ${
+            lockStatus?.mine
+              ? 'text-green-700 bg-green-50 border-green-200 hover:bg-green-100'
+              : 'text-neutral-700 bg-white border-neutral-300 hover:bg-neutral-50'
+          }`}
+        >
+          {lockMutation.isPending
+            ? '…'
+            : lockStatus?.mine
+              ? '🔒 Unlock grading'
+              : '🔓 Lock grading'}
+        </button>
+      </span>
+
+      {/* 4.1 — diff review: every cell change shown before committing. */}
+      <Modal
+        open={!!diff}
+        onClose={() => setDiff(null)}
+        title="Review CSV changes"
+        wide
+      >
+        <div className="space-y-4">
+          {diff && (
+            <>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="px-2 py-1 rounded bg-neutral-100 text-neutral-700">
+                  {diff.rows} row(s) read
+                </span>
+                <span className="px-2 py-1 rounded bg-blue-50 text-blue-700">
+                  {diff.updates} update(s)
+                </span>
+                <span className="px-2 py-1 rounded bg-green-50 text-green-700">
+                  {diff.creates} new score(s)
+                </span>
+                {diff.skipped > 0 && (
+                  <span className="px-2 py-1 rounded bg-amber-50 text-amber-700">
+                    {diff.skipped} skipped
+                  </span>
+                )}
+              </div>
+
+              {diff.errors.length > 0 && (
+                <div className="p-3 text-xs rounded-md bg-amber-50 border border-amber-200 text-amber-800 space-y-1">
+                  {diff.errors.map((err, i) => (
+                    <div key={i}>{err}</div>
+                  ))}
+                </div>
+              )}
+
+              {applyErrors.length > 0 && (
+                <div className="p-3 text-xs rounded-md bg-red-50 border border-red-200 text-red-700 space-y-1">
+                  <div className="font-semibold">Some cells were rejected:</div>
+                  {applyErrors.map((err, i) => (
+                    <div key={i}>{err}</div>
+                  ))}
+                </div>
+              )}
+
+              {diff.cells.length === 0 ? (
+                <p className="text-sm text-neutral-500">
+                  No changes — every cell already matches the gradebook.
+                </p>
+              ) : (
+                <div className="max-h-72 overflow-auto border border-neutral-200 rounded-md">
+                  <table className="w-full text-sm">
+                    <thead className="bg-neutral-50 sticky top-0">
+                      <tr>
+                        <th className="text-left px-3 py-2 text-xs font-medium text-neutral-500 uppercase">Student</th>
+                        <th className="text-left px-3 py-2 text-xs font-medium text-neutral-500 uppercase">Assessment</th>
+                        <th className="text-right px-3 py-2 text-xs font-medium text-neutral-500 uppercase">Current</th>
+                        <th className="text-right px-3 py-2 text-xs font-medium text-neutral-500 uppercase">New</th>
+                        <th className="text-left px-3 py-2 text-xs font-medium text-neutral-500 uppercase">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-100">
+                      {diff.cells.map((c, i) => (
+                        <tr key={`${c.student_id}_${c.component_id}_${i}`}>
+                          <td className="px-3 py-2 text-neutral-900">{c.student_name}</td>
+                          <td className="px-3 py-2 text-neutral-700">{c.component_name}</td>
+                          <td className="px-3 py-2 text-right text-neutral-500">
+                            {c.current_score ?? '—'}
+                          </td>
+                          <td className="px-3 py-2 text-right font-medium text-neutral-900">
+                            {c.new_score}
+                          </td>
+                          <td className="px-3 py-2">
+                            <span className={`text-xs font-medium ${
+                              c.action === 'create' ? 'text-green-700' : 'text-blue-700'
+                            }`}>
+                              {c.action}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-neutral-200">
+            <button
+              onClick={() => setDiff(null)}
+              className="px-4 py-2 text-sm font-medium text-neutral-600 hover:bg-neutral-100 rounded-md transition-colors"
+            >
+              Cancel
+            </button>
+              <button
+                onClick={() => applyMutation.mutate()}
+                disabled={
+                  applyMutation.isPending || (diff?.cells.length ?? 0) === 0
+                }
+              className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {applyMutation.isPending ? 'Applying…' : `Apply ${diff?.cells.length ?? 0} change(s)`}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
 // ── Scoring Grid ─────────────────────────────────────────────────
+// 2.1 — windowed rendering dimensions. Only the rows and columns inside
+// (or near) the viewport are mounted, so a 500-student roster with dozens
+// of components scrolls smoothly instead of mounting every cell at once.
+const ROW_HEIGHT = 56;
+const COL_WIDTH = 96;
+const STUDENT_COL_WIDTH = 200;
+const GRID_MAX_HEIGHT = 480;
 
 interface GridRow {
   id: number;
@@ -175,22 +488,86 @@ function ScoringGrid({
         });
       return scoringApi.bulkScores({ offering_id: offeringId, scores });
     },
-    onSuccess: () => {
+    // 2.2 — optimistic cells: write the pending edits straight into the
+    // scoring-grid cache so Save reflects instantly; roll back to the
+    // snapshot if the server rejects the batch (locked offering, validation).
+    onMutate: async () => {
+      const key = ['scoring-grid', String(offeringId)];
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData(key);
+      queryClient.setQueryData(key, (old: any) => {
+        if (!old?.students) return old;
+        return {
+          ...old,
+          students: old.students.map((student: GridRow) => ({
+            ...student,
+            scores: student.scores.map((score) => {
+              const pending = editedScores[`${student.id}_${score.component_id}`];
+              return pending !== undefined && pending !== ''
+                ? { ...score, earned_score: pending }
+                : score;
+            }),
+          })),
+        };
+      });
+      return { previous };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previous !== undefined) {
+        queryClient.setQueryData(
+          ['scoring-grid', String(offeringId)],
+          context.previous,
+        );
+      }
+      // Keep editedScores so the grader can retry the failed batch.
+    },
+    onSuccess: () => setEditedScores({}),
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['scoring-grid'] });
-      setEditedScores({});
     },
     meta: { toast: { success: 'Scores saved.' } },
   });
 
-  if (isLoading) return <TableSkeleton rows={4} cols={5} />;
-  if (!data) return null;
+  // 2.1 — windowing hooks run unconditionally; the grid may be loading or
+  // empty, so the scroll container stays mounted for the virtualizers.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const components = (data?.components ?? []) as Array<{
+    id: number;
+    name: string;
+    max_score: string;
+    weight: string;
+  }>;
+  const students: GridRow[] = data?.students ?? [];
 
-  const { components, students } = data as {
-    components: Array<{ id: number; name: string; max_score: string; weight: string }>;
-    students: GridRow[];
-  };
+  const rowVirtualizer = useVirtualizer({
+    count: students.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 8,
+  });
+  const colVirtualizer = useVirtualizer({
+    horizontal: true,
+    count: components.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => COL_WIDTH,
+    overscan: 4,
+  });
 
   const cellKey = (studentId: number, componentId: number) => `${studentId}_${componentId}`;
+
+  // Visible windows: rows outside [start, end] and columns outside the
+  // horizontal range are replaced by spacer cells rather than mounted.
+  const virtualRows = rowVirtualizer.getVirtualItems();
+  const virtualCols = colVirtualizer.getVirtualItems();
+  const paddingTop = virtualRows.length > 0 ? virtualRows[0].start : 0;
+  const paddingBottom = virtualRows.length > 0
+    ? rowVirtualizer.getTotalSize() - virtualRows[virtualRows.length - 1].end
+    : 0;
+  const leadingPad = virtualCols.length > 0 ? virtualCols[0].start : 0;
+  const trailingPad = virtualCols.length > 0
+    ? colVirtualizer.getTotalSize() - virtualCols[virtualCols.length - 1].end
+    : 0;
+  const totalWidth = STUDENT_COL_WIDTH + colVirtualizer.getTotalSize();
 
   return (
     <div>
@@ -216,88 +593,166 @@ function ScoringGrid({
         </div>
       )}
 
-      {components.length === 0 ? (
-        <div className="p-8 text-center text-neutral-500 bg-white rounded-lg border border-neutral-200">
-          No assessment components for this offering. Add components first.
-        </div>
-      ) : (
-        <div className="bg-white rounded-lg border border-neutral-200 overflow-x-auto">
-          <table className="w-full min-w-[600px]">
-            <thead className="bg-neutral-50 border-b border-neutral-200">
+      <div className="bg-white rounded-lg border border-neutral-200">
+        <div
+          ref={scrollRef}
+          className="overflow-auto"
+          style={{ maxHeight: GRID_MAX_HEIGHT }}
+        >
+        {isLoading ? (
+          <TableSkeleton rows={4} cols={5} />
+        ) : !data ? null : components.length === 0 ? (
+          <div className="p-8 text-center text-neutral-500">
+            No assessment components for this offering. Add components first.
+          </div>
+        ) : (
+          <table className="table-fixed" style={{ width: totalWidth }}>
+            <thead className="bg-neutral-50">
               <tr>
-                <th className="text-left px-4 py-3 text-xs font-medium text-neutral-500 uppercase sticky left-0 bg-neutral-50">
+                <th
+                  className="text-left px-4 py-3 text-xs font-medium text-neutral-500 uppercase sticky top-0 left-0 z-30 bg-neutral-50 border-b border-neutral-200"
+                  style={{ width: STUDENT_COL_WIDTH }}
+                >
                   Student
                 </th>
-                {components.map((comp) => (
-                  <th key={comp.id} className="text-center px-3 py-3 text-xs font-medium text-neutral-500 uppercase">
-                    <div>{comp.name}</div>
-                    <div className="text-[10px] text-neutral-500 font-normal">
-                      Max: {comp.max_score} · Wt: {comp.weight}
-                    </div>
-                  </th>
-                ))}
+                {leadingPad > 0 && (
+                  <td
+                    aria-hidden
+                    className="sticky top-0 z-20 bg-neutral-50 border-b border-neutral-200"
+                    style={{ width: leadingPad }}
+                  />
+                )}
+                {virtualCols.map((vc) => {
+                  const comp = components[vc.index];
+                  if (!comp) return null;
+                  return (
+                    <th
+                      key={comp.id}
+                      className="text-center px-3 py-3 text-xs font-medium text-neutral-500 uppercase sticky top-0 z-20 bg-neutral-50 border-b border-neutral-200"
+                      style={{ width: vc.size }}
+                    >
+                      <div className="truncate">{comp.name}</div>
+                      <div className="text-[10px] text-neutral-500 font-normal truncate">
+                        Max: {comp.max_score} · Wt: {comp.weight}
+                      </div>
+                    </th>
+                  );
+                })}
+                {trailingPad > 0 && (
+                  <td
+                    aria-hidden
+                    className="sticky top-0 z-20 bg-neutral-50 border-b border-neutral-200"
+                    style={{ width: trailingPad }}
+                  />
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {students.map((student) => (
-                <tr key={student.id} className="hover:bg-neutral-50 transition-colors">
-                  <td className="px-4 py-3 text-sm text-neutral-900 sticky left-0 bg-white">
-                    <div>{student.name}</div>
-                    {student.staff_id && (
-                      <div className="text-xs text-neutral-500">{student.staff_id}</div>
-                    )}
+              {paddingTop > 0 && (
+                <tr aria-hidden style={{ height: paddingTop }}>
+                  <td style={{ padding: 0 }}>
+                    <div style={{ height: paddingTop }} />
                   </td>
-                  {student.scores.map((score) => {
-                    const key = cellKey(student.id, score.component_id);
-                    const editedVal = editedScores[key];
-                    const displayVal = editedVal !== undefined
-                      ? editedVal
-                      : score.earned_score ?? '';
-                    const isEdited = editedVal !== undefined;
-
-                    return (
-                      <td key={score.component_id} className="px-1 py-3 text-center">
-                        {canGrade ? (
-                          <input
-                            type="text"
-                            className={`w-16 text-center text-sm border rounded px-1 py-1 ${
-                              isEdited
-                                ? 'border-primary-400 bg-primary-50 text-primary-900'
-                                : 'border-neutral-200 text-neutral-700'
-                            } focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500`}
-                            value={displayVal}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              if (val === '' || /^\d+(\.\d{0,2})?$/.test(val)) {
-                                setEditedScores((prev) => {
-                                  const next = { ...prev };
-                                  if (val === '' && prev[key] !== undefined) {
-                                    delete next[key];
-                                  } else {
-                                    next[key] = val;
-                                  }
-                                  return next;
-                                });
-                              }
-                            }}
-                            placeholder="—"
-                          />
-                        ) : (
-                          <span className={`text-sm ${
-                            score.status === 'pending' ? 'text-neutral-300' : 'text-neutral-700'
-                          }`}>
-                            {score.earned_score ?? '—'}
-                          </span>
-                        )}
-                      </td>
-                    );
-                  })}
                 </tr>
-              ))}
+              )}
+              {virtualRows.map((row) => {
+                const student = students[row.index];
+                if (!student) return null;
+                return (
+                  <tr
+                    key={student.id}
+                    style={{ height: row.size }}
+                    className="hover:bg-neutral-50 transition-colors"
+                  >
+                    <td
+                      className="px-4 py-3 text-sm text-neutral-900 sticky left-0 z-10 bg-white overflow-hidden"
+                      style={{ width: STUDENT_COL_WIDTH }}
+                    >
+                      <div className="truncate">{student.name}</div>
+                      {student.staff_id && (
+                        <div className="text-xs text-neutral-500 truncate">{student.staff_id}</div>
+                      )}
+                    </td>
+                    {leadingPad > 0 && (
+                      <td aria-hidden style={{ width: leadingPad }} />
+                    )}
+                    {virtualCols.map((vc) => {
+                      const comp = components[vc.index];
+                      if (!comp) return null;
+                      const score = student.scores.find(
+                        (s) => s.component_id === comp.id,
+                      ) ?? {
+                        component_id: comp.id,
+                        score_id: null,
+                        earned_score: null,
+                        status: 'pending',
+                      };
+                      const key = cellKey(student.id, comp.id);
+                      const editedVal = editedScores[key];
+                      const displayVal = editedVal !== undefined
+                        ? editedVal
+                        : score.earned_score ?? '';
+                      const isEdited = editedVal !== undefined;
+
+                      return (
+                        <td
+                          key={comp.id}
+                          className="px-1 py-3 text-center overflow-hidden"
+                          style={{ width: vc.size, height: row.size }}
+                        >
+                          {canGrade ? (
+                            <input
+                              type="text"
+                              className={`w-16 text-center text-sm border rounded px-1 py-1 ${
+                                isEdited
+                                  ? 'border-primary-400 bg-primary-50 text-primary-900'
+                                  : 'border-neutral-200 text-neutral-700'
+                              } focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500`}
+                              value={displayVal}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (val === '' || /^\d+(\.\d{0,2})?$/.test(val)) {
+                                  setEditedScores((prev) => {
+                                    const next = { ...prev };
+                                    if (val === '' && prev[key] !== undefined) {
+                                      delete next[key];
+                                    } else {
+                                      next[key] = val;
+                                    }
+                                    return next;
+                                  });
+                                }
+                              }}
+                              placeholder="—"
+                            />
+                          ) : (
+                            <span className={`text-sm ${
+                              score.status === 'pending' ? 'text-neutral-300' : 'text-neutral-700'
+                            }`}>
+                              {score.earned_score ?? '—'}
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    {trailingPad > 0 && (
+                      <td aria-hidden style={{ width: trailingPad }} />
+                    )}
+                  </tr>
+                );
+              })}
+              {paddingBottom > 0 && (
+                <tr aria-hidden style={{ height: paddingBottom }}>
+                  <td style={{ padding: 0 }}>
+                    <div style={{ height: paddingBottom }} />
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

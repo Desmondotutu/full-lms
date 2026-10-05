@@ -253,3 +253,23 @@ class Lti_oidc_state(models.Model):
     @staticmethod
     def new_token(nbytes: int = 32) -> str:
         return secrets.token_urlsafe(nbytes)
+
+
+# ---------------------------------------------------------------------------
+# Live classroom (Phase 3, Sprint 17). Imported for Django's model registry,
+# not for re-export convenience — a model Django cannot see is a migration
+# that silently does not exist.
+# ---------------------------------------------------------------------------
+
+from .models_live import (  # noqa: E402,F401
+    LiveAttendance,
+    LiveProvider,
+    LiveRecording,
+    LiveSession,
+)
+
+__all__ = [
+    "LtiPlatformConfig", "LtiTool", "LtiDeployment", "LtiLineItem",
+    "LtiResourceLink", "LtiLaunchRecord", "Lti_oidc_state",
+    "LiveProvider", "LiveSession", "LiveAttendance", "LiveRecording",
+]

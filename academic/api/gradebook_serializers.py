@@ -2,6 +2,8 @@
 DRF serializers for Gradebook models (TG-2.4).
 """
 from rest_framework import serializers
+
+from accounts.api.serializers import avatar_url_for
 from academic.models import (
     AssessmentComponent, ScoreEntry, GradeRecord, GradingScale, GradePoint,
 )
@@ -22,6 +24,7 @@ class ScoreEntrySerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(
         source="student.get_full_name", read_only=True
     )
+    avatar_url = serializers.SerializerMethodField()
     component_name = serializers.CharField(
         source="component.name", read_only=True
     )
@@ -29,7 +32,7 @@ class ScoreEntrySerializer(serializers.ModelSerializer):
     class Meta:
         model = ScoreEntry
         fields = [
-            "id", "student", "student_name", "component", "component_name",
+            "id", "student", "student_name", "avatar_url", "component", "component_name",
             "earned_score", "status", "notes",
             "is_moderated", "moderated_by", "moderated_at",
             "graded_by", "graded_at", "created_at", "updated_at",
@@ -38,11 +41,15 @@ class ScoreEntrySerializer(serializers.ModelSerializer):
             "id", "moderated_at", "graded_at", "created_at", "updated_at",
         ]
 
+    def get_avatar_url(self, obj) -> str:
+        return avatar_url_for(obj.student)
+
 
 class GradeRecordSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(
         source="student.get_full_name", read_only=True
     )
+    avatar_url = serializers.SerializerMethodField()
     course_code = serializers.CharField(
         source="course_offering.course.code", read_only=True
     )
@@ -50,7 +57,7 @@ class GradeRecordSerializer(serializers.ModelSerializer):
     class Meta:
         model = GradeRecord
         fields = [
-            "id", "student", "student_name", "course_offering",
+            "id", "student", "student_name", "avatar_url", "course_offering",
             "course_code", "total_score", "letter_grade",
             "grading_scale_name", "state", "version",
             "corrected_from", "correction_reason",
@@ -60,6 +67,9 @@ class GradeRecordSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id", "published_at", "created_at", "updated_at",
         ]
+
+    def get_avatar_url(self, obj) -> str:
+        return avatar_url_for(obj.student)
 
 
 class GradePointSerializer(serializers.ModelSerializer):

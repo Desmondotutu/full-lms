@@ -1,7 +1,6 @@
-import { RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/react-query';
 import { AuthProvider } from '@/hooks/useAuth';
-import { router } from '@/router';
+import { AppRouter } from '@/router';
 
 const emitToast = (message: string, variant: 'success' | 'error') => {
   window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }));
@@ -29,7 +28,7 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <RouterProvider router={router} />
+        <AppRouter />
       </AuthProvider>
     </QueryClientProvider>
   );

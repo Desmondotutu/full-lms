@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { institutionsApi, departmentsApi, programsApi, sessionsApi, termsApi } from '@/api/reference';
 import { Modal } from '@/components/Modal';
 import { useAuth } from '@/hooks/useAuth';
+import { useInvalidateTerms, useTerms } from '@/hooks/useTerms';
 import { unpackList } from '@/api/pagination';
 import type { Institution, Department, Program, AcademicSession, Term } from '@/types/models';
 
@@ -276,8 +277,12 @@ function SessionsTab() {
 // ── Terms ────────────────────────────────────────────────────────
 
 function TermsTab() {
-  const queryClient = useQueryClient();
-  const { data, isLoading } = useTabData<Term>('terms', () => termsApi.list({}));
+  // Shares the ['terms','all'] cache with the catalogue filter and the
+  // Add Offering / Course Copy dialogs, so a term created here shows up
+  // in those pickers on their next fetch instead of two shapes fighting
+  // over one key.
+  const invalidateTerms = useInvalidateTerms();
+  const { terms, isLoading } = useTerms();
   const { data: sessions } = useTabData('sessions-ref', () => sessionsApi.list({}));
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Term | null>(null);
@@ -285,13 +290,13 @@ function TermsTab() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => termsApi.delete(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['terms'] }),
+    onSuccess: invalidateTerms,
   });
 
   return (
     <CrudSection
       title="Terms"
-      rows={data ?? []}
+      rows={terms}
       isLoading={isLoading}
       columns={['name', 'code', 'session_name', 'start_date', 'end_date', 'is_registration_open', 'is_active']}
       onAdd={() => { setEditing(null); setForm({}); setShowForm(true); }}
@@ -303,7 +308,7 @@ function TermsTab() {
           const payload = { ...form };
           if (editing) termsApi.update(editing.id, payload);
           else termsApi.create(payload);
-        }} onSuccess={() => { queryClient.invalidateQueries({ queryKey: ['terms'] }); setShowForm(false); }}>
+        }} onSuccess={() => { invalidateTerms(); setShowForm(false); }}>
           <Field label="Name *">
             <input className="input" value={form.name ?? ''} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>

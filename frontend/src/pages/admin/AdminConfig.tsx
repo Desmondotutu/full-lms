@@ -85,13 +85,25 @@ const boolRender = (v: any) => (
 const dateRender = (v: any) => v ? new Date(v).toLocaleDateString() : '—';
 const datetimeRender = (v: any) => v ? new Date(v).toLocaleString() : '—';
 
+// Mirrors CustomUser.ROLE_CHOICES. `registrar`/`observer` were retired
+// into `transcript_officer`/`guest` (docs/role_extract_for_reference.txt
+// Part VII); course-level roles (TA, Grader, Course Builder, Facilitator,
+// Live Session Host) are intentionally absent — they are assigned per
+// course on the roster, not here.
 const ROLE_OPTIONS: [string, string][] = [
-  ['platform_admin', 'Platform Admin'],
-  ['tenant_admin', 'Tenant Admin'],
+  ['platform_admin', 'System Administrator'],
+  ['tenant_admin', 'Tenant Administrator'],
+  ['compliance_officer', 'Compliance Officer'],
+  ['ai_administrator', 'AI Administrator'],
+  ['transcript_officer', 'Transcript Officer'],
+  ['training_coordinator', 'Training Coordinator'],
+  ['course_admin', 'Course Admin'],
+  ['user_admin', 'User Admin'],
+  ['chief_flight_instructor', 'Chief Flight Instructor'],
+  ['examiner', 'Examiner'],
   ['instructor', 'Instructor'],
   ['student', 'Student'],
-  ['registrar', 'Registrar'],
-  ['observer', 'Observer'],
+  ['guest', 'Guest'],
 ];
 
 const STATUS_OPTIONS: [string, string][] = [

@@ -4,6 +4,8 @@ import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { Footer } from './Footer';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { StudentPreviewBanner } from '@/components/StudentPreviewBanner';
+import { CommandPalette } from '@/components/CommandPalette';
 import { ToastProvider } from '@/hooks/useToast';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -21,6 +23,9 @@ export function AppLayout() {
       </a>
       <div className="min-h-screen flex flex-col">
         <Header />
+        <StudentPreviewBanner />
+        {/* 2.3 — global Cmd+K / Ctrl+K spotlight palette. */}
+        <CommandPalette />
         <div className="flex flex-1 pt-14">
           <Sidebar role={user?.role || 'student'} />
           <main id="main-content" className="flex-1 ms-64">

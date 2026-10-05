@@ -1,5 +1,7 @@
 import apiClient from './client';
 import type {
+  AccessibilityReport,
+  AlternativeFormatsResponse,
   AvailabilityRule,
   ContentProgressEntry,
   ProgressMatrix,
@@ -52,5 +54,31 @@ export const availabilityRulesApi = {
   },
   remove(id: number) {
     return apiClient.delete(`/availability-rules/${id}/`);
+  },
+};
+
+export const accessibilityApi = {
+  /** POST — course staff only; persists an immutable report. */
+  runCheck(contentItemId: number, checkType?: 'html' | 'document') {
+    return apiClient.post<AccessibilityReport>(
+      '/content/accessibility-check/',
+      {
+        content_item_id: contentItemId,
+        ...(checkType ? { check_type: checkType } : {}),
+      },
+    );
+  },
+  /** GET — latest report for the item (staff + enrolled students). */
+  latestReport(contentItemId: number) {
+    return apiClient.get<AccessibilityReport>(
+      '/content/accessibility-check/',
+      { params: { content_item_id: String(contentItemId) } },
+    );
+  },
+  /** GET — Ally-style alternative-format inventory. */
+  alternativeFormats(itemId: number) {
+    return apiClient.get<AlternativeFormatsResponse>(
+      `/content/${itemId}/alternative-formats/`,
+    );
   },
 };

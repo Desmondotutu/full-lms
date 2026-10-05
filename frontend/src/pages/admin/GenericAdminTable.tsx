@@ -4,7 +4,8 @@
  * Renders a searchable, sortable table with create/edit/delete modals
  * based on a ModelConfig definition.
  */
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '@/api/client';
 import {
@@ -25,7 +26,15 @@ interface Props {
 
 export function GenericAdminTable({ config }: Props) {
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState('');
+  // Deep links (Command Palette student search) prefilter via ?search=.
+  // Read once on mount — after that the local input owns the state.
+  const [searchParams] = useSearchParams();
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
+  const initialSearch = searchParams.get('search') ?? '';
+  useEffect(() => {
+    setSearch(initialSearch);
+    // Re-run only when the URL param itself changes (a new palette jump).
+  }, [initialSearch]);
   const [ordering, setOrdering] = useState('');
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<any | null>(null);
@@ -432,11 +441,20 @@ function FKSelect({ field, value, onChange }: { field: FieldConfig; value: any; 
 // Invite User Modal — email-based onboarding (POST /auth/invite-user/)
 // ---------------------------------------------------------------------------
 
+// `registrar`/`observer` retired into `transcript_officer`/`guest`
+// (docs/role_extract_for_reference.txt Part VII).
 const INVITE_ROLE_OPTIONS: Array<[string, string]> = [
   ['student', 'Student'],
   ['instructor', 'Instructor'],
-  ['registrar', 'Registrar'],
-  ['observer', 'Observer'],
+  ['transcript_officer', 'Transcript Officer'],
+  ['course_admin', 'Course Admin'],
+  ['user_admin', 'User Admin'],
+  ['compliance_officer', 'Compliance Officer'],
+  ['ai_administrator', 'AI Administrator'],
+  ['training_coordinator', 'Training Coordinator'],
+  ['examiner', 'Examiner'],
+  ['chief_flight_instructor', 'Chief Flight Instructor'],
+  ['guest', 'Guest'],
   ['tenant_admin', 'Tenant Admin'],
 ];
 

@@ -144,6 +144,129 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         default_body_text="File {{ filename }} scan: {{ scan_status }}",
         required_variables=["filename", "scan_status"],
     ),
+    # Phase 2 Sprint 11 (QMS/SMS) — corrective actions and currency alerts.
+    "corrective_action_assigned": NotificationTemplate(
+        template_key="corrective_action_assigned",
+        name="Corrective Action Assigned",
+        description="Sent to the owner when a QMS corrective action is raised.",
+        channels=[NotificationChannel.IN_APP],
+        default_subject="Corrective action assigned: {{ action_title }}",
+        default_body_html="""
+        <p>A corrective action has been assigned to you:</p>
+        <p><strong>{{ action_title }}</strong><br>
+        Finding {{ finding_code }} — {{ finding_title }}<br>
+        Audit {{ audit_reference }} · due {{ due_on }}</p>
+        """,
+        default_body_text="Corrective action assigned: {{ action_title }} "
+                          "(finding {{ finding_code }} — {{ finding_title }}), "
+                          "due {{ due_on }}.",
+        required_variables=[
+            "action_title", "finding_code", "finding_title", "due_on",
+            "audit_reference",
+        ],
+    ),
+    "corrective_action_evidence": NotificationTemplate(
+        template_key="corrective_action_evidence",
+        name="Corrective Action Evidence Submitted",
+        description="Sent to the auditor when evidence is submitted.",
+        channels=[NotificationChannel.IN_APP],
+        default_subject="Evidence submitted: {{ action_title }}",
+        default_body_html="""
+        <p>Evidence has been submitted for <strong>{{ action_title }}</strong>
+        (finding {{ finding_code }}, owner {{ owner }}). It is awaiting verification.</p>
+        """,
+        default_body_text="Evidence submitted for {{ action_title }} "
+                          "(finding {{ finding_code }}, owner {{ owner }}).",
+        required_variables=["action_title", "finding_code", "owner"],
+    ),
+    "corrective_action_closed": NotificationTemplate(
+        template_key="corrective_action_closed",
+        name="Corrective Action Closed",
+        description="Sent to the owner when their action is verified and closed.",
+        channels=[NotificationChannel.IN_APP],
+        default_subject="Corrective action closed: {{ action_title }}",
+        default_body_html="""
+        <p><strong>{{ action_title }}</strong> (finding {{ finding_code }})
+        has been verified and closed.</p>
+        """,
+        default_body_text="{{ action_title }} (finding {{ finding_code }}) "
+                          "has been verified and closed.",
+        required_variables=["action_title", "finding_code"],
+    ),
+    "licence_expiry_alert": NotificationTemplate(
+        template_key="licence_expiry_alert",
+        name="Licence / Medical Expiry Alert",
+        description="Sent to the pilot, their instructors and the "
+                    "coordinators when a credential expires or is about to.",
+        channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        default_subject="{{ pilot_name }}: {{ item_label }} {{ days_left }}",
+        default_body_html="""
+        <p><strong>{{ pilot_name }}</strong> — {{ item_label }}
+        ({{ item_kind }}) {{ days_left }}, expiring {{ expires_on }}.</p>
+        <p><a href="{{ currency_url }}">Review currency</a></p>
+        """,
+        default_body_text="{{ pilot_name }}: {{ item_label }} {{ days_left }}, "
+                          "expiring {{ expires_on }}. Review: {{ currency_url }}",
+        required_variables=[
+            "pilot_name", "item_label", "item_kind", "expires_on",
+            "days_left", "currency_url",
+        ],
+    ),
+
+    # -- Phase 3 Sprint 13: classroom bookings ---------------------------
+    "classroom_booking_changed": NotificationTemplate(
+        template_key="classroom_booking_changed",
+        name="Room Booking Confirmed or Moved",
+        description="Sent to the instructor and the coordinator when a "
+                    "classroom session is booked or its time changes.",
+        channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        default_subject="Room booked: {{ title }} — {{ when }}",
+        default_body_html="""
+        <p><strong>{{ title }}</strong> is booked for
+        <strong>{{ when }}</strong>.</p>
+        <p>{{ classroom }}</p>
+        {% if reason %}<p>Reason: {{ reason }}</p>{% endif %}
+        <p>Booked by {{ actor }}.</p>
+        """,
+        default_body_text="Room booked: {{ title }} on {{ when }} in "
+                          "{{ classroom }}. Booked by {{ actor }}.",
+        required_variables=["title", "classroom", "when", "actor"],
+    ),
+    "classroom_booking_cancelled": NotificationTemplate(
+        template_key="classroom_booking_cancelled",
+        name="Room Booking Cancelled",
+        description="Sent to the instructor and the coordinator when a "
+                    "classroom session is cancelled and the room released.",
+        channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        default_subject="Cancelled: {{ title }} — {{ when }}",
+        default_body_html="""
+        <p><strong>{{ title }}</strong> on {{ when }} has been cancelled and
+        <strong>{{ classroom }}</strong> released.</p>
+        {% if reason %}<p>Reason: {{ reason }}</p>{% endif %}
+        <p>Cancelled by {{ actor }}.</p>
+        """,
+        default_body_text="Cancelled: {{ title }} on {{ when }} in "
+                          "{{ classroom }}. Cancelled by {{ actor }}.",
+        required_variables=["title", "classroom", "when", "actor"],
+    ),
+
+    # -- Phase 3 Sprint 14: instructor absence ---------------------------
+    "instructor_absence_recorded": NotificationTemplate(
+        template_key="instructor_absence_recorded",
+        name="Absence Recorded or Approved",
+        description="Sent to the instructor when time off is recorded for "
+                    "them or a coordinator approves their request.",
+        channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        default_subject="{{ category }} recorded: {{ when }}",
+        default_body_html="""
+        <p>Your <strong>{{ category }}</strong> is now {{ status|lower }}:</p>
+        <p>{{ when }} → {{ until }}</p>
+        <p>Recorded by {{ actor }}.</p>
+        """,
+        default_body_text="Your {{ category }} is {{ status|lower }}: "
+                          "{{ when }} to {{ until }}. Recorded by {{ actor }}.",
+        required_variables=["category", "when", "until", "status", "actor"],
+    ),
 }
 
 

@@ -174,3 +174,56 @@ class TenantNotFoundRedirectMiddleware:
 
         # Just return the response — no extra logic needed
         return self.get_response(request)
+
+
+class ZeroTrustAuditMiddleware:
+    """Sprint 3 (Unified Upgrade §2.2): zero-trust deny auditing.
+
+    Deny-by-default authentication is already enforced at the DRF layer
+    (settings.REST_FRAMEWORK['DEFAULT_PERMISSION_CLASSES'] = IsAuthenticated;
+    public endpoints opt out explicitly with @permission_classes([AllowAny])),
+    so this middleware adds the missing half of the zero-trust pipeline:
+    every authenticated authorization denial (403 from require_perm or a
+    permission class) is written to the immutable audit trail as
+    `security.access_denied` — deny decisions are security events, not noise.
+
+    Anonymous 401s are deliberately NOT audited here; the login rate limiter
+    and lockout own that noise layer.
+
+    Placement: LAST in MIDDLEWARE — it sees the final status of every request
+    after all view-level RBAC has run. It must NOT gate requests itself:
+    DRF authenticates inside the view (session/token), so the Django-level
+    request.user is anonymous for valid token-authenticated calls.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+
+        if (
+            request.path.startswith("/api/")
+            and response.status_code == 403
+            and getattr(request, "user", None) is not None
+            and request.user.is_authenticated
+        ):
+            try:
+                from core_platform.audit import (
+                    AuditLogger, AuditEventSeverity, AuditEventAction,
+                )
+
+                AuditLogger().log(
+                    actor=request.user,
+                    action=AuditEventAction.SECURITY_ACCESS_DENIED,
+                    target_type="http_request",
+                    target_id=request.path[:255],
+                    severity=AuditEventSeverity.WARNING,
+                    request=request,
+                    metadata={"method": request.method, "status": 403},
+                )
+            except Exception:
+                # Auditing must never break the response path.
+                pass
+
+        return response

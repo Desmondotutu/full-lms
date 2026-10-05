@@ -133,7 +133,7 @@ def evaluate_rule(rule: ContentAvailabilityRule, user, enrollment) -> tuple[bool
                 course_offering=offering, name=component_ref,
             ).first()
             or AssessmentComponent.objects.filter(
-                offering__course=offering.course, name=component_ref,
+                course_offering__course=offering.course, name=component_ref,
             ).first()
         )
         if component is None:

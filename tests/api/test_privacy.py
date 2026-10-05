@@ -2,13 +2,15 @@
 GDPR/FERPA privacy pack tests.
 
 Covers: consent upsert/audit, DSAR request filing + admin review, export
-document generation (real file in storage, real content), erasure
+document generation (real file in storage, real content), education-record
+exports sharing the same request queue + private store, erasure
 anonymization (identity destroyed, academic records retained), cancel,
 RBAC, and the retention sweep (dry run + execute, pending-request guard).
 """
 import json
 import uuid
 from datetime import timedelta
+from decimal import Decimal
 from unittest import mock
 
 import pytest
@@ -19,6 +21,8 @@ from accounts.models.custom_user import CustomUser
 from accounts.models.custom_user_profile import Profile
 from accounts.models.privacy import ConsentRecord, PrivacyRequest
 from accounts.services import privacy_service
+from communications.models import AuditEvent
+from core_platform import ferpa_guard
 
 User = CustomUser
 
@@ -227,6 +231,190 @@ class TestExport:
 
 
 # ── Erasure ─────────────────────────────────────────────────────────────────
+
+# ── Education-record exports in the DSAR admin queue ──────
+
+class TestEducationRecordQueue:
+    """FERPA education-record exports share the DSAR request
+    queue, admin review flow, private store and delivery listing."""
+
+    def test_subject_files_education_record_request(self, user):
+        c = _client()
+        c.force_authenticate(user)
+        r = c.post(REQUESTS_URL, {"request_type": "education_record",
+                                  "reason": "FERPA inspection copy"},
+                   format="json")
+        assert r.status_code == 201, r.content
+        assert r.data["request_type"] == "education_record"
+        assert r.data["status"] == "pending"
+
+    def test_duplicate_open_education_record_conflicts(self, user):
+        c = _client()
+        c.force_authenticate(user)
+        c.post(REQUESTS_URL, {"request_type": "education_record"},
+               format="json")
+        r = c.post(REQUESTS_URL, {"request_type": "education_record"},
+                   format="json")
+        assert r.status_code == 409
+
+    def test_review_requires_admin(self, user):
+        c = _client()
+        c.force_authenticate(user)
+        rid = c.post(REQUESTS_URL, {"request_type": "education_record"},
+                     format="json").data["id"]
+        assert c.post(f"{REQUESTS_URL}{rid}/review/",
+                      {"action": "approve"}, format="json").status_code == 403
+
+    def test_admin_approval_generates_er_export(self, user, admin,
+                                                tmp_path, monkeypatch):
+        from academic.models.enrollment import Enrollment
+        from academic.models.gradebook import GradeRecord
+
+        monkeypatch.setattr(settings, "BASE_DIR", str(tmp_path))
+        offering = _make_offering("FERPA")
+        Enrollment.objects.create(student=user, course_offering=offering,
+                                  status="active", enrollment_source="admin")
+        GradeRecord.objects.create(student=user, course_offering=offering,
+                                   total_score=91, letter_grade="A-",
+                                   state="published")
+
+        c = _client()
+        c.force_authenticate(user)
+        rid = c.post(REQUESTS_URL, {"request_type": "education_record"},
+                     format="json").data["id"]
+
+        c2 = _client()
+        c2.force_authenticate(admin)
+        r = c2.post(f"{REQUESTS_URL}{rid}/review/",
+                    {"action": "approve", "note": "FERPA verified"},
+                    format="json")
+        assert r.status_code == 200, r.content
+        assert r.data["status"] == "completed"
+        assert r.data["result_available"] is True
+        assert r.data["summary"]["courses"] == 1
+
+        privacy_request = PrivacyRequest.objects.get(id=rid)
+        assert privacy_request.reviewed_by == admin
+        assert privacy_request.result_path.startswith("er-")
+
+        full_path = tmp_path / "privacy_exports" / privacy_request.result_path
+        assert full_path.exists()
+        doc = json.loads(full_path.read_text(encoding="utf-8"))
+        assert doc["format"] == "aviatolms-education-record/1"
+        assert doc["student"]["email"] == user.email
+        assert any(e["course_code"].startswith("FERPA")
+                   for e in doc["transcript"])
+
+        event = AuditEvent.objects.filter(
+            action="education_record.exported",
+            target_id=str(user.id),
+        ).first()
+        assert event is not None
+        assert event.actor_id == admin.id
+        assert event.metadata["scope"] == "admin_queue"
+        assert event.metadata["request_id"] == rid
+
+    def test_export_failure_is_retryable(self, user, admin):
+        c = _client()
+        c.force_authenticate(user)
+        rid = c.post(REQUESTS_URL, {"request_type": "education_record"},
+                     format="json").data["id"]
+        c2 = _client()
+        c2.force_authenticate(admin)
+        with mock.patch(
+            "academic.services.education_record_service"
+            ".export_education_record",
+            side_effect=OSError("disk full")):
+            with pytest.raises(OSError):
+                c2.post(f"{REQUESTS_URL}{rid}/review/",
+                        {"action": "approve"}, format="json")
+        privacy_request = PrivacyRequest.objects.get(id=rid)
+        assert privacy_request.status == "pending"  # back to the queue
+
+    def test_dsar_and_education_exports_share_one_listing(self, user, admin,
+                                                          tmp_path,
+                                                          monkeypatch):
+        from academic.models.enrollment import Enrollment
+        from academic.models.gradebook import GradeRecord
+
+        monkeypatch.setattr(settings, "BASE_DIR", str(tmp_path))
+        offering = _make_offering("SHRD")
+        Enrollment.objects.create(student=user, course_offering=offering,
+                                  status="active", enrollment_source="admin")
+        GradeRecord.objects.create(student=user, course_offering=offering,
+                                   total_score=90, letter_grade="A-",
+                                   state="published")
+
+        c = _client()
+        c.force_authenticate(user)
+        dsar_id = c.post(REQUESTS_URL, {"request_type": "export"},
+                         format="json").data["id"]
+        er_id = c.post(REQUESTS_URL, {"request_type": "education_record"},
+                       format="json").data["id"]
+
+        c2 = _client()
+        c2.force_authenticate(admin)
+        for rid in (dsar_id, er_id):
+            r = c2.post(f"{REQUESTS_URL}{rid}/review/",
+                        {"action": "approve"}, format="json")
+            assert r.status_code == 200, r.content
+
+        # One directory holds both documents — one listing, one
+        # retention sweep, one delivery queue.
+        listing = sorted(p.name for p in (tmp_path / "privacy_exports").iterdir())
+        assert len(listing) == 2
+        assert any(name.startswith("dsar-") for name in listing)
+        assert any(name.startswith("er-") for name in listing)
+
+        # The admin queue lists both request types together.
+        queue = c2.get(REQUESTS_URL).data
+        by_id = {row["id"]: row for row in queue}
+        assert by_id[dsar_id]["request_type"] == "export"
+        assert by_id[er_id]["request_type"] == "education_record"
+        for row in (by_id[dsar_id], by_id[er_id]):
+            assert row["status"] == "completed"
+            assert row["result_available"] is True
+
+    def test_admin_export_burst_alert_after_many_approvals(
+            self, user, admin, tmp_path, monkeypatch):
+        from academic.models.enrollment import Enrollment
+        from academic.models.gradebook import GradeRecord
+
+        monkeypatch.setattr(settings, "BASE_DIR", str(tmp_path))
+        offering = _make_offering("BURST")
+        Enrollment.objects.create(student=user, course_offering=offering,
+                                  status="active", enrollment_source="admin")
+        GradeRecord.objects.create(student=user, course_offering=offering,
+                                   total_score=90, letter_grade="A-",
+                                   state="published")
+
+        c = _client()
+        c.force_authenticate(user)
+        c2 = _client()
+        c2.force_authenticate(admin)
+        # Only one open request per subject is allowed, so
+        # file → approve in sequence: each approval is an
+        # export by the reviewing official.
+        for _ in range(ferpa_guard.EXPORT_BURST_THRESHOLD):
+            rid = c.post(
+                REQUESTS_URL, {"request_type": "education_record"},
+                format="json").data["id"]
+            r = c2.post(f"{REQUESTS_URL}{rid}/review/",
+                        {"action": "approve"}, format="json")
+            assert r.status_code == 200, r.content
+
+        # Mass-approving education-record exports counts against
+        # the reviewing official's export burst budget — the
+        # classic bulk-collection pattern.
+        alerts = AuditEvent.objects.filter(
+            action="education_record.burst_alert")
+        assert alerts.count() == 1
+        alert = alerts.first()
+        assert alert.actor_id == admin.id
+        assert alert.target_id == str(user.id)
+        assert alert.metadata["kind"] == "export"
+        assert alert.metadata["count"] == ferpa_guard.EXPORT_BURST_THRESHOLD
+
 
 class TestErasure:
     def test_erasure_anonymizes_but_keeps_records(self, user, admin):

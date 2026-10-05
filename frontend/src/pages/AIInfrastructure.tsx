@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
+import { useRoles } from '@/hooks/useRoles';
 import {
   aiModelsApi,
   promptsApi,
@@ -18,12 +19,27 @@ import type {
   ModelCard,
 } from '@/types/phase5';
 import { PageSkeleton } from '@/components/Skeletons';
+import { AIDataPolicyTab } from '@/pages/ai/AIDataPolicy';
+import { AIInvocationsTab } from '@/pages/ai/AIInvocations';
 
-type Tab = 'evaluations' | 'flags' | 'models' | 'prompts' | 'usage' | 'cards';
+type Tab =
+  | 'evaluations'
+  | 'flags'
+  | 'models'
+  | 'prompts'
+  | 'usage'
+  | 'cards'
+  | 'policy'
+  | 'invocations';
 
 export function AIInfrastructure() {
   const { user } = useAuth();
+  const { hasAnyRole } = useRoles();
   const canEdit = user?.role === 'tenant_admin';
+  // Reading the invocation log needs audit.view; the report, the CSV export
+  // and the chain verification need audit.export (platform admin) — the
+  // screen says so rather than silently omitting the buttons.
+  const canExport = hasAnyRole(['platform_admin']);
 
   const [tab, setTab] = useState<Tab>('evaluations');
 
@@ -41,6 +57,8 @@ export function AIInfrastructure() {
         <TabButton active={tab === 'prompts'} onClick={() => setTab('prompts')}>Prompts</TabButton>
         <TabButton active={tab === 'usage'} onClick={() => setTab('usage')}>Usage</TabButton>
         <TabButton active={tab === 'cards'} onClick={() => setTab('cards')}>Model Cards</TabButton>
+        <TabButton active={tab === 'policy'} onClick={() => setTab('policy')}>Data Policy</TabButton>
+        <TabButton active={tab === 'invocations'} onClick={() => setTab('invocations')}>Invocations</TabButton>
       </div>
 
       {tab === 'evaluations' && <EvaluationsTab canEdit={canEdit} />}
@@ -49,6 +67,8 @@ export function AIInfrastructure() {
       {tab === 'prompts' && <PromptsTab canEdit={canEdit} />}
       {tab === 'usage' && <UsageTab />}
       {tab === 'cards' && <ModelCardsTab />}
+      {tab === 'policy' && <AIDataPolicyTab canEdit={canEdit} />}
+      {tab === 'invocations' && <AIInvocationsTab canExport={canExport} />}
     </div>
   );
 }

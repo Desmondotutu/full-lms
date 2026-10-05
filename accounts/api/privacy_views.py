@@ -25,6 +25,7 @@ from core_platform.rbac import has_permission, Permission as Perm
 
 from accounts.models.privacy import ConsentRecord, PrivacyRequest
 from accounts.services import privacy_service
+from academic.services import education_record_service
 
 
 def _log(request, user, action: str, severity: str = AuditEventSeverity.INFO, **meta) -> None:
@@ -54,6 +55,7 @@ def _request_payload(req: PrivacyRequest, *, include_user: bool = False) -> dict
         "review_note": req.review_note,
         "completed_at": req.completed_at,
         "result_available": bool(req.result_path),
+        "result_path": req.result_path or None,
     }
     if include_user:
         data["user"] = {
@@ -109,6 +111,66 @@ def consent_update_view(request):
     return Response({
         "purpose": purpose, "granted": granted,
         "detail": "Preference saved." if created or not granted else "Consent recorded.",
+    })
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def student_consent_view(request, student_id: int):
+    """POST /api/students/{id}/consent/ {purpose, granted, note?} — admin-
+    captured consent for a specific student (Sprint 2 task 4).
+
+    Admin-only (TENANT_MANAGE_USERS). The record is stored with
+    source='admin' so compliance can distinguish staff-captured consent
+    from self-service web consent. Audited.
+    """
+    if not has_permission(request.user, Perm.TENANT_MANAGE_USERS):
+        return Response({"detail": "You do not have permission to record consent on behalf of students."},
+                        status=status.HTTP_403_FORBIDDEN)
+
+    from accounts.models.custom_user import CustomUser
+
+    student = CustomUser.objects.filter(id=student_id).first()
+    if not student:
+        return Response({"detail": "Student not found."}, status=status.HTTP_404_NOT_FOUND)
+
+    purpose = request.data.get("purpose")
+    granted = bool(request.data.get("granted"))
+    if purpose not in CONSENT_PURPOSES:
+        return Response(
+            {"purpose": [f"Unknown purpose. Valid: {', '.join(sorted(CONSENT_PURPOSES))}."]},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    record, created = ConsentRecord.objects.get_or_create(
+        user=student, purpose=purpose,
+        defaults={"granted": granted, "source": "admin",
+                  "granted_at": timezone.now() if granted else None},
+    )
+    if not created:
+        record.granted = granted
+        record.source = "admin"
+        record.granted_at = timezone.now() if granted else record.granted_at
+        record.revoked_at = timezone.now() if not granted else None
+        record.save(update_fields=["granted", "source", "granted_at", "revoked_at"])
+
+    AuditLogger().log(
+        actor=request.user,
+        action=AuditEventAction.CONSENT_CHANGED,
+        target_type="user",
+        target_id=student.id,
+        request=request,
+        metadata={
+            "purpose": purpose, "granted": granted, "captured_for": student.email,
+            "source": "admin",
+        },
+    )
+    return Response({
+        "student_id": student.id,
+        "purpose": purpose,
+        "granted": granted,
+        "source": "admin",
+        "detail": "Consent recorded.",
     })
 
 
@@ -215,9 +277,20 @@ def privacy_request_review_view(request, request_id: int):
                                         "reviewed_at", "updated_at"])
     subject = privacy_request.user
 
-    if privacy_request.request_type == "export":
+    if privacy_request.request_type in ("export", "education_record"):
         try:
-            path, summary = privacy_service.export_subject_data(subject)
+            if privacy_request.request_type == "export":
+                path, summary = privacy_service.export_subject_data(subject)
+            else:
+                # FERPA education-record export — same private store
+                # (core_platform.export_store) and delivery queue as
+                # the DSAR export above. The export guard counts this
+                # against the reviewing official's burst budget: an
+                # account mass-approving education-record exports is
+                # the classic bulk-collection pattern.
+                from core_platform.ferpa_guard import guard_record_export
+                guard_record_export(request.user, subject, request)
+                path, summary = education_record_service.export_education_record(subject)
         except Exception:
             privacy_request.status = "pending"  # retryable
             privacy_request.save(update_fields=["status", "updated_at"])
@@ -226,10 +299,56 @@ def privacy_request_review_view(request, request_id: int):
         privacy_request.result_path = path
         privacy_request.completed_at = timezone.now()
         privacy_request.save()
-        _log(request, subject, AuditEventAction.PRIVACY_EXPORT_COMPLETED,
-             request_id=privacy_request.id, **{k: v for k, v in summary.items() if k != "bytes"})
+        if privacy_request.request_type == "export":
+            _log(request, subject, AuditEventAction.PRIVACY_EXPORT_COMPLETED,
+                 request_id=privacy_request.id,
+                 **{k: v for k, v in summary.items() if k != "bytes"})
+        else:
+            # FERPA: the school official who releases the record
+            # is the actor of the access — not the subject (the
+            # self-service endpoint logs the student instead).
+            AuditLogger().log(
+                actor=request.user,
+                action=AuditEventAction.EDUCATION_RECORD_EXPORTED,
+                target_type="user",
+                target_id=subject.id,
+                request=request,
+                metadata={
+                    "request_id": privacy_request.id,
+                    "record_type": "education_record",
+                    "scope": "admin_queue",
+                    **{k: v for k, v in summary.items()
+                       if k not in ("bytes", "path")},
+                },
+            )
         return Response(
             {**_request_payload(privacy_request, include_user=True), "summary": summary})
+
+    # Erasure: legal-hold exception first (Sprint 2 task 4) — FERPA and
+    # institutional retention duties can require keeping the records.
+    if getattr(subject, "legal_hold", False):
+        privacy_request.status = "pending"  # back to the queue, not lost
+        privacy_request.save(update_fields=["status", "updated_at"])
+        AuditLogger().log(
+            actor=request.user,
+            action=AuditEventAction.PRIVACY_REQUEST_REVIEWED,
+            target_type="privacy_request",
+            target_id=privacy_request.id,
+            severity=AuditEventSeverity.WARNING,
+            request=request,
+            metadata={
+                "decision": "blocked_legal_hold",
+                "subject": subject.email,
+            },
+        )
+        return Response(
+            {"detail": (
+                "This subject is under legal hold — erasure is blocked while "
+                "records must be retained. Reject the request with a note, or "
+                "clear the legal_hold flag if retention is no longer required."
+            )},
+            status=status.HTTP_409_CONFLICT,
+        )
 
     # Erasure: audit BEFORE the identity disappears (rows keep actor FK).
     _log(request, subject, AuditEventAction.PRIVACY_ERASURE_COMPLETED,

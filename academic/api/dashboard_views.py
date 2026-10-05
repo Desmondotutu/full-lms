@@ -258,11 +258,11 @@ class DashboardViewSet(viewsets.ViewSet):
             "counts": {
                 "total_users": total_users,
                 "users_by_role": {
-                    "tenant_admin": user_counts.get("tenant_admin", 0),
-                    "instructor": user_counts.get("instructor", 0),
-                    "student": user_counts.get("student", 0),
-                    "registrar": user_counts.get("registrar", 0),
-                    "observer": user_counts.get("observer", 0),
+                    role: user_counts.get(role, 0)
+                    for role in (
+                        "tenant_admin", "instructor", "student",
+                        "transcript_officer", "guest",
+                    )
                 },
                 "total_courses": total_courses,
                 "total_offerings": total_offerings,

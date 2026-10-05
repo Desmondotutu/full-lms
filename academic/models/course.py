@@ -4,6 +4,7 @@ TG-2.2: Course Catalog models
 Course master records, prerequisites, course offerings per term,
 instructor assignment, and course builder (modules/content).
 """
+from django.conf import settings
 from django.db import models
 from django.core.exceptions import ValidationError
 
@@ -64,6 +65,26 @@ class Course(models.Model):
         return f"{self.code} — {self.title}"
 
 
+class CourseFavorite(models.Model):
+    """Per-user course favorites (Global Views spec §4): the star toggle on
+    course cards; favorited courses render first under ``Favorites``."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="course_favorites",
+    )
+    course = models.ForeignKey(
+        Course, on_delete=models.CASCADE, related_name="favorited_by",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("user", "course")]
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.user} ♥ {self.course.code}"
+
+
 class CourseOffering(models.Model):
     """
     A specific offering of a course in a term, with instructor and schedule.
@@ -110,6 +131,33 @@ class CourseOffering(models.Model):
     banner_image = models.ImageField(
         upload_to="course_banners/", null=True, blank=True,
         help_text="Banner image shown on the course card (Ultra course picture).",
+    )
+
+    # Display Settings (Instructor Course View spec §7) — accessibility +
+    # roster visibility live beside the images they describe.
+    banner_alt_text = models.CharField(
+        max_length=300, blank=True,
+        help_text="Alternative text describing the banner for assistive technologies.",
+    )
+    banner_is_decorative = models.BooleanField(
+        default=False,
+        help_text="True hides the banner from assistive technologies (decorative).",
+    )
+    course_image = models.ImageField(
+        upload_to="course_images/", null=True, blank=True,
+        help_text="Square course image (Ultra course picture in card grids).",
+    )
+    course_image_alt_text = models.CharField(
+        max_length=300, blank=True,
+        help_text="Alternative text describing the course image.",
+    )
+    course_image_is_decorative = models.BooleanField(
+        default=False,
+        help_text="True hides the course image from assistive technologies.",
+    )
+    roster_visible_to_students = models.BooleanField(
+        default=True,
+        help_text="Whether enrolled learners can view the course roster (Instructor spec §4).",
     )
 
     # Self-enrollment with access code (Blackboard parity row #12)

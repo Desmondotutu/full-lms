@@ -5,8 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { Avatar } from '@/components/Avatar';
 import { tenantApi } from '@/api/tenant';
-import { getAvatarColor, getInitials } from '@/lib/avatar';
 import { notificationsApi, type InAppNotification } from '@/api/notifications';
 import type { User } from '@/types/models';
 
@@ -56,12 +56,36 @@ export function Header() {
 
       {/* Right: Language + Theme + Notification bell + User avatar */}
       <div className="flex items-center gap-3">
+        <CommandPaletteButton />
         <LanguageSwitcher />
         <ThemeToggle />
         <NotificationBell />
         <UserMenu user={user} onLogout={logout} />
       </div>
     </header>
+  );
+}
+
+/**
+ * 2.3 — visible affordance for the Cmd+K / Ctrl+K command palette. The
+ * shortcut itself is registered globally by <CommandPalette />; this
+ * button just makes the feature discoverable for pointer users.
+ */
+function CommandPaletteButton() {
+  const { t } = useTranslation();
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+  return (
+    <button
+      onClick={() => window.dispatchEvent(new CustomEvent('app:open-command-palette'))}
+      className="hidden sm:flex items-center gap-2 px-2.5 py-1.5 text-xs text-neutral-500 bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 rounded-lg transition-colors"
+      aria-label={t('palette.open', { defaultValue: 'Open command palette' })}
+      title={`${t('palette.open', { defaultValue: 'Open command palette' })} (${isMac ? '⌘' : 'Ctrl+'}K)`}
+    >
+      <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z" />
+      </svg>
+      <span className="font-medium">{isMac ? '⌘K' : 'Ctrl+K'}</span>
+    </button>
   );
 }
 
@@ -92,9 +116,6 @@ function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promi
 
   if (!user) return null;
 
-  const initials = getInitials(user.first_name, user.last_name);
-  const avatarColor = getAvatarColor(user.id);
-
   return (
     <div className="relative" ref={menuRef}>
       <button
@@ -104,19 +125,32 @@ function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promi
         aria-haspopup="menu"
         className="flex items-center gap-2 hover:bg-neutral-100 rounded-lg px-2 py-1.5 transition-colors"
       >
-        <div aria-hidden="true" className={`w-8 h-8 rounded-full ${avatarColor} flex items-center justify-center text-white text-sm font-semibold`}>
-          {initials}
-        </div>
+        <Avatar
+          src={user.avatar_url}
+          firstName={user.first_name}
+          lastName={user.last_name}
+          userId={user.id}
+          size="md"
+        />
         <svg aria-hidden="true" className="w-4 h-4 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </svg>
       </button>        {open && (
         <div className="absolute end-0 top-full mt-1 w-64 bg-white rounded-xl border border-neutral-200/80 shadow-lg py-1 z-50">
-          <div className="px-4 py-3 border-b border-neutral-100">
-            <p className="text-sm font-medium text-neutral-900">
-              {user.first_name} {user.last_name}
-            </p>
-            <p className="text-xs text-neutral-500 mt-0.5">{user.email}</p>
+          <div className="px-4 py-3 border-b border-neutral-100 flex items-center gap-3">
+            <Avatar
+              src={user.avatar_url}
+              firstName={user.first_name}
+              lastName={user.last_name}
+              userId={user.id}
+              size="lg"
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-neutral-900 truncate">
+                {user.first_name} {user.last_name}
+              </p>
+              <p className="text-xs text-neutral-500 mt-0.5 truncate">{user.email}</p>
+            </div>
             {user.staff_id && (
               <p className="text-xs text-neutral-500 mt-0.5">{t('profile.staffId')}: {user.staff_id}</p>
             )}

@@ -63,11 +63,16 @@ class GroupMembershipSerializer(serializers.ModelSerializer):
     student_id = serializers.IntegerField(
         source="enrollment.student.id", read_only=True,
     )
+    avatar_url = serializers.SerializerMethodField()
 
     class Meta:
         model = GroupMembership
         fields = ["id", "group", "enrollment", "student_name", "student_id",
-                  "joined_at"]
+                  "avatar_url", "joined_at"]
+
+    def get_avatar_url(self, obj) -> str:
+        from accounts.api.serializers import avatar_url_for
+        return avatar_url_for(obj.enrollment.student)
 
 
 class CourseGroupSerializer(serializers.ModelSerializer):

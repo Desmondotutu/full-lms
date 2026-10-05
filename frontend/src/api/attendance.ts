@@ -14,6 +14,7 @@ export interface AttendanceGridRow {
   enrollment_id: number;
   student_id: number;
   student_name: string;
+  avatar_url?: string | null;
   status: '' | 'present' | 'late' | 'absent' | 'excused';
   total_meetings: number;
   attendance_ratio: number;

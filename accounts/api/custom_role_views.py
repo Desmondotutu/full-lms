@@ -51,9 +51,12 @@ class CustomRoleSerializer(serializers.ModelSerializer):
         return obj.user_assignments.count()
 
     def validate_base_role(self, value):
-        from core_platform.rbac import ROLE_PERMISSIONS
+        from core_platform.rbac import ROLE_PERMISSIONS, resolve_role_slug
 
-        if value and value not in ROLE_PERMISSIONS:
+        # Retired slugs (`registrar`, `observer`, ...) resolve through
+        # RETIRED_ROLE_MAP so a pre-existing CustomRole row keeps validating
+        # on an unrelated PUT instead of 400-ing.
+        if value and resolve_role_slug(value) not in ROLE_PERMISSIONS:
             raise serializers.ValidationError(
                 f"Unknown base role '{value}'."
             )

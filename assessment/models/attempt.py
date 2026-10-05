@@ -10,6 +10,15 @@ from django.utils import timezone
 from uuid import uuid4
 
 
+def _new_receipt_id() -> str:
+    """Default callable for ``SubmissionReceipt.receipt_id``.
+
+    Must be module-level and named so Django can serialize it into a
+    migration; a lambda or an evaluated expression cannot be.
+    """
+    return uuid4().hex
+
+
 # ---------------------------------------------------------------------------
 # Assessment Attempt
 # ---------------------------------------------------------------------------
@@ -245,7 +254,14 @@ class SubmissionReceipt(models.Model):
     attempt = models.OneToOneField(
         AssessmentAttempt, on_delete=models.CASCADE, related_name="receipt",
     )
-    receipt_id = models.CharField(max_length=64, unique=True, default=uuid4().hex)
+    # Named callable rather than ``default=uuid4().hex``: the latter evaluates
+    # ONCE at import, so every ``makemigrations`` run saw a brand-new literal
+    # default and emitted a fresh AlterField migration (seven of them had
+    # accumulated, each pinning a different random hex — and every row created
+    # without an explicit receipt_id got the same colliding value).
+    receipt_id = models.CharField(
+        max_length=64, unique=True, default=_new_receipt_id,
+    )
     submitted_at = models.DateTimeField(default=timezone.now)
 
     # Summary
@@ -266,6 +282,8 @@ class SubmissionReceipt(models.Model):
         return f"Receipt {self.receipt_id[:8]}... for {self.attempt}"
 
     def save(self, *args, **kwargs):
+        # Belt-and-braces for a row explicitly constructed with
+        # ``receipt_id=""``; the field default handles the normal path.
         if not self.receipt_id:
-            self.receipt_id = uuid4().hex
+            self.receipt_id = _new_receipt_id()
         super().save(*args, **kwargs)

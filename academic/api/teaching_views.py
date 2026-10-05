@@ -24,6 +24,7 @@ from academic.services.chat_service import is_offering_staff
 class TeachingAssignmentSerializer(serializers.ModelSerializer):
     user_name = serializers.CharField(source="user.get_full_name", read_only=True)
     user_email = serializers.CharField(source="user.email", read_only=True)
+    avatar_url = serializers.SerializerMethodField()
     role_display = serializers.CharField(
         source="get_role_display", read_only=True
     )
@@ -36,7 +37,7 @@ class TeachingAssignmentSerializer(serializers.ModelSerializer):
         model = TeachingAssignment
         fields = [
             "id", "offering", "offering_label", "user", "user_name",
-            "user_email", "role", "role_display", "assigned_by",
+            "user_email", "avatar_url", "role", "role_display", "assigned_by",
             "assigned_by_name", "assigned_at",
         ]
         read_only_fields = ["id", "assigned_by", "assigned_at"]
@@ -44,12 +45,27 @@ class TeachingAssignmentSerializer(serializers.ModelSerializer):
     def get_offering_label(self, obj) -> str:
         return str(obj.offering)
 
+    def get_avatar_url(self, obj) -> str:
+        from accounts.api.serializers import avatar_url_for
+        return avatar_url_for(obj.user)
+
     def validate(self, attrs):
         user = attrs.get("user")
-        if user and user.role not in ("instructor", "tenant_admin"):
-            raise serializers.ValidationError(
-                "Only instructor or admin accounts can hold teaching roles."
-            )
+        if user is not None:
+            # A course role is granted *in a course*, so the holder's system
+            # role must not be the gate: a Student is exactly the case the
+            # two-layer model exists for (Part I §1.2 — "a Student
+            # institution role is not the same as a Student course role"),
+            # and refusing them here would make a student course-instructor
+            # impossible to create through the API at all.
+            from academic.services.course_access import assignable_teaching_roles
+            from core_platform.rbac import effective_system_roles
+
+            if not set(effective_system_roles(user)) & set(assignable_teaching_roles()):
+                raise serializers.ValidationError(
+                    f"A user whose system role is “{user.role}” cannot hold a "
+                    f"teaching role."
+                )
         offering = attrs.get("offering")
         if offering and user:
             if TeachingAssignment.objects.filter(
@@ -64,6 +80,27 @@ class TeachingAssignmentSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     "This user is already the primary instructor of the offering."
                 )
+            # One course role per course, enforced here because DRF never
+            # calls Model.clean() — without this the rule would only apply
+            # to forms, and the API would happily give a user "Grader" in
+            # section 01 and "Course Builder" in section 02.
+            role = attrs.get("role")
+            if role:
+                clash = (
+                    TeachingAssignment.objects
+                    .filter(user=user, offering__course=offering.course)
+                    .exclude(role=role)
+                    .select_related("offering")
+                    .first()
+                )
+                if clash is not None:
+                    raise serializers.ValidationError(
+                        f"This user is already “{clash.get_role_display()}” in "
+                        f"{offering.course.code} (section "
+                        f"{clash.offering.section}). A user holds one course "
+                        f"role per course — change it rather than adding a "
+                        f"second."
+                    )
         return attrs
 
 

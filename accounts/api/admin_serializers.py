@@ -20,7 +20,7 @@ class AdminUserSerializer(serializers.ModelSerializer):
             "phone_number", "role",
             "is_active", "is_staff", "is_superuser",
             "is_email_verified", "is_phone_verified",
-            "is_global_user",
+            "is_global_user", "legal_hold",
             "groups", "groups_display",
             "user_permissions_count",
             "last_login", "date_joined",

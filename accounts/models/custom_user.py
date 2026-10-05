@@ -2,6 +2,11 @@ from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, Permis
 from django.db import models
 from django.utils import timezone
 
+# Canonical role/permission definitions live in core_platform.rbac, which
+# never imports from accounts at module load — so this dependency stays
+# one-directional.
+from core_platform.rbac import RETIRED_ROLE_MAP as _RETIRED_ROLE_MAP
+
 class CustomUserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra_fields):
         if not email:
@@ -44,14 +49,45 @@ class CustomUserManager(BaseUserManager):
 
 
 class CustomUser(AbstractBaseUser, PermissionsMixin):
+    """A platform account.
+
+    ``role`` is the *primary* system role — institution-wide scope, and
+    what the UI labels and ``Login As`` report. Course-level roles
+    (Teaching Assistant, Grader, Course Builder, Facilitator, Live
+    Session Host) are **not** here: they belong to one offering and live
+    on ``academic.TeachingAssignment``, per
+    docs/role_extract_for_reference.txt Part I §1.2 ("A Student
+    institution role is not the same as a Student course role").
+
+    ``roles`` holds additional system roles; permissions are the union
+    across all of them (the Union Rule, Part I §1.1).
+    """
+
     ROLE_CHOICES = (
-        ('platform_admin', 'Platform Admin'),
-        ('tenant_admin', 'Tenant Admin'),
+        # System administration
+        ('platform_admin', 'System Administrator'),
+        ('tenant_admin', 'Tenant Administrator'),
+        # Tier 2 — institutional functions
+        ('compliance_officer', 'Compliance Officer'),
+        ('ai_administrator', 'AI Administrator'),
+        ('transcript_officer', 'Transcript Officer'),
+        # Tier 3 — operational administration
+        ('training_coordinator', 'Training Coordinator'),
+        ('course_admin', 'Course Admin'),
+        ('user_admin', 'User Admin'),
+        # Tier 4 — teaching and assessment
+        ('chief_flight_instructor', 'Chief Flight Instructor'),
+        ('examiner', 'Examiner'),
         ('instructor', 'Instructor'),
+        # Tier 5 — learning
         ('student', 'Student'),
-        ('registrar', 'Registrar'),
-        ('observer', 'Observer'),
+        # Floor — read-only (also the observer replacement)
+        ('guest', 'Guest'),
     )
+    # Retired role slugs → the role that absorbed them. Defined once in
+    # core_platform.rbac (the canonical role/permission module) and
+    # aliased here so callers can read it off the model.
+    RETIRED_ROLE_MAP = _RETIRED_ROLE_MAP
 
     staff_id = models.CharField(max_length=50, unique=True, null=True, blank=True)
     email = models.EmailField(unique=True, null=True, blank=True)
@@ -59,8 +95,31 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     middle_name = models.CharField(max_length=150, blank=True)
     last_name = models.CharField(max_length=150, blank=True)
     phone_number = models.CharField(max_length=15, unique=True, null=True, blank=True)
-    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='student')
+    # max_length 32: fits every ROLE_CHOICES value (longest:
+    # 'chief_flight_instructor', 23 chars) and every retired slug.
+    role = models.CharField(max_length=32, choices=ROLE_CHOICES, default='student')
+    # Union Rule: extra system roles beyond the primary one. Empty for
+    # every pre-existing user, so behaviour is unchanged unless rows are
+    # added. Kept separate from ``custom_role_assignments`` (tenant-
+    # defined roles whose permissions are stored in the DB).
+    roles = models.ManyToManyField(
+        'accounts.Role',
+        blank=True,
+        related_name='holders',
+        help_text=(
+            "Additional system roles. Permissions are the union of the "
+            "primary role and these; the primary role stays authoritative "
+            "for display and for code that reads ``role`` directly."
+        ),
+    )
     is_active = models.BooleanField(default=True)
+    legal_hold = models.BooleanField(
+        default=False,
+        help_text=(
+            "Legal/regulatory hold: blocks GDPR erasure for this subject while "
+            "records must be retained (FERPA compliance exception)."
+        ),
+    )
     is_staff = models.BooleanField(default=False)
     is_global_user = models.BooleanField(default=False)
     is_email_verified = models.BooleanField(default=False)

@@ -103,7 +103,10 @@ class TestCourseAPI:
         response = view(request)
         assert response.status_code == 201, f"Admin create: expected 201, got {response.status_code}: {response.data}"
 
-        # Instructor can also create courses (COURSE_CREATE granted)
+        # An instructor is refused, as this test's name always claimed:
+        # teaching a course does not grant the right to add records to the
+        # institution's catalogue. They author content inside courses they
+        # are assigned to instead.
         payload2 = {
             "institution": self.institution.id,
             "code": "CS102",
@@ -115,7 +118,11 @@ class TestCourseAPI:
         force_authenticate(request, user=self.instructor)
         view = CourseViewSet.as_view({"post": "create"})
         response = view(request)
-        assert response.status_code == 201, f"Instructor create: expected 201, got {response.status_code}: {response.data}"
+        assert response.status_code == 403, f"Instructor create: expected 403, got {response.status_code}: {response.data}"
+        from academic.models import Course
+        assert not Course.objects.filter(code="CS102").exists(), (
+            "a refused create must not leave a catalogue row behind"
+        )
 
         # Student should be denied
         request = request_factory.post("/api/courses/", payload, content_type="application/json")
@@ -190,7 +197,12 @@ class TestOfferingAPI:
         self.term = _make_term(self.session)
 
     def test_create_offering_admin_or_instructor(self, request_factory):
-        """Admin and instructor can create course offerings."""
+        """Admin and instructor can create course offerings.
+
+        An offering is a *section of an existing course*, not a catalogue
+        entry, so an instructor keeps this right — the restriction is on
+        creating and deleting Courses themselves.
+        """
         payload = {
             "course": self.course.id,
             "term": self.term.id,
@@ -223,19 +235,43 @@ class TestModuleAPI:
         self.admin = _make_user("tenant_admin", "admin@test.com")
         self.instructor = _make_user("instructor", "instructor@test.com")
         self.student = _make_user("student", "student@test.com")
-        from academic.models import Institution, Course
+        from academic.models import Institution, Course, AcademicSession
         self.institution = Institution.objects.create(name="Test U", short_name="TU")
         self.course = Course.objects.create(
             institution=self.institution, code="CS301", title="Networks",
             credits=3, level="undergraduate",
         )
+        # A term so the test can make the instructor an offering's teacher,
+        # which is what actually grants write access to the course.
+        self.session = AcademicSession.objects.create(
+            institution=self.institution, name="2025-2026",
+            start_date="2025-09-01", end_date="2026-06-15",
+        )
+        self.term = _make_term(self.session)
 
     def test_create_module_requires_course_editor(self, request_factory):
-        """Only users with COURSE_EDIT can create modules."""
+        """Only a course's own staff can create modules in it.
+
+        Being an `instructor` is not enough on its own: the role grants
+        COURSE_EDIT institution-wide, so if that were the whole check any
+        instructor could write modules into any course. Membership is the
+        second requirement (academic.services.course_access).
+        """
         payload = {"course": self.course.id, "title": "Week 1: Intro", "order": 1}
         view = CourseModuleViewSet.as_view({"post": "create"})
 
-        # Instructor can create
+        # An instructor with no relation to the course is refused.
+        request = request_factory.post("/api/modules/", payload, content_type="application/json")
+        force_authenticate(request, user=self.instructor)
+        response = view(request)
+        assert response.status_code == 403, f"Unassigned instructor: expected 403, got {response.status_code}"
+
+        # Assign them to the course; now the same request succeeds.
+        from academic.models import CourseOffering
+        CourseOffering.objects.create(
+            course=self.course, term=self.term, section="01",
+            instructor=self.instructor, status="open",
+        )
         request = request_factory.post("/api/modules/", payload, content_type="application/json")
         force_authenticate(request, user=self.instructor)
         response = view(request)
@@ -370,7 +406,12 @@ class TestGradebookAPI:
         )
 
     def test_instructor_can_create_assessment(self, request_factory):
-        """Instructor can create assessment components."""
+        """An offering's own instructor can create assessment components.
+
+        The offering starts with no instructor, which is why the assignment
+        below is part of the test: the role alone no longer grants write
+        access to a course the user is not attached to.
+        """
         payload = {
             "course_offering": self.offering.id,
             "name": "Final Exam",
@@ -379,6 +420,15 @@ class TestGradebookAPI:
             "order": 2,
         }
         view = AssessmentComponentViewSet.as_view({"post": "create"})
+
+        # Before assignment, even an instructor is refused.
+        request = request_factory.post("/api/assessment-components/", payload, content_type="application/json")
+        force_authenticate(request, user=self.instructor)
+        response = view(request)
+        assert response.status_code == 403, f"Unassigned instructor: expected 403, got {response.status_code}"
+
+        self.offering.instructor = self.instructor
+        self.offering.save(update_fields=["instructor"])
 
         # Instructor can create
         request = request_factory.post("/api/assessment-components/", payload, content_type="application/json")
@@ -393,7 +443,13 @@ class TestGradebookAPI:
         assert response.status_code in (403, 401), f"Student create: expected 403, got {response.status_code}"
 
     def test_instructor_can_grade(self, request_factory):
-        """Instructor can assign scores to students."""
+        """An offering's own instructor can assign scores to its students.
+
+        The binding to the offering is part of the test, as it is for
+        assessment creation: `instructor` holds ASSESSMENT_GRADE
+        institution-wide, so without a membership check any instructor on the
+        platform could enter marks into any course by naming its component id.
+        """
         from academic.models import ScoreEntry
         payload = {
             "student": self.student.id,
@@ -401,6 +457,15 @@ class TestGradebookAPI:
             "earned_score": "85.00",
         }
         view = ScoreEntryViewSet.as_view({"post": "create"})
+
+        # Not yet attached to the offering: refused.
+        request = request_factory.post("/api/score-entries/", payload, content_type="application/json")
+        force_authenticate(request, user=self.instructor)
+        response = view(request)
+        assert response.status_code == 403, f"Unassigned instructor: expected 403, got {response.status_code}"
+
+        self.offering.instructor = self.instructor
+        self.offering.save(update_fields=["instructor"])
 
         request = request_factory.post("/api/score-entries/", payload, content_type="application/json")
         force_authenticate(request, user=self.instructor)

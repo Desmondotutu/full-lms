@@ -10,6 +10,7 @@
     "signingIn": "Connexion...",
     "forgotPassword": "Mot de passe oublié ?",
     "invalidCredentials": "E-mail ou mot de passe incorrect.",
+    "tooManyAttempts": "Trop de tentatives de connexion. Patientez un instant puis réessayez.",
     "mfaTitle": "Vérification en deux étapes",
     "mfaPrompt": "Saisissez le code à 6 chiffres de votre application d'authentification (ou un code de récupération).",
     "mfaCodePlaceholder": "123456",
@@ -31,6 +32,8 @@
     "diagnostics": "Diagnostics",
     "analytics": "Analyses",
     "announcements": "Annonces",
+    "compliance": "Conformité",
+    "admin": "Administration",
     "referenceData": "Données de référence",
     "bulkImport": "Import en masse",
     "adminPanel": "Administration",
@@ -53,7 +56,22 @@
     "sectionTools": "Outils",
     "sectionMore": "Plus",
     "sectionAdministration": "Administration",
-    "mainNav": "Navigation principale"
+    "mainNav": "Navigation principale",
+    "trainingPrograms": "Programmes de formation",
+    "scheduling": "Planification",
+    "classrooms": "Salles de cours",
+    "instructors": "Instructeurs",
+    "simulators": "Simulateurs",
+    "competencies": "Compétences",
+    "messages": "Messages",
+    "certificates": "Certificats",
+    "liveClasses": "Cours en direct",
+    "aiOperations": "Opérations IA",
+    "activity": "Activité",
+    "users": "Utilisateurs",
+    "help": "Aide et support",
+    "institutionPage": "Page de l'établissement",
+    "tools": "Outils"
   },
   "theme": {
     "label": "Thème",
@@ -179,7 +197,17 @@
     "updating": "Mise à jour...",
     "accountDetails": "Détails du compte",
     "staffId": "Identifiant personnel",
-    "userId": "ID utilisateur"
+    "userId": "ID utilisateur",
+    "bio": "Biographie",
+    "jobTitle": "Fonction",
+    "officeLocation": "Bureau",
+    "phoneNumber": "Téléphone",
+    "secondaryPhone": "Second téléphone",
+    "website": "Site web",
+    "pronouns": "Pronoms",
+    "timezone": "Fuseau horaire",
+    "changePhoto": "Changer la photo",
+    "removePhoto": "Retirer la photo"
   },
   "notifications": {
     "settings": "Paramètres de notification",
@@ -249,7 +277,10 @@
     "user": "Connecté"
   },
   "footer": {
-    "copyright": "© {{year}} AviatoLMS. Tous droits réservés."
+    "copyright": "© {{year}} AviatoLMS. Tous droits réservés.",
+    "accessibility": "Accessibilité",
+    "privacy": "Confidentialité",
+    "terms": "Conditions"
   },
   "notFound": {
     "code": "404",
@@ -289,6 +320,89 @@
       "progress": "Progression",
       "announcement": "Annonce",
       "calendar": "Calendrier"
-    }
+    },
+    "recent": "Récents",
+    "older": "Plus anciens",
+    "systemNotifications": "Notifications système",
+    "filter": "Filtrer",
+    "filterShowAll": "Tout afficher",
+    "loadMore": "Charger plus",
+    "loadingMore": "Chargement…",
+    "emptyFiltered": "Rien ne correspond à ce filtre."
+  },
+  "accessibility": {
+    "title": "Rapport d'accessibilité",
+    "runCheck": "Lancer l'analyse",
+    "running": "Analyse en cours…",
+    "recheck": "Analyser à nouveau",
+    "checkDone": "Analyse terminée",
+    "available": "Disponible",
+    "unavailable": "Indisponible",
+    "loading": "Chargement du rapport…",
+    "loadError": "Le rapport n'a pas pu être chargé.",
+    "noReport": "Aucune analyse n'a encore été effectuée sur cet élément.",
+    "noIssues": "Aucun problème détecté.",
+    "issueCount": "{{count}} problème(s)",
+    "issues": "Problèmes",
+    "scoreLabel": "Score",
+    "checkedBy": "Analysé par {{name}}",
+    "formatsLabel": "Formats disponibles",
+    "formats": "Formats",
+    "fixHint": "Corrigez les points listés, puis relancez l'analyse.",
+    "staffOnlyHint": "Les rapports sont visibles par le personnel enseignant.",
+    "reportLabel": "Rapport d'accessibilité",
+    "checkType.html": "Texte enrichi / HTML",
+    "checkType.document": "Document téléversé"
+  },
+  "admin": {
+    "landingTitle": "Administration",
+    "landingSubtitle": "Personnes, locataires et politique au même endroit.",
+    "searchLabel": "Rechercher",
+    "searchPlaceholder": "Rechercher par nom ou e-mail…",
+    "noMatches": "Aucun résultat pour cette recherche."
+  },
+  "catalogue": {
+    "title": "Catalogue des cours",
+    "subtitle": "Tous les cours proposés par cet établissement.",
+    "newCourse": "Nouveau cours",
+    "results": "{{count}} cours",
+    "empty": "Aucun cours pour l'instant.",
+    "searchPlaceholder": "Rechercher un cours…",
+    "filters": "Filtres",
+    "filterAll": "Tous",
+    "filterOpen": "Ouverts",
+    "filterClosed": "Fermés",
+    "filterFavorites": "Favoris",
+    "allTerms": "Tous les trimestres",
+    "itemsPerPage": "Par page",
+    "favorite": "Ajouter aux favoris",
+    "unfavorite": "Retirer des favoris",
+    "favorites": "Favoris",
+    "viewGrid": "Grille",
+    "viewList": "Liste",
+    "others": "Autres",
+    "quickFacts": "En bref",
+    "closed": "Fermés",
+    "open": "Ouverts"
+  },
+  "display": {
+    "sizeWarning": "Ce contenu a été rédigé pour un écran plus petit."
+  },
+  "palette": {
+    "label": "Palette de commandes",
+    "placeholder": "Tapez une commande ou ouvrez une page…",
+    "open": "Ouvrir la palette de commandes",
+    "close": "Fermer la palette de commandes",
+    "navigate": "pour naviguer",
+    "select": "pour sélectionner",
+    "noResults": "Aucune commande correspondante."
+  },
+  "preview": {
+    "enterButton": "Ouvrir l'aperçu étudiant",
+    "exiting": "Fermeture de l'aperçu…",
+    "starting": "Ouverture de l'aperçu…",
+    "exit": "Quitter l'aperçu",
+    "buttonHint": "Voyez le cours tel qu'un étudiant le voit.",
+    "activeBanner": "Vous consultez ce cours en tant qu'étudiant."
   }
 }

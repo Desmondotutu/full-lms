@@ -22,6 +22,13 @@ interface RequestRow {
 const inputClass =
   'w-full px-3 py-2 border border-neutral-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent';
 
+/** One queue holds every student-data request type. */
+const TYPE_LABELS: Record<string, string> = {
+  export: 'Data export (DSAR access)',
+  education_record: 'Education record export (FERPA)',
+  erasure: 'Erasure / right to be forgotten',
+};
+
 export function PrivacyRequestsPanel() {
   const [rows, setRows] = useState<RequestRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,8 +46,9 @@ export function PrivacyRequestsPanel() {
 
   useEffect(() => { load(); }, [load]);
 
-  const review = async (id: number, action: 'approve' | 'reject') => {
+  const review = async (id: number, action: 'approve' | 'reject', requestType: string) => {
     if (action === 'approve' &&
+        requestType === 'erasure' &&
         !window.confirm('Approving an erasure permanently anonymizes the user (academic records are retained with a redacted identity). Continue?')) {
       return;
     }
@@ -101,7 +109,7 @@ export function PrivacyRequestsPanel() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-neutral-900">
-                    <span className="capitalize">{r.request_type}</span>
+                    <span>{TYPE_LABELS[r.request_type] ?? r.request_type}</span>
                     {' — '}{r.user?.name || r.user?.email || `user #${r.user?.id ?? '?'}`}
                   </p>
                   <p className="text-xs text-neutral-500">
@@ -111,13 +119,18 @@ export function PrivacyRequestsPanel() {
                   {r.review_note && (
                     <p className="text-xs text-neutral-500 mt-1">Review note: {r.review_note}</p>
                   )}
+                  {r.status === 'completed' && r.result_available && (
+                    <p className="text-xs text-green-700 mt-1">
+                      Document ready — deliver out-of-band, then wipe from the server.
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-col items-end gap-2 flex-shrink-0">
                   {badge(r.status)}
                   {(r.status === 'pending' || r.status === 'in_progress') && (
                     <div className="flex gap-2">
                       <button type="button" disabled={busy}
-                              onClick={() => review(r.id, 'approve')}
+                              onClick={() => review(r.id, 'approve', r.request_type)}
                               className="px-3 py-1.5 text-xs font-medium text-white bg-green-600 rounded-md hover:bg-green-700 disabled:opacity-50">
                         Approve
                       </button>
@@ -138,7 +151,7 @@ export function PrivacyRequestsPanel() {
                             value={note} onChange={(e) => setNote(e.target.value)} />
                   <div className="flex gap-2">
                     <button type="button" disabled={busy}
-                            onClick={() => review(r.id, 'reject')}
+                            onClick={() => review(r.id, 'reject', r.request_type)}
                             className="px-3 py-1.5 text-xs font-medium text-white bg-red-600 rounded-md hover:bg-red-700 disabled:opacity-50">
                       Confirm rejection
                     </button>

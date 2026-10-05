@@ -14,7 +14,8 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from core_platform.audit import AuditLogger
+from core_platform.audit import AuditEventAction, AuditLogger
+from core_platform.ferpa_guard import guard_record_bulk_access
 from core_platform.rbac import Permission, require_perm
 from academic.models import (
     Enrollment,
@@ -141,7 +142,23 @@ class ProgressReportViewSet(viewsets.ViewSet):
                 {"detail": "Only course staff can view the progress report."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        return Response(cds.progress_matrix(offering))
+        # The matrix spans every enrolled student — a
+        # bulk read under the FERPA guard's actor budget.
+        frequency = guard_record_bulk_access(request.user, request)
+        matrix = cds.progress_matrix(offering)
+        _audit(
+            actor=request.user,
+            action=AuditEventAction.USER_RECORD_ACCESSED,
+            target_type="user",
+            target_id=request.user.id,
+            metadata={
+                "record_type": "progress_report",
+                "scope": "offering",
+                "offering_id": offering.id,
+                "access_frequency": frequency,
+            },
+        )
+        return Response(matrix)
 
     @require_perm(Permission.COURSE_VIEW)
     @action(detail=False, methods=["get"], url_path="student-preview")
@@ -176,6 +193,81 @@ class ProgressReportViewSet(viewsets.ViewSet):
             "modules": learner_view,
         })
 
+    # ── Session-backed student preview (enter / exit / state) ─────────
+
+    @require_perm(Permission.COURSE_VIEW)
+    @action(detail=False, methods=["post"], url_path="student-preview/enter")
+    def student_preview_enter(self, request):
+        """
+        POST /api/progress-reports/student-preview/enter/ {course_id}
+
+        Turns on per-session student-preview mode for one course the staff
+        member teaches. While active, /api/student/my-courses/ additionally
+        returns the course rendered with learner eyes (no staff bypass,
+        no progress), exactly as a fresh student would see it.
+        """
+        from academic.models.course import Course
+
+        course_id = request.data.get("course_id")
+        if not course_id:
+            return Response(
+                {"detail": "course_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        course = get_object_or_404(Course, pk=course_id)
+        if not cds.is_course_staff(request.user, course):
+            return Response(
+                {"detail": "Only course staff can use student preview."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        request.session["student_preview_course_id"] = course.id
+        _audit(
+            actor=request.user,
+            action="course.student_preview_started",
+            target_type="course",
+            target_id=course.id,
+        )
+        return Response({
+            "active": True,
+            "course_id": course.id,
+            "course_code": course.code,
+            "course_title": course.title,
+        })
+
+    @require_perm(Permission.COURSE_VIEW)
+    @action(detail=False, methods=["post"], url_path="student-preview/exit")
+    def student_preview_exit(self, request):
+        """POST /api/progress-reports/student-preview/exit/ — leave preview mode."""
+        ended_id = request.session.pop("student_preview_course_id", None)
+        if ended_id:
+            _audit(
+                actor=request.user,
+                action="course.student_preview_ended",
+                target_type="course",
+                target_id=ended_id,
+            )
+        return Response({"active": False})
+
+    @action(detail=False, methods=["get"], url_path="student-preview/state")
+    def student_preview_state(self, request):
+        """GET /api/progress-reports/student-preview/state/ — banner polling."""
+        course_id = request.session.get("student_preview_course_id")
+        if not course_id:
+            return Response({"active": False})
+        from academic.models.course import Course
+
+        course = Course.objects.filter(pk=course_id).first()
+        if course is None or not cds.is_course_staff(request.user, course):
+            # Stale or unauthorized state — clear it defensively.
+            request.session.pop("student_preview_course_id", None)
+            return Response({"active": False})
+        return Response({
+            "active": True,
+            "course_id": course.id,
+            "course_code": course.code,
+            "course_title": course.title,
+        })
+
 
 def _learner_view_for_preview(course) -> list:
     """What a hypothetical enrolled student with no progress would see."""
@@ -197,6 +289,8 @@ def _learner_view_for_preview(course) -> list:
                 "id": item.id,
                 "title": item.title,
                 "content_type": item.content_type,
+                "order": item.order,
+                "is_formative": item.is_formative,
                 "locked": not i_state.available,
                 "lock_reason": "; ".join(i_state.reasons) if not i_state.available else "",
                 "progress_status": "not_started",
@@ -205,6 +299,7 @@ def _learner_view_for_preview(course) -> list:
             "id": mod.id,
             "title": mod.title,
             "order": mod.order,
+            "description": mod.description or "",
             "content_items": items_out,
         })
     return out

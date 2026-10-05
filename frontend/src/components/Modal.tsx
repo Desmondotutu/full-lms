@@ -5,19 +5,44 @@ interface ModalProps {
   onClose: () => void;
   title: string;
   children: React.ReactNode;
+  /** Wide variant for dense management surfaces (e.g. Question Banks). */
+  wide?: boolean;
 }
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Modal({ open, onClose, title, children }: ModalProps) {
-  const overlayRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
+/** Open-dialog registry so `Esc` dismisses only the TOPMOST layer —
+ * e.g. the Roster dialog inside the Course Detail overlay closes first,
+ * and a second `Esc` then dismisses the overlay itself. */
+const dialogStack: symbol[] = [];
+
+/** Reference-counted body scroll lock: with nested dialogs open, the
+ * background stays unscrollable until the LAST dialog unmounts. */
+let scrollLockCount = 0;
+
+/**
+ * Shared dialog behavior: focus moves into `contentRef` on open, is trapped
+ * while open (Tab/Shift+Tab cycle), `Esc` invokes onClose, background scroll
+ * is locked, and focus returns to the invoking element on close.
+ * Used by <Modal> and the full-screen Course Detail View overlay.
+ */
+export function useModalBehavior(
+  open: boolean,
+  onClose: () => void,
+  contentRef: React.RefObject<HTMLElement | null>,
+) {
   const previousFocusRef = useRef<HTMLElement | null>(null);
-  const titleId = useRef(`modal-title-${Math.random().toString(36).slice(2, 9)}`).current;
+  // Keep onClose in a ref so the effect (and therefore the initial focus
+  // move) runs once per open — not on every keystroke-driven re-render.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
+
+    const dialogId = Symbol('dialog');
+    dialogStack.push(dialogId);
 
     previousFocusRef.current = document.activeElement as HTMLElement;
 
@@ -27,7 +52,9 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
 
     function handleKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        onClose();
+        if (dialogStack[dialogStack.length - 1] === dialogId) {
+          onCloseRef.current();
+        }
         return;
       }
       if (e.key === 'Tab' && contentRef.current) {
@@ -48,45 +75,66 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
     }
 
     document.addEventListener('keydown', handleKey);
-    document.body.style.overflow = 'hidden';
+    scrollLockCount += 1;
+    if (scrollLockCount === 1) document.body.style.overflow = 'hidden';
 
     return () => {
+      const idx = dialogStack.indexOf(dialogId);
+      if (idx !== -1) dialogStack.splice(idx, 1);
       document.removeEventListener('keydown', handleKey);
-      document.body.style.overflow = '';
+      scrollLockCount -= 1;
+      if (scrollLockCount === 0) document.body.style.overflow = '';
       previousFocusRef.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open, contentRef]);
+
+  return previousFocusRef;
+}
+
+/** The system-wide close affordance — an ✕ button rendered at the TOP-LEFT
+ * of the dialog header (per COURSE-DETAIL-VIEW-SPEC §1.3 / UI standard). */
+export function CloseButton({ onClose, label = 'Close dialog' }: { onClose: () => void; label?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label={label}
+      className="text-neutral-500 hover:text-neutral-700 transition-colors p-1 rounded-md hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+    >
+      <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+      </svg>
+    </button>
+  );
+}
+
+export function Modal({ open, onClose, title, children, wide }: ModalProps) {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const titleId = useRef(`modal-title-${Math.random().toString(36).slice(2, 9)}`).current;
+
+  useModalBehavior(open, onClose, contentRef);
 
   if (!open) return null;
 
   return (
     <div
-      ref={overlayRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
       className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] bg-black/40"
-      onClick={(e) => {
-        if (e.target === overlayRef.current) onClose();
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
         ref={contentRef}
         tabIndex={-1}
-        className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4 max-h-[80vh] flex flex-col focus:outline-none"
+        className={`bg-white rounded-xl shadow-xl w-full mx-4 max-h-[85vh] flex flex-col focus:outline-none ${wide ? 'max-w-3xl' : 'max-w-lg'}`}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-200">
+        {/* Close button sits at the TOP-LEFT, per the system-wide detail-view standard. */}
+        <div className="flex items-center gap-3 px-4 py-4 border-b border-neutral-200">
+          <CloseButton onClose={onClose} />
           <h2 id={titleId} className="text-lg font-semibold text-neutral-900">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="text-neutral-500 hover:text-neutral-700 transition-colors p-1 rounded-md hover:bg-neutral-100"
-          >
-            <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
         </div>
         <div className="overflow-y-auto p-6">{children}</div>
       </div>

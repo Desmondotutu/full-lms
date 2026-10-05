@@ -8,19 +8,17 @@ import { useAuth } from '@/hooks/useAuth';
 import { unpackList } from '@/api/pagination';
 import { CardsSkeleton } from '@/components/Skeletons';
 import type { CourseOffering } from '@/types/models';
+import { CourseBanner } from '@/components/CourseBanner';
+import { useCourses } from '@/hooks/useCourses';
 
 export function Catalog() {
   const { user } = useAuth();
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
 
-  const { data: coursesResp, isLoading } = useQuery({
-    queryKey: ['courses'],
-    queryFn: async () => {
-      const res = await coursesApi.list();
-      return res.data;
-    },
-  });
-  const courses = unpackList(coursesResp);
+  // Shared with /courses: one cache entry, one page size. Asking for the
+  // API default here while Courses asked for 500 meant whichever page
+  // mounted second silently inherited the other's truncation.
+  const { courses, isLoading } = useCourses();
 
   const { data: myCourses } = useQuery({
     queryKey: ['student-my-courses'],
@@ -58,8 +56,19 @@ export function Catalog() {
           {activeCourses.map((course) => (
             <div
               key={course.id}
-              className="bg-white border border-neutral-200 rounded-lg p-5 hover:border-primary-300 transition-colors"
+              className="bg-white border border-neutral-200 rounded-lg overflow-hidden hover:border-primary-300 transition-colors"
             >
+              {/* Banner from the course's offering, above the card body.
+                  Image only — the code and title are in the body below, so
+                  repeating them over the image would just double them up. */}
+              <CourseBanner
+                image={course.banner_image}
+                alt={course.banner_alt_text}
+                decorative={course.banner_is_decorative}
+                subtitle={course.term_name || undefined}
+                heightClass="h-24"
+              />
+              <div className="p-5">
               <div className="flex items-start justify-between mb-2">
                 <div>
                   <span className="text-xs font-medium text-primary-700 bg-primary-50 px-2 py-0.5 rounded">
@@ -78,6 +87,7 @@ export function Catalog() {
               >
                 View Offerings
               </button>
+              </div>
             </div>
           ))}
         </div>

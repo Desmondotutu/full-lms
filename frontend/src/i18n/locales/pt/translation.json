@@ -10,6 +10,7 @@
     "signingIn": "Entrando...",
     "forgotPassword": "Esqueceu a senha?",
     "invalidCredentials": "E-mail ou senha incorretos.",
+    "tooManyAttempts": "Muitas tentativas de início de sessão. Aguarde um momento e tente novamente.",
     "mfaTitle": "Verificação em duas etapas",
     "mfaPrompt": "Digite o código de 6 dígitos do seu aplicativo autenticador (ou um código de recuperação).",
     "mfaCodePlaceholder": "123456",
@@ -31,6 +32,8 @@
     "diagnostics": "Diagnósticos",
     "analytics": "Análises",
     "announcements": "Comunicados",
+    "compliance": "Conformidade",
+    "admin": "Administração",
     "referenceData": "Dados de referência",
     "bulkImport": "Importação em lote",
     "adminPanel": "Painel administrativo",
@@ -53,7 +56,22 @@
     "sectionTools": "Ferramentas",
     "sectionMore": "Mais",
     "sectionAdministration": "Administração",
-    "mainNav": "Navegação principal"
+    "mainNav": "Navegação principal",
+    "trainingPrograms": "Programas de formação",
+    "scheduling": "Agendamento",
+    "classrooms": "Salas de aula",
+    "instructors": "Instrutores",
+    "simulators": "Simuladores",
+    "competencies": "Competências",
+    "messages": "Mensagens",
+    "certificates": "Certificados",
+    "liveClasses": "Aulas ao vivo",
+    "aiOperations": "Operações de IA",
+    "activity": "Atividade",
+    "users": "Usuários",
+    "help": "Ajuda e suporte",
+    "institutionPage": "Página da instituição",
+    "tools": "Ferramentas"
   },
   "theme": {
     "label": "Tema",
@@ -179,7 +197,17 @@
     "updating": "Atualizando...",
     "accountDetails": "Detalhes da conta",
     "staffId": "ID funcional",
-    "userId": "ID do usuário"
+    "userId": "ID do usuário",
+    "bio": "Biografia",
+    "jobTitle": "Cargo",
+    "officeLocation": "Escritório",
+    "phoneNumber": "Telefone",
+    "secondaryPhone": "Segundo telefone",
+    "website": "Site",
+    "pronouns": "Pronomes",
+    "timezone": "Fuso horário",
+    "changePhoto": "Trocar a foto",
+    "removePhoto": "Remover a foto"
   },
   "notifications": {
     "settings": "Configurações de notificação",
@@ -249,7 +277,10 @@
     "user": "Conectado"
   },
   "footer": {
-    "copyright": "© {{year}} AviatoLMS. Todos os direitos reservados."
+    "copyright": "© {{year}} AviatoLMS. Todos os direitos reservados.",
+    "accessibility": "Acessibilidade",
+    "privacy": "Privacidade",
+    "terms": "Termos"
   },
   "notFound": {
     "code": "404",
@@ -289,6 +320,89 @@
       "progress": "Progresso",
       "announcement": "Comunicado",
       "calendar": "Calendário"
-    }
+    },
+    "recent": "Recentes",
+    "older": "Anteriores",
+    "systemNotifications": "Notificações do sistema",
+    "filter": "Filtrar",
+    "filterShowAll": "Mostrar tudo",
+    "loadMore": "Carregar mais",
+    "loadingMore": "Carregando…",
+    "emptyFiltered": "Nada corresponde a este filtro."
+  },
+  "accessibility": {
+    "title": "Relatório de acessibilidade",
+    "runCheck": "Executar verificação",
+    "running": "Verificando…",
+    "recheck": "Verificar novamente",
+    "checkDone": "Verificação concluída",
+    "available": "Disponível",
+    "unavailable": "Indisponível",
+    "loading": "Carregando o relatório…",
+    "loadError": "Não foi possível carregar o relatório.",
+    "noReport": "Nenhuma verificação foi feita neste item ainda.",
+    "noIssues": "Nenhum problema encontrado.",
+    "issueCount": "{{count}} problema(s)",
+    "issues": "Problemas",
+    "scoreLabel": "Pontuação",
+    "checkedBy": "Verificado por {{name}}",
+    "formatsLabel": "Formatos disponíveis",
+    "formats": "Formatos",
+    "fixHint": "Corrija o que está listado e execute a verificação novamente.",
+    "staffOnlyHint": "Os relatórios são visíveis ao corpo docente.",
+    "reportLabel": "Relatório de acessibilidade",
+    "checkType.html": "Texto formatado / HTML",
+    "checkType.document": "Documento enviado"
+  },
+  "admin": {
+    "landingTitle": "Administração",
+    "landingSubtitle": "Pessoas, inquilinos e políticas em um só lugar.",
+    "searchLabel": "Buscar",
+    "searchPlaceholder": "Buscar por nome ou e-mail…",
+    "noMatches": "Nada corresponde a essa busca."
+  },
+  "catalogue": {
+    "title": "Catálogo de cursos",
+    "subtitle": "Todos os cursos oferecidos por esta instituição.",
+    "newCourse": "Novo curso",
+    "results": "{{count}} curso(s)",
+    "empty": "Ainda não há cursos.",
+    "searchPlaceholder": "Buscar cursos…",
+    "filters": "Filtros",
+    "filterAll": "Todos",
+    "filterOpen": "Abertos",
+    "filterClosed": "Fechados",
+    "filterFavorites": "Favoritos",
+    "allTerms": "Todos os períodos",
+    "itemsPerPage": "Por página",
+    "favorite": "Adicionar aos favoritos",
+    "unfavorite": "Remover dos favoritos",
+    "favorites": "Favoritos",
+    "viewGrid": "Grade",
+    "viewList": "Lista",
+    "others": "Outros",
+    "quickFacts": "Em resumo",
+    "closed": "Fechados",
+    "open": "Abertos"
+  },
+  "display": {
+    "sizeWarning": "Este conteúdo foi escrito para uma tela menor."
+  },
+  "palette": {
+    "label": "Paleta de comandos",
+    "placeholder": "Digite um comando ou vá para uma página…",
+    "open": "Abrir a paleta de comandos",
+    "close": "Fechar a paleta de comandos",
+    "navigate": "para navegar",
+    "select": "para selecionar",
+    "noResults": "Nenhum comando correspondente."
+  },
+  "preview": {
+    "enterButton": "Entrar na visão do estudante",
+    "exiting": "Saindo da visão…",
+    "starting": "Iniciando a visão…",
+    "exit": "Sair da visão",
+    "buttonHint": "Veja o curso como um estudante o vê.",
+    "activeBanner": "Você está vendo este curso como estudante."
   }
 }

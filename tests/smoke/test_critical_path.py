@@ -123,7 +123,12 @@ class TestUserLifecycle:
 
     def test_create_users_all_roles(self):
         """Create one user per LMS role."""
-        roles = ["tenant_admin", "instructor", "student", "registrar", "observer"]
+        # `registrar`/`observer` retired into `transcript_officer`/`guest`
+        # (docs/role_extract_for_reference.txt Part VII).
+        roles = [
+            "tenant_admin", "instructor", "student",
+            "transcript_officer", "guest",
+        ]
         users = {}
         for role in roles:
             email = _unique_email(f"role_{role}")

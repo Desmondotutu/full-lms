@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { groupsApi } from '@/api/groups';
+import { Avatar } from '@/components/Avatar';
 import type { GroupSet } from '@/types/models';
 
 /**
@@ -160,7 +161,7 @@ function GroupSetCard({
               groupSet={groupSet}
               groupId={group.id}
               name={group.name}
-              memberNames={group.memberships.map((m) => m.student_name)}
+              members={group.memberships}
               isStudent={isStudent}
               onChanged={onChanged}
             />
@@ -178,14 +179,14 @@ function GroupRow({
   groupSet,
   groupId,
   name,
-  memberNames,
+  members,
   isStudent,
   onChanged,
 }: {
   groupSet: GroupSet;
   groupId: number;
   name: string;
-  memberNames: string[];
+  members: GroupSet['groups'][number]['memberships'];
   isStudent: boolean;
   onChanged: () => void;
 }) {
@@ -207,11 +208,26 @@ function GroupRow({
       <span className="text-neutral-700">
         {name}
         <span className="ml-2 text-neutral-400">
-          {memberNames.length > 0
-            ? memberNames.join(', ')
+          {members.length > 0
+            ? members.map((m) => m.student_name).join(', ')
             : 'empty'}
         </span>
       </span>
+      {members.length > 0 && (
+        <span className="flex -space-x-1.5" aria-hidden="true">
+          {members.slice(0, 5).map((m) => (
+            <Avatar
+              key={m.id}
+              src={m.avatar_url}
+              firstName={m.student_name}
+              lastName=""
+              userId={m.student_id}
+              size="xs"
+              className="ring-2 ring-white"
+            />
+          ))}
+        </span>
+      )}
       {canSelfJoin && (
         <button
           onClick={() => join.mutate()}

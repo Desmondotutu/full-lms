@@ -253,9 +253,11 @@ TENANT_APPS = [
     # Custom apps used across schemas
     'accounts',
     'academic.apps.AcademicConfig',
+    'aviation.apps.AviationConfig',        # Phase 2 Sprint 7: training programs (TG-7.1)
     'assessment.apps.AssessmentConfig',
     'language.apps.LanguageConfig',
     'ai.apps.AIConfig',                    # Phase 5: AI-assisted evaluation (feature-flagged)
+    'operations.apps.OperationsConfig',    # Phase 3 Sprint 13: classrooms, instructors, simulators
     'lti',                                 # LTI 1.3 platform: tools, deep linking, AGS/NRPS
     'communications',
 
@@ -367,7 +369,9 @@ CORRELATION_ID_RESPONSE_HEADER = 'X-Correlation-ID'
 SPECTACULAR_SETTINGS = {
     'TITLE': 'AviatoLMS API',
     'DESCRIPTION': 'Multi-tenant Learning Management System — REST API',
-    'VERSION': '1.0.0',
+    # v1.1.0 — Unified Upgrade Sprint 1: /api/ai-providers/, /api/feature-flags/,
+    # examiner role + certificate.* permissions (additive only).
+    'VERSION': '1.1.0',
     'SERVE_INCLUDE_SCHEMA': False,
     # Tenant-aware: each tenant schema gets its own OpenAPI spec
     'SCHEMA_PATH_PREFIX': '/api/',
@@ -395,6 +399,7 @@ MIDDLEWARE = [
 
     'django_tenants.middleware.TenantMainMiddleware',              # must be before anything that uses the tenant
     'flexicash.middleware.TenantNotFoundRedirectMiddleware',       # custom tenant routing
+    'core_platform.tenant_telemetry.TenantTelemetryMiddleware',    # 5.2: tag OTel spans + SQL query logs with tenant.schema_name
 
     'corsheaders.middleware.CorsMiddleware',                       # Phase 4 TG-4.3: CORS (must be high in the stack)
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -406,6 +411,7 @@ MIDDLEWARE = [
     'accounts.api.mfa_views.MFAEnforcementMiddleware',   # MFA: block API until verify()
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'flexicash.middleware.ZeroTrustAuditMiddleware',     # Sprint 3 §2.2: deny-by-default API gate + audit 403s (must be LAST)
 ]
 
 AUTHENTICATION_BACKENDS = [
@@ -480,6 +486,17 @@ SITE_URL = os.getenv('SITE_URL', 'https://aviato-lms.herokuapp.com')
 BASE_DOMAIN = os.getenv('BASE_DOMAIN', 'aviato-lms.herokuapp.com')
 BASE_URL = f"https://{BASE_DOMAIN}"
 
+# Where a printed certificate's QR code points. Left unset, the certificate
+# engine derives it from the tenant's own registered domain, which is what
+# django-tenants matches the Host header against. Set it only to override that
+# — in development, where the API lives on a port the domain does not carry:
+#   CERTIFICATE_VERIFY_BASE_URL=http://test.localhost:8000
+CERTIFICATE_VERIFY_BASE_URL = os.getenv('CERTIFICATE_VERIFY_BASE_URL', '')
+
+# E-signature bridge (see aviation.services.certificates.get_esign_adapter).
+ESIGN_BRIDGE_URL = os.getenv('ESIGN_BRIDGE_URL', '')
+ESIGN_BRIDGE_TOKEN = os.getenv('ESIGN_BRIDGE_TOKEN', '')
+
 # Static and media files
 STATIC_URL = '/static/'
 STATIC_ROOT = os.path.join(BASE_DIR, 'static')
@@ -499,8 +516,10 @@ AWS_S3_VERIFY = True
 # Tenant-scoped paths: each schema's files go under {bucket}/media/{schema_name}/
 AWS_LOCATION = 'media'
 
-# Use S3 for media when credentials are configured, fall back to local filesystem
-_use_s3 = bool(AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY)
+# Use S3 for media when credentials are configured AND media storage is
+# enabled. Set USE_S3_MEDIA=0 (or clear the AWS keys) for local-file media
+# in dev — placeholder credentials otherwise make every upload 500.
+_use_s3 = bool(AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY) and os.getenv('USE_S3_MEDIA', '1') not in ('0', 'false', 'False')
 if _use_s3:
     STORAGES = {
         'default': {
@@ -552,6 +571,10 @@ if not DEBUG:
 # Logging
 # Structured JSON in production, readable format in development
 _LOGGING_FORMATTER = os.getenv('LOG_FORMAT', 'simple' if DEBUG else 'json')
+# 5.2: opt-in SQL query logging (tagged with the active tenant schema by
+# core_platform.tenant_telemetry.TenantSchemaLogFilter). Off by default so
+# the dev console is not flooded with every statement.
+_SQL_QUERY_LOG = os.getenv('SQL_QUERY_LOG', 'false').lower() in ('true', '1', 'yes')
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
@@ -574,6 +597,11 @@ LOGGING = {
         },
         'require_debug_true': {
             '()': 'django.utils.log.RequireDebugTrue',
+        },
+        # 5.2: stamp every record (incl. django.db.backends SQL query logs)
+        # with the active tenant schema — no-op when OTel is absent.
+        'tenant_schema': {
+            '()': 'core_platform.tenant_telemetry.TenantSchemaLogFilter',
         },
     },
     'handlers': {
@@ -612,6 +640,16 @@ LOGGING = {
             'handlers': ['console'],
             'level': 'DEBUG' if DEBUG else 'INFO',
             'propagate': True,
+        },
+        # 5.2 — SQL query logs tagged with the active tenant schema so
+        # platform admins can attribute slow/rogue queries to a tenant.
+        # Emitted only when SQL_QUERY_LOG=1 (Django writes them at DEBUG);
+        # the filter still stamps records whenever the level is raised.
+        'django.db.backends': {
+            'handlers': ['console'],
+            'level': 'DEBUG' if _SQL_QUERY_LOG else 'WARNING',
+            'filters': ['tenant_schema'],
+            'propagate': False,
         },
         'onboarding': {
             'handlers': ['console'],
@@ -711,16 +749,44 @@ CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 # The audio queue is served by celery_worker_audio for CPU isolation.
 CELERY_TASK_ROUTES = {
     "language.tasks.audio.transcode_audio": {"queue": "audio"},
+    # Heavy/low-frequency ops tasks stay off the interactive queue.
+    "core_platform.tasks.validate_backups_nightly": {"queue": "ops"},
 }
 
 # Periodic tasks schedule (DEC-15: audio temp file cleanup)
+# Suggested-features automation bundle (3.2 / 5.1 / 5.3 / 5.4):
+#   freeze-completed-offerings — term-end archive/freeze automation
+#   probe-ai-provider-health   — daily AI credential health monitoring
+#   verify-audit-chain-nightly — tamper-evidence verification w/ CRITICAL alert
+#   validate-backups-nightly   — backup + dry-run restore drill (RPO/RTO proof)
 from celery.schedules import crontab
 CELERY_BEAT_SCHEDULE = {
     "cleanup-audio-temp-files": {
         "task": "language.tasks.audio.cleanup_temp_files",
         "schedule": crontab(hour=3, minute=0),  # daily at 3:00 AM UTC
     },
+    "freeze-completed-offerings": {
+        "task": "academic.tasks.freeze_completed_offerings",
+        "schedule": crontab(hour=4, minute=15),  # daily, after the audio cleanup
+    },
+    "probe-ai-provider-health": {
+        "task": "ai.tasks.probe_provider_health",
+        "schedule": crontab(hour=6, minute=0),  # daily
+    },
+    "verify-audit-chain-nightly": {
+        "task": "communications.tasks.verify_audit_chain_nightly",
+        "schedule": crontab(hour=2, minute=30),  # nightly
+    },
+    "validate-backups-nightly": {
+        "task": "core_platform.tasks.validate_backups_nightly",
+        "schedule": crontab(hour=1, minute=0),  # nightly, off-peak
+    },
 }
+
+# Per-tenant automation lock (suggested-features 1.1/5.x bundle): when True,
+# tenant-scoped scheduled tasks run only against the schema named in
+# TENANT_AUTOMATION_LOCK_SCHEMA. Set False for the normal run-everywhere mode.
+TENANT_AUTOMATION_SINGLE_SCHEMA = os.getenv("TENANT_AUTOMATION_SINGLE_SCHEMA", "")
 
 # Supabase / Object storage settings
 SUPABASE_URL = os.getenv("SUPABASE_URL")

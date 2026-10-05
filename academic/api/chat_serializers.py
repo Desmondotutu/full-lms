@@ -3,6 +3,7 @@ DRF serializers for course group chat (TG-6.1).
 """
 from rest_framework import serializers
 
+from accounts.api.serializers import avatar_url_for
 from academic.models import ChatChannel, ChatChannelMember, ChatMessage
 
 
@@ -42,25 +43,33 @@ class ChatChannelSerializer(serializers.ModelSerializer):
 class ChatChannelMemberSerializer(serializers.ModelSerializer):
     user_name = serializers.CharField(source="user.get_full_name", read_only=True)
     user_email = serializers.CharField(source="user.email", read_only=True)
+    avatar_url = serializers.SerializerMethodField()
     added_by_name = serializers.CharField(
         source="added_by.get_full_name", read_only=True, allow_null=True
     )
 
     class Meta:
         model = ChatChannelMember
-        fields = ["id", "channel", "user", "user_name", "user_email", "added_by", "added_by_name", "added_at"]
+        fields = ["id", "channel", "user", "user_name", "user_email", "avatar_url", "added_by", "added_by_name", "added_at"]
         read_only_fields = ["id", "added_by", "added_at"]
+
+    def get_avatar_url(self, obj) -> str:
+        return avatar_url_for(obj.user)
 
 
 class ChatMessageSerializer(serializers.ModelSerializer):
     author_name = serializers.CharField(source="author.get_full_name", read_only=True)
     author_role = serializers.CharField(source="author.role", read_only=True)
+    avatar_url = serializers.SerializerMethodField()
 
     class Meta:
         model = ChatMessage
         fields = [
-            "id", "channel", "author", "author_name", "author_role",
+            "id", "channel", "author", "author_name", "author_role", "avatar_url",
             "body", "is_pinned", "is_deleted", "deleted_by",
             "created_at",
         ]
         read_only_fields = ["id", "channel", "author", "is_deleted", "deleted_by", "created_at"]
+
+    def get_avatar_url(self, obj) -> str:
+        return avatar_url_for(obj.author)

@@ -7,11 +7,15 @@ can list/view their visible announcements.
 """
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from django.db.models import Q
 from django.utils import timezone
 
 from academic.models import Announcement
 from core_platform.rbac import require_perm, Permission
+from academic.services.course_access import accessible_course_ids
+from academic.api.course_access_permissions import IsCourseMember
 
 from .announcement_serializers import AnnouncementSerializer
 
@@ -20,6 +24,7 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
     """CRUD for Announcements with publish/unpublish workflow."""
     queryset = Announcement.objects.select_related("author", "course_offering__course").all()
     serializer_class = AnnouncementSerializer
+    permission_classes = [IsAuthenticated, IsCourseMember]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ["title", "body"]
     ordering_fields = ["created_at", "is_pinned", "title"]
@@ -37,9 +42,24 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         offering_id = self.request.query_params.get("offering_id")
         if offering_id:
             qs = qs.filter(course_offering_id=offering_id)
+        # Filter by *course* — every offering of it. The course view needs
+        # this because a course can run several sections, and a tab scoped
+        # to one section would silently drop the others' announcements.
+        course_id = self.request.query_params.get("course_id")
+        if course_id:
+            qs = qs.filter(course_offering__course_id=course_id)
         # Only published for non-admin users
         if self.request.user.role not in ("tenant_admin", "instructor"):
             qs = qs.filter(is_published=True)
+        # Course announcements are visible only to members of that course.
+        # Tenant-wide ones are not course-scoped, so they stay for everyone
+        # in the tenant — restrict_to_member_courses would drop them.
+        user = self.request.user
+        ids = accessible_course_ids(user)
+        if ids is not None:
+            qs = qs.filter(
+                Q(tenant_wide=True) | Q(course_offering__course_id__in=ids)
+            )
         return qs
 
     @require_perm(Permission.COURSE_VIEW)

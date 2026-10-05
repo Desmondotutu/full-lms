@@ -10,6 +10,7 @@
     "signingIn": "جارٍ تسجيل الدخول...",
     "forgotPassword": "نسيت كلمة المرور؟",
     "invalidCredentials": "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+    "tooManyAttempts": "محاولات تسجيل الدخول كثيرة جدًا. انتظر قليلًا ثم حاول مرة أخرى.",
     "mfaTitle": "التحقق بخطوتين",
     "mfaPrompt": "أدخل الرمز المكوّن من 6 أرقام من تطبيق المصادقة (أو رمز استرداد).",
     "mfaCodePlaceholder": "123456",
@@ -31,6 +32,8 @@
     "diagnostics": "التشخيصات",
     "analytics": "التحليلات",
     "announcements": "الإعلانات",
+    "compliance": "الامتثال",
+    "admin": "الإدارة",
     "referenceData": "البيانات المرجعية",
     "bulkImport": "الاستيراد الجماعي",
     "adminPanel": "لوحة الإدارة",
@@ -53,7 +56,22 @@
     "sectionTools": "الأدوات",
     "sectionMore": "المزيد",
     "sectionAdministration": "الإدارة",
-    "mainNav": "التنقل الرئيسي"
+    "mainNav": "التنقل الرئيسي",
+    "trainingPrograms": "برامج التدريب",
+    "scheduling": "الجدولة",
+    "classrooms": "القاعات التدريبية",
+    "instructors": "المدربون",
+    "simulators": "المحاكيات",
+    "competencies": "الكفايات",
+    "messages": "الرسائل",
+    "certificates": "الشهادات",
+    "liveClasses": "دروس مباشرة",
+    "aiOperations": "عمليات الذكاء الاصطناعي",
+    "activity": "النشاط",
+    "users": "المستخدمون",
+    "help": "المساعدة والدعم",
+    "institutionPage": "صفحة المؤسسة",
+    "tools": "الأدوات"
   },
   "theme": {
     "label": "المظهر",
@@ -179,7 +197,17 @@
     "updating": "جارٍ التحديث...",
     "accountDetails": "تفاصيل الحساب",
     "staffId": "الرقم الوظيفي",
-    "userId": "معرّف المستخدم"
+    "userId": "معرّف المستخدم",
+    "bio": "نبذة",
+    "jobTitle": "المسمى الوظيفي",
+    "officeLocation": "المكتب",
+    "phoneNumber": "الهاتف",
+    "secondaryPhone": "هاتف ثانٍ",
+    "website": "الموقع الإلكتروني",
+    "pronouns": "المعرّف اللغوي",
+    "timezone": "المنطقة الزمنية",
+    "changePhoto": "تغيير الصورة",
+    "removePhoto": "إزالة الصورة"
   },
   "notifications": {
     "settings": "إعدادات الإشعارات",
@@ -249,7 +277,10 @@
     "user": "مسجَّل الدخول"
   },
   "footer": {
-    "copyright": "© {{year}} AviatoLMS. جميع الحقوق محفوظة."
+    "copyright": "© {{year}} AviatoLMS. جميع الحقوق محفوظة.",
+    "accessibility": "إمكانية الوصول",
+    "privacy": "الخصوصية",
+    "terms": "الشروط"
   },
   "notFound": {
     "code": "404",
@@ -289,6 +320,89 @@
       "progress": "التقدم",
       "announcement": "إعلان",
       "calendar": "التقويم"
-    }
+    },
+    "recent": "الأحدث",
+    "older": "الأقدم",
+    "systemNotifications": "إشعارات النظام",
+    "filter": "تصفية",
+    "filterShowAll": "عرض الكل",
+    "loadMore": "تحميل المزيد",
+    "loadingMore": "جارٍ التحميل…",
+    "emptyFiltered": "لا نتائج مطابقة لهذه التصفية."
+  },
+  "accessibility": {
+    "title": "تقرير إمكانية الوصول",
+    "runCheck": "تشغيل الفحص",
+    "running": "جارٍ الفحص…",
+    "recheck": "إعادة الفحص",
+    "checkDone": "اكتمل الفحص",
+    "available": "متاح",
+    "unavailable": "غير متاح",
+    "loading": "جارٍ تحميل التقرير…",
+    "loadError": "تعذّر تحميل التقرير.",
+    "noReport": "لم يُجرَ فحص لهذا العنصر بعد.",
+    "noIssues": "لا توجد مشكلات.",
+    "issueCount": "{{count}} مشكلة",
+    "issues": "المشكلات",
+    "scoreLabel": "الدرجة",
+    "checkedBy": "فحصه {{name}}",
+    "formatsLabel": "الصيغ المتاحة",
+    "formats": "الصيغ",
+    "fixHint": "صحّح ما ورد أعلاه ثم أعد تشغيل الفحص.",
+    "staffOnlyHint": "التقارير ظاهرة لكادر التدريس فقط.",
+    "reportLabel": "تقرير إمكانية الوصول",
+    "checkType.html": "نص منسّق / HTML",
+    "checkType.document": "مستند مرفوع"
+  },
+  "admin": {
+    "landingTitle": "الإدارة",
+    "landingSubtitle": "الأشخاص والمستأجرون والسياسات في مكان واحد.",
+    "searchLabel": "بحث",
+    "searchPlaceholder": "ابحث بالاسم أو البريد…",
+    "noMatches": "لا نتائج مطابقة لبحثك."
+  },
+  "catalogue": {
+    "title": "دليل المساقات",
+    "subtitle": "جميع المساقات التي تقدّمها هذه المؤسسة.",
+    "newCourse": "مساق جديد",
+    "results": "{{count}} مساق",
+    "empty": "لا توجد مساقات بعد.",
+    "searchPlaceholder": "ابحث في المساقات…",
+    "filters": "عوامل التصفية",
+    "filterAll": "الكل",
+    "filterOpen": "مفتوحة",
+    "filterClosed": "مغلقة",
+    "filterFavorites": "المفضلة",
+    "allTerms": "كل الفصول",
+    "itemsPerPage": "لكل صفحة",
+    "favorite": "إضافة إلى المفضلة",
+    "unfavorite": "إزالة من المفضلة",
+    "favorites": "المفضلة",
+    "viewGrid": "شبكة",
+    "viewList": "قائمة",
+    "others": "أخرى",
+    "quickFacts": "لمحة سريعة",
+    "closed": "مغلقة",
+    "open": "مفتوحة"
+  },
+  "display": {
+    "sizeWarning": "كُتب هذا المحتوى لشاشة أصغر."
+  },
+  "palette": {
+    "label": "لوحة الأوامر",
+    "placeholder": "اكتب أمراً أو انتقل إلى صفحة…",
+    "open": "فتح لوحة الأوامر",
+    "close": "إغلاق لوحة الأوامر",
+    "navigate": "للتنقل",
+    "select": "للاختيار",
+    "noResults": "لا أوامر مطابقة."
+  },
+  "preview": {
+    "enterButton": "دخول معاينة الطالب",
+    "exiting": "جارٍ الخروج من المعاينة…",
+    "starting": "جارٍ بدء المعاينة…",
+    "exit": "إنهاء المعاينة",
+    "buttonHint": "شاهد المساق كما يراه الطالب تماماً.",
+    "activeBanner": "أنت تشاهد هذا المساق بصفتك طالباً."
   }
 }

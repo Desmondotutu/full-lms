@@ -82,6 +82,7 @@ def setup(db, instructor):
     return {
         "institution": inst, "session": session, "term1": term1,
         "term2": term2, "course": course, "offering": offering,
+        "instructor": instructor,
     }
 
 
@@ -134,7 +135,7 @@ class TestCourseCopy:
 
     def test_cross_course_copy_duplicates_modules(self, instructor, setup):
         from academic.models import (
-            ContentItem, Course, CourseModule,
+            ContentItem, Course, CourseModule, CourseOffering,
         )
 
         course = setup["course"]
@@ -148,6 +149,13 @@ class TestCourseCopy:
         target_course = Course.objects.create(
             code=f"CPCOPY{uuid.uuid4().hex[:6]}", title="Copy Target",
             institution=setup["institution"], credits=3,
+        )
+        # A cross-course copy writes modules into the *destination*, so the
+        # caller must have standing there too — teaching the source is not a
+        # licence to rewrite somebody else's course.
+        CourseOffering.objects.create(
+            course=target_course, term=setup["term1"], section="01",
+            instructor=instructor, status="open", capacity=20,
         )
         r = _client(instructor).post(
             COPY_URL,
@@ -163,6 +171,50 @@ class TestCourseCopy:
         assert list(
             target_course.modules.values_list("is_published", flat=True)
         ) == [False]
+
+    def test_copy_into_foreign_course_rejected(self, instructor, setup):
+        """You may not duplicate content into a course you do not belong to.
+
+        This is the rule "instructors edit *their* course's content" seen from
+        the destination side: the copy endpoint would otherwise be a write
+        primitive against any course in the institution, reachable simply by
+        naming its id in `target_course`.
+        """
+        from academic.models import Course
+
+        foreign = Course.objects.create(
+            code="CPCOPY" + uuid.uuid4().hex[:6], title="Not My Course",
+            institution=setup["institution"], credits=3,
+        )
+        r = _client(instructor).post(
+            COPY_URL,
+            {"source_offering": setup["offering"].id,
+             "target_term": setup["term2"].id,
+             "target_course": foreign.id, "section": "01"},
+            format="json",
+        )
+        assert r.status_code == 403, r.content
+        assert foreign.modules.count() == 0
+
+    def test_copying_a_section_is_not_creating_a_course(self, instructor, setup):
+        """A course's teachers roll sections over; they do not own the catalogue.
+
+        The role realignment removed COURSE_CREATE from `instructor`, which is
+        correct for POST /api/courses/ (that adds a row to the catalogue) but
+        must not break term rollover, which only adds a section to a Course
+        that already exists. If the copy endpoint were gated on COURSE_CREATE
+        this would be a 403.
+        """
+        from core_platform.rbac import Permission, has_permission
+
+        assert not has_permission(instructor, Permission.COURSE_CREATE)
+        r = _client(instructor).post(
+            COPY_URL,
+            {"source_offering": setup["offering"].id,
+             "target_term": setup["term2"].id, "section": "02"},
+            format="json",
+        )
+        assert r.status_code == 201, r.content
 
     def test_duplicate_section_rejected(self, instructor, setup):
         url = COPY_URL
@@ -220,7 +272,14 @@ class TestTeachingAssignments:
         r2 = c.post(TA_URL, {**payload, "role": "examiner"}, format="json")
         assert r2.status_code == 400  # one role per user per offering
 
-    def test_student_cannot_hold_teaching_role(self, tenant_admin, setup):
+    def test_student_can_hold_a_course_role(self, tenant_admin, setup):
+        """A Student system role is not a Student *course* role.
+
+        The two layers are deliberately separate: the person who is a student
+        in the institution can be the TA — or the instructor of record — of
+        one course. Refusing that here would make the case the course-role
+        layer exists for unrepresentable through the API.
+        """
         student = _user("tastudent", "student")
         r = _client(tenant_admin).post(
             TA_URL,
@@ -228,7 +287,102 @@ class TestTeachingAssignments:
              "role": "ta"},
             format="json",
         )
-        assert r.status_code == 400
+        assert r.status_code == 201, r.content
+        assert r.data["role"] == "ta"
+
+        # ...and the grant has to actually take effect, not just be stored.
+        from academic.services.course_access import course_access
+        from core_platform.rbac import Permission
+
+        access = course_access(student, setup["course"].id)
+        assert access.is_staff is True
+        assert access.can(Permission.GRADE_MARK) is True
+        # A student TA grades; editing content belongs to other roles.
+        assert "instructor" not in access.course_roles
+
+    def test_one_course_role_per_course_across_sections(
+        self, tenant_admin, setup, ta_user,
+    ):
+        """One course role per user per *course*, not per section.
+
+        Holding "Grader" in section 01 and "Course Builder" in section 02 of
+        the same course gives three different answers to "what are you in
+        this course", and the course view, the roster and the audit trail each
+        have to pick one. Changing the role is fine; adding a second is not.
+        """
+        from academic.models import CourseOffering
+
+        c = _client(tenant_admin)
+        section2 = CourseOffering.objects.create(
+            course=setup["course"], term=setup["term1"], section="02",
+            instructor=setup["instructor"], status="open", capacity=20,
+        )
+        first = c.post(
+            TA_URL,
+            {"offering": setup["offering"].id, "user": ta_user.id,
+             "role": "grader"},
+            format="json",
+        )
+        assert first.status_code == 201, first.content
+
+        r = c.post(
+            TA_URL,
+            {"offering": section2.id, "user": ta_user.id,
+             "role": "course_builder"},
+            format="json",
+        )
+        assert r.status_code == 400, r.content
+        assert "one course role" in str(r.data).lower()
+
+        # Same role in a second section is the same course role — allowed.
+        r2 = c.post(
+            TA_URL,
+            {"offering": section2.id, "user": ta_user.id, "role": "grader"},
+            format="json",
+        )
+        assert r2.status_code == 201, r2.content
+
+    def test_a_course_role_does_not_open_other_courses(
+        self, tenant_admin, setup, ta_user,
+    ):
+        """Being staff in course A says nothing about course B.
+
+        The system-layer check (`has_permission`) and the course-layer check
+        (`course_access().can()`) disagree by design here: `ta_user` holds
+        COURSE_EDIT institution-wide as an `instructor`, yet a TA row in one
+        course must not make them staff in a course they were never assigned
+        to. This is why content writes go through `require_course_perm`.
+        """
+        from academic.models import Course, CourseOffering
+        from academic.services.course_access import course_access
+        from core_platform.rbac import Permission
+
+        foreign = Course.objects.create(
+            code=f"FGN{uuid.uuid4().hex[:6]}", title="Foreign",
+            institution=setup["institution"], credits=3,
+        )
+        CourseOffering.objects.create(
+            course=foreign, term=setup["term1"], section="01",
+            instructor=setup["instructor"], status="open", capacity=10,
+        )
+        c = _client(tenant_admin)
+        r = c.post(
+            TA_URL,
+            {"offering": setup["offering"].id, "user": ta_user.id,
+             "role": "ta"},
+            format="json",
+        )
+        assert r.status_code == 201, r.content
+
+        access_here = course_access(ta_user, setup["course"].id)
+        assert access_here.can(Permission.CONTENT_BUILD) is True
+
+        # A course they were never assigned to: not a member, so `can()` is
+        # False even though COURSE_EDIT sits in their system grant set.
+        access_there = course_access(ta_user, foreign.id)
+        assert access_there.is_member is False
+        assert Permission.COURSE_EDIT in access_there.permissions
+        assert access_there.can(Permission.COURSE_EDIT) is False
 
     def test_primary_instructor_duplicate_guard(self, instructor, setup):
         # The offering's primary instructor can't get an explicit instructor row.

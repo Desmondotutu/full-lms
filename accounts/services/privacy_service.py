@@ -126,17 +126,18 @@ def build_subject_export(user) -> dict:
     }
 
 
-def _export_storage() -> FileSystemStorage:
-    """Dedicated private storage for DSAR exports.
+def _export_storage():
+    """Private storage for DSAR exports.
 
     Exports contain the subject's complete personal data, so they must not
     land on the shared media backend (S3): they stay on the server's own
-    filesystem under BASE_DIR/privacy_exports/, are delivered out-of-band
-    by an administrator, and can be wiped afterwards.
+    filesystem under BASE_DIR/privacy_exports/ — the same store as the
+    FERPA education-record exports (core_platform.export_store), so both
+    student-data export types share one retention scope and one delivery
+    queue, and can be wiped afterwards.
     """
-    location = os.path.join(settings.BASE_DIR, "privacy_exports")
-    os.makedirs(location, exist_ok=True)
-    return FileSystemStorage(location=location)
+    from core_platform.export_store import student_export_storage
+    return student_export_storage()
 
 
 def export_subject_data(user) -> tuple[str, dict]:
@@ -254,10 +255,19 @@ def anonymize_inactive_users(dry_run: bool = True) -> dict:
     cutoff = timezone.now() - timedelta(days=365 * tenant.data_retention_years)
     qs = CustomUser.objects.filter(
         is_active=True,
-        role__in=["student", "observer"],
+        # `observer` was folded into `guest`; include the retired slug so a
+        # not-yet-migrated row is still swept.
+        role__in=["student", "guest", "observer"],
     ).exclude(
         email__endswith="@invalid.example",
     ).filter(
+        # The Union Rule means a dormant *primary* role no longer proves a
+        # dormant user: someone whose primary role is `student` may also
+        # hold `tenant_admin` or `examiner`. Anonymizing them would destroy
+        # an active official's account, so any user carrying additional
+        # system roles is out of scope for an automatic sweep — a human
+        # decides those.
+        roles__isnull=True,
         last_login__lt=cutoff,
         date_joined__lt=cutoff,
     )

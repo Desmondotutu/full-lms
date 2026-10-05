@@ -4,6 +4,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 from accounts.admin.tenant_admin.tenant_admin import tenant_admin_site
 from academic.views import spa
+from aviation.certificate_views import public_verify
 from academic.api.phase_e_views import (
     ActivityStreamView,
     CalendarFeedICS,
@@ -34,9 +35,16 @@ phase_e_router.register(
 urlpatterns = [
     path('api/', include('academic.api.urls')),
     path('api/', include('assessment.api.urls')),
+    path('api/', include('aviation.urls')),  # Phase 2 Sprint 7: training programs
+    # Phase 3 Sprint 16: the public QR verification endpoint. It lives under
+    # /api/ like everything else but answers without a session; the view is
+    # AllowAny and returns only holder/course/issuer/status.
+    path('api/certificates/verify/<str:code>', public_verify, name='certificate-verify'),
     path('api/', include('language.api.urls')),
     path('api/', include('accounts.api.urls')),
     path('api/', include('communications.api.urls')),
+    path('api/', include('ai.urls')),  # Sprint 1: AI provider registry + feature flags
+    path('api/operations/', include('operations.urls')),  # Phase 3 Sprint 13: rooms & sessions
     path('api/lti/', include('lti.lti_urls')),
     path('api/calendar-feed.ics', CalendarFeedICS.as_view(), name='calendar-feed-ics'),
     path('api/calendar-feed-token/', CalendarFeedTokenView.as_view(), name='calendar-feed-token'),

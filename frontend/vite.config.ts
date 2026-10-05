@@ -31,6 +31,15 @@ export default defineConfig({
           });
         },
       },
+      // Dev-only: avatars and other media are served by Django in DEBUG.
+      '/media': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
+      '/static': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+      },
     },
   },
   build: {

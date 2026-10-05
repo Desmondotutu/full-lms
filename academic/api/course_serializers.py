@@ -8,27 +8,190 @@ from academic.models import (
 
 
 class CourseSerializer(serializers.ModelSerializer):
+    """Detail representation.
+
+    ``viewer`` describes the requesting user's standing *in this course*
+    (member / staff / learner, plus their course-level role slugs), so the
+    course view can decide which tabs to render and whether to show editing
+    affordances without a second round-trip. It is computed from
+    ``academic.services.course_access`` — the same resolver the API
+    permissions use — so the UI's idea of "can I edit this" cannot drift
+    from the server's.
+    """
+
+    viewer = serializers.SerializerMethodField()
+
     class Meta:
         model = Course
         fields = [
             "id", "institution", "department", "code", "title",
             "description", "learning_objectives", "credits", "level",
             "grading_scale", "is_active", "created_at", "updated_at",
+            "viewer",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def get_viewer(self, obj) -> dict:
+        from academic.services.course_access import (
+            can_create_courses, can_delete_courses, course_access,
+        )
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        access = course_access(user, obj.id)
+        return {
+            "is_member": access.is_member,
+            "is_staff": access.is_staff,
+            "is_learner": access.is_learner,
+            "course_roles": list(access.course_roles),
+            "system_roles": list(access.system_roles),
+            "permissions": sorted(p.value for p in access.permissions),
+            # Catalogue authority is reported separately from is_staff so
+            # the course view can offer "delete this course" only to the
+            # people who may actually do it. A Student who is this course's
+            # instructor is staff here and still cannot delete the course.
+            "can_delete_course": can_delete_courses(user),
+            "can_create_courses": can_create_courses(
+                user, getattr(request, "tenant", None),
+            ),
+        }
 
 
 class CourseListSerializer(serializers.ModelSerializer):
     """Compact representation for list views."""
     institution_name = serializers.CharField(source="institution.name", read_only=True)
     department_name = serializers.CharField(source="department.name", read_only=True)
+    favorited = serializers.SerializerMethodField()
+    # Banner for the card grid. Images live on CourseOffering (a course can
+    # be offered many times), so the list surfaces the most recently updated
+    # offering that actually has one — otherwise every card falls back to
+    # the gradient and the banner set in Display Settings looks lost.
+    banner_image = serializers.SerializerMethodField()
+    banner_alt_text = serializers.SerializerMethodField()
+    banner_is_decorative = serializers.SerializerMethodField()
+    section = serializers.SerializerMethodField()
+    term_name = serializers.SerializerMethodField()
+    offering_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Course
         fields = [
             "id", "code", "title", "credits", "level",
-            "institution_name", "department_name", "is_active",
+            "institution_name", "department_name", "is_active", "favorited",
+            "banner_image", "banner_alt_text", "banner_is_decorative",
+            "section", "term_name", "offering_count",
         ]
+
+    def get_favorited(self, obj) -> bool:
+        favorites = self.context.get("favorite_course_ids")
+        return obj.id in favorites if favorites else False
+
+    #: Attribute populated by the Prefetch(to_attr=...) in
+    #: CourseViewSet.get_queryset. Named so the viewset and this serializer
+    #: cannot drift apart silently — the fallback below keeps the serializer
+    #: working when it is used outside that queryset.
+    PREFETCH_ATTR = "card_offerings"
+
+    def _primary_offering(self, obj):
+        """The offering whose banner/section the card shows.
+
+        Prefetched as ``card_offerings`` (all of the course's offerings,
+        newest first) so a list of 500 courses is two queries, not 501. The
+        banner wins over recency: a course with a banner on an older section
+        should still show it.
+        """
+        offerings = getattr(obj, self.PREFETCH_ATTR, None)
+        if offerings is None:
+            offerings = list(
+                obj.offerings.select_related("term").order_by("-updated_at")
+            )
+        for off in offerings:
+            if off.banner_image:
+                return off
+        return offerings[0] if offerings else None
+
+    def get_banner_image(self, obj):
+        off = self._primary_offering(obj)
+        return off.banner_image.url if off and off.banner_image else None
+
+    def get_banner_alt_text(self, obj):
+        off = self._primary_offering(obj)
+        return off.banner_alt_text if off else ""
+
+    def get_banner_is_decorative(self, obj):
+        off = self._primary_offering(obj)
+        return bool(off.banner_is_decorative) if off else False
+
+    def get_section(self, obj):
+        off = self._primary_offering(obj)
+        return off.section if off else None
+
+    def get_term_name(self, obj):
+        off = self._primary_offering(obj)
+        return off.term.name if off else None
+
+    def get_offering_count(self, obj):
+        offerings = getattr(obj, self.PREFETCH_ATTR, None)
+        return len(offerings) if offerings is not None else obj.offerings.count()
+
+
+class CourseOfferingDisplaySettingsSerializer(serializers.ModelSerializer):
+    """PATCH-only serializer for the Display Settings panel (Instructor Course
+    View spec §7): banner/course-image replace+remove with alt text and the
+    decorative flag. Separated from the main serializer so uploads can't
+    sneak through unrelated update paths."""
+
+    remove_banner = serializers.BooleanField(write_only=True, required=False)
+    remove_image = serializers.BooleanField(write_only=True, required=False)
+
+    class Meta:
+        model = CourseOffering
+        fields = [
+            "banner_image", "remove_banner",
+            "banner_alt_text", "banner_is_decorative",
+            "course_image", "remove_image",
+            "course_image_alt_text", "course_image_is_decorative",
+            "roster_visible_to_students",
+        ]
+        read_only_fields = []
+        extra_kwargs = {
+            "banner_image": {"required": False, "allow_null": True},
+            "course_image": {"required": False, "allow_null": True},
+        }
+
+    def validate(self, attrs):
+        # A newly uploaded NON-decorative image requires alt text (spec §7.5).
+        for image_key, alt_key, deco_key in (
+            ("banner_image", "banner_alt_text", "banner_is_decorative"),
+            ("course_image", "course_image_alt_text", "course_image_is_decorative"),
+        ):
+            new_image = attrs.get(image_key)
+            if new_image:
+                is_deco = attrs.get(
+                    deco_key,
+                    getattr(self.instance, deco_key, False) if self.instance else False,
+                )
+                if not is_deco:
+                    alt = attrs.get(alt_key, "")
+                    if not (alt or "").strip():
+                        raise serializers.ValidationError(
+                            {alt_key: "Alternative text is required unless the image is marked decorative."}
+                        )
+        return attrs
+
+    def update(self, instance, validated_data):
+        remove_banner = validated_data.pop("remove_banner", False)
+        remove_image = validated_data.pop("remove_image", False)
+        if remove_banner and instance.banner_image:
+            instance.banner_image.delete(save=False)
+            instance.banner_image = None
+        if remove_image and instance.course_image:
+            instance.course_image.delete(save=False)
+            instance.course_image = None
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        instance.save()
+        return instance
 
 
 class CourseOfferingSerializer(serializers.ModelSerializer):
@@ -38,18 +201,26 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
     enrollment_count = serializers.IntegerField(read_only=True)
     # Self-enrollment flags (row #12) — the access code itself is never exposed
     requires_access_code = serializers.SerializerMethodField()
+    instructor_name = serializers.SerializerMethodField()
 
     def get_requires_access_code(self, obj) -> bool:
         return bool((obj.access_code or "").strip())
+
+    def get_instructor_name(self, obj):
+        return obj.instructor.get_full_name() if obj.instructor_id else None
 
     class Meta:
         model = CourseOffering
         fields = [
             "id", "course", "course_code", "course_title", "term", "term_name",
-            "section", "instructor", "status", "capacity", "waitlist_capacity",
-            "schedule_days", "schedule_start_time", "schedule_end_time",
-            "location", "banner_image", "self_enrollment_enabled",
-            "requires_access_code", "enrollment_count", "created_at", "updated_at",
+            "section", "instructor", "instructor_name", "status", "capacity",
+            "waitlist_capacity", "schedule_days", "schedule_start_time",
+            "schedule_end_time", "location", "banner_image",
+            "banner_alt_text", "banner_is_decorative",
+            "course_image", "course_image_alt_text", "course_image_is_decorative",
+            "roster_visible_to_students",
+            "self_enrollment_enabled", "requires_access_code", "enrollment_count",
+            "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 

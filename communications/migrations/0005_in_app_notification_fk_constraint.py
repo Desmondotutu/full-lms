@@ -28,12 +28,17 @@ class Migration(migrations.Migration):
                 ALTER TABLE in_app_notifications
                 DROP CONSTRAINT IF EXISTS in_app_notifications_recipient_id_4f970f97_fk_accounts_;
             """,
-            reverse_sql="""
-                ALTER TABLE in_app_notifications
-                ADD CONSTRAINT in_app_notifications_recipient_id_4f970f97_fk_accounts_
-                FOREIGN KEY (recipient_id) REFERENCES accounts_customuser(id)
-                DEFERRABLE INITIALLY DEFERRED;
-            """,
+            # Noop on reverse, deliberately. This RunSQL drops a constraint
+            # that the AlterField above already dropped; rolling back is
+            # therefore the AlterField's job, and its reverse re-adds the
+            # constraint once (the schema editor generates the same
+            # deterministic name). This RunSQL used to re-add it *as well*,
+            # so the rollback added the same constraint twice and died on
+            # the second with "constraint ... already exists" — taking the
+            # rollback of accounts, auth and contenttypes down with it,
+            # because each cascades through this migration. Found by the
+            # Phase 3 rollback rehearsal.
+            reverse_sql=migrations.RunSQL.noop,
             state_operations=[
                 migrations.AlterField(
                     model_name="inappnotification",

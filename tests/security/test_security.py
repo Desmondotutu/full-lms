@@ -46,7 +46,12 @@ TEST_PASSWORD = "SecureTestPass123!"
 def security_users(db):
     """Create one user per role with a known password."""
     users = {}
-    for role in ["platform_admin", "tenant_admin", "instructor", "student", "registrar", "observer"]:
+    for role in [
+        "platform_admin", "tenant_admin", "instructor", "student",
+        # `registrar`/`observer` were retired into `transcript_officer`/
+        # `guest` per docs/role_extract_for_reference.txt Part VII.
+        "transcript_officer", "guest",
+    ]:
         email = f"sec_{role}_{uuid.uuid4().hex[:6]}@security.test"
         user = User.objects.create_user(
             email=email,
@@ -344,12 +349,21 @@ class TestRBACDenyByDefault:
         assert_deny_by_default(instructor, Permission.TENANT_MANAGE_USERS)
         assert_deny_by_default(instructor, Permission.TENANT_VIEW_USERS)
 
-    def test_instructor_can_create_courses(self, security_users):
-        """Instructor has COURSE_CREATE, COURSE_EDIT, COURSE_VIEW."""
+    def test_instructor_authors_content_but_not_the_catalogue(self, security_users):
+        """Instructor edits course content; it does not own catalogue Courses.
+
+        COURSE_CREATE/COURSE_DELETE are withheld on purpose: creating a
+        Course puts a record in the institution's catalogue, and deleting
+        one cascades to every offering, module, enrollment and grade in it.
+        Neither is something a single section's teacher should be able to do
+        unasked — that belongs to tenant_admin / course_admin /
+        training_coordinator, or to an instructor only when the tenant has
+        opted in via allow_instructor_course_creation.
+        """
         instructor = security_users["instructor"]
-        assert_has_permission(instructor, Permission.COURSE_CREATE)
         assert_has_permission(instructor, Permission.COURSE_EDIT)
         assert_has_permission(instructor, Permission.COURSE_VIEW)
+        assert_deny_by_default(instructor, Permission.COURSE_CREATE)
         assert_deny_by_default(instructor, Permission.COURSE_DELETE)
         assert_deny_by_default(instructor, Permission.COURSE_PUBLISH)
 
@@ -376,27 +390,41 @@ class TestRBACDenyByDefault:
         assert_has_permission(pa, Permission.AUDIT_VIEW)
         assert_has_permission(pa, Permission.AUDIT_EXPORT)
 
-    def test_registrar_boundary(self, security_users):
-        """Registrar can manage enrollment + view users but not courses/gradebook."""
-        registrar = security_users["registrar"]
-        assert_has_permission(registrar, Permission.ENROLLMENT_MANAGE)
-        assert_has_permission(registrar, Permission.TENANT_VIEW_USERS)
-        assert_deny_by_default(registrar, Permission.COURSE_CREATE)
-        assert_deny_by_default(registrar, Permission.COURSE_DELETE)
-        assert_deny_by_default(registrar, Permission.GRADEBOOK_EDIT)
+    def test_transcript_officer_boundary(self, security_users):
+        """Transcript Officer records and verifies transcripts, but does not
+        mark or publish: it inherits the registrar's enrollment authority and
+        nothing more."""
+        officer = security_users["transcript_officer"]
+        assert_has_permission(officer, Permission.ENROLLMENT_MANAGE)
+        assert_has_permission(officer, Permission.TENANT_VIEW_USERS)
+        assert_has_permission(officer, Permission.TRANSCRIPT_GENERATE)
+        assert_has_permission(officer, Permission.TRANSCRIPT_VERIFY)
+        assert_deny_by_default(officer, Permission.COURSE_CREATE)
+        assert_deny_by_default(officer, Permission.COURSE_DELETE)
+        assert_deny_by_default(officer, Permission.COURSE_PUBLISH)
+        assert_deny_by_default(officer, Permission.GRADEBOOK_EDIT)
+        # Issuing a transcript is not the same as releasing a certificate —
+        # that stays an admin-only act.
+        assert_deny_by_default(officer, Permission.CERTIFICATE_APPROVE)
 
-    def test_observer_is_read_only(self, security_users):
-        """Observer can only view courses, assessments, and gradebook."""
-        observer = security_users["observer"]
-        assert_has_permission(observer, Permission.COURSE_VIEW)
-        assert_has_permission(observer, Permission.ASSESSMENT_VIEW)
-        assert_has_permission(observer, Permission.GRADEBOOK_VIEW)
-        assert_deny_by_default(observer, Permission.COURSE_CREATE)
-        assert_deny_by_default(observer, Permission.COURSE_EDIT)
-        assert_deny_by_default(observer, Permission.COURSE_DELETE)
-        assert_deny_by_default(observer, Permission.ENROLLMENT_MANAGE)
-        assert_deny_by_default(observer, Permission.ASSESSMENT_CREATE)
-        assert_deny_by_default(observer, Permission.ASSESSMENT_GRADE)
+    def test_guest_is_read_only(self, security_users):
+        """Guest is the floor of the hierarchy: course content, nothing else.
+
+        This replaces the old observer test. Guest deliberately does NOT
+        grant ASSESSMENT_VIEW or GRADEBOOK_VIEW the way `observer` used to;
+        the target role model has no observer role, and no user held
+        `observer`. See RETIRED_ROLE_MAP for the full note.
+        """
+        guest = security_users["guest"]
+        assert_has_permission(guest, Permission.COURSE_VIEW)
+        for perm in [
+            Permission.ASSESSMENT_VIEW, Permission.GRADEBOOK_VIEW,
+            Permission.COURSE_CREATE, Permission.COURSE_EDIT,
+            Permission.COURSE_DELETE, Permission.ENROLLMENT_MANAGE,
+            Permission.ASSESSMENT_CREATE, Permission.ASSESSMENT_GRADE,
+            Permission.FILE_UPLOAD, Permission.TRANSCRIPT_GENERATE,
+        ]:
+            assert_deny_by_default(guest, perm)
 
     def test_inactive_user_has_no_permissions(self):
         """An inactive user resolves to no permissions."""
@@ -416,12 +444,14 @@ class TestRBACDenyByDefault:
             assert_deny_by_default(inactive, perm)
 
     def test_permission_matrix_covers_all_roles(self):
-        """The permission_matrix() returns all six roles."""
+        """permission_matrix() covers every CustomUser role (incl. Sprint 1
+        additions like 'examiner') — derived from the model so future roles
+        can't silently bypass RBAC."""
+        from accounts.models.custom_user import CustomUser
+
         matrix = permission_matrix()
-        assert set(matrix.keys()) == {
-            "platform_admin", "tenant_admin", "instructor",
-            "student", "registrar", "observer",
-        }
+        expected = {choice for choice, _ in CustomUser.ROLE_CHOICES}
+        assert set(matrix.keys()) == expected
 
     def test_permission_matrix_no_role_is_empty(self):
         """Every role has at least one permission."""

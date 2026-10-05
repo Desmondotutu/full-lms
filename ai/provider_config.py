@@ -23,6 +23,16 @@ class ProviderConfig:
     max_retries: int = 3
     circuit_breaker_threshold: int = 5
     circuit_breaker_cooldown: int = 30
+    #: Where this provider runs — region pinning (Phase 2 Sprint 12 §3.8).
+    #: Self-hosted providers are always ``local``: inference never leaves
+    #: the operator's network.
+    region: str = "us"
+    self_hosted: bool = False
+
+    @property
+    def requires_api_key(self) -> bool:
+        """Self-hosted inference has no vendor key — localhost is the key."""
+        return not self.self_hosted
 
 
 @dataclass
@@ -106,6 +116,45 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         supports_json_mode=False,
         max_tokens=4096,
     ),
+    # ── Self-hosted (Phase 2 Sprint 12 §3.8) ───────────────────────────
+    # Free at the margin because the compute is the operator's own, and
+    # pinned to the `local` region by PROVIDER_CONFIGS below.
+    "llama3.1": ModelInfo(
+        provider="ollama",
+        model_id="llama3.1",
+        display_name="Llama 3.1 (self-hosted)",
+        input_price_per_1m=0.0,
+        output_price_per_1m=0.0,
+        supports_json_mode=True,
+        max_tokens=4096,
+    ),
+    "mistral-nemo": ModelInfo(
+        provider="ollama",
+        model_id="mistral-nemo",
+        display_name="Mistral Nemo (self-hosted)",
+        input_price_per_1m=0.0,
+        output_price_per_1m=0.0,
+        supports_json_mode=True,
+        max_tokens=4096,
+    ),
+    "qwen2.5-14b-instruct": ModelInfo(
+        provider="vllm",
+        model_id="qwen2.5-14b-instruct",
+        display_name="Qwen 2.5 14B (self-hosted)",
+        input_price_per_1m=0.0,
+        output_price_per_1m=0.0,
+        supports_json_mode=True,
+        max_tokens=4096,
+    ),
+    "local-instruct": ModelInfo(
+        provider="lmstudio",
+        model_id="local-instruct",
+        display_name="Local instruct model (self-hosted)",
+        input_price_per_1m=0.0,
+        output_price_per_1m=0.0,
+        supports_json_mode=True,
+        max_tokens=4096,
+    ),
 }
 
 # ── Default models per capability ─────────────────────────────────────────────
@@ -120,6 +169,15 @@ DEFAULT_MODELS: dict[str, str] = {
     "essay_generation": "gpt-4o",
 }
 
+#: Capability → self-hosted model, used when a tenant runs
+#: ``self_hosted_only`` and no local model has been chosen explicitly.
+SELF_HOSTED_DEFAULT_MODELS: dict[str, str] = {
+    "writing_scoring": "llama3.1",
+    "writing_feedback": "llama3.1",
+    "grammar_analysis": "mistral-nemo",
+    "essay_generation": "llama3.1",
+}
+
 # ── Provider configurations ───────────────────────────────────────────────────
 
 PROVIDER_CONFIGS: dict[str, ProviderConfig] = {
@@ -127,11 +185,40 @@ PROVIDER_CONFIGS: dict[str, ProviderConfig] = {
         api_key=os.getenv("OPENAI_API_KEY", ""),
         base_url=os.getenv("OPENAI_BASE_URL", None),
         default_model="gpt-4o-mini",
+        region=os.getenv("OPENAI_REGION", "us"),
     ),
     "anthropic": ProviderConfig(
         api_key=os.getenv("ANTHROPIC_API_KEY", ""),
         base_url=os.getenv("ANTHROPIC_BASE_URL", None),
         default_model="claude-3-5-sonnet-20241022",
+        region=os.getenv("ANTHROPIC_REGION", "us"),
+    ),
+    # ── Self-hosted, OpenAI-compatible wire format (Sprint 12) ──────────
+    # No API key: the endpoint is the operator's own machine or network.
+    "ollama": ProviderConfig(
+        api_key="local",
+        base_url=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1"),
+        default_model="llama3.1",
+        region="local",
+        self_hosted=True,
+        # Local models are slower than an API call; a breaker trip is
+        # cheap to recover from by restarting the server.
+        circuit_breaker_threshold=3,
+        circuit_breaker_cooldown=20,
+    ),
+    "vllm": ProviderConfig(
+        api_key=os.getenv("VLLM_API_KEY", "local"),
+        base_url=os.getenv("VLLM_BASE_URL", "http://127.0.0.1:8000/v1"),
+        default_model="qwen2.5-14b-instruct",
+        region="local",
+        self_hosted=True,
+    ),
+    "lmstudio": ProviderConfig(
+        api_key="local",
+        base_url=os.getenv("LMSTUDIO_BASE_URL", "http://127.0.0.1:1234/v1"),
+        default_model="local-instruct",
+        region="local",
+        self_hosted=True,
     ),
 }
 
@@ -140,6 +227,9 @@ PROVIDER_CONFIGS: dict[str, ProviderConfig] = {
 RATE_LIMITS: dict[str, int] = {
     "openai": int(os.getenv("OPENAI_RATE_LIMIT_RPM", "500")),
     "anthropic": int(os.getenv("ANTHROPIC_RATE_LIMIT_RPM", "50")),
+    "ollama": int(os.getenv("OLLAMA_RATE_LIMIT_RPM", "20")),
+    "vllm": int(os.getenv("VLLM_RATE_LIMIT_RPM", "60")),
+    "lmstudio": int(os.getenv("LMSTUDIO_RATE_LIMIT_RPM", "20")),
 }
 
 DEFAULT_PROVIDER = os.getenv("AI_DEFAULT_PROVIDER", "openai")

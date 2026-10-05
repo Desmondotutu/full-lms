@@ -84,4 +84,71 @@ export const scoringApi = {
   bulkScores(data: { offering_id: number; scores: Array<{ student_id: number; component_id: number; earned_score: string }> }) {
     return apiClient.post('/score-entries/bulk_scores/', data);
   },
+
+  // ── 4.1 offline CSV sync ──────────────────────────────────────────
+  csvExport(offeringId: number) {
+    return apiClient.get(`/score-entries/csv_export/?offering_id=${offeringId}`, {
+      responseType: 'text',
+    });
+  },
+  csvDiff(offeringId: number, file: File) {
+    const form = new FormData();
+    form.append('file', file);
+    return apiClient.post<CsvDiffResult>(`/score-entries/csv_diff/?offering_id=${offeringId}`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  csvApply(
+    offeringId: number,
+    cells: Array<{ student_id: number; component_id: number; earned_score: string }>,
+  ) {
+    return apiClient.post<{ applied: number; rejected: number; errors: string[] }>(
+      `/score-entries/csv_apply/?offering_id=${offeringId}`,
+      { cells },
+    );
+  },
+
+  // ── 4.3 grade-entry soft-lock ─────────────────────────────────────
+  lockStatus(offeringId: number) {
+    return apiClient.get<LockStatus>(`/score-entries/lock/?offering_id=${offeringId}`);
+  },
+  lock(offeringId: number) {
+    return apiClient.post<{ locked: boolean; ttl: number }>('/score-entries/lock/', {
+      offering_id: offeringId,
+    });
+  },
+  unlock(offeringId: number) {
+    return apiClient.post<{ locked: boolean }>('/score-entries/unlock/', {
+      offering_id: offeringId,
+    });
+  },
 };
+
+// ── CSV sync shapes (suggested-feature 4.1) ─────────────────────
+
+export interface CsvDiffCell {
+  student_id: number;
+  student_name: string;
+  component_id: number;
+  component_name: string;
+  current_score: string | null;
+  new_score: string;
+  action: 'update' | 'create';
+}
+
+export interface CsvDiffResult {
+  rows: number;
+  updates: number;
+  creates: number;
+  skipped: number;
+  errors: string[];
+  cells: CsvDiffCell[];
+}
+
+// ── Lock status (suggested-feature 4.3) ───────────────────────────
+
+export interface LockStatus {
+  locked: boolean;
+  lock_holder: string | null;
+  mine: boolean;
+}

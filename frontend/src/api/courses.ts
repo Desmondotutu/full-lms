@@ -24,6 +24,12 @@ export const coursesApi = {
   delete(id: number) {
     return apiClient.delete(`/courses/${id}/`);
   },
+  favorite(id: number) {
+    return apiClient.post<{ favorited: boolean }>(`/courses/${id}/favorite/`);
+  },
+  unfavorite(id: number) {
+    return apiClient.delete<{ favorited: boolean }>(`/courses/${id}/favorite/`);
+  },
 };
 
 export const offeringsApi = {
@@ -40,6 +46,16 @@ export const offeringsApi = {
     return apiClient.post<{ detail: string; enrollment_id: number }>(
       `/offerings/${offeringId}/self_enroll/`,
       accessCode ? { access_code: accessCode } : {},
+    );
+  },
+  displaySettings(offeringId: number) {
+    return apiClient.get<CourseOffering>(`/offerings/${offeringId}/display-settings/`);
+  },
+  updateDisplaySettings(offeringId: number, data: FormData) {
+    return apiClient.patch<CourseOffering>(
+      `/offerings/${offeringId}/display-settings/`,
+      data,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
     );
   },
   update(id: number, data: Partial<CourseOffering>) {

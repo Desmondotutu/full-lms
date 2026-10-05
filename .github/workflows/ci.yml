@@ -107,6 +107,15 @@ jobs:
         with:
           config-path: .gitleaks.toml
         continue-on-error: false
+      # Sprint 3 task 5 — dependency vulnerability scanning ( Unified Upgrade,
+      # "dependency scanning in CI"; see SECURITY-ARCHITECTURE.md §5).
+      - name: Python dependency audit (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt --skip-editable
+      - name: Frontend dependency audit (npm audit)
+        run: npm audit --omit=dev --audit-level=high
+        working-directory: frontend
 
   # ── Django System Checks ──────────────────────────────────────────────────
   django-checks:

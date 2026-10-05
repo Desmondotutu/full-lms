@@ -21,6 +21,9 @@ from typing import Any, Callable, Optional
 from django.http import HttpRequest, JsonResponse
 from django.conf import settings
 from django.core.cache import cache
+from rest_framework.negotiation import (
+    DefaultContentNegotiation,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -405,6 +408,28 @@ DEFAULT_RATE_LIMITS = {
     "login": RateLimitConfig(max_requests=5, window_seconds=60, per_ip=True),
     "password_reset": RateLimitConfig(max_requests=3, window_seconds=300, per_ip=True),
     "file_upload": RateLimitConfig(max_requests=20, window_seconds=60, per_user=True),
+    # FERPA breach prevention (ferpa_guard): reads are bounded
+    # per user; the staff endpoint shares one bucket across all
+    # students so an instructor cannot bypass the limit by
+    # rotating students (per_endpoint=False).
+    "education_record_read": RateLimitConfig(max_requests=30, window_seconds=60),
+    "education_record_staff_read": RateLimitConfig(
+        max_requests=60, window_seconds=60, per_endpoint=False),
+    "education_record_export": RateLimitConfig(
+        max_requests=5, window_seconds=3600),
+    # Per-course attendance print/export (§5.1). One bucket per
+    # user across every offering and student (per_endpoint=False),
+    # so rotating courses cannot buy more PDF renders — rendering
+    # is the expensive part of a roster export. Reads and downloads
+    # share it: both cost the same work.
+    "attendance_report": RateLimitConfig(
+        max_requests=30, window_seconds=60, per_endpoint=False),
+    # Per-assessment result print/export (§5.1). One bucket per
+    # user across assessments and students (per_endpoint=False):
+    # the same result can be pulled for many students, and the
+    # document render is the expensive part.
+    "assessment_result": RateLimitConfig(
+        max_requests=30, window_seconds=60, per_endpoint=False),
 }
 
 
@@ -497,3 +522,24 @@ def rate_limit(limit_key: str = "default"):
             return view_func(request, *args, **kwargs)
         return wrapper
     return decorator
+
+
+class LenientFormatContentNegotiation(DefaultContentNegotiation):
+    """Content negotiation that tolerates unknown ``?format=`` values.
+
+    DRF's default negotiation raises Http404 from ``filter_renderers``
+    when the format query parameter matches no registered renderer —
+    so a request for ``?format=pdf`` would 404 before a view that
+    serves the PDF itself (as a plain ``HttpResponse``, not through
+    a DRF renderer) ever runs. With this class, an unmatched format
+    falls back to the default renderer set and the view decides how
+    to answer (e.g. render the document, or reject with a proper
+    400 naming the supported formats).
+    """
+
+    def filter_renderers(self, renderers, format):
+        filtered = [
+            renderer for renderer in renderers
+            if renderer.format == format
+        ]
+        return filtered or renderers

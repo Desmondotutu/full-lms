@@ -38,11 +38,23 @@ class AuditEventAction:
     USER_DEACTIVATED = "user.deactivated"
     USER_REACTIVATED = "user.reactivated"
     USER_ROLE_CHANGED = "user.role_changed"
+    USER_DELETED = "user.deleted"
+    USER_BULK_IMPORTED = "user.bulk_imported"
+
+    # FERPA education-record access logging
+    USER_RECORD_ACCESSED = "user.record_accessed"
+    DIRECTORY_ACCESSED = "directory.accessed"
+    EDUCATION_RECORD_EXPORTED = "education_record.exported"
+    # Burst alert (FERPA breach prevention — ferpa_guard)
+    EDUCATION_RECORD_BURST = "education_record.burst_alert"
 
     # Authentication
     LOGIN_SUCCESS = "auth.login_success"
     LOGIN_FAILURE = "auth.login_failure"
     LOGOUT = "auth.logout"
+    LOGIN_AS = "auth.login_as"
+    LOGIN_AS_EXIT = "auth.login_as_exit"
+    LOGIN_LOCKED = "auth.lockout"
     PASSWORD_RESET = "auth.password_reset"
     MFA_ENROLLED = "auth.mfa_enrolled"
     MFA_VERIFIED = "auth.mfa_verified"
@@ -65,6 +77,9 @@ class AuditEventAction:
     TENANT_SUSPENDED = "tenant.suspended"
     TENANT_REACTIVATED = "tenant.reactivated"
     TENANT_DELETED = "tenant.deleted"
+
+    # Platform settings (ADMIN-TAB-UI-SPEC §4.2 — every mutation audited)
+    SETTINGS_BRAND_UPDATED = "settings.brand_updated"
 
     # Course (Phase 2)
     COURSE_CREATED = "course.created"
@@ -89,6 +104,9 @@ class AuditEventAction:
     # Controlled corrections
     CORRECTION = "audit.correction"
 
+    # Zero-trust pipeline (Sprint 3)
+    SECURITY_ACCESS_DENIED = "security.access_denied"
+
 
 def hash_event(previous_hash: str, event_data: dict) -> str:
     """
@@ -102,6 +120,32 @@ def hash_event(previous_hash: str, event_data: dict) -> str:
         Hex-encoded SHA-256 digest.
     """
     payload = json.dumps(event_data, sort_keys=True, default=str)
+    return hashlib.sha256(f"{previous_hash}:{payload}".encode()).hexdigest()
+
+
+# Fields hashed into event_hash. Deliberately deterministic and DB-stored
+# only (NO wall-clock timestamp), so the verifier in
+# communications.api.audit_views can recompute the exact hash from the row
+# and detect in-place tampering. Changing this tuple invalidates existing
+# chains — treat as a security-relevant migration.
+AUDIT_HASHED_FIELDS = (
+    "actor_id", "actor_email", "actor_role", "action", "target_type",
+    "target_id", "severity", "before_state", "after_state", "metadata",
+    "request_id", "ip_address", "previous_hash",
+)
+
+
+def compute_event_hash(previous_hash: str, fields: dict) -> str:
+    """Chained event hash over AUDIT_HASHED_FIELDS (writer + verifier agree).
+
+    Normalization note: an empty ``ip_address`` round-trips through the DB as
+    NULL (Django's IP-field prep maps '' -> None), so both sides normalize
+    None -> '' before hashing.
+    """
+    payload_fields = {name: fields.get(name) for name in AUDIT_HASHED_FIELDS}
+    if payload_fields.get("ip_address") is None:
+        payload_fields["ip_address"] = ""
+    payload = json.dumps(payload_fields, sort_keys=True, default=str)
     return hashlib.sha256(f"{previous_hash}:{payload}".encode()).hexdigest()
 
 
@@ -253,16 +297,13 @@ class AuditLogger:
 
             # Get the hash of the most recent event for this tenant for chaining
             last_event = (
-                AuditEventModel.objects.order_by("-created_at").values("event_hash").first()
+                AuditEventModel.objects.order_by("-created_at", "-id").values("event_hash").first()
             )
             previous_hash = last_event["event_hash"] if last_event else "genesis"
 
-            # Compute chained hash
-            import hashlib, json as _json
-            payload = _json.dumps(event, sort_keys=True, default=str)
-            computed_hash = hashlib.sha256(
-                f"{previous_hash}:{payload}".encode()
-            ).hexdigest()
+            # Compute chained hash over the deterministic DB-stored fields
+            # (verifiable — see AUDIT_HASHED_FIELDS / compute_event_hash).
+            computed_hash = compute_event_hash(previous_hash, {**event, "previous_hash": previous_hash})
 
             AuditEventModel.objects.create(
                 actor_id=event["actor_id"],

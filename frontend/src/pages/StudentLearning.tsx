@@ -4,15 +4,28 @@ import DOMPurify from 'dompurify';
 import { studentApi } from '@/api/student';
 import { contentItemsApi } from '@/api/courses';
 import { contentProgressApi } from '@/api/contentDelivery';
-import type { StudentCourse } from '@/types/models';
+import { studentPreviewApi } from '@/api/preview';
+import { useAuth } from '@/hooks/useAuth';
+import type { StudentCourse, StudentPreviewCourse } from '@/types/models';
 
 export function StudentLearning() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const isStaff = user?.role === 'tenant_admin' || user?.role === 'instructor';
 
   const { data: response, isLoading } = useQuery({
     queryKey: ['student-my-courses'],
     queryFn: async () => {
       const res = await studentApi.myCourses();
       return res.data;
+    },
+  });
+
+  const exitPreview = useMutation({
+    mutationFn: () => studentPreviewApi.exit(),
+    onSuccess: () => {
+      queryClient.setQueryData(['student-preview-state'], { active: false });
+      queryClient.invalidateQueries({ queryKey: ['student-my-courses'] });
     },
   });
 
@@ -28,6 +41,7 @@ export function StudentLearning() {
   }
 
   const enrolledCourses = response?.enrolled_courses ?? [];
+  const previewCourse = response?.student_preview ?? null;
 
   return (
     <div>
@@ -38,7 +52,27 @@ export function StudentLearning() {
         </p>
       </div>
 
-      {enrolledCourses.length === 0 ? (
+      {previewCourse && (
+        <div className="mb-6 border border-amber-300 rounded-lg overflow-hidden" data-testid="student-preview-course">
+          <div className="bg-amber-50 border-b border-amber-200 px-6 py-2.5 flex items-center justify-between gap-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
+              Student Preview — {previewCourse.course_code} · Section {previewCourse.section}
+            </p>
+            {isStaff && (
+              <button
+                onClick={() => exitPreview.mutate()}
+                disabled={exitPreview.isPending}
+                className="text-xs font-semibold text-amber-950 bg-amber-200 hover:bg-amber-300 rounded-full px-3 py-1 transition-colors"
+              >
+                Exit preview
+              </button>
+            )}
+          </div>
+          <PreviewCourseCard course={previewCourse} />
+        </div>
+      )}
+
+      {enrolledCourses.length === 0 && !previewCourse ? (
         <div className="p-12 text-center text-neutral-500 bg-white rounded-lg border border-neutral-200">
           You are not enrolled in any courses yet.
         </div>
@@ -50,6 +84,92 @@ export function StudentLearning() {
         </div>
       )}
     </div>
+  );
+}
+
+/** The staff member's previewed course, rendered exactly like a student card. */
+function PreviewCourseCard({ course }: { course: StudentPreviewCourse }) {
+  const asStudentCourse = course as unknown as StudentCourse;
+  const allItems = asStudentCourse.modules.flatMap((m) => m.content_items);
+
+  return (
+    <div className="bg-white">
+      <div className="px-6 py-4">
+        <div className="flex items-center gap-3 mb-1">
+          <span className="text-sm font-bold text-primary-700">{course.course_code}</span>
+          <span className="text-sm text-neutral-900 font-medium">{course.course_title}</span>
+        </div>
+        <div className="flex items-center gap-4 text-xs text-neutral-500">
+          {course.section && <span>Section {course.section}</span>}
+          {course.instructor_name && <span>Instructor: {course.instructor_name}</span>}
+          {course.schedule && <span>{course.schedule}</span>}
+        </div>
+      </div>
+      <div className="border-t border-neutral-100 bg-neutral-50/50 px-6 py-4">
+        {allItems.length === 0 ? (
+          <p className="text-sm text-neutral-500">No content available yet.</p>
+        ) : (
+          <div className="space-y-3">
+            {asStudentCourse.modules.map((mod) => (
+              <div key={mod.id}>
+                <h4 className="text-sm font-semibold text-neutral-800 mb-2">
+                  Module {mod.order}: {mod.title}
+                </h4>
+                {mod.description && (
+                  <p className="text-xs text-neutral-500 mb-2">{mod.description}</p>
+                )}
+                <ul className="space-y-1">
+                  {mod.content_items.map((item) => (
+                    <PreviewItemRow key={item.id} item={item} />
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Read-only content row for preview mode — no check-off buttons. */
+function PreviewItemRow({
+  item,
+}: {
+  item: StudentCourse['modules'][number]['content_items'][number];
+}) {
+  const typeIcons: Record<string, string> = {
+    rich_text: '📄',
+    video_embed: '🎬',
+    video_link: '🔗',
+    document: '📎',
+    link: '🔗',
+    activity: '✏️',
+  };
+
+  if (item.locked) {
+    return (
+      <li
+        className="flex items-center gap-2 px-3 py-2 rounded-md bg-neutral-100/60"
+        title={item.lock_reason || 'Locked'}
+      >
+        <span className="text-sm" aria-hidden="true">🔒</span>
+        <span className="text-sm text-neutral-400 flex-1">{item.title}</span>
+        <span className="text-xs text-neutral-400 italic truncate max-w-[16rem]">
+          {item.lock_reason || 'Unavailable'}
+        </span>
+      </li>
+    );
+  }
+
+  return (
+    <li className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-white transition-colors">
+      <span className="text-sm" aria-hidden="true">{typeIcons[item.content_type] || '📄'}</span>
+      <span className="text-sm text-neutral-700 flex-1 truncate">{item.title}</span>
+      {item.is_formative && (
+        <span className="text-[10px] uppercase tracking-wide text-neutral-400 border border-neutral-200 rounded px-1">formative</span>
+      )}
+    </li>
   );
 }
 

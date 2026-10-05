@@ -45,3 +45,7 @@ htmlcov/
 Thumbs.db
 privacy_exports/
 .lti_tool_registry.json
+
+# Runtime artifacts
+django_stdout.log
+education_record_exports/

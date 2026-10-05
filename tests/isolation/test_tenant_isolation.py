@@ -286,9 +286,9 @@ class TestPermissionMatrix:
         assert Permission.COURSE_CREATE not in allowed
         assert Permission.COURSE_DELETE not in allowed
 
-    def test_observer_is_readonly_no_mutations(self):
-        """Observer can only view — no create/edit/delete."""
-        allowed = ROLE_PERMISSIONS.get("observer", set())
+    def test_guest_is_readonly_no_mutations(self):
+        """Guest (the `observer` replacement) can only view — no create/edit/delete."""
+        allowed = ROLE_PERMISSIONS.get("guest", set())
         mutation_perms = {
             Permission.COURSE_CREATE, Permission.COURSE_EDIT,
             Permission.COURSE_DELETE, Permission.ASSESSMENT_CREATE,
@@ -296,11 +296,12 @@ class TestPermissionMatrix:
             Permission.FILE_UPLOAD, Permission.FILE_DELETE,
         }
         for perm in mutation_perms:
-            assert perm not in allowed, f"Observer should not have {perm.value}"
+            assert perm not in allowed, f"Guest should not have {perm.value}"
 
-    def test_registrar_can_manage_enrollment(self):
-        """Registrar manages enrollment but not content."""
-        allowed = ROLE_PERMISSIONS.get("registrar", set())
+    def test_transcript_officer_can_manage_enrollment(self):
+        """Transcript Officer (the `registrar` replacement) manages enrollment
+        but not content."""
+        allowed = ROLE_PERMISSIONS.get("transcript_officer", set())
         assert Permission.ENROLLMENT_MANAGE in allowed
         assert Permission.ENROLLMENT_VIEW in allowed
         assert Permission.COURSE_CREATE not in allowed

@@ -1,8 +1,10 @@
 """
 Tenant-defined custom roles (TG-6.4).
 
-The system keeps six hard-coded roles (platform_admin, tenant_admin,
-instructor, student, registrar, observer) for compatibility. CustomRole lets
+The system keeps a code-defined set of built-in roles (see
+``core_platform.rbac.ROLE_PERMISSIONS`` — platform_admin, tenant_admin,
+instructor, student, guest, and the rest of the Part VII hierarchy).
+CustomRole lets
 each tenant define additional roles backed by the RBAC permission catalogue
 in core_platform.rbac. The default permission engine is extended in
 core_platform.rbac to consult custom roles at check time.
@@ -45,8 +47,10 @@ class CustomRole(models.Model):
         blank=True,
         related_name="roles",
     )
-    # Which built-in role this role is based on (e.g. derived defaults)
-    base_role = models.CharField(max_length=20, blank=True)
+    # Which built-in role this role is based on (e.g. derived defaults).
+    # max_length 64 matches Role.slug; the realignment added roles longer
+    # than the old 20 (`chief_flight_instructor` is 23).
+    base_role = models.CharField(max_length=64, blank=True)
     is_active = models.BooleanField(default=True)
     created_by = models.ForeignKey(
         "accounts.CustomUser",
@@ -65,10 +69,11 @@ class CustomRole(models.Model):
         return self.name
 
     def clean(self):
-        from core_platform.rbac import ROLE_PERMISSIONS
-        from core_platform.rbac import Permission
+        from core_platform.rbac import ROLE_PERMISSIONS, resolve_role_slug
 
-        if self.base_role and self.base_role not in ROLE_PERMISSIONS:
+        # Retired slugs (`registrar`, `observer`, ...) resolve through
+        # RETIRED_ROLE_MAP so a pre-existing row keeps validating.
+        if self.base_role and resolve_role_slug(self.base_role) not in ROLE_PERMISSIONS:
             raise ValidationError(f"Unknown base role: '{self.base_role}'.")
 
 

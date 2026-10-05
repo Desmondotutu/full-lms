@@ -7,6 +7,7 @@ from . import password_reset_views
 from . import mfa_views
 from . import sso_views
 from . import privacy_views
+from . import policy_views
 from .admin_views import AdminUserViewSet, AdminGroupViewSet, AdminPermissionViewSet
 from .tenant_admin_views import AdminTenantViewSet, EnrollmentAuditViewSet
 from .custom_role_views import CustomRoleViewSet
@@ -49,5 +50,14 @@ urlpatterns = [
     path("privacy/requests/<int:request_id>/cancel/", privacy_views.privacy_request_cancel_view, name="api-privacy-request-cancel"),
     path("privacy/requests/<int:request_id>/review/", privacy_views.privacy_request_review_view, name="api-privacy-request-review"),
     path("users/search/", views.user_search_view, name="api-user-search"),
+    path("auth/login-as/exit/", views.login_as_exit_view, name="api-login-as-exit"),
+    path("mcp/users/", views.mcp_user_discovery_view, name="api-mcp-user-discovery"),
+    path("students/<int:student_id>/consent/", privacy_views.student_consent_view, name="api-student-consent"),
     path("tenant-info/", views.tenant_info_view, name="api-tenant-info"),
+    # Admin policy surfaces (ADMIN-TAB-UI-SPEC §3) — real enforced policy,
+    # read-only until a settings store exists; brand patch is contrast-gated.
+    path("admin/password-policy/", policy_views.password_policy_view, name="api-admin-password-policy"),
+    path("admin/session-policy/", policy_views.session_policy_view, name="api-admin-session-policy"),
+    path("admin/notification-defaults/", policy_views.notification_defaults_view, name="api-admin-notification-defaults"),
+    path("admin/tenants/self/", policy_views.tenant_self_patch_view, name="api-admin-tenant-self"),
 ]

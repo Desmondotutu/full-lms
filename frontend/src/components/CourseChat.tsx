@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { chatApi } from '@/api/chat';
 import { unpackList } from '@/api/pagination';
+import { Avatar } from '@/components/Avatar';
 import type { ChatChannel, ChatMessage } from '@/types/models';
 
 const POLL_INTERVAL_MS = 4000;
@@ -182,43 +183,53 @@ export function CourseChat({ offeringIds, isStaff, currentUserId }: CourseChatPr
                 {messages.map((m) => {
                   const own = m.author === currentUserId;
                   return (
-                    <div key={m.id} className="group text-sm">
-                      <span className="font-medium text-gray-800">
-                        {m.author_name}
-                        {m.author_role !== 'student' && (
-                          <span className="ml-1 text-[10px] uppercase bg-blue-100 text-blue-700 rounded px-1 py-0.5 align-middle">
-                            staff
-                          </span>
-                        )}
-                      </span>
-                      <span className="ml-2 text-xs text-gray-400">{formatTime(m.created_at)}</span>
+                    <div key={m.id} className="group text-sm flex items-start gap-2">
+                      <Avatar
+                        src={m.avatar_url}
+                        firstName={m.author_name}
+                        lastName=""
+                        userId={m.author}
+                        size="sm"
+                        className="mt-0.5"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <span className="font-medium text-gray-800">
+                          {m.author_name}
+                          {m.author_role !== 'student' && (
+                            <span className="ml-1 text-[10px] uppercase bg-blue-100 text-blue-700 rounded px-1 py-0.5 align-middle">
+                              staff
+                            </span>
+                          )}
+                        </span>
+                        <span className="ml-2 text-xs text-gray-400">{formatTime(m.created_at)}</span>
                       {m.is_pinned && (
                         <span className="ml-1 text-[10px] text-amber-600" title="Pinned">📌</span>
                       )}
-                      {m.is_deleted ? (
-                        <p className="text-gray-400 italic">message deleted</p>
-                      ) : (
-                        <p className="text-gray-700 break-words whitespace-pre-wrap">{m.body}</p>
-                      )}
-                      {!m.is_deleted && (own || canModerate) && (
-                        <span className="ml-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button
-                            onClick={() => deleteMessage.mutate(m.id)}
-                            className="text-xs text-red-500 hover:text-red-700 mr-2"
-                            aria-label={`Delete message from ${m.author_name}`}
-                          >
-                            delete
-                          </button>
-                          {canModerate && (
+                        {m.is_deleted ? (
+                          <p className="text-gray-400 italic">message deleted</p>
+                        ) : (
+                          <p className="text-gray-700 break-words whitespace-pre-wrap">{m.body}</p>
+                        )}
+                        {!m.is_deleted && (own || canModerate) && (
+                          <span className="ml-2 opacity-0 group-hover:opacity-100 transition-opacity">
                             <button
-                              onClick={() => pinMessage.mutate({ id: m.id, pinned: !m.is_pinned })}
-                              className="text-xs text-gray-500 hover:text-gray-700"
+                              onClick={() => deleteMessage.mutate(m.id)}
+                              className="text-xs text-red-500 hover:text-red-700 mr-2"
+                              aria-label={`Delete message from ${m.author_name}`}
                             >
-                              {m.is_pinned ? 'unpin' : 'pin'}
+                              delete
                             </button>
-                          )}
-                        </span>
-                      )}
+                            {canModerate && (
+                              <button
+                                onClick={() => pinMessage.mutate({ id: m.id, pinned: !m.is_pinned })}
+                                className="text-xs text-gray-500 hover:text-gray-700"
+                              >
+                                {m.is_pinned ? 'unpin' : 'pin'}
+                              </button>
+                            )}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
