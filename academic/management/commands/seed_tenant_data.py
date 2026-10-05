@@ -165,6 +165,7 @@ class Command(BaseCommand):
             self._seed_live_sessions()
             self._seed_ai_operations()
             self._seed_collaboration()
+            self._seed_standards()
 
         self.stdout.write(self.style.SUCCESS("\nSeed complete!"))
         self._print_summary()
@@ -2348,6 +2349,24 @@ class Command(BaseCommand):
             f"{PushDevice.objects.count()} push devices, "
             f"{CalendarSubscription.objects.count()} calendar subscriptions"
         )
+
+        from standards.models import (
+            AiccAttempt,
+            ScormInteraction,
+            ScormRuntime,
+            XapiActivity,
+            XapiActor,
+            XapiStatement,
+        )
+
+        self.stdout.write(
+            f"  Standards: {ScormRuntime.objects.count()} scorm runtimes, "
+            f"{ScormInteraction.objects.count()} interactions, "
+            f"{AiccAttempt.objects.count()} aicc attempts, "
+            f"{XapiStatement.objects.count()} xapi statements, "
+            f"{XapiActor.objects.count()} xapi actors, "
+            f"{XapiActivity.objects.count()} xapi activities"
+        )
         self.stdout.write(
             f"  AI operations: {AIFeatureRoute.objects.count()} routes, "
             f"{AIBudget.objects.count()} budgets, "
@@ -2796,6 +2815,73 @@ class Command(BaseCommand):
             create_post(conversation=conversation, author=author,
                         body=description_line)
         return conversation
+
+    # ── Phase 4 Sprint 20 ──────────────────────────────────────────────
+    def _seed_standards(self):
+        """
+        Turn the four standards flags on, and seed one package of each kind.
+
+        The flags are the point: every capability in this sprint is dark by
+        default, so without a seeded flag row a reviewer opening the app finds
+        four features that appear not to exist. Seeding a disabled row for
+        ``standards.scorm`` alongside the enabled ones would also be honest about
+        the off-path, but the off-path is covered by tests instead — every view
+        has a flag-off test asserting 403 *carrying the flag key*.
+
+        Packages are ``get_or_create``-shaped so a second run changes nothing.
+        """
+        from ai.models import FeatureFlag
+        from academic.models.integrations import SCORMPackage
+        from standards import cmi
+        from standards.models import ScormRuntime
+
+        for key in ("standards.scorm", "standards.cmi5", "standards.aicc",
+                    "standards.xapi"):
+            FeatureFlag.objects.update_or_create(
+                key=key, scope="global",
+                defaults={
+                    "enabled": True, "rollout_percentage": 100, "roles": [],
+                    "description": "Phase 4 Sprint 20",
+                },
+            )
+
+        course = self.offering_cs101.course
+        specs = (
+            ("Stall recognition", "1.2"),
+            ("Radio navigation", "2004"),
+            ("Instrument scan", "cmi5"),
+        )
+        for title, version in specs:
+            SCORMPackage.objects.get_or_create(
+                course=course, title=title,
+                defaults={"version": version, "launch_file": "index.html"},
+            )
+
+        # One in-flight 2004 attempt with a bookmark, so the resume path has
+        # something real to resume rather than only being exercised in tests.
+        package, _ = SCORMPackage.objects.get_or_create(
+            course=course, title="Radio navigation",
+            defaults={"version": "2004", "launch_file": "index.html"},
+        )
+        from standards import scorm_api
+
+        runtime, created = ScormRuntime.objects.get_or_create(
+            package=package, student=self.student1, attempt_number=1,
+            defaults={
+                "version": cmi.SCORM_2004,
+                "completion_status": "incomplete",
+                "success_status": "unknown",
+                "mode": ScormRuntime.Mode.NORMAL,
+                "entry": ScormRuntime.Entry.AB_INITIO,
+                "initialized": True,
+                "lms_student_id": str(self.student1.pk),
+                "student_name": self.student1.get_full_name(),
+                "suspend_data": '{"bookmark":"approach-plates"}',
+                "location": "module-3",
+            },
+        )
+        if created:
+            self.stdout.write("  seeded one resumable SCORM 2004 attempt")
 
     def _print_summary(self):
         from operations.classroom_models import Classroom, ClassroomBooking

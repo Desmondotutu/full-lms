@@ -3023,6 +3023,209 @@ passed** after — exactly the 7 new tests, with no pre-existing test disturbed.
 The baseline was `TRUNCATE test.audit_events RESTART IDENTITY CASCADE` plus a
 Redis flush, both needed because the browser pass shares the `test` schema.
 
+## 6z. Phase 4 Sprint 20 — content interoperability standards (Part VII)
+
+**A new `standards` app: SCORM 1.2, SCORM 2004, cmi5, AICC and an xAPI LRS.**
+121 tests across 5 modules — four conformance suites, one API/flag suite.
+
+The sprint's own words are *"conformance test suites run for each standard"*,
+and that turns out to be the whole job. Writing them is what found the defects;
+reviewing the code did not.
+
+### Why a new app rather than more of `academic`
+
+`academic.SCORMPackage` and `academic.SCORMPackage`'s attempt row already exist
+and are read by the gradebook rollup, the offering rollup and the admin UI. They
+model `lesson_status`, `success_status` and a score — and nothing else. That is
+enough to *record* a SCORM attempt and not enough to *run* one: there is no
+`suspend_data`, no `lesson_location`, no interactions, and a unique constraint
+of one row per (package, student) which forbids the retry the standard
+explicitly allows.
+
+So `standards` adds the runtime without moving those tables, and **Commit
+writes through** to the existing attempt row. The runtime is the detail; the
+old table is the summary; every existing consumer keeps working untouched. The
+`academic` tables carry data and were shipped in an earlier sprint, so moving
+them would have been a migration for no requirement this sprint actually had.
+
+### The stored record is version-neutral; the vocabulary is not
+
+The same concept has three names:
+
+| concept | SCORM 1.2 | SCORM 2004 | cmi5 |
+|---|---|---|---|
+| completion | `cmi.core.lesson_status` | `cmi.completion_status` | `adlcp:completion_status` |
+| location | `cmi.core.lesson_location` | `cmi.location` | `cmi.location` |
+| session time | `cmi.core.total_time` | `cmi.total_time` | `cmi.total_time` |
+
+The row stores `completion_status`, `success_status`, `location`,
+`suspend_data`; `cmi.py` decides what to *call* each one when a given version
+asks. Storing per-version keys would mean three columns per fact and a migration
+for every version ever added.
+
+The registry is keyed by **`(version, name)`**, and the first implementation got
+that wrong in an instructive way. Keying by name alone means every name resolves
+to its field in every version, so `adlcp:completion_status` — a cmi5-only
+spelling — looks valid to 1.2 content, and a 1.2 package starts silently
+receiving 2004 values. The version is not a filter on the answer; it is part of
+the key.
+
+### Three things an LMS usually gets wrong
+
+**An unknown element must be 401, not "".** Returning an empty string is how an
+LMS looks conformant while dropping the bookmark content depends on. Every
+`GetValue` failure sets `last_error`, which persists until the *next* call
+because `GetLastError` is read after the failing call, not instead of it.
+
+**`completed` is not `passed`.** 1.2 collapses completion and success into one
+field; 2004 splits them. A learner who finishes without passing is
+`completed / unknown`. Conflating them is how a module that was merely completed
+gets reported to the gradebook as a pass.
+
+**`total_time` accumulates.** Content reports *session* time. A learner who
+takes three sittings must end up with all three, or the completion-time
+estimate an instructor reads is wrong by two thirds.
+
+### Attempt history, and why the rollup reports the *best*
+
+`ScormRuntime` is keyed by `(package, student, attempt_number)`, because the
+standard allows a retry and one row per package would mean attempt two silently
+overwriting attempt one. Commit then refreshes `academic.SCORMAttempt` from the
+**best** attempt, not the latest: a pass must not be erased by one bad sitting.
+Best is `(passed, normalised score, attempt_number)` — pass first, then score,
+with recency **last** so it only ever breaks a genuine tie rather than quietly
+outranking a better result.
+
+Scores are normalised to 0–100 on the way through, because SCORM's
+`score.min`/`score.max` are declared by the content: a module scoring 0–10 would
+otherwise land in a 0–100 gradebook as 8% after a perfect run.
+
+### AICC is a different model, not an older SCORM
+
+`aicc.core.lesson_status` is a **letter string** whose components are all
+optional and combinable (`CP`, `CL`, `CRL`), stored and returned byte-for-byte
+because content compares the string it set. `aicc.core.student_data` is the
+LMS-to-content channel and has no SCORM equivalent at all.
+
+Two errors here were found only by writing the conformance suite:
+
+- **The status vocabulary was wrong.** The first pass declared only
+  `(C, L, S, R)` — omitting **P** and **F**, which is how *any* passing AICC
+  module reports its result. Every scored module would have failed to set its
+  status, and nothing would have said why.
+- **`L` means resumable, not finished.** The lifecycle check treated "the status
+  contains L" as "the attempt is over", which closes an attempt at exactly the
+  moment suspend/resume becomes necessary. What closes an attempt is
+  `exit_lesson`; `L` is what keeps it open.
+
+### xAPI: the edges are the interesting part
+
+- **A statement `id` is mandatory and is the idempotency key.** The 2nd edition
+  makes de-duplication the receiver's job. A server-minted id cannot
+  de-duplicate a retry the sender never knew it made, so a statement without one
+  is refused.
+- **Duplicates and conflicts are reported separately**, because they mean
+  different things: a duplicate is a client retrying on a flaky link and is
+  benign, while a conflict is a sender reusing an id for different content and
+  is a data-integrity problem. Collapsing them hides the second behind the first.
+- **An Agent's identity is its `account`/`mbox`, never its `name`.** `name` is a
+  display label; accepting it as identity gives the same learner a fresh actor
+  row on every statement they post. The identity lookup reads `account`, then
+  `mbox`/`mbox_sha1sum`/`openid`, and only then an object's `id` — an Activity
+  is identified by its IRI and usually has no `name` at all, so a name-only
+  lookup rejects every well-formed activity statement.
+- **Verbs dedupe on the IRI**, so "completed" and "Completed" stay one verb and
+  joins keep working.
+
+`statements_for_flight` renders a completed flight booking as statements. That
+is the reason for adopting xAPI rather than extending the gradebook: a flight is
+not a course event and never fit the assessment tables, but it belongs in the
+same statement stream as the e-learning that preceded it.
+
+### A recursion bug worth writing down
+
+The xAPI LRS authenticates with HTTP Basic by delegating to
+`collaboration.calendar_views._resolve_calendar_user`, so the credential check
+exists in exactly one place. That helper begins by reading `request.user` — on
+a **DRF** `Request` that is a property which *runs authentication*, so the
+delegation re-entered the authenticator and blew the stack:
+
+```
+RecursionError: maximum recursion depth exceeded
+  454  standards/api.py            line 279, in authenticate
+  454  collaboration/calendar_views.py line 125, in _resolve_calendar_user
+  454  rest_framework/request.py   line 232, in user
+  454  rest_framework/request.py   line 389, in _authenticate
+```
+
+The CalDAV views that helper was written for are plain Django views, where
+`request.user` is an inert lazy object — which is precisely why it was safe
+there and not here. The fix is to unwrap to `request._request` before calling
+it. **A helper written for one kind of view is not automatically safe on
+another, and the difference is invisible until the stack dies.**
+
+### A test that asserted the wrong thing, and passed
+
+`assert XapiStatementsView.as_view().csrf_exempt is True` passes. So does
+`assert RuntimeView.as_view().csrf_exempt is False` — **both are True for every
+DRF view**, because DRF wraps them all in `csrf_exempt` and enforces CSRF itself
+inside `SessionAuthentication`.
+
+The first assertion is therefore vacuous, and the second would have been
+actively wrong (it happens to pass here only by coincidence of the default). Both
+were replaced with behavioural tests: the LRS accepts a CSRF-less Basic request,
+and a session-authenticated POST to the runtime without a CSRF token is refused.
+Sprint 19's CalDAV lesson in reverse — **assert the answer, not the
+implementation.**
+
+### API surface
+
+```
+/api/standards/scorm/runtime/        POST  Initialize/GetValue/SetValue/Commit/
+                                          Terminate/GetLastError/GetErrorString/
+                                          GetDiagnostic
+/api/standards/aicc/runtime/         POST  the AICC call cycle
+/api/standards/xapi/statements       POST/GET  the LRS (no trailing slash)
+```
+
+Four independent flags: `standards.scorm`, `standards.cmi5`, `standards.aicc`,
+`standards.xapi`. Every one has a flag-off test asserting **403 carrying the
+flag key** — the empty-403 defect from §6y, guarded against here.
+
+A cmi5 package with only the SCORM flag on is refused rather than served through
+the wrong vocabulary, and a learner outside the offering gets **404, not 403**:
+whether a package exists is itself information they should not have. Membership
+is `("active", "completed")` for the fourth time now — the same pair the tutor,
+the calendar and the conversation index all had to agree on.
+
+### Migration and seed
+
+`standards/0001_initial` applied → reverted → reapplied;
+`makemigrations --check` clean. `_seed_standards()` turns the four flags on,
+seeds one package of each version, and seeds one **resumable** 2004 attempt with
+a bookmark, so the resume path has something real to resume rather than only
+being exercised in tests. **Idempotent across repeated runs**:
+`Standards: 1 scorm runtimes, 0 interactions, 0 aicc attempts, 0 xapi
+statements, 0 xapi actors, 0 xapi activities`.
+
+### Full regression
+
+`pytest tests/operations tests/aviation tests/api tests/security tests/lti
+tests/ai tests/collaboration tests/standards` — **1712 passed, 0 failed**
+(32m50s). Exactly 1591 from Sprint 19 plus the 121 new tests, so nothing
+pre-existing moved.
+
+### Not yet done in this sprint
+
+Task 3's vendor adapters (Turnitin, Panopto, Google Drive, Microsoft 365) are
+**not implemented**. They need real OAuth credentials this environment does not
+have, and the project already has the right precedent for that — Sprint 18's
+transport seam with a deterministic local transport, with the live-credential
+path listed as the obvious next hardening step rather than claimed as done.
+Building them the same way is the plan, not a new decision.
+
+The frontend player surface and a browser verification pass also remain.
+
 ## 7. Not covered / remaining roadmap
 
 ### ✅ Shipped in Phase F (2026-09-30) — tests/api/test_phase_f.py (21 tests)

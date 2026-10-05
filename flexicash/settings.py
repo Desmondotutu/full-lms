@@ -259,6 +259,7 @@ TENANT_APPS = [
     'ai.apps.AIConfig',                    # Phase 5: AI-assisted evaluation (feature-flagged)
     'operations.apps.OperationsConfig',    # Phase 3 Sprint 13: classrooms, instructors, simulators
     'collaboration.apps.CollaborationConfig',  # Phase 4 Sprint 19: unified calendar, comms suite
+    'standards.apps.StandardsConfig',    # Phase 4 Sprint 20: SCORM 1.2/2004, cmi5, AICC, xAPI
     'lti',                                 # LTI 1.3 platform: tools, deep linking, AGS/NRPS
     'communications',
 
