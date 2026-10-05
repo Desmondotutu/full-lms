@@ -101,6 +101,16 @@ class AuditEventAction:
     FILE_DOWNLOADED = "file.downloaded"
     FILE_DELETED = "file.deleted"
 
+    # Phase 4 Sprint 19: conversation & collaboration fabric.
+    # Additive only — no existing action is renamed, so historical audit rows
+    # and any SIEM rule matching on action strings keep working.
+    CONVERSATION_CREATED = "conversation.created"
+    POST_CREATED = "conversation.post_created"
+    POST_DELETED = "conversation.post_deleted"
+    WIKI_REVISION_SAVED = "conversation.wiki_revision_saved"
+    NOTIFICATION_PREFERENCE_UPDATED = "notification.preference_updated"
+    PUSH_DEVICE_REGISTERED = "push.device_registered"
+
     # Controlled corrections
     CORRECTION = "audit.correction"
 

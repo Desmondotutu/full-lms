@@ -1,0 +1,488 @@
+"""
+Conversations, notification preferences and agent tools (Phase 4 Sprint 19).
+
+The viewsets stay thin: every access decision is a question
+:mod:`collaboration.conversations` already answers, and re-asking it here is
+how an endpoint ends up with a slightly different rule than its sibling.
+What the views *do* own is the mapping from a refusal to an HTTP answer —
+a locked conversation is 409, a conversation you cannot read is 403, and a
+malformed body is 400. Those three are distinct and a client needs to tell
+them apart.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from collaboration import agent_tools
+from collaboration.conversations import (
+    can_moderate,
+    can_post,
+    can_read,
+    create_conversation,
+    create_post,
+    delete_post,
+    restore_revision,
+    revision_history,
+    set_archived,
+    set_locked,
+    visible_conversations,
+)
+from collaboration.models import (
+    Conversation,
+    ConversationParticipant,
+    NotificationPreference,
+    Post,
+    PushDevice,
+)
+from collaboration.permissions import (
+    FLAG_AGENT_TOOLS,
+    FLAG_CONVERSATIONS,
+    FLAG_PUSH,
+    FlagEnabled,
+)
+from collaboration.serializers import (
+    ConversationCreateSerializer,
+    ConversationSerializer,
+    NotificationPreferenceSerializer,
+    ParticipantSerializer,
+    PostCreateSerializer,
+    PostSerializer,
+    PushDeviceSerializer,
+    WikiRevisionSerializer,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _refusal(exc: ValidationError):
+    """ValidationError → 400 with the messages, as Sprint 16/17/18 do."""
+    return Response({"detail": "; ".join(exc.messages)},
+                    status=status.HTTP_400_BAD_REQUEST)
+
+
+class ConversationViewSet(viewsets.ModelViewSet):
+    """
+    ``/api/collaboration/conversations/`` — discussions, journals, blogs, wikis.
+
+    The queryset is the caller's visible set (``visible_conversations``), so
+    an unfiltered list cannot leak a conversation the caller may not read —
+    including a student else's journal, which is the failure this app is most
+    capable of.
+    """
+
+    serializer_class = ConversationSerializer
+    permission_classes = [IsAuthenticated, FlagEnabled]
+    required_flag = FLAG_CONVERSATIONS
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_queryset(self):
+        return visible_conversations(self.request.user).select_related(
+            "course_offering__course", "author",
+        )
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx["request"] = self.request
+        return ctx
+
+    def create(self, request, *args, **kwargs):
+        payload = ConversationCreateSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+
+        offering = None
+        if data.get("course_offering"):
+            from academic.models.course import CourseOffering
+
+            offering = CourseOffering.objects.filter(
+                pk=data["course_offering"]).first()
+            if offering is None:
+                return Response({"detail": "No such course offering."},
+                                status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            conversation = create_conversation(
+                actor=request.user,
+                kind=data["kind"],
+                title=data["title"],
+                description=data.get("description", ""),
+                course_offering=offering,
+                tenant_wide=data.get("tenant_wide", False),
+                visibility=data.get("visibility", Conversation.Visibility.COURSE),
+                participant_ids=data.get("participant_ids") or [],
+            )
+        except ValidationError as exc:
+            return Response({"detail": "; ".join(exc.messages)},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        serializer = self.get_serializer(conversation)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    # ── posts ───────────────────────────────────────────────────────────────
+
+    @action(detail=True, methods=["get", "post"])
+    def posts(self, request, pk=None):
+        conversation = self.get_object()
+
+        if request.method == "GET":
+            qs = conversation.posts.select_related(
+                "author", "conversation").prefetch_related("mentions__user")
+            if not can_moderate(request.user, conversation):
+                # Moderators need the deleted rows to understand the thread;
+                # everyone else sees them as absent, not as errors.
+                qs = qs.filter(is_deleted=False)
+            return Response(PostSerializer(qs, many=True, context={"request": request}).data)
+
+        payload = PostCreateSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+
+        parent = None
+        if data.get("parent"):
+            parent = Post.objects.filter(pk=data["parent"]).first()
+            if parent is None or parent.conversation_id != conversation.pk:
+                return Response(
+                    {"detail": "That parent post is not in this conversation."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        try:
+            post = create_post(
+                conversation=conversation, author=request.user,
+                body=data["body"], parent=parent, request=request,
+            )
+        except ValidationError as exc:
+            # A locked conversation is a conflict, not a bad request: the body
+            # was fine and retrying it unchanged will not help.
+            code = status.HTTP_409_CONFLICT if conversation.is_locked or conversation.is_archived else status.HTTP_400_BAD_REQUEST
+            return Response({"detail": "; ".join(exc.messages)}, status=code)
+
+        return Response(
+            PostSerializer(post, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["post"], url_path="lock")
+    def lock(self, request, pk=None):
+        return self._moderate(request, set_locked, locked=True)
+
+    @action(detail=True, methods=["post"], url_path="unlock")
+    def unlock(self, request, pk=None):
+        return self._moderate(request, set_locked, locked=False)
+
+    @action(detail=True, methods=["post"], url_path="archive")
+    def archive(self, request, pk=None):
+        return self._moderate(request, set_archived, archived=True)
+
+    @action(detail=True, methods=["post"], url_path="unarchive")
+    def unarchive(self, request, pk=None):
+        return self._moderate(request, set_archived, archived=False)
+
+    def _moderate(self, request, fn, **kwargs):
+        conversation = self.get_object()
+        try:
+            updated = fn(conversation=conversation, actor=request.user, **kwargs)
+        except ValidationError as exc:
+            return Response({"detail": "; ".join(exc.messages)},
+                            status=status.HTTP_403_FORBIDDEN)
+        return Response(self.get_serializer(updated).data)
+
+    # ── participants ────────────────────────────────────────────────────────
+
+    @action(detail=True, methods=["get", "post", "delete"])
+    def participants(self, request, pk=None):
+        conversation = self.get_object()
+        if not can_moderate(request.user, conversation):
+            return Response({"detail": "You cannot manage participants."},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        if request.method == "GET":
+            rows = conversation.participant_rows.select_related("user")
+            return Response(ParticipantSerializer(rows, many=True).data)
+
+        if request.method == "DELETE":
+            user_id = request.data.get("user")
+            deleted, _ = ConversationParticipant.objects.filter(
+                conversation=conversation, user_id=user_id,
+            ).delete()
+            return Response({"removed": bool(deleted)})
+
+        user_ids = request.data.get("user_ids") or []
+        created = []
+        for uid in user_ids:
+            row, _ = ConversationParticipant.objects.get_or_create(
+                conversation=conversation, user_id=uid,
+                defaults={"added_by": request.user},
+            )
+            created.append(row)
+        return Response(
+            ParticipantSerializer(created, many=True).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    # ── wiki ────────────────────────────────────────────────────────────────
+
+    @action(detail=True, methods=["get"], url_path="revisions")
+    def revisions(self, request, pk=None):
+        conversation = self.get_object()
+        rows = revision_history(conversation)
+        return Response(WikiRevisionSerializer(rows, many=True).data)
+
+    @action(detail=True, methods=["post"], url_path="save-revision")
+    def save_revision(self, request, pk=None):
+        conversation = self.get_object()
+        from collaboration.conversations import save_revision as _save
+
+        try:
+            revision = _save(
+                conversation=conversation,
+                user=request.user,
+                title=request.data.get("title", ""),
+                body=request.data.get("body", ""),
+                summary=request.data.get("summary", ""),
+                request=request,
+            )
+        except ValidationError as exc:
+            code = status.HTTP_409_CONFLICT if conversation.is_locked else status.HTTP_400_BAD_REQUEST
+            return Response({"detail": "; ".join(exc.messages)}, status=code)
+        return Response(WikiRevisionSerializer(revision).data,
+                        status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="restore-revision")
+    def restore_revision(self, request, pk=None):
+        conversation = self.get_object()
+        number = request.data.get("number")
+        if number is None:
+            return Response({"detail": "number is required."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            revision = restore_revision(
+                conversation=conversation, user=request.user,
+                number=int(number), request=request,
+            )
+        except (ValidationError, ValueError) as exc:
+            messages = exc.messages if isinstance(exc, ValidationError) else [str(exc)]
+            # A missing revision is 404; anything else here is a refusal, and
+            # this is a moderation action like _moderate() and participants(),
+            # so it answers 403 rather than telling the caller their request was
+            # malformed.
+            if "does not exist" in messages[0]:
+                return Response({"detail": "; ".join(messages)},
+                                status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "; ".join(messages)},
+                            status=status.HTTP_403_FORBIDDEN)
+        return Response(WikiRevisionSerializer(revision).data,
+                        status=status.HTTP_201_CREATED)
+
+
+class PostViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    ``/api/collaboration/posts/`` — read a post, or delete one's own.
+
+    Scoped to the caller's visible conversations for the same reason the
+    conversation list is: an unscoped ``/posts/<id>/`` would be a
+    read-anything-by-id hole next to a correctly-scoped list.
+    """
+
+    serializer_class = PostSerializer
+    permission_classes = [IsAuthenticated, FlagEnabled]
+    required_flag = FLAG_CONVERSATIONS
+
+    def get_queryset(self):
+        visible = visible_conversations(self.request.user).values_list("id", flat=True)
+        return (
+            Post.objects.filter(conversation_id__in=visible)
+            .select_related("author", "conversation")
+            .prefetch_related("mentions__user")
+        )
+
+    @action(detail=True, methods=["post"])
+    def delete(self, request, pk=None):
+        post = self.get_object()
+        try:
+            deleted = delete_post(post=post, actor=request.user)
+        except ValidationError as exc:
+            return Response({"detail": "; ".join(exc.messages)},
+                            status=status.HTTP_403_FORBIDDEN)
+        return Response(PostSerializer(deleted, context={"request": request}).data)
+
+
+# ── Notification preferences ────────────────────────────────────────────────
+
+class NotificationPreferenceView(APIView):
+    """
+    ``GET  /api/collaboration/notification-preferences/``
+        The whole category × channel matrix, defaults included.
+    ``PUT``
+        Upsert rows. A cell absent from the payload is untouched, so the UI
+        can PATCH one channel without knowing the rest of the matrix.
+    """
+
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "put", "patch", "head", "options"]
+
+    def get(self, request):
+        from collaboration.notify import effective_matrix
+
+        return Response({
+            "matrix": effective_matrix(request.user),
+            "categories": [
+                {"value": value, "label": label}
+                for value, label in NotificationPreference.Category.choices
+            ],
+            "channels": list(NotificationPreference.CHANNELS),
+        })
+
+    def put(self, request):
+        from core_platform.audit import AuditEventAction, AuditLogger
+
+        rows = request.data.get("preferences")
+        if not isinstance(rows, list):
+            return Response({"detail": "preferences must be a list."},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = NotificationPreferenceSerializer(data=rows, many=True)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        written = []
+        for entry in serializer.validated_data:
+            row, _ = NotificationPreference.objects.update_or_create(
+                user=request.user,
+                category=entry["category"],
+                channel=entry["channel"],
+                defaults={
+                    "is_enabled": entry.get("is_enabled", True),
+                    "quiet_start": entry.get("quiet_start"),
+                    "quiet_end": entry.get("quiet_end"),
+                },
+            )
+            written.append(row)
+
+        try:
+            AuditLogger().log(
+                actor=request.user,
+                action=AuditEventAction.NOTIFICATION_PREFERENCE_UPDATED,
+                target_type="notification_preference",
+                target_id=request.user.pk,
+                metadata={
+                    "cells": [f"{r.category}/{r.channel}={r.is_enabled}" for r in written],
+                },
+                request=request,
+            )
+        except Exception:  # noqa: BLE001 - preference saved; audit must not 500
+            logger.exception("Preference audit write failed")
+
+        return Response(NotificationPreferenceSerializer(written, many=True).data)
+
+
+# ── Push devices ────────────────────────────────────────────────────────────
+
+class PushDeviceViewSet(viewsets.ViewSet):
+    """
+    ``/api/collaboration/push/devices/`` — the caller's own devices.
+
+    Gated by ``notifications.push`` so a tenant that has not enabled the push
+    channel cannot accumulate device rows, while a user who turns push *off*
+    in their preferences keeps their device registered for when they turn it
+    back on.
+    """
+
+    serializer_class = PushDeviceSerializer
+    permission_classes = [IsAuthenticated, FlagEnabled]
+    required_flag = FLAG_PUSH
+
+    def list(self, request):
+        rows = PushDevice.objects.filter(user=request.user)
+        return Response(PushDeviceSerializer(rows, many=True).data)
+
+    def create(self, request):
+        from core_platform.audit import AuditEventAction, AuditLogger
+
+        from collaboration.push import register_device
+
+        try:
+            device = register_device(
+                user=request.user,
+                token=request.data.get("token", ""),
+                platform=request.data.get("platform", ""),
+                app_version=request.data.get("app_version", ""),
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            AuditLogger().log(
+                actor=request.user,
+                action=AuditEventAction.PUSH_DEVICE_REGISTERED,
+                target_type="push_device",
+                target_id=device.pk,
+                metadata={"platform": device.platform},
+                request=request,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Push device audit write failed")
+
+        return Response(PushDeviceSerializer(device).data,
+                        status=status.HTTP_201_CREATED)
+
+    def destroy(self, request, pk=None):
+        from collaboration.push import deactivate_device
+
+        device = PushDevice.objects.filter(pk=pk, user=request.user).first()
+        if device is None:
+            return Response({"detail": "No such device."},
+                            status=status.HTTP_404_NOT_FOUND)
+        deactivate_device(user=request.user, token=device.token)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# ── Agent tools (MCP surface) ───────────────────────────────────────────────
+
+class AgentToolView(APIView):
+    """
+    ``GET /api/collaboration/agent-tools/`` — ``tools/list`` for this user.
+
+    ``POST`` with ``{"name": ..., "arguments": {...}}`` invokes a tool as the
+    caller. The tool registry (Sprint 21 will wrap this in an MCP server) does
+    the gating, so there is no second list to keep in step.
+    """
+
+    permission_classes = [IsAuthenticated, FlagEnabled]
+    required_flag = FLAG_AGENT_TOOLS
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get(self, request):
+        return Response({
+            "flag": FLAG_AGENT_TOOLS,
+            "tools": agent_tools.describe(request.user,
+                                          tenant=getattr(request, "tenant", None)),
+        })
+
+    def post(self, request):
+        name = request.data.get("name")
+        if not name:
+            return Response({"detail": "name is required."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            result = agent_tools.call(
+                name,
+                user=request.user,
+                arguments=request.data.get("arguments") or {},
+                tenant=getattr(request, "tenant", None),
+            )
+        except agent_tools.ToolRefused as exc:
+            return Response(
+                {"detail": str(exc), "code": exc.code},
+                status=getattr(exc, "status", status.HTTP_403_FORBIDDEN),
+            )
+        return Response({"name": name, "result": result})

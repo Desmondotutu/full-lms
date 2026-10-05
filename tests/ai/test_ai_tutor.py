@@ -116,8 +116,11 @@ def enrolled(student, offering):
     """
     from academic.models import Enrollment
 
+    # "active" is a real Enrollment status; the fixture used to write
+    # "enrolled", which the model does not allow, so the tutor's membership
+    # check was being tested against a state no enrolment can have.
     Enrollment.objects.create(student=student, course_offering=offering,
-                              status="enrolled")
+                              status="active")
     return student
 
 
@@ -587,7 +590,7 @@ class TestInstructorVisibility:
         # Enrolled too, so the refusal is about *whose thread* it is and not
         # about course access — the two are different questions.
         Enrollment.objects.create(student=other, course_offering=offering,
-                                  status="enrolled")
+                                  status="active")
 
         with pytest.raises(tutor.TutorRefused) as exc:
             tutor.transcript(actor=other, course_offering=offering,
@@ -666,7 +669,7 @@ class TestInstructorVisibility:
         conversation = tutor.start_conversation(actor=enrolled, course_offering=offering)
         other = _user("tutorother")
         Enrollment.objects.create(student=other, course_offering=offering,
-                                  status="enrolled")
+                                  status="active")
 
         with pytest.raises(tutor.TutorRefused) as exc:
             tutor.ask(actor=other, course_offering=offering,

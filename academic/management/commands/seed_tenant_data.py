@@ -20,7 +20,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import CustomUser
-from ai.models import AIDataPolicy, AIInvocationLog
+from ai.models import AIDataPolicy, AIInvocationLog, FeatureFlag
 from aviation.models import (
     AircraftType,
     AircraftTypeCertificate,
@@ -164,6 +164,7 @@ class Command(BaseCommand):
             self._seed_certificates()
             self._seed_live_sessions()
             self._seed_ai_operations()
+            self._seed_collaboration()
 
         self.stdout.write(self.style.SUCCESS("\nSeed complete!"))
         self._print_summary()
@@ -174,6 +175,11 @@ class Command(BaseCommand):
             # Phase 3 Sprint 18: tutor messages hang off a conversation, draft
             # events off a draft, and spend rows off the model — all of which
             # point at courses and users, so they go first.
+            # Phase 4 Sprint 19: pushes hang off devices, which hang off
+            # users; mentions off posts and revisions off conversations.
+            PushDelivery, PushDevice, NotificationPreference,
+            Mention, Post, WikiRevision, ConversationParticipant,
+            Conversation, CalendarSubscription,
             AIDraftEvent, TutorMessage, TutorConversation,
             AIContentDraft, AIBudgetAlert, AIBudget, AIIncident,
             AIFeatureRoute, AIUsageLog,
@@ -2330,6 +2336,18 @@ class Command(BaseCommand):
             # would quietly answer the *next* command's calls too.
             _ops.set_transport(previous)
 
+        from collaboration.models import (
+            CalendarSubscription, Conversation, NotificationPreference,
+            PushDevice, WikiRevision,
+        )
+
+        self.stdout.write(
+            f"  Collaboration: {Conversation.objects.count()} conversations, "
+            f"{WikiRevision.objects.count()} wiki revisions, "
+            f"{NotificationPreference.objects.count()} notification preferences, "
+            f"{PushDevice.objects.count()} push devices, "
+            f"{CalendarSubscription.objects.count()} calendar subscriptions"
+        )
         self.stdout.write(
             f"  AI operations: {AIFeatureRoute.objects.count()} routes, "
             f"{AIBudget.objects.count()} budgets, "
@@ -2548,6 +2566,236 @@ class Command(BaseCommand):
             resolved_by="degraded",
             all_providers_down=True,
         )
+
+# ── Phase 4 Sprint 19 ──────────────────────────────────────────────────
+
+    def _seed_collaboration(self):
+        """
+        Conversations, unified-calendar events and notification preferences.
+
+        What this has to make *visible* for browser verification:
+
+        * every feature flag on, so the pages render at all;
+        * one of each conversation kind, so a reviewer can see the four
+          access rules differ rather than take it on trust — a discussion the
+          whole course can read, a journal only its author and the staff can,
+          a blog authored by teaching staff, a wiki with a revision history
+          that already has something in it;
+        * a mention, so the notification path is visibly exercised;
+        * one student with push *off* and another with a device registered, so
+          the preference matrix shows both states at once;
+        * a tenant-wide calendar event, so the unified calendar is not empty
+          for anyone.
+
+        Budgets are seeded before this (Sprint 18) because a seeded AI budget
+        can refuse the seed's own next AI call; the same reasoning means this
+        method makes no AI calls at all.
+        """
+        from collaboration.conversations import (
+            create_conversation, create_post, restore_revision, save_revision,
+        )
+        from collaboration.models import (
+            CalendarSubscription, Conversation, NotificationPreference,
+            PushDevice,
+        )
+
+        FeatureFlag.objects.get_or_create(
+            key="calendar.unified", scope="global",
+            defaults={
+                "enabled": True, "rollout_percentage": 100, "roles": [],
+                "description": "Sprint 19: unified calendar across every "
+                               "booking system (calendar.unified).",
+            },
+        )
+        FeatureFlag.objects.get_or_create(
+            key="communications.suite", scope="global",
+            defaults={
+                "enabled": True, "rollout_percentage": 100, "roles": [],
+                "description": "Sprint 19: discussions, journals, blogs, wikis.",
+            },
+        )
+        FeatureFlag.objects.get_or_create(
+            key="notifications.push", scope="global",
+            defaults={
+                "enabled": True, "rollout_percentage": 100, "roles": [],
+                "description": "Sprint 19: push channel and delivery queue.",
+            },
+        )
+        FeatureFlag.objects.get_or_create(
+            key="agent.conversational_tools", scope="global",
+            defaults={
+                "enabled": True, "rollout_percentage": 100, "roles": [],
+                "description": "Sprint 19: MCP tool surface (server is Sprint 21).",
+            },
+        )
+
+        offering = self.offering_cs101
+
+        # ── discussion ──────────────────────────────────────────────────────
+        discussion = self._upsert_conversation(
+            kind=Conversation.Kind.DISCUSSION,
+            title="Stalling and spin recovery — questions",
+            description="Ask anything about the circuit work; Grace answers "
+                        "what is asked most.",
+            offering=offering,
+            author=self.instructor,
+            description_line="Lift off, decelerate, coordinate, power — then "
+                             "the stall break depends on airspeed, not attitude.",
+        )
+        create_post(
+            conversation=discussion, author=self.student1,
+            body=f"On the left-hand stall break, do we lower the nose first or "
+                 f"the power? @{self.instructor.email.split('@')[0]} asked this "
+                 f"in the briefing and I want to be sure I heard it right.",
+        )
+        create_post(
+            conversation=discussion, author=self.instructor,
+            body="Power first, then nose. The aeroplane needs to be above the "
+                 "critical angle before you trade altitude for it — the "
+                 "straightforward recovery is a power reduction, not a pull.",
+        )
+
+        # ── blog (staff-authored) ───────────────────────────────────────────
+        blog = self._upsert_conversation(
+            kind=Conversation.Kind.BLOG,
+            title="What examiners actually look for",
+            description="Notes from the last two check flights.",
+            offering=offering, author=self.instructor,
+            description_line="Three things decide a pass: energy management, "
+                             "a stabilised approach, and saying what you are "
+                             "doing out loud.",
+        )
+        create_post(conversation=blog, author=self.instructor,
+                    body="If you narrate your intentions — 'speed coming "
+                         "through, power reducing, rolling out' — the examiner "
+                         "can help you, and the standard becomes a conversation "
+                         "rather than an interrogation.")
+
+        # ── journal (private to its author + staff) ─────────────────────────
+        journal = self._upsert_conversation(
+            kind=Conversation.Kind.JOURNAL,
+            title="student1 — weekly flight log reflection",
+            description="Personal reflections after each sortie.",
+            offering=offering, author=self.student1,
+            description_line="Thursday's circuit: two holds were flown too "
+                             "fast and the instructor noticed both. Slowing "
+                             "earlier is the whole lesson.",
+        )
+
+        # ── wiki, with history ──────────────────────────────────────────────
+        wiki = self._upsert_conversation(
+            kind=Conversation.Kind.WIKI,
+            title="Stall recovery — ground school notes",
+            description="Collaborative notes; every save is a numbered revision.",
+            offering=offering, author=self.instructor,
+            description_line="Power reduction first. The nose follows the "
+                             "airspeed, never the other way round.",
+        )
+        if not wiki.revisions.exists():
+            save_revision(
+                conversation=wiki, user=self.instructor,
+                title="Stall recovery — ground school notes",
+                body="# Stall recovery\n\n1. Reduce power.\n2. Lower the nose.\n"
+                     "3. Recover when the horn stops.",
+                summary="First pass of the notes",
+            )
+            save_revision(
+                conversation=wiki, user=self.instructor,
+                title="Stall recovery — ground school notes",
+                body="# Stall recovery\n\n1. Reduce power **first** — the "
+                     "aeroplane has to be above the critical angle before you "
+                     "trade altitude for it.\n2. Lower the nose to the "
+                     "stall-speed margin.\n3. Recover when the horn stops; "
+                     "recover from the roll if one develops.\n4. Not from the "
+                     "secondary stall — power to idle, hold, then break it.",
+                summary="Added the secondary-stall case",
+            )
+            restore_revision(conversation=wiki, user=self.instructor, number=1)
+
+        # ── tenant-wide calendar events ─────────────────────────────────────
+        # A holiday and an exam period, so the unified calendar has events for
+        # a student who is in no course at all (read-only accessors).
+        today = timezone.now()
+        from academic.models.calendar import CalendarEvent
+
+        for title, event_type, colour, offset_days, all_day in (
+            ("Exam week", "exam", "#dc2626", 21, True),
+            ("Spring bank holiday", "holiday", "#22c55e", 35, True),
+            ("Ground school open day", "other", "#0ea5e9", 12, False),
+        ):
+            when = (today + timedelta(days=offset_days)).replace(
+                hour=9 if not all_day else 0, minute=0, second=0, microsecond=0,
+            )
+            CalendarEvent.objects.get_or_create(
+                tenant_wide=True, title=title, event_type=event_type,
+                start_datetime=when,
+                defaults={
+                    "end_datetime": when + (timedelta(days=1) if all_day
+                                            else timedelta(hours=4)),
+                    "all_day": all_day,
+                    "color": colour,
+                    "created_by": self.admin_user,
+                },
+            )
+
+        # ── notification preferences ────────────────────────────────────────
+        # student1: push off entirely, and a quiet window on conversations.
+        # student2: push on with a registered device.
+        # The contrast is the point — the settings page has to show both.
+        NotificationPreference.objects.get_or_create(
+            user=self.student1, category="calendar", channel="push",
+            defaults={"is_enabled": False},
+        )
+        NotificationPreference.objects.get_or_create(
+            user=self.student1, category="conversation", channel="email",
+            defaults={
+                "is_enabled": True,
+                "quiet_start": time(22, 0),
+                "quiet_end": time(6, 0),
+            },
+        )
+        NotificationPreference.objects.get_or_create(
+            user=self.student1, category="system", channel="sms",
+            defaults={"is_enabled": False},
+        )
+        PushDevice.objects.get_or_create(
+            user=self.student2, token="seed-device-student2",
+            defaults={"platform": PushDevice.Platform.IOS, "app_version": "1.0.0"},
+        )
+
+        # One student switched a source off, so the calendar's own filter has
+        # something to show.
+        CalendarSubscription.objects.get_or_create(
+            user=self.student1, source="schedule",
+            defaults={"is_enabled": False},
+        )
+
+    def _upsert_conversation(self, *, kind, title, description, offering,
+                             author, description_line):
+        """
+        Get-or-create one conversation and return it.
+
+        Idempotent: the seed runs repeatedly against the same schema, and a
+        plain ``create`` would raise on the second run — or, worse, silently
+        accumulate duplicates if the uniqueness check were loosened later.
+        """
+        from collaboration.models import Conversation
+        from django.core.exceptions import ValidationError
+
+        conversation = Conversation.objects.filter(
+            kind=kind, title=title, course_offering=offering,
+        ).first()
+        if conversation is None:
+            conversation = Conversation.objects.create(
+                kind=kind, title=title, description=description,
+                course_offering=offering, author=author,
+            )
+        # Exactly one seeded post, so the second run does not double the thread.
+        if not conversation.posts.exists():
+            from collaboration.conversations import create_post
+            create_post(conversation=conversation, author=author,
+                        body=description_line)
+        return conversation
 
     def _print_summary(self):
         from operations.classroom_models import Classroom, ClassroomBooking

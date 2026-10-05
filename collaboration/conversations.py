@@ -1,0 +1,632 @@
+"""
+Conversations — the communications suite engine (Phase 4 Sprint 19, task 2).
+
+Discussions, journals, blogs and wikis differ in *who may read and who may
+write*, not in shape, so they share one model and one set of rules. Those
+rules live here rather than in the viewset, so they are unit-testable without
+HTTP and cannot drift between endpoints (the lesson of
+``academic.services.chat_service``, which this module deliberately mirrors in
+its staff/membership resolution).
+
+The rules that are not obvious:
+
+**A journal is not a course-wide read.** It is visible to its author and the
+offering's teaching staff — nobody else, regardless of enrollment. Every
+other kind is course-wide. Getting this wrong is a privacy failure, so it is
+enforced in :func:`can_read` and not left to the caller.
+
+**Locking is enforced on write, not just in the UI.** A locked conversation
+refuses new posts even through the API; otherwise "lock this thread until the
+exam is over" is one API call away from being decorative.
+
+**Wiki history is append-only, including restores.** Restoring revision 3
+creates revision 7 with revision 3's content. Rewriting the old row would
+make the history a lie about what happened.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Optional
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from academic.services.chat_service import offering_staff_ids
+from collaboration.calendar_sources import MEMBERSHIP_STATUSES
+from collaboration.models import (
+    Conversation,
+    ConversationParticipant,
+    Mention,
+    Post,
+    WikiRevision,
+)
+from core_platform.audit import AuditEventAction, AuditLogger
+
+logger = logging.getLogger(__name__)
+
+#: A reply may nest this deep. Deeper threads are hard to read in the UI and
+#: pathological in email notifications.
+MAX_REPLY_DEPTH = 2
+
+#: ``@`` followed by a token that could be an email local part or a name.
+MENTION_RE = re.compile(r"@([A-Za-z0-9][A-Za-z0-9._'\-]{1,63})")
+
+
+# ── Membership ──────────────────────────────────────────────────────────────
+
+def member_ids(offering) -> set:
+    """
+    Everyone entitled to course-wide content in ``offering``.
+
+    Teaching staff, plus students whose enrolment is in
+    :data:`~collaboration.calendar_sources.MEMBERSHIP_STATUSES` — which
+    includes ``completed``, because a student who has finished the course
+    still reads its discussions. (``chat_service.enrolled_student_ids`` is
+    ``active``-only and is therefore not reused here; see that constant.)
+    """
+    from academic.models.enrollment import Enrollment
+
+    students = Enrollment.objects.filter(
+        course_offering=offering, status__in=MEMBERSHIP_STATUSES,
+    ).values_list("student_id", flat=True)
+    return offering_staff_ids(offering) | set(students)
+
+
+def is_staff(user, offering) -> bool:
+    return bool(user and user.is_authenticated and offering and
+                user.id in offering_staff_ids(offering))
+
+
+def _is_tenant_admin(user) -> bool:
+    return bool(user and user.is_authenticated and user.role == "tenant_admin")
+
+
+def _participant_ids(conversation) -> set:
+    return set(
+        ConversationParticipant.objects.filter(conversation=conversation)
+        .values_list("user_id", flat=True)
+    )
+
+
+# ── Access rules ────────────────────────────────────────────────────────────
+
+def can_read(user, conversation) -> bool:
+    """
+    May ``user`` read this conversation?
+
+    Archived conversations stay readable (an archive is not a delete) but a
+    non-staff reader loses them from listings, so the flag is a filter rather
+    than a wall.
+    """
+    if not user or not user.is_authenticated:
+        return False
+    if conversation.tenant_wide:
+        return True
+    offering = conversation.course_offering
+    if offering is None:
+        return _is_tenant_admin(user)
+
+    if conversation.kind == Conversation.Kind.JOURNAL:
+        # Private to its author plus the teaching staff.
+        return user.id == conversation.author_id or is_staff(user, offering)
+
+    if conversation.visibility == Conversation.Visibility.PARTICIPANTS:
+        return user.id in _participant_ids(conversation) or is_staff(user, offering)
+
+    if _is_tenant_admin(user):
+        return True
+    return user.id in member_ids(offering)
+
+
+def can_post(user, conversation) -> bool:
+    """
+    May ``user`` post here?
+
+    Reading implies posting. The one narrowing is a *participants*-scoped
+    conversation, where non-participants may read (staff, the author) but not
+    post.
+
+    A teaching staff member **can** write in a student's journal, and should:
+    writing feedback back into a flight-log reflection is the point of the
+    journal. The privacy that matters is other students, and
+    :func:`can_read` is what enforces that.
+    """
+    if not can_read(user, conversation):
+        return False
+    if conversation.is_locked or conversation.is_archived:
+        return False
+    if conversation.visibility == Conversation.Visibility.PARTICIPANTS:
+        return user.id in _participant_ids(conversation) or is_staff(user, conversation.course_offering)
+    return True
+
+
+def can_moderate(user, conversation) -> bool:
+    """
+    Delete any post, manage participants, restore a revision.
+
+    This is deliberately *not* granted to the conversation's author: in a
+    student-led discussion, author-as-moderator would let the student who
+    opened the thread delete what their classmates wrote in it.
+    """
+    if not user or not user.is_authenticated:
+        return False
+    if _is_tenant_admin(user):
+        return True
+    if is_staff(user, conversation.course_offering):
+        return True
+    return user.id in set(
+        ConversationParticipant.objects.filter(
+            conversation=conversation, role=ConversationParticipant.Role.MODERATOR,
+        ).values_list("user_id", flat=True)
+    )
+
+
+def can_close(user, conversation) -> bool:
+    """
+    May ``user`` lock or archive this conversation?
+
+    Moderation, plus the author of their own conversation — a student who
+    opened a discussion is entitled to close it. This is narrower than
+    :func:`can_moderate` on purpose (see there).
+    """
+    if can_moderate(user, conversation):
+        return True
+    return bool(
+        user and user.is_authenticated
+        and conversation.author_id == user.id
+    )
+
+
+def can_create(kind: str, user, offering=None, *, tenant_wide: bool = False) -> bool:
+    """
+    May ``user`` open a conversation of this kind?
+
+    - discussion / wiki: any course member (students get group tools too).
+    - journal: any course member, but the journal is then their own.
+    - blog: teaching staff only — a blog is an authored channel of record.
+    - tenant-wide: tenant admins only.
+    """
+    if not user or not user.is_authenticated:
+        return False
+    if tenant_wide:
+        return _is_tenant_admin(user)
+    if offering is None:
+        return _is_tenant_admin(user)
+    if user.id not in member_ids(offering):
+        return False
+    if kind == Conversation.Kind.BLOG:
+        return is_staff(user, offering)
+    return True
+
+
+def visible_conversations(user):
+    """
+    Queryset of every conversation ``user`` may read, tenant-wide.
+
+    Written as one OR-of-scope query rather than a Python filter so it pages
+    and counts correctly: a student with 400 conversations should not load
+    every conversation in the tenant to drop 390 of them.
+    """
+    if not user or not user.is_authenticated:
+        return Conversation.objects.none()
+
+    from academic.models.enrollment import Enrollment
+    from academic.models.teaching import TeachingAssignment
+
+    staff_offering_ids = set(TeachingAssignment.objects.filter(
+        user=user, role__in=["instructor", "ta", "assistant", "examiner"],
+    ).values_list("offering_id", flat=True))
+    # MEMBERSHIP_STATUSES, not a literal "active": this must agree with
+    # member_ids() above. An earlier "active" here made the index narrower
+    # than can_read, so a student who had completed a course passed the
+    # per-conversation check and was silently never shown the conversation.
+    student_offering_ids = set(Enrollment.objects.filter(
+        student=user, status__in=MEMBERSHIP_STATUSES,
+    ).values_list("course_offering_id", flat=True))
+
+    member_offering_ids = staff_offering_ids | student_offering_ids
+
+    scope = Q(tenant_wide=True)
+    if _is_tenant_admin(user):
+        return Conversation.objects.filter(is_archived=False).distinct()
+
+    # Journals: only the caller's own, plus the ones in offerings they teach.
+    journal_scope = Q(kind=Conversation.Kind.JOURNAL, author_id=user.id) | Q(
+        kind=Conversation.Kind.JOURNAL, course_offering_id__in=staff_offering_ids,
+    )
+    # Course-wide scope covers every *other* kind, but not the two narrowed
+    # kinds: a participants-only conversation is addressed, not broadcast, and
+    # leaving it in here listed it to every enrolled student in the course.
+    narrowed = Q(kind=Conversation.Kind.JOURNAL) | Q(
+        visibility=Conversation.Visibility.PARTICIPANTS,
+    )
+    course_scope = Q(course_offering_id__in=member_offering_ids) & ~narrowed
+    participants_scope = Q(participant_rows__user=user)
+    own_scope = Q(author_id=user.id)
+    staff_participant_scope = Q(course_offering_id__in=staff_offering_ids)
+
+    qs = Conversation.objects.filter(
+        scope | journal_scope | course_scope | participants_scope | own_scope
+        | staff_participant_scope,
+    ).exclude(is_archived=True).distinct()
+    return qs
+
+
+# ── Creation ────────────────────────────────────────────────────────────────
+
+@transaction.atomic
+def create_conversation(
+    *,
+    actor,
+    kind: str,
+    title: str,
+    description: str = "",
+    course_offering=None,
+    tenant_wide: bool = False,
+    visibility: str = Conversation.Visibility.COURSE,
+    participant_ids: Optional[list] = None,
+) -> Conversation:
+    """Open a conversation, refusing anything the actor may not create."""
+    if kind not in dict(Conversation.Kind.choices):
+        raise ValidationError(f"Unknown conversation kind {kind!r}.")
+    if tenant_wide and course_offering is not None:
+        raise ValidationError("A tenant-wide conversation has no course offering.")
+    if not can_create(kind, actor, course_offering, tenant_wide=tenant_wide):
+        raise ValidationError(f"You may not open a {kind} here.")
+
+    conversation = Conversation.objects.create(
+        kind=kind,
+        title=title[:255],
+        description=description,
+        course_offering=course_offering,
+        tenant_wide=tenant_wide,
+        visibility=visibility,
+        author=actor,
+    )
+    for uid in (participant_ids or []):
+        ConversationParticipant.objects.create(
+            conversation=conversation, user_id=uid, added_by=actor,
+        )
+
+    _audit(
+        actor=actor,
+        action=AuditEventAction.CONVERSATION_CREATED,
+        target_type="conversation",
+        target_id=conversation.pk,
+        metadata={"kind": kind, "offering": getattr(course_offering, "pk", None),
+                  "tenant_wide": tenant_wide},
+    )
+    return conversation
+
+
+@transaction.atomic
+def create_post(
+    *,
+    conversation: Conversation,
+    author,
+    body: str,
+    parent: Optional[Post] = None,
+    request=None,
+) -> Post:
+    """
+    Post into a conversation.
+
+    Refuses a locked/archived conversation, a foreign parent, a reply deeper
+    than :data:`MAX_REPLY_DEPTH`, and a post into someone else's journal.
+    Mentions are resolved here so the caller cannot post without notifying.
+    """
+    if not can_post(author, conversation):
+        if can_read(author, conversation):
+            raise ValidationError("This conversation is closed for new posts.")
+        raise ValidationError("You cannot post in this conversation.")
+    body = (body or "").strip()
+    if not body:
+        raise ValidationError("A post needs a body.")
+    if len(body) > 20000:
+        raise ValidationError("Post body exceeds 20,000 characters.")
+
+    if parent is not None:
+        if parent.conversation_id != conversation.pk:
+            raise ValidationError("The parent post belongs to another conversation.")
+        if _depth_of(parent) + 1 > MAX_REPLY_DEPTH:
+            raise ValidationError(
+                f"Replies may not nest deeper than {MAX_REPLY_DEPTH} levels.",
+            )
+
+    post = Post.objects.create(
+        conversation=conversation, author=author, parent=parent, body=body,
+    )
+
+    resolved = resolve_mentions(body, audience_ids_for(conversation))
+    for user, token in resolved:
+        Mention.objects.get_or_create(post=post, user=user, defaults={"token": token})
+        if user.id != author.id:
+            _notify_mention(post, user, token)
+
+    if parent is not None and parent.author_id != author.id:
+        _notify_reply(post, parent.author)
+
+    conversation.last_activity_at = post.created_at
+    conversation.save(update_fields=["last_activity_at", "updated_at"])
+
+    _audit(
+        actor=author,
+        action=AuditEventAction.POST_CREATED,
+        target_type="post",
+        target_id=post.pk,
+        metadata={"conversation": conversation.pk, "kind": conversation.kind,
+                  "reply_to": parent.pk if parent else None,
+                  "mentions": [u.pk for u, _ in resolved]},
+        request=request,
+    )
+    return post
+
+
+def _depth_of(post: Post) -> int:
+    depth, cursor = 0, post
+    while cursor.parent_id is not None and depth <= MAX_REPLY_DEPTH + 2:
+        cursor = cursor.parent
+        depth += 1
+    return depth
+
+
+def delete_post(*, post: Post, actor) -> Post:
+    """
+    Soft-delete a post. The author may delete their own; anyone else needs
+    :func:`can_moderate`. The row stays for the audit trail — a removed post
+    that left no trace is not moderation, it is a gap.
+    """
+    if post.author_id != getattr(actor, "id", None) and not can_moderate(actor, post.conversation):
+        raise ValidationError("You cannot delete this post.")
+    if post.is_deleted:
+        return post
+    post.is_deleted = True
+    post.deleted_by = actor
+    post.deleted_at = timezone.now()
+    post.save(update_fields=["is_deleted", "deleted_by", "deleted_at", "updated_at"])
+    _audit(
+        actor=actor,
+        action=AuditEventAction.POST_DELETED,
+        target_type="post",
+        target_id=post.pk,
+        metadata={"conversation": post.conversation_id,
+                  "own_post": post.author_id == getattr(actor, "id", None)},
+    )
+    return post
+
+
+# ── Mentions ────────────────────────────────────────────────────────────────
+
+def audience_ids_for(conversation) -> list:
+    """
+    Who a mention can resolve to in this conversation.
+
+    Constrained on purpose: a mention reaches the people in the conversation,
+    not anyone in the tenant. Otherwise ``@registrar`` on a course discussion
+    would notify a registrar who cannot read the thread.
+    """
+    offering = conversation.course_offering
+    ids = set(offering_staff_ids(offering)) if offering else set()
+    ids |= _participant_ids(conversation)
+    if conversation.author_id:
+        ids.add(conversation.author_id)
+    return sorted(i for i in ids if i)
+
+
+def resolve_mentions(body: str, candidate_ids: list) -> list:
+    """
+    Resolve ``@token``s against the conversation's audience.
+
+    A token matches an email local part, ``first.last``, or a full-name
+    variant, case-insensitively — the three forms people actually type. An
+    unmatched token is left as plain text: a visible ``@`` is a better failure
+    than a mention sent to the wrong person.
+    """
+    from accounts.models import CustomUser
+
+    if not candidate_ids:
+        return []
+
+    tokens = {t.lower() for t in MENTION_RE.findall(body or "")}
+    if not tokens:
+        return []
+
+    users = CustomUser.objects.filter(id__in=candidate_ids)
+    index: dict = {}
+    for user in users:
+        email = (user.email or "").split("@")[0].lower()
+        if email:
+            index.setdefault(email, user)
+        full = f"{user.first_name} {user.last_name}".strip().lower()
+        if full and " " in full:
+            index.setdefault(full.replace(" ", "."), user)
+            index.setdefault(full, user)
+        dotted = f"{user.first_name}.{user.last_name}".strip(".").lower()
+        if "." in dotted:
+            index.setdefault(dotted, user)
+
+    out = []
+    seen = set()
+    for raw in MENTION_RE.findall(body or ""):
+        user = index.get(raw.lower())
+        if user is None or user.id in seen:
+            continue
+        seen.add(user.id)
+        out.append((user, raw))
+    return out
+
+
+def _notify_mention(post: Post, user, token: str) -> None:
+    from collaboration import notify
+
+    notify.dispatch(
+        recipients=[user],
+        category=notify.NotificationPreference.Category.CONVERSATION,
+        notification_type="conversation.mention",
+        title=f"{post.author.get_full_name() or post.author.email} mentioned you",
+        body=post.body[:280],
+        link_url=f"/courses/{post.conversation.course_offering_id}/conversations/{post.conversation_id}",
+        variables={"actor": post.author.get_full_name() or post.author.email,
+                   "title": post.conversation.title},
+    )
+
+
+def _notify_reply(post: Post, recipient) -> None:
+    from collaboration import notify
+
+    notify.dispatch(
+        recipients=[recipient],
+        category=notify.NotificationPreference.Category.CONVERSATION,
+        notification_type="conversation.reply",
+        title=f"New reply in {post.conversation.title}",
+        body=post.body[:280],
+        link_url=f"/courses/{post.conversation.course_offering_id}/conversations/{post.conversation_id}",
+        variables={"actor": post.author.get_full_name() or post.author.email,
+                   "title": post.conversation.title},
+    )
+
+
+# ── Wiki ────────────────────────────────────────────────────────────────────
+
+@transaction.atomic
+def save_revision(
+    *,
+    conversation: Conversation,
+    user,
+    title: str = "",
+    body: str = "",
+    summary: str = "",
+    request=None,
+) -> WikiRevision:
+    """
+    Append a wiki revision and make it current.
+
+    Numbers are per-conversation and gap-free (``max + 1``) inside the
+    transaction, so two concurrent saves cannot both claim the same number.
+    """
+    if conversation.kind != Conversation.Kind.WIKI:
+        raise ValidationError("Only a wiki conversation keeps revisions.")
+    if not can_post(user, conversation):
+        raise ValidationError("You cannot edit this page.")
+
+    last = (
+        WikiRevision.objects.filter(conversation=conversation)
+        .order_by("-number")
+        .first()
+    )
+    revision = WikiRevision.objects.create(
+        conversation=conversation,
+        number=(last.number + 1) if last else 1,
+        title=(title or conversation.title)[:255],
+        body=body,
+        summary=summary[:255],
+        author=user,
+    )
+    conversation.current_revision = revision
+    if title:
+        conversation.title = title[:255]
+    conversation.last_activity_at = revision.created_at
+    conversation.save(update_fields=[
+        "current_revision", "last_activity_at", "updated_at",
+    ] + (["title"] if title else []))
+    _audit(
+        actor=user,
+        action=AuditEventAction.WIKI_REVISION_SAVED,
+        target_type="wiki_revision",
+        target_id=revision.pk,
+        metadata={"conversation": conversation.pk, "number": revision.number},
+        request=request,
+    )
+    return revision
+
+
+def restore_revision(*, conversation: Conversation, user, number: int,
+                      request=None) -> WikiRevision:
+    """
+    Restore an earlier revision *by appending a copy of it*.
+
+    Never by rewriting the old row: the history is the audit value of a wiki,
+    and a restore that erases its own trace is not a restore anyone can audit.
+
+    Gated on :func:`can_moderate`, not :func:`can_post`. Restoring is
+    documented as a moderator action, and ``save_revision`` below only asks
+    ``can_post`` — which for a course wiki means "anyone who can read it", so
+    a single enrolled student could otherwise revert the instructor's notes.
+    """
+    if not can_moderate(user, conversation):
+        raise ValidationError("You cannot restore a revision of this page.")
+    source = WikiRevision.objects.filter(
+        conversation=conversation, number=number,
+    ).first()
+    if source is None:
+        raise ValidationError(f"Revision {number} does not exist.")
+    return save_revision(
+        conversation=conversation,
+        user=user,
+        title=source.title,
+        body=source.body,
+        summary=f"Restored revision {number}",
+        request=request,
+    )
+
+
+def revision_history(conversation: Conversation) -> list:
+    return list(
+        WikiRevision.objects.filter(conversation=conversation)
+        .select_related("author")
+        .order_by("-number")
+    )
+
+
+# ── Moderation ──────────────────────────────────────────────────────────────
+
+@transaction.atomic
+def set_locked(*, conversation: Conversation, actor, locked: bool) -> Conversation:
+    if not can_close(actor, conversation):
+        raise ValidationError("You cannot close this conversation.")
+    conversation.is_locked = locked
+    conversation.save(update_fields=["is_locked", "updated_at"])
+    _audit(
+        actor=actor,
+        action=AuditEventAction.CORRECTION,
+        target_type="conversation",
+        target_id=conversation.pk,
+        metadata={"locked": locked},
+    )
+    return conversation
+
+
+@transaction.atomic
+def set_archived(*, conversation: Conversation, actor, archived: bool) -> Conversation:
+    if not can_close(actor, conversation):
+        raise ValidationError("You cannot close this conversation.")
+    conversation.is_archived = archived
+    conversation.save(update_fields=["is_archived", "updated_at"])
+    _audit(
+        actor=actor,
+        action=AuditEventAction.CORRECTION,
+        target_type="conversation",
+        target_id=conversation.pk,
+        metadata={"archived": archived},
+    )
+    return conversation
+
+
+# ── Audit ───────────────────────────────────────────────────────────────────
+
+def _audit(*, actor, action, target_type, target_id, metadata=None, request=None):
+    try:
+        AuditLogger().log(
+            actor=actor,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            metadata=metadata or {},
+            request=request,
+        )
+    except Exception:  # noqa: BLE001 - audit must not block a student's post
+        logger.exception("Audit write failed for %s/%s", target_type, target_id)

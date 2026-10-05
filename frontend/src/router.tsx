@@ -24,6 +24,8 @@ import Instructors from '@/pages/Instructors';
 import Simulators from '@/pages/Simulators';
 import LiveClasses from '@/pages/LiveClasses';
 import AiOperations from '@/pages/AiOperations';
+import UnifiedCalendar from '@/pages/UnifiedCalendar';
+import Conversations from '@/pages/Conversations';
 import Certificates from '@/pages/Certificates';
 import { BulkImport } from '@/pages/BulkImport';
 import { Profile } from '@/pages/Profile';
@@ -150,6 +152,9 @@ function AppRoutes() {
               <Route path="simulators" element={<RoleGuard roles={ROUTE_ROLES['/simulators']}><Simulators /></RoleGuard>} />
               <Route path="live-classes" element={<RoleGuard roles={ROUTE_ROLES['/live-classes']}><LiveClasses /></RoleGuard>} />
               <Route path="ai-operations" element={<RoleGuard roles={ROUTE_ROLES['/ai-operations']}><AiOperations /></RoleGuard>} />
+              {/* Phase 4 Sprint 19 */}
+              <Route path="schedule" element={<RoleGuard roles={ROUTE_ROLES['/schedule']}><UnifiedCalendar /></RoleGuard>} />
+              <Route path="conversations" element={<RoleGuard roles={ROUTE_ROLES['/conversations']}><Conversations /></RoleGuard>} />
               {/* Phase 3 Sprint 16: the six-stage certificate lifecycle. A
                   student lands on "My certificates" only — the desk needs
                   certificate.view, and every transition is re-checked by the

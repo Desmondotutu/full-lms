@@ -260,7 +260,16 @@ def _may_ask(actor, offering) -> bool:
 
     if Enrollment.objects.filter(
         student=actor, course_offering=offering,
-        status__in=["enrolled", "completed"],
+        # ``Enrollment.STATUS_CHOICES`` is active / dropped / completed /
+        # incomplete / waitlisted. This used to ask for "enrolled", which is
+        # not one of them: the filter silently matched only ``completed``
+        # students, so every currently-enrolled learner was refused the tutor
+        # and only people who had already finished the course could use it.
+        # The tests passed because their fixture wrote the same impossible
+        # status. Membership is now stated in the model's own vocabulary, and
+        # ``tests/collaboration/test_agent_tools.py`` pins every status the
+        # tutor accepts to being a real choice.
+        status__in=["active", "completed"],
     ).exists():
         return True
     return _teaches(actor, offering)

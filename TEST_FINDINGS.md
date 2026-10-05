@@ -2571,6 +2571,458 @@ divided them cleanly into two families:
 
 Second full pinned run: green end-to-end.
 
+## 6y. Phase 4 Sprint 19 — unified calendar & communications suite (Part III §3.4/§3.7)
+
+**One new app (`collaboration`), three surfaces that had never been joined up:
+a calendar that aggregates six different kinds of commitment instead of only
+hand-authored events, the communications suite (discussions / journals /
+blogs / wikis) with real permissions, and per-category per-channel notification
+preferences with push.** Plus iCal/CalDAV export, and five MCP conversational
+tools so the assistant can answer "what's on today?" and post a reply instead
+of only reading the database. 216 new tests across 6 modules, all four surfaces
+behind feature flags.
+
+The headline finding is not in Sprint 19's own code. **A single wrong string in
+[ai/tutor.py](../ai/tutor.py) had been silently disabling the AI tutor for every
+student who had not yet finished the course — and 151 passing tests were
+convinced it was correct.**
+
+### The tutor bug: a status value that does not exist
+
+`Enrollment.STATUS_CHOICES` is `active` / `dropped` / `completed` /
+`incomplete` / `waitlisted`. The tutor's membership filter asked for:
+
+```python
+Enrollment.objects.filter(
+    user=user, course_offering__in=offerings,
+    status__in=["enrolled", "completed"],   # "enrolled" is not a choice
+)
+```
+
+`enrolled` is not a member of that enumeration, so it matched nothing. The
+filter reduced to "students who have already **completed** the course" —
+which is to say the tutor only worked for people who had no reason to use it.
+Everything else got a refusal.
+
+**Why 151 Sprint 18 tests passed anyway:** the fixture wrote the same
+impossible status. `Enrollment.objects.create(status="enrolled")` is not
+validated at the database level, so the row was written, the filter found it,
+and the assertion passed. The test was a transcription of the bug rather than a
+statement of the requirement — the fixture should have asserted against
+`Enrollment.STATUS_CHOICES` and would not have survived the mismatch.
+
+Fixed to `["active", "completed"]`; the fixtures in
+`tests/ai/test_ai_tutor.py` and `tests/ai/test_ai_operations_api.py` corrected;
+and a vocabulary guard test added that asserts every status literal used in
+the AI apps is a real `Enrollment.STATUS_CHOICES` member, so this cannot recur
+silently. This is §6v's unscoped-assertion lesson one level down: a test whose
+fixture is written from the same mistake as the code verifies nothing.
+
+### Calendar architecture: adapters, isolation, and no unrestricted default
+
+`collaboration/calendar_sources.py` holds a registry — `flight`, `classroom`,
+`live`, `schedule`, `deadline`, `manual` — each an adapter producing
+`UnifiedEvent`s. `calendar_aggregate.py` runs them and merges.
+
+**Every adapter takes `offering_ids` as a required argument with no default.**
+The first draft had `offering_ids=None` meaning "everything", which is exactly
+the kind of default that silently turns a per-course filter into a tenant-wide
+dump the first time a caller forgets to pass it. `None` is not a legal value, so
+the signature has to be answered.
+
+- **Each source runs isolated.** An adapter that raises lands in
+  `sources_degraded` in the response rather than failing the request. One
+  booking with a malformed timezone must not blank a student's entire day, and
+  — more importantly — the degradation is *visible in the payload*, so a broken
+  source is diagnosable instead of looking like a day with nothing on it.
+- **`MEMBERSHIP_STATUSES = ("active", "completed")`**, matching the tutor fix.
+  A dropped enrolment should vanish from the calendar, and a completed one
+  should not (a pilot returning to a finished course still wants its timetable).
+- **Recurrence expansion** uses `dateutil.rrule`, capped at `max_occurrences`.
+  A weekly class over an unbounded window would otherwise generate events until
+  the request timed out.
+- **`parse_schedule_days` drops unparseable tokens** rather than raising — one
+  malformed day token in a teaching assignment must not cost the student the
+  rest of their timetable.
+- **Bookings suppress overlapping synthetic timetable entries.** Otherwise the
+  student sees the same 09:00 session twice: once from the timetable and once
+  from the booking it produced.
+
+### ICS and CalDAV: the ETag that could never match
+
+`calendar_feed.py` renders the aggregate as RFC 5545. Two correctness details
+that only show up against a real client:
+
+- **Line folding at 75 octets** with full TEXT escaping (backslash first — the
+  escaping order is not interchangeable, or the backslashes introduced by the
+  later replacements get escaped again and the client renders a literal `\n`).
+- **`DTSTAMP` derived from the latest event start, not `now()`.** This was a
+  real bug: `DTSTAMP` fed the ETag, so a feed regenerated seconds later had a
+  different hash, so `If-None-Match` never matched and the 304 path was
+  unreachable. A client polling hourly re-downloaded the whole calendar forever.
+
+`UID` is `source:pk`, so a rescheduled flight is an *update* in the subscribed
+calendar rather than a delete-and-re-add appearing twice.
+
+`caldav.py` implements the RFC 4791 subset: `OPTIONS` (advertising
+`calendar-access`), `PROPFIND` at Depth 0/1, `REPORT` `calendar-query`, `GET`
+on an object, and conditional GET. Scheduling verbs (POST/PUT/FREEBUSY) are
+deliberately **not** implemented or advertised — `DAV_COMPLIANCE` lists only
+what the server actually serves, because advertising more than you implement is
+how a client ends up erroring on a method it was told was fine. There is no
+`uid_from_href`: decoding a UID back out of an href is lossy (the reverse map
+is not injective), so `href_for`/`is_object_href` are one-directional and the
+object lookup re-runs the aggregate instead of parsing.
+
+### Conversations: four distinct permissions, not one
+
+`conversations.py` separates `can_read` / `can_post` / `can_moderate` /
+`can_close`, because the four kinds genuinely differ:
+
+- **A journal is private to its author plus the offering's teaching staff**, and
+  staff *may post feedback* in it. A journal is never a course-wide read —
+  that is the entire point of a journal.
+- **The author may close (lock/archive) a journal but is not a moderator.**
+  Owning your writing is not the same as administering a discussion.
+- **A wiki restore appends a new revision** rather than editing history, and
+  `WikiRevision.number` is gap-free per conversation so the history renders
+  without holes.
+
+The listing side had a real defect: `visible_conversations` special-cased
+journals but treated **`participants`-visibility conversations as readable by
+every course member**. A named-participants conversation was being handed to
+the whole course. Now all four kinds go through `can_read`.
+
+### Flags: raising, not returning
+
+`collaboration/permissions.py` gates `calendar.unified`,
+`communications.suite`, `notifications.push` and `agent.conversational_tools`.
+`FlagEnabled` **raises** `FlagDisabled(PermissionDenied)` rather than returning
+`False`.
+
+Returning `False` from a DRF permission class reads as correct and is not: the
+view body never runs, so nothing sets the status code or the body, and the
+client receives a **403 with an empty body** it cannot act on. Raising lets
+DRF's own handler render `detail` with the flag key, so the off-path is
+actionable. `FlagEnabled` also fails closed on a view that declares no
+`required_flag` — that is a programming error, and it should fail the request
+rather than quietly open the door.
+
+### Notifications: `requested` narrows, never widens
+
+`notify.py` resolves preferences in the dispatcher rather than at each call site.
+Seven categories × four channels (`in_app`, `email`, `push`, `sms`).
+- **Quiet hours wrap past midnight**, and **`SECURITY` is never quiet** — a
+  locked account or a failed login must not sit in a queue until morning.
+- **`requested` is a narrowing, never a widening.** A caller may drop
+  `push` from a category but cannot add a channel the user turned off; a
+  request that asks for more than the preference allows is clamped, not obeyed.
+
+`push.py` writes a durable `PushDelivery` row per active device, so delivery is
+inspectable after the fact rather than a fire-and-forget call.
+
+### MCP tools: dark by default, writes attributed to the user
+
+`agent_tools.py` registers five `ToolSpec`s behind `agent.conversational_tools`:
+`get_my_schedule`, `ask_course_tutor`, `list_course_announcements`,
+`search_conversations`, `reply_to_conversation`. `reply_to_conversation`
+writes, and the post is attributed to the **user**, not to the agent — the
+assistant never posts as itself. A tutor turn stopped by the AI guardrails
+returns `refused: True` rather than an error, so a refusal is a normal answer
+the caller can render, not an exception to catch.
+
+### Eleven defects fixed during the sprint
+
+Beyond the tutor bug above:
+
+1. **Push failed on every notification.** `queue_push` was imported inside
+   `dispatch` instead of `_deliver_channel`, so the name did not exist where it
+   was called; the `NameError` was swallowed as a per-channel failure and push
+   silently delivered nothing, forever. The test that should have caught it
+   asserted on the return value, which looked healthy.
+2. **Wrong email entry point.** The notifier called
+   `send_welcome_email(email=…, context=…)` — that is the *tenant onboarding*
+   wrapper, not the general one. Now `EmailService().send(to_email,
+   template_name, subject=, context=)`.
+3. **Reversed `authorize` arguments.** The signature is
+   `authorize(permission, context)` — permission first — and it was called
+   `authorize(AuthContext(...), perm)`.
+4. **`participants`-visibility conversations listed to the whole course** (§6y,
+   above).
+5. **Empty-body 403s on the flag-off path** (§6y, above).
+6. **CalDAV collection ignored `If-None-Match`.**
+7. **The ICS ETag could never match** (§6y, above).
+8. **`build_single_event_ics` joined a generator of lists** → `TypeError`.
+9. **Adapter referenced `LiveProvider.display_name`**; the field is `name`.
+10. **`CalendarResult.__init__` argument order** was assumed rather than
+    declared, so fields were silently transposed.
+11. **Plain Django views read `request.query_params`**, which does not exist
+    off DRF. `query_params` is `request.GET`; a `_params(request)` helper now
+    serves both the ICS and CalDAV views.
+
+### What browser and curl verification found — four more, two of them critical
+
+Everything above was caught while writing the code and its tests. These four
+were found only by driving the running application as a user and speaking the
+protocol with `curl`. **The unit suite was green throughout all four.**
+
+#### 1. The conversation index was narrower than the permission check (CRITICAL)
+
+`conversations.py` answered "who is in this course?" in two places, two
+different ways:
+
+```python
+# member_ids() — used by can_read
+Enrollment.objects.filter(course_offering=offering, status__in=MEMBERSHIP_STATUSES)
+...
+# visible_conversations() — used by the LIST endpoint
+Enrollment.objects.filter(student=user, status="active")          # ← narrower
+```
+
+`MEMBERSHIP_STATUSES` is `("active", "completed")`. The index said `active`.
+
+The result is a permission model that disagrees with itself: **a student who
+had completed a course passed `can_read` and was then never shown the
+conversation in the index.** The detail endpoint would have served it; the list
+never mentioned it.
+
+Found in the browser in about ten seconds. `student1` is enrolled in offering
+3522 with `status="completed"`, and all four seeded conversations are
+`visibility="course"` in that offering — yet the page listed exactly **one**,
+the journal he had authored (which he can see through `own_scope`, not through
+membership). After the fix, all four render.
+
+This is the **third** appearance of the tutor bug's shape in two sprints, and
+it is worth naming as a pattern rather than a coincidence: every enrolment
+fixture in `tests/collaboration/` writes `status="active"`, so no test could
+have noticed. Fixed to `MEMBERSHIP_STATUSES`, with three tests added — including
+one that walks **every** value in `Enrollment.STATUS_CHOICES` and asserts the
+listing and `can_read` agree, which is the assertion that pins the two code
+paths together instead of testing either alone.
+
+#### 2. Any enrolled student could rewrite a course wiki (CRITICAL)
+
+`can_moderate`'s own docstring lists its remit as *"Delete any post, manage
+participants, **restore a revision**."* But `restore_revision` delegated to
+`save_revision`, which gates on **`can_post`** — and for a course wiki,
+`can_post` is "anyone who can read it and it isn't locked."
+
+Proved live rather than argued: signed in as `student1` (a plain student), the
+browser session POSTed `restore-revision {"number": 1}` against Bob
+Instructor's wiki and got **201**, creating revision 4 authored by Charlie
+Student. The instructor's notes were rolled back by a student.
+
+The sibling test (`test_a_wiki_saves_revisions_and_restores_by_appending`)
+authenticates as `instructor`, so it exercises the happy path and nothing else —
+the happy path is the one path a moderator and a student share.
+
+`restore_revision` now checks `can_moderate`. The API also had a smaller
+mismatch: it was the only moderation action mapping `ValidationError` to **400
+Bad Request**, where `_moderate()` and `participants()` both answer **403**. A
+refusal told the client its request was malformed. Now 403 (a genuinely missing
+revision stays 404). The frontend's Restore button is additionally gated on
+`conversation.can_moderate`, which the serializer already exposed and the page
+was ignoring.
+
+#### 3. The CalDAV surface had never worked with any client (CRITICAL)
+
+This is the headline deliverable of Sprint 19 task 1, and it was dead. Two
+independent failures stacked, and the first one hid the second:
+
+**`CsrfViewMiddleware` answered 403.** `PROPFIND` and `REPORT` are unsafe
+methods to Django. No CalDAV client has a CSRF cookie — Apple Calendar,
+Thunderbird and Outlook authenticate with HTTP Basic — so the collection
+served `GET` and refused everything that actually synchronises.
+
+**Underneath that, a one-letter typo.** Both CalDAV views declared:
+
+```python
+http_methods_names = ["options", "get", "propfind", "report", "head"]
+```
+
+Django reads **`http_method_names`** — singular "method". The misspelling is not
+an error, it is simply an attribute Django never looks at, so the views fell
+back to the default verb list, `dispatch` never routed `propfind`, and the
+answer was **405 Method Not Allowed**. `_allowed_methods()` gave the game away
+by advertising `Allow: GET, HEAD, OPTIONS`.
+
+The two failures had to be peeled apart in order: fixing CSRF turned the 403
+into a 405 and revealed the typo underneath. **A fix that only moves a status
+code has not yet proved anything.**
+
+Verified after the fix, by `curl` against the live server:
+
+| verb | before | after |
+|---|---|---|
+| `OPTIONS` | 200, `DAV: 1, 3, calendar-access, extended-mkcol` | unchanged |
+| `GET` collection | 200 VCALENDAR | unchanged |
+| `PROPFIND` Depth 1 | 403 → **405** | **207**, 30 members + collection |
+| `PROPFIND` Depth 0 | 403 → **405** | **207**, collection only, `resourcetype` = collection+calendar |
+| `REPORT` calendar-query | 403 → **405** | **207**, 31 responses |
+| object `GET` | 200 | 200, ETag matches the one PROPFIND advertised |
+| object conditional `GET` | — | **304**, 0 bytes |
+
+Why no test caught it: **`Client.generic()` 404s for every plain `/api/` view in
+this project**, so these two views had no test coverage at all — the 26 tests in
+`test_calendar_feed.py` covered `caldav.py`'s string builders and never the
+views. Three tests now drive the views through `RequestFactory.generic()` (which
+exists precisely because the factory has no `.propfind()`), including a guard
+that fails if the attribute is ever misspelled again.
+
+**The generalisable lesson:** a framework attribute that is silently ignored
+produces no error anywhere. It cannot fail a test that does not exist, and it
+cannot fail a linter. The only thing that catches it is asking the code a
+question it has never been asked — which is what a `curl` against the running
+server is.
+
+#### 4. The calendar source opt-out is a dead end in the UI (minor)
+
+`collaboration.ts` defines all four subscription methods —
+`listSubscriptions`, `createSubscription`, `updateSubscription`,
+`deleteSubscription` — and **not one of them is called anywhere in `src/`**.
+The page renders "(off)" next to a disabled source and offers no control to
+change it; the source filter is client-side only, so toggling the chip back on
+cannot re-enable something the user opted out of. The API and the model are
+correct; only the page is unwired. Left as-is for now and recorded rather than
+silently expanded, because it is a UI decision, not a bug fix.
+
+### Three things that looked like bugs and were not
+
+Recorded because the instinct to report them was wrong, and the reason is worth
+keeping:
+
+- **A range button that "did nothing".** Clicking "30 days" left the page on
+  7 days. The code was correct; the click had landed off-target in a small
+  viewport. Re-clicking with a fresh handle at 1440×900 moved the range
+  correctly. **A click that reports success is not proof it landed.**
+- **Seeded titles showing a replacement glyph.** `Stalling and spin recovery �
+  questions` looked like an encoding bug. The stored codepoint is `0x2014`, a
+  correct em-dash — the terminal was cp1252. **Check codepoints, not glyphs.**
+- **A screenshot showing the old conversation list.** `preview_screenshot`
+  returned a frame from before the state change; the DOM at that instant held
+  the thread and the API returned all four. **The DOM and the response are the
+  evidence; the picture is a rendering of it, and can lag.**
+
+### A test-infrastructure limit worth recording
+
+**`Client.generic()` 404s for every plain `/api/` view in this project** —
+verified against Sprint 1's `calendar-feed.ics` as well as this sprint's, so it
+is not new code. The ICS and CalDAV views are plain Django `View`s (not DRF)
+and route through `dispatch`; under the test client they 404 before the view
+runs. Consequences:
+
+- **PROPFIND and REPORT cannot be tested via the test client.** The CalDAV
+  verbs are verified against the live server with `curl` instead.
+- **`APIClient.force_authenticate` never reaches them.** Plain views need
+  `django.test.Client(SERVER_NAME="test.localhost").force_login(user)`.
+- **API tests need `APIClient(SERVER_NAME="test.localhost")`** — django-tenants
+  resolves the host *before* any view, so an unmatched host is a 404 rather
+  than a 403, and a test asserting "this is refused" passes for the wrong
+  reason.
+
+Recorded, not fixed: routing these through DRF would fix it, but it is a
+change to how the whole project serves non-DRF views and belongs in its own
+sprint.
+
+### MCP/agent vocabulary note
+
+`parse_iso_instant` in
+[core_platform/queryparams.py](../core_platform/queryparams.py) repairs
+space-decoded UTC offsets. This is the **second** time this bug class has been
+hit (`?at=2026-10-04T10:00:00+01:00` arrived as `…T10:00:00 01:00` because a
+query string decodes `+` as a space) — §6w's fix, now promoted to shared
+helper code so the next surface inherits it rather than re-deriving it.
+
+### API surface
+
+```
+/api/collaboration/calendar/unified/          GET   aggregate, ?from=&to=&sources=
+/api/collaboration/calendar/sources/          GET   the registry (labels, colours)
+/api/collaboration/calendar/subscriptions/     CRUD  per-user source opt-in
+/api/collaboration/calendar/unified.ics        GET   iCal export, ETag + 304
+/api/collaboration/caldav/                     OPTIONS / GET / PROPFIND / REPORT
+/api/collaboration/caldav/<leaf>               GET   one object resource
+/api/collaboration/conversations/              CRUD  discussions/journals/blogs/wikis
+/api/collaboration/posts/                      CRUD  soft-deleted, parented replies
+/api/collaboration/notification-preferences/   GET/PUT  category × channel matrix
+/api/collaboration/push/devices/               CRUD  iOS/Android/web registrations
+/api/collaboration/agent-tools/                GET (list) / POST (call)
+```
+
+### Seed
+
+`_seed_collaboration()` plus `_upsert_conversation()` in
+`seed_tenant_data.py`, wired into `handle()`, `_clean` and `_print_summary`.
+**Idempotent across three consecutive runs** — `Collaboration: 4
+conversations, 3 wiki revisions, 3 notification preferences, 1 push devices, 1
+calendar subscriptions`.
+
+### Migration
+
+`collaboration/0001_initial` applied → reverted → re-applied;
+`makemigrations --check` clean.
+
+### Frontend gates
+
+`tsc -b` clean, `oxlint` 0 warnings, `npm run build` ✓ 4.18s, i18n **274 keys ×
+5 locales** (the Sprint 19 additions are `nav.schedule` and
+`nav.conversations` in every locale).
+
+One frontend defect caught by the build rather than by review: **`useToast()`
+returns `(message: string, variant?) => void` — a plain string, not an object.**
+Both new pages had been written against an object shape
+(`toast.success({ message })`). Every call site corrected.
+
+### Browser verification (2026-10-05, student session on the `test` tenant)
+
+Signed in as `student1@aviato.test`. `runserver` serves the `test` schema, so
+this pass is a **write** to the regression database — `TRUNCATE
+test.audit_events RESTART IDENTITY CASCADE` plus a Redis flush ran before the
+suite (§6v's lesson), and every row this pass created was removed afterwards
+(a stray wiki revision, a test post, a test notification preference).
+
+**`/schedule` — the acceptance criterion, met.** One page renders flight,
+simulator, classroom, live session, deadline and hand-authored events together.
+`2026-10-05` alone shows five class sessions, a live session *with its join
+link* and a C172 flight at 15:00. Deadlines are absent from the 7-day default
+and that is correct, not a bug: the seeded terms' deadlines are 19/26 Oct and
+4 Nov, so a 30-day range is where they appear — all-day, under their own kind
+badge. A cancelled live session renders struck through with "· cancelled"
+rather than being dropped, which is the failure mode an aggregate has to avoid.
+`Published timetable` shows "(off)" and is absent from `sources_queried`,
+correctly reflecting the seeded opt-out.
+
+**`/conversations` — the second critical defect.** Before the fix the list held
+**one** conversation (his own journal); after, all four — Blog, Discussion,
+Wiki and the Journal, each showing its kind badge, author and course code.
+Opening the wiki shows the thread, the reply composer, and the revision history
+as gap-free `r1 / r2 / r3`, with `r3` marked *current* and summarised
+"Restored revision 1" — the append-not-rewrite rule, visible in the UI. Posting
+a reply attributed it to Charlie Student with a server-rendered timestamp and
+cleared the composer. After the moderator fix, the Restore buttons are **gone**
+for a student rather than present and 403-ing on click.
+
+**Preference matrix.** All 7 categories × 4 channels render, distinguishing
+`default` from `set by you`, and a conversation row carries its quiet hours
+("quiet 22:00–06:00 UTC"). Toggling Grading/Push persisted across a full page
+reload — the one write path on this page that matters — and was reverted after.
+
+**Protocol verification by `curl`** (the test client cannot reach these views —
+see the infrastructure note above) is in the CalDAV table: OPTIONS, PROPFIND at
+both depths, REPORT, object GET and conditional GET, all answered correctly
+after the routing and CSRF fixes.
+
+### Full regression
+
+`pytest tests/operations tests/aviation tests/api tests/security tests/lti
+tests/ai tests/collaboration` — **1591 passed, 0 failed** (29m19s).
+
+Run twice across the verification pass: **1584 passed** before the four
+verification defects were fixed (and 7 regression tests added), **1591
+passed** after — exactly the 7 new tests, with no pre-existing test disturbed.
+The baseline was `TRUNCATE test.audit_events RESTART IDENTITY CASCADE` plus a
+Redis flush, both needed because the browser pass shares the `test` schema.
+
 ## 7. Not covered / remaining roadmap
 
 ### ✅ Shipped in Phase F (2026-09-30) — tests/api/test_phase_f.py (21 tests)

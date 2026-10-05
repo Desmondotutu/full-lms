@@ -90,7 +90,7 @@ def world(db):
     from academic.models import Enrollment
 
     Enrollment.objects.create(student=student, course_offering=offering,
-                              status="enrolled")
+                              status="active")
 
     return {"institution": institution, "course": course, "offering": offering,
             "module": module, "item": item, "instructor": instructor,
