@@ -261,6 +261,7 @@ TENANT_APPS = [
     'collaboration.apps.CollaborationConfig',  # Phase 4 Sprint 19: unified calendar, comms suite
     'standards.apps.StandardsConfig',    # Phase 4 Sprint 20: SCORM 1.2/2004, cmi5, AICC, xAPI
     'mcp.apps.MCPConfig',                # Phase 4 Sprint 21: MCP server & agent exposure
+    'connectors.apps.ConnectorsConfig',  # Phase 4 Sprint 22: connector framework & Monday.com
     'lti',                                 # LTI 1.3 platform: tools, deep linking, AGS/NRPS
     'communications',
 

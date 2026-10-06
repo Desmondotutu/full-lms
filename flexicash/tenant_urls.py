@@ -48,6 +48,7 @@ urlpatterns = [
     path('api/collaboration/', include('collaboration.urls')),  # Phase 4 Sprint 19: calendar, conversations, notifications
     path('api/standards/', include('standards.urls')),  # Phase 4 Sprint 20: SCORM/cmi5/AICC runtime, xAPI LRS
     path('', include('mcp.urls')),  # Phase 4 Sprint 21: MCP server & agent exposure
+    path('', include('connectors.urls')),  # Phase 4 Sprint 22: connector framework & Monday.com
     path('api/lti/', include('lti.lti_urls')),
     path('api/calendar-feed.ics', CalendarFeedICS.as_view(), name='calendar-feed-ics'),
     path('api/calendar-feed-token/', CalendarFeedTokenView.as_view(), name='calendar-feed-token'),
