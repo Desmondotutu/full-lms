@@ -166,6 +166,7 @@ class Command(BaseCommand):
             self._seed_ai_operations()
             self._seed_collaboration()
             self._seed_standards()
+            self._seed_mcp()
 
         self.stdout.write(self.style.SUCCESS("\nSeed complete!"))
         self._print_summary()
@@ -2408,6 +2409,9 @@ class Command(BaseCommand):
             f"{TutorConversation.objects.count()} tutor threads, "
             f"{AIContentDraft.objects.count()} drafts"
         )
+        self.stdout.write(
+            "  MCP:           agent door seeded dark (mcp.server=off)"
+        )
 
     def _seed_ai_budgets_and_spend(self, model, offering, student):
         """
@@ -2951,6 +2955,24 @@ class Command(BaseCommand):
                     connector=connector,
                     course_offering=self.offering_cs101,
                 )
+
+    def _seed_mcp(self):
+        """
+        Sprint 21: the MCP flag row exists but ships **dark**.
+
+        Every other seeded flag is on because the feature is meant to be
+        found; the agent door is on only when somebody decides to open it —
+        the seed's job is to make the decision *possible*, not taken.
+        """
+        from ai.models import FeatureFlag
+
+        FeatureFlag.objects.update_or_create(
+            key="mcp.server", scope="global",
+            defaults={
+                "enabled": False, "rollout_percentage": 100, "roles": [],
+                "description": "Phase 4 Sprint 21: MCP server & agent exposure",
+            },
+        )
 
     def _print_summary(self):
         from operations.classroom_models import Classroom, ClassroomBooking

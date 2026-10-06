@@ -260,6 +260,7 @@ TENANT_APPS = [
     'operations.apps.OperationsConfig',    # Phase 3 Sprint 13: classrooms, instructors, simulators
     'collaboration.apps.CollaborationConfig',  # Phase 4 Sprint 19: unified calendar, comms suite
     'standards.apps.StandardsConfig',    # Phase 4 Sprint 20: SCORM 1.2/2004, cmi5, AICC, xAPI
+    'mcp.apps.MCPConfig',                # Phase 4 Sprint 21: MCP server & agent exposure
     'lti',                                 # LTI 1.3 platform: tools, deep linking, AGS/NRPS
     'communications',
 
