@@ -28,6 +28,7 @@ from .ops_api import (
     GenerateAssessmentView,
     IncidentViewSet,
     ModelOptionsView,
+    ProviderHealthView,
     StudentVisibleContentView,
     TutorAskView,
     TutorThreadListView,
@@ -76,6 +77,12 @@ urlpatterns = [
     # registry — and would have done so silently, because the first include
     # wins and the 404 would not appear until someone noticed the missing one.
     path("ai/model-options/", ModelOptionsView.as_view(), name="ai-model-options"),
+    # Sprint 23 — provider health + key vault status for the ops dashboard.
+    path(
+        "ai/provider-health/",
+        ProviderHealthView.as_view(),
+        name="ai-provider-health",
+    ),
     path(
         "ai/content/",
         StudentVisibleContentView.as_view(),

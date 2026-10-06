@@ -860,3 +860,10 @@ from .ops_models import (  # noqa: E402
     TutorConversation,
     TutorMessage,
 )
+
+# Phase 4 Sprint 23: multi-provider key vault, rotation and health.
+from .keys_models import (  # noqa: E402
+    KeyRotationEvent,
+    ProviderHealthCheck,
+    ProviderKey,
+)

@@ -825,6 +825,63 @@ class ModelOptionsView(APIView):
         })
 
 
+class ProviderHealthView(APIView):
+    """
+    Sprint 23 — live provider health + key-vault status for the ops dashboard.
+
+    Staffish-gated like the other operations views: it exposes latency and
+    error rates per provider, plus how many active keys each provider has.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not _is_staffish(request.user):
+            return Response(
+                {"code": "not_permitted",
+                 "detail": "AI provider health is a staff view.",
+                 "remediation": {"contact": "tenant administrator"}},
+                status=status.HTTP_403_FORBIDDEN)
+
+        from .keys_models import ProviderKey
+        from .keys_service import health_snapshot
+
+        snapshot = health_snapshot()
+        key_counts = {
+            row["provider"]: {
+                "active": row["active"],
+                "retired": row["retired"],
+            }
+            for row in ProviderKey.objects.values("provider").annotate(
+                active=Count("id", filter=Q(status="active")),
+                retired=Count("id", filter=Q(status="retired")),
+            )
+        }
+        # A 429'd key sits out (priority 0) but stays status=active for the
+        # audit trail — report it separately so the panel can say "this
+        # provider is serving on fewer keys than it owns".
+        for row in ProviderKey.objects.filter(
+                status="active", priority=0).values("provider").annotate(
+                sitting=Count("id")):
+            entry = key_counts.setdefault(
+                row["provider"], {"active": 0, "retired": 0})
+            entry["sitting_out"] = row["sitting"]
+        for entry in key_counts.values():
+            entry.setdefault("sitting_out", 0)
+        providers = sorted(set(snapshot) | set(key_counts))
+        return Response({
+            "window_hours": 24,
+            "providers": [
+                {
+                    "provider": name,
+                    **snapshot.get(name, {}),
+                    "keys": key_counts.get(name, {"active": 0, "retired": 0}),
+                }
+                for name in providers
+            ],
+        })
+
+
 class StudentVisibleContentView(APIView):
     """
     The only endpoint a student's browser ever uses for AI content.

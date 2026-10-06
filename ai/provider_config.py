@@ -116,6 +116,35 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
         supports_json_mode=False,
         max_tokens=4096,
     ),
+    # ── Sprint 23: the extended roster ────────────────────────────────
+    "azure/gpt-4o": ModelInfo(
+        provider="azure_openai", model_id="gpt-4o",
+        display_name="GPT-4o (Azure)",
+        input_price_per_1m=2.50, output_price_per_1m=10.00),
+    "bedrock/nova-pro": ModelInfo(
+        provider="aws_bedrock", model_id="us.amazon.nova-pro-v1:0",
+        display_name="Amazon Nova Pro",
+        input_price_per_1m=0.80, output_price_per_1m=3.20),
+    "gemini/gemini-1.5-pro": ModelInfo(
+        provider="google_gemini", model_id="gemini-1.5-pro",
+        display_name="Gemini 1.5 Pro",
+        input_price_per_1m=1.25, output_price_per_1m=5.00),
+    "mistral/mistral-large": ModelInfo(
+        provider="mistral", model_id="mistral-large-latest",
+        display_name="Mistral Large",
+        input_price_per_1m=2.00, output_price_per_1m=6.00),
+    "llama/llama-3.1-405b": ModelInfo(
+        provider="meta_llama", model_id="llama-3.1-405b-instruct",
+        display_name="Llama 3.1 405B",
+        input_price_per_1m=2.70, output_price_per_1m=2.70),
+    "cohere/command-r-plus": ModelInfo(
+        provider="cohere", model_id="command-r-plus",
+        display_name="Command R+",
+        input_price_per_1m=2.50, output_price_per_1m=10.00),
+    "custom/default": ModelInfo(
+        provider="custom_openai", model_id="default",
+        display_name="Custom OpenAI-compatible",
+        input_price_per_1m=0.0, output_price_per_1m=0.0),
     # ── Self-hosted (Phase 2 Sprint 12 §3.8) ───────────────────────────
     # Free at the margin because the compute is the operator's own, and
     # pinned to the `local` region by PROVIDER_CONFIGS below.
@@ -220,7 +249,63 @@ PROVIDER_CONFIGS: dict[str, ProviderConfig] = {
         region="local",
         self_hosted=True,
     ),
+    # ── Phase 4 Sprint 23: the full BYO-AI roster ────────────────────────
+    # Each is a drop-in config + a thin adapter on an existing wire
+    # format; no core change. Regions follow the vendor's hosted locus so
+    # Phase 2's region pinning applies unchanged.
+    "azure_openai": ProviderConfig(
+        api_key=os.getenv("AZURE_OPENAI_API_KEY", ""),
+        base_url=os.getenv("AZURE_OPENAI_BASE_URL", ""),
+        default_model="gpt-4o",
+        region="eu",
+    ),
+    "aws_bedrock": ProviderConfig(
+        api_key=os.getenv("AWS_BEDROCK_ACCESS_KEY", ""),
+        base_url=os.getenv("AWS_BEDROCK_BASE_URL", ""),
+        default_model="us.amazon.nova-pro-v1:0",
+        region="us",
+    ),
+    "google_gemini": ProviderConfig(
+        api_key=os.getenv("GEMINI_API_KEY", ""),
+        base_url=os.getenv(
+            "GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"),
+        default_model="gemini-1.5-pro",
+        region="us",
+    ),
+    "mistral": ProviderConfig(
+        api_key=os.getenv("MISTRAL_API_KEY", ""),
+        base_url=os.getenv("MISTRAL_BASE_URL", "https://api.mistral.ai/v1"),
+        default_model="mistral-large-latest",
+        region="eu",
+    ),
+    "meta_llama": ProviderConfig(
+        api_key=os.getenv("LLAMA_API_KEY", ""),
+        base_url=os.getenv("LLAMA_BASE_URL", "https://api.llama-api.com/v1"),
+        default_model="llama-3.1-405b-instruct",
+        region="us",
+    ),
+    "cohere": ProviderConfig(
+        api_key=os.getenv("COHERE_API_KEY", ""),
+        base_url=os.getenv("COHERE_BASE_URL", "https://api.cohere.com/v2"),
+        default_model="command-r-plus",
+        region="eu",
+    ),
+    "custom_openai": ProviderConfig(
+        # Generic OpenAI-compatible endpoint: the tenant names the base
+        # URL and the model; the wire format does the rest.
+        api_key=os.getenv("CUSTOM_OPENAI_API_KEY", ""),
+        base_url=os.getenv("CUSTOM_OPENAI_BASE_URL", ""),
+        default_model=os.getenv("CUSTOM_OPENAI_MODEL", "default"),
+        region="us",
+    ),
 }
+
+#: Sprint 23 providers that speak the OpenAI wire format. They reuse
+#: OpenAIBackend verbatim — a new adapter for a compatible API would be
+#: a copy with the names changed.
+OPENAI_COMPATIBLE_PROVIDERS = (
+    "azure_openai", "mistral", "meta_llama", "custom_openai",
+)
 
 # ── Rate limits (requests per minute) ─────────────────────────────────────────
 

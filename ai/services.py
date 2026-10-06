@@ -39,6 +39,7 @@ from .hardening import (
     prepare_call,
 )
 from .provider_config import (
+    OPENAI_COMPATIBLE_PROVIDERS,
     ModelInfo,
     ProviderConfig,
     get_model_info,
@@ -591,6 +592,95 @@ class SelfHostedBackend(OpenAIBackend):
         return max(1, len(text) // 4) if text else 0
 
 
+# ── Sprint 23 backends: the rest of the BYO-AI roster ────────────────────────
+
+
+class GeminiBackend(AIProviderBackend):
+    """Google Gemini — generateContent wire format, key as query param."""
+
+    def _call_api(self, prompt: str, input_content: str,
+                  **kwargs) -> tuple[str, str]:
+        client = self._get_client()
+        base = (self._config.base_url
+                or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
+        payload = {
+            "contents": [
+                {"role": "user",
+                 "parts": [{"text": f"{prompt}\n\n{input_content}"}]}],
+            "generationConfig": {
+                "temperature": kwargs.get("temperature", 0.3),
+                "maxOutputTokens": kwargs.get(
+                    "max_tokens", self._model_info.max_tokens),
+            },
+        }
+        response = client.post(
+            f"{base}/models/{self.model_id}:generateContent",
+            params={"key": self._config.api_key}, json=payload)
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"Gemini returned {response.status_code}: {response.text[:500]}")
+        data = response.json()
+        candidates = data.get("candidates") or []
+        if not candidates:
+            raise RuntimeError("Gemini returned no candidates")
+        parts = candidates[0].get("content", {}).get("parts") or []
+        content = "".join(p.get("text", "") for p in parts)
+        return str(content), str(data.get("responseId", ""))
+
+    def count_tokens(self, text: str) -> int:
+        return max(1, len(text) // 4) if text else 0
+
+
+class CohereBackend(AIProviderBackend):
+    """Cohere v2 chat — role/content messages, no JSON mode guarantee."""
+
+    def _call_api(self, prompt: str, input_content: str,
+                  **kwargs) -> tuple[str, str]:
+        client = self._get_client()
+        base = (self._config.base_url or "https://api.cohere.com/v2").rstrip("/")
+        payload = {
+            "model": self.model_id,
+            "messages": [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": input_content},
+            ],
+            "temperature": kwargs.get("temperature", 0.3),
+            "max_tokens": kwargs.get("max_tokens", self._model_info.max_tokens),
+        }
+        response = client.post(
+            f"{base}/chat",
+            headers={"Authorization": f"Bearer {self._config.api_key}"},
+            json=payload)
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"Cohere returned {response.status_code}: {response.text[:500]}")
+        data = response.json()
+        content = "".join(
+            m.get("content", "")
+            for m in data.get("message", {}).get("content", []))
+        return str(content), str(data.get("id", ""))
+
+    def count_tokens(self, text: str) -> int:
+        return max(1, len(text) // 4) if text else 0
+
+
+class BedrockBackend(AIProviderBackend):
+    """AWS Bedrock via its OpenAI-compatible endpoint: the "/openai/v1"
+    chat-completions surface speaks the OpenAI wire format with an AWS
+    SigV4-ish bearer; the deployed form signs with the platform's AWS
+    credentials. Until live credentials are provisioned, this rides the
+    OpenAI-compatible path with the configured base URL."""
+
+    def _call_api(self, prompt: str, input_content: str,
+                  **kwargs) -> tuple[str, str]:
+        kwargs.setdefault("json_mode", False)  # Nova honours text prompts
+        return OpenAIBackend._call_api(self, prompt, input_content, **kwargs)
+
+    def count_tokens(self, text: str) -> int:
+        # Same approximation as the OpenAI-compatible wire it rides.
+        return OpenAIBackend.count_tokens(self, text)
+
+
 # ── Backend factory ───────────────────────────────────────────────────────────
 
 
@@ -644,6 +734,21 @@ def create_backend(
         return AnthropicBackend(config, model_info, **extra)
     elif provider in SELF_HOSTED_PROVIDERS:
         return SelfHostedBackend(config, model_info, **extra)
+    elif provider == "google_gemini":
+        return GeminiBackend(config, model_info, **extra)
+    elif provider == "cohere":
+        return CohereBackend(config, model_info, **extra)
+    elif provider == "aws_bedrock":
+        return BedrockBackend(config, model_info, **extra)
+    elif provider in OPENAI_COMPATIBLE_PROVIDERS:
+        # azure_openai, mistral, meta_llama, custom_openai: the OpenAI
+        # wire format against a different base URL. base_url is required.
+        if not config.base_url:
+            logger.error(
+                "Provider '%s' is OpenAI-compatible and needs a base_url.",
+                provider)
+            return None
+        return OpenAIBackend(config, model_info, **extra)
     else:
         logger.error("Unsupported provider: '%s'", provider)
         return None
