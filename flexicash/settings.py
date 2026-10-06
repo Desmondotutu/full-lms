@@ -777,6 +777,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "ai.tasks.probe_provider_health",
         "schedule": crontab(hour=6, minute=0),  # daily
     },
+    # Sprint 27: currency/medical/licence expiry sweep — the scheduled
+    # leg of the regulatory deadline alerts (with the API + command).
+    "alert-licence-expiry-nightly": {
+        "task": "aviation.tasks.alert_licence_expiry_nightly",
+        "schedule": crontab(hour=6, minute=30),  # daily, post health probe
+    },
     "verify-audit-chain-nightly": {
         "task": "communications.tasks.verify_audit_chain_nightly",
         "schedule": crontab(hour=2, minute=30),  # nightly

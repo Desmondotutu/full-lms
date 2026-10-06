@@ -53,6 +53,7 @@ from rest_framework.views import APIView
 from accounts.models.custom_user import CustomUser
 from academic.models import CourseOffering, Enrollment
 from academic.services import attendance_report_service as ars
+from academic.services import attendance_service
 from academic.services.attendance_report_pdf import render_attendance_pdf
 from academic.services.attendance_service import attendance_summary
 from core_platform.api import (
@@ -363,6 +364,107 @@ class AttendanceStudentSummaryView(APIView):
             "student_name": student.get_full_name(),
             "courses": courses,
         })
+
+
+class RegulatoryAttendanceReportView(APIView):
+    """GET /api/courses/{offering_id}/attendance/regulatory/
+
+    Mapping §15.3 row #19 — the attendance return an aviation authority
+    reads: per candidate, sessions attended and the flight / simulator /
+    ground hours those sessions credited, together with an explicit
+    count of unattributed sessions.
+
+    ``?format=csv`` emits the same rows as an attachment. Both draw the
+    export guard when a document leaves the system, matching the rest of
+    this module: it is training-record data about named people.
+    """
+
+    content_negotiation_class = LenientFormatContentNegotiation
+
+    @require_perm(Permission.GRADEBOOK_VIEW)
+    def get(self, request, offering_id, *args, **kwargs):
+        record_format = _requested_format(request)
+        if record_format is None:
+            return Response(
+                {"detail": f"Unsupported format. Use "
+                           f"?format={{{'|'.join(ATTENDANCE_FORMATS)}}}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        limited = _rate_limited(request, "attendance_report")
+        if limited:
+            return limited
+
+        offering = get_object_or_404(CourseOffering, pk=offering_id)
+        if not _is_staff_for(request.user, offering):
+            return Response(
+                {"detail": "Only course staff can export this course's "
+                           "regulatory attendance return."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        document = attendance_service.regulatory_attendance_report(
+            offering=offering)
+        students_in_document = document["totals"]["students"]
+
+        if record_format in READ_FORMATS:
+            frequency = guard_record_bulk_access(request.user, request)
+            _audit(
+                actor=request.user,
+                action=AuditEventAction.USER_RECORD_ACCESSED,
+                target_id=offering.id,
+                target_type="course_offering",
+                metadata={
+                    "record_type": "regulatory_attendance",
+                    "scope": "offering",
+                    "format": record_format,
+                    "offering_id": offering.id,
+                    "course_code": offering.course.code,
+                    "students_in_document": students_in_document,
+                    "access_frequency": frequency,
+                },
+            )
+            return Response(document)
+
+        burst = guard_record_bulk_export(
+            request.user, students_count=students_in_document,
+            request=request,
+        )
+        _audit(
+            actor=request.user,
+            action=AuditEventAction.EDUCATION_RECORD_EXPORTED,
+            target_id=offering.id,
+            target_type="course_offering",
+            metadata={
+                "record_type": "regulatory_attendance",
+                "scope": "offering",
+                "format": record_format,
+                "offering_id": offering.id,
+                "course_code": offering.course.code,
+                "students_in_document": students_in_document,
+                "export_frequency": burst,
+            },
+        )
+        base_name = f"regulatory-attendance-{offering.course.code}-{offering.id}"
+        if record_format == "csv":
+            body = attendance_service.regulatory_attendance_csv(document)
+            response = HttpResponse(body, content_type="text/csv")
+            response["Content-Disposition"] = (
+                f'attachment; filename="{base_name}.csv"'
+            )
+            return response
+        try:
+            pdf_bytes = render_attendance_pdf(document)
+        except Exception:
+            logger.exception("regulatory attendance PDF rendering failed")
+            return Response(
+                {"detail": "Attendance PDF generation failed."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        response["Content-Disposition"] = (
+            f'attachment; filename="{base_name}.pdf"'
+        )
+        return response
 
 
 

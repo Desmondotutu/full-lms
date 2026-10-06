@@ -187,12 +187,18 @@ def _certificates_for(actor, *, student_id: int) -> dict:
     from accounts.models import CustomUser
 
     student = CustomUser.objects.get(pk=student_id)
-    rows = (Certificate.objects
-            .filter(student=student)
-            .order_by("-issued_at")
-            .values("id", "certificate_number", "status", "issued_at")[:50])
+    # Certificates hang off the run → enrollment → student chain; there
+    # is no direct ``student`` column (a direct filter raises FieldError).
+    rows = list(Certificate.objects
+                .filter(run__enrollment__student=student)
+                .select_related("run__enrollment__course_offering__course")
+                .order_by("-issued_at")[:50])
     return {"count": len(rows), "certificates": [
-        {**r, "issued_at": r["issued_at"].isoformat()} for r in rows
+        {"id": c.id, "certificate_number": c.certificate_number,
+         "status": ("revoked" if c.is_revoked else "issued"),
+         "course": c.run.enrollment.course_offering.course.code,
+         "issued_at": c.issued_at.isoformat()}
+        for c in rows
     ]}
 
 
@@ -227,4 +233,205 @@ register(Tool(
         ToolParam("reason", "string", "Why the run is needed."),
     ),
     mutates=True,
+))
+
+
+def _verify_certificate(actor, *, code: str) -> dict:
+    """The QR code's answer, as an agent can ask for it.
+
+    Reuses ``cert_service.verify`` — the same thin payload the public
+    endpoint returns (holder, course, status, never a score) — so asking
+    an agent changes the door, not what is behind it. ``code`` is the
+    verification code the QR encodes.
+    """
+    from aviation.services import certificates as cert_service
+
+    return cert_service.verify(code)
+
+
+register(Tool(
+    name="certificates.verify",
+    description=(
+        "Verify a certificate by its QR verification code: found/valid, "
+        "holder, course, issuer, anchor status. Never returns a score."),
+    permission=Permission.CERTIFICATE_VIEW.value,
+    handler=_verify_certificate,
+    params=(ToolParam("code", "string",
+                      "The verification code from the QR code."),),
+))
+
+
+# ── flight training (Sprint 27, mapping rows #38) ─────────────────────────────
+
+def _flight_hours(actor, *, student_id: int, months: int = 12) -> dict:
+    """Monthly flight vs simulator hours — the progression series."""
+    import datetime
+
+    from django.utils import timezone
+
+    from accounts.models.custom_user import CustomUser
+    from aviation.models import FlightLogEntry
+
+    months = max(1, min(int(months), 36))
+    student = CustomUser.objects.get(pk=student_id)
+    today = timezone.localdate().replace(day=1)
+    labels = []
+    for offset in range(months - 1, -1, -1):
+        year = today.year + (today.month - 1 - offset) // 12
+        month = (today.month - 1 - offset) % 12 + 1
+        labels.append(f"{year:04d}-{month:02d}")
+    cutoff = f"{labels[0]}-01"
+
+    buckets = {label: {"flight": 0, "simulator": 0} for label in labels}
+    entries = FlightLogEntry.objects.filter(
+        student=student, date__gte=cutoff)
+    for entry in entries.iterator():
+        label = f"{entry.date.year:04d}-{entry.date.month:02d}"
+        if label in buckets:
+            kind = "simulator" if entry.kind == "simulator" else "flight"
+            buckets[label][kind] += entry.duration_minutes
+
+    series, cumulative = [], 0.0
+    for label in labels:
+        flight = round(buckets[label]["flight"] / 60.0, 2)
+        simulator = round(buckets[label]["simulator"] / 60.0, 2)
+        cumulative = round(cumulative + flight + simulator, 2)
+        series.append({"month": label, "flight_hours": flight,
+                       "simulator_hours": simulator,
+                       "cumulative_hours": cumulative})
+    return {"student": student.get_full_name() or student.email,
+            "series": series,
+            "total_hours": cumulative}
+
+
+register(Tool(
+    name="flight_training.get_hours",
+    description=(
+        "A student's monthly flight vs simulator hours with a running "
+        "total (default 12 months, max 36)."),
+    permission=Permission.ENROLLMENT_VIEW.value,
+    handler=_flight_hours,
+    params=(
+        ToolParam("student_id", "integer", "The student's id."),
+        ToolParam("months", "integer", "Months of history (1–36).",
+                  required=False),
+    ),
+))
+
+
+def _flight_currency(actor, *, student_id: int,
+                     horizon_days: int = 30) -> dict:
+    """One pilot's credential ledger + the dispatcher's go/no-go.
+
+    Gated on ``audit.view``: this is the credential vault (licence
+    numbers, medical expiry), which is why the REST twin needs
+    compliance rights too. An agent holding an auditor's credential
+    reads exactly what the auditor's screen shows.
+    """
+    from accounts.models.custom_user import CustomUser
+    from aviation.services.licensing import currency_items
+
+    student = CustomUser.objects.get(pk=student_id)
+    items = currency_items(student, max(0, min(int(horizon_days), 365)))
+    blocking = {"expired", "revoked", "not_yet_valid"}
+    return {
+        "student": student.get_full_name() or student.email,
+        "horizon_days": horizon_days,
+        "items": items,
+        "can_fly": not any(i["state"] in blocking for i in items),
+    }
+
+
+register(Tool(
+    name="flight_training.get_currency",
+    description=(
+        "One pilot's licence/medical/rating currency with days to "
+        "expiry and a can_fly go/no-go."),
+    permission=Permission.AUDIT_VIEW.value,
+    handler=_flight_currency,
+    params=(
+        ToolParam("student_id", "integer", "The pilot's id."),
+        ToolParam("horizon_days", "integer",
+                  "Expiry horizon 0–365 (default 30).", required=False),
+    ),
+))
+
+
+def _flight_readiness(actor, *, student_id: int = 0) -> dict:
+    """Authority readiness — one pilot's, or the tenant-wide summary."""
+    from accounts.models.custom_user import CustomUser
+    from aviation.audit_views import _is_pilot
+    from aviation.services import regulatory
+
+    if student_id:
+        student = CustomUser.objects.get(pk=student_id)
+        matrix = regulatory.readiness_matrix([student])
+    else:
+        students = [u for u in CustomUser.objects.filter(is_active=True)
+                    if _is_pilot(u)]
+        matrix = regulatory.readiness_matrix(students)
+    return {
+        "summary": matrix["summary"],
+        "students": [
+            {"student_id": row["student_id"], "name": row["name"],
+             "hours_total": row["hours_total"],
+             "ready_for": row["ready_for"]}
+            for row in matrix["students"]
+        ],
+    }
+
+
+register(Tool(
+    name="flight_training.get_readiness",
+    description=(
+        "Which authority (FAA/EASA/…) each pilot is ready for and what "
+        "is missing. Pass student_id for one pilot; omit for the "
+        "tenant-wide matrix."),
+    permission=Permission.AUDIT_VIEW.value,
+    handler=_flight_readiness,
+    params=(ToolParam("student_id", "integer",
+                      "One pilot's id; omit for every pilot.",
+                      required=False),),
+))
+
+
+# ── aviation scheduling (Sprint 27, mapping row #40) ─────────────────────────
+
+def _upcoming_flight_bookings(actor, *, days: int = 7) -> dict:
+    """Flight + simulator bookings in the next ``days`` days."""
+    import datetime
+
+    from django.utils import timezone
+
+    from aviation.models import ResourceBooking
+
+    days = max(1, min(int(days), 90))
+    start = timezone.now()
+    end = start + datetime.timedelta(days=days)
+    rows = (ResourceBooking.objects
+            .filter(start_at__range=(start, end),
+                    booking_type__in=("flight", "simulator"))
+            .select_related("student", "instructor", "aircraft_type")
+            .order_by("start_at")[:100])
+    return {"count": len(rows), "bookings": [
+        {"id": b.id, "type": b.booking_type, "purpose": b.purpose,
+         "student": (b.student.get_full_name() if b.student_id else None),
+         "instructor": (b.instructor.get_full_name()
+                        if b.instructor_id else None),
+         "aircraft_type": (b.aircraft_type.code if b.aircraft_type_id else None),
+         "start": b.start_at.isoformat(), "end": b.end_at.isoformat(),
+         "status": b.status}
+        for b in rows
+    ]}
+
+
+register(Tool(
+    name="schedules.upcoming_flight_bookings",
+    description=(
+        "Flight and simulator bookings starting within the next N days "
+        "(default 7, max 90)."),
+    permission=Permission.SCHEDULE_MANAGE.value,
+    handler=_upcoming_flight_bookings,
+    params=(ToolParam("days", "integer", "How far ahead to look.",
+                      required=False),),
 ))

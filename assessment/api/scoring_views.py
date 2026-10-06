@@ -32,7 +32,46 @@ from assessment.api.scoring_serializers import (
     GradeAppealSerializer,
     GradeAppealListSerializer,
 )
+from core_platform.audit import AuditEventAction, AuditLogger
 from core_platform.rbac import require_perm, Permission
+
+
+def _audit_marking_change(marking, action, score_before, request) -> None:
+    """Write the moderation edit to the audit trail (row #3).
+
+    Swallows failures on purpose: the grade change itself is already
+    committed, and losing the trail must not roll back the correction.
+    The identity of the *student* is recorded here even under blind
+    marking — an audit trail that cannot say whose mark moved is not an
+    audit trail — so this event is staff-only data.
+    """
+    try:
+        attempt = marking.attempt_answer.attempt if marking.attempt_answer else None
+        AuditLogger().log(
+            actor=request.user,
+            action=AuditEventAction.GRADE_CHANGED,
+            target_type="manual_marking",
+            target_id=marking.id,
+            before_state={"score": str(score_before) if score_before is not None else None},
+            after_state={
+                "score": str(marking.score) if marking.score is not None else None,
+                "moderation_action": getattr(action, "action", ""),
+                "reason": getattr(action, "reason", ""),
+            },
+            metadata={
+                "assessment_id": attempt.assessment_id if attempt else None,
+                "attempt_id": attempt.id if attempt else None,
+                "student_id": attempt.student_id if attempt else None,
+                "was_blind": bool(marking.is_blind),
+                "marker_id": marking.marker_id,
+            },
+            request=request,
+        )
+    except Exception:  # pragma: no cover - audit must never break grading
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "Failed to audit moderation of marking %s", marking.id)
 
 
 class CanManageAssessments(BasePermission):
@@ -218,7 +257,7 @@ class ModerationActionViewSet(viewsets.ModelViewSet):
             marking.score = None
             marking.save(update_fields=["score"])
 
-        serializer.save(
+        action = serializer.save(
             moderator=self.request.user,
             score_before=score_before,
             score_after=marking.score,
@@ -230,6 +269,12 @@ class ModerationActionViewSet(viewsets.ModelViewSet):
                 assessment=marking.attempt_answer.attempt.assessment,
                 status="assigned",
             ).update(status="in_progress")
+
+        # Mapping §15.1 row #3 — an anonymous mark may be edited, but the
+        # edit leaves a full audit trail: who changed whose mark, from
+        # what to what, and why. ModerationAction holds the workflow
+        # record; the audit event is what an auditor greps.
+        _audit_marking_change(marking, action, score_before, self.request)
 
 
 # ── Grade Appeals ───────────────────────────────────────────────────────────

@@ -17,6 +17,13 @@ class InAppNotification(models.Model):
         ADD_DROP = "add_drop", "Add/Drop Request"
         FILE_SCANNED = "file_scanned", "File Scan Result"
         SYSTEM = "system", "System"
+        # Sprint 27 (Blackboard mapping rows #20–22): aviation regulatory
+        # routing — a credential lapse and a certificate event are not
+        # "general" noise, and a dashboard filter that cannot tell them
+        # apart is a dashboard that gets ignored.
+        CURRENCY_EXPIRY = "currency_expiry", "Currency / Credential Expiry"
+        CERTIFICATE_STATUS = "certificate_status", "Certificate Status"
+        REGULATORY_DEADLINE = "regulatory_deadline", "Regulatory Deadline"
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,

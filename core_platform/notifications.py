@@ -267,6 +267,42 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
                           "{{ when }} to {{ until }}. Recorded by {{ actor }}.",
         required_variables=["category", "when", "until", "status", "actor"],
     ),
+
+    # -- Phase 4 Sprint 27: certificate lifecycle to the holder ----------
+    "certificate_issued": NotificationTemplate(
+        template_key="certificate_issued",
+        name="Certificate Issued / Released",
+        description="Sent to the holder when their certificate lands on "
+                    "their dashboard.",
+        channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        default_subject="Your certificate is ready: {{ certificate_number }}",
+        default_body_html="""
+        <p>Your certificate <strong>{{ certificate_number }}</strong>
+        for {{ course }} has been issued.</p>
+        <p><a href="{{ verify_url }}">Verify or share it</a></p>
+        """,
+        default_body_text="Your certificate {{ certificate_number }} for "
+                          "{{ course }} has been issued. Verify: "
+                          "{{ verify_url }}",
+        required_variables=["certificate_number", "course", "verify_url"],
+    ),
+    "certificate_revoked": NotificationTemplate(
+        template_key="certificate_revoked",
+        name="Certificate Revoked",
+        description="Sent to the holder when a released certificate is "
+                    "withdrawn — with the reason, because the holder is "
+                    "the person most affected.",
+        channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        default_subject="Certificate revoked: {{ certificate_number }}",
+        default_body_html="""
+        <p>Your certificate <strong>{{ certificate_number }}</strong>
+        has been revoked.</p>
+        <p>Reason: {{ reason }}</p>
+        """,
+        default_body_text="Your certificate {{ certificate_number }} has "
+                          "been revoked. Reason: {{ reason }}",
+        required_variables=["certificate_number", "reason"],
+    ),
 }
 
 
@@ -427,6 +463,15 @@ class NotificationService:
             "enrollment_confirmation": InAppNotification.NotificationType.ENROLLMENT,
             "file_scanned": InAppNotification.NotificationType.FILE_SCANNED,
             "welcome": InAppNotification.NotificationType.SYSTEM,
+            # Sprint 27: aviation regulatory routing.
+            "licence_expiry_alert": (
+                InAppNotification.NotificationType.CURRENCY_EXPIRY),
+            "certificate_issued": (
+                InAppNotification.NotificationType.CERTIFICATE_STATUS),
+            "certificate_revoked": (
+                InAppNotification.NotificationType.CERTIFICATE_STATUS),
+            "regulatory_deadline": (
+                InAppNotification.NotificationType.REGULATORY_DEADLINE),
         }
 
         InAppNotification.objects.create(

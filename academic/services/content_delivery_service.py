@@ -171,6 +171,87 @@ def evaluate_rule(rule: ContentAvailabilityRule, user, enrollment) -> tuple[bool
             return True, ""
         return False, "Not released to your group."
 
+    if rule.rule_type == "certificate":
+        # Certificate-gated content (Blackboard mapping High #16): the
+        # learner must hold a released, non-revoked certificate — either
+        # the named number, or any certificate for a course whose code
+        # matches. This is the "complete the prerequisite course with a
+        # pass" release Blackboard cannot express.
+        params_cert = rule.params or {}
+        if not user or not user.is_authenticated:
+            return False, "Complete the prerequisite course first."
+        from aviation.certificate_models import Certificate
+
+        held = Certificate.objects.filter(
+            run__enrollment__student_id=user.id,
+            revoked_at__isnull=True,
+        )
+        number = params_cert.get("certificate_number")
+        code = params_cert.get("course_code")
+        if number:
+            satisfied = held.filter(certificate_number=number).exists()
+            requirement = f"Requires certificate {number}."
+        elif code:
+            satisfied = held.filter(
+                run__enrollment__course_offering__course__code=code,
+            ).exists()
+            requirement = f"Requires a {code} certificate."
+        else:
+            # Fail closed on a broken rule — and say it is broken, so the
+            # instructor sees their own misconfiguration, not a mystery.
+            return False, "Certificate requirement is misconfigured."
+        if not satisfied:
+            return False, params_cert.get("reason") or requirement
+        return True, ""
+
+    if rule.rule_type == "regulatory":
+        # Regulatory access restriction (Blackboard mapping High #15):
+        # medical / licence / type rating must be in date before the
+        # content opens. Expiry-aware, with an optional margin so an
+        # instructor can lock content to pilots with N valid days left.
+        params_reg = rule.params or {}
+        if not user or not user.is_authenticated:
+            return False, "Requires a current credential."
+        from aviation.services.licensing import BLOCKING_STATES, currency_items
+
+        credential = params_reg.get("credential", "medical")
+        labels = {
+            "medical": "medical certificate",
+            "licence": "licence",
+            "type_rating": "type rating",
+            "proficiency_check": "proficiency check",
+        }
+        label = labels.get(credential, credential)
+        items = [i for i in currency_items(user, 0)
+                 if i["kind"] == credential]
+        if not items:
+            return False, params_reg.get("reason") or (
+                f"Requires a current {label}.")
+        try:
+            margin = int(params_reg.get("require_days_valid") or 0)
+        except (TypeError, ValueError):
+            margin = 0
+
+        def _usable(item) -> bool:
+            if item["state"] in BLOCKING_STATES:
+                return False
+            days = item.get("days_until_expiry")
+            if margin and days is not None and days < margin:
+                return False
+            return True
+
+        if not any(_usable(item) for item in items):
+            worst = min(items, key=lambda i: i.get("days_until_expiry") or 0)
+            if worst["state"] == "expired":
+                detail = f"Your {label} has expired."
+            elif margin and (worst.get("days_until_expiry") or 0) < margin:
+                detail = (
+                    f"Your {label} needs at least {margin} valid days left.")
+            else:
+                detail = f"Requires a current {label}."
+            return False, params_reg.get("reason") or detail
+        return True, ""
+
     # Unknown rule type: fail closed.
     return False, "Unavailable."
 

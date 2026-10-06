@@ -5,6 +5,7 @@ Assessment CRUD, sections, accommodations, attempts, autosave, and submission.
 """
 from uuid import uuid4
 
+from django.db import models
 from django.utils import timezone
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -78,6 +79,18 @@ class AssessmentViewSet(viewsets.ModelViewSet):
         assessment.status = "closed"
         assessment.save(update_fields=["status"])
         return Response({"status": "closed"})
+
+    @action(detail=True, methods=["get"], url_path="question-analysis")
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def question_analysis(self, request, pk=None):
+        """GET /api/assessments/{id}/question-analysis/ — difficulty and
+        discrimination per question (Blackboard Question Analysis parity).
+
+        Needs ``assessment.grade``: statistics over everyone's attempts
+        are staff data even when the individual results are not.
+        """
+        from assessment.services.auto_grader import question_analysis
+        return Response(question_analysis(self.get_object()))
 
     @action(detail=True, methods=["get"])
     def preview(self, request, pk=None):
@@ -153,8 +166,30 @@ class AssessmentSectionViewSet(viewsets.ModelViewSet):
 
 # ── Assessment Accommodations ─────────────────────────────────────────────────
 
+def _reject_if_invalid(instance):
+    """Run the model's ``clean()`` and report failures as HTTP 400.
+
+    ``full_clean`` raises Django's ``ValidationError``, which DRF does
+    not translate — without this the row #23/#24 credential rule would
+    reach the client as a 500.
+    """
+    from django.core.exceptions import ValidationError as DjangoValidationError
+    from rest_framework.exceptions import ValidationError as DRFValidationError
+
+    try:
+        instance.full_clean(exclude=["assessment", "student"])
+    except DjangoValidationError as exc:
+        raise DRFValidationError(exc.message_dict)
+
+
 class AssessmentAccommodationViewSet(viewsets.ModelViewSet):
-    """Per-student assessment accommodations."""
+    """Per-student assessment accommodations.
+
+    Sprint 27 (rows #23–24): the aviation types (medical certificate,
+    flight currency) go through the model's ``clean()`` as well as the
+    serializer, so the invariant holds no matter which path writes the
+    row.
+    """
     queryset = AssessmentAccommodation.objects.select_related("student", "approved_by")
     serializer_class = AssessmentAccommodationSerializer
 
@@ -165,8 +200,19 @@ class AssessmentAccommodationViewSet(viewsets.ModelViewSet):
             qs = qs.filter(assessment_id=assessment_id)
         return qs
 
+    @transaction.atomic
     def perform_create(self, serializer):
-        serializer.save(approved_by=self.request.user, approved_at=timezone.now())
+        # Wrapped in a transaction: ``clean()`` runs after the serializer
+        # has filled the row, and a rejected accommodation must not be
+        # left behind as a half-written grant.
+        instance = serializer.save(
+            approved_by=self.request.user, approved_at=timezone.now())
+        _reject_if_invalid(instance)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        instance = serializer.save()
+        _reject_if_invalid(instance)
 
 
 # ── Attempts ──────────────────────────────────────────────────────────────────
@@ -188,9 +234,17 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         assessment_id = self.request.query_params.get("assessment_id")
         if assessment_id:
             qs = qs.filter(assessment_id=assessment_id)
-        # Students only see their own attempts
+        # Students only see their own attempts — plus the group attempts
+        # of the groups they belong to (Sprint 27, row #5): a shared
+        # attempt is as much theirs as the one they started themselves.
         if self.request.user.role == "student":
-            qs = qs.filter(student=self.request.user)
+            from assessment.services.group_attempt_service import (
+                member_group_ids,
+            )
+            qs = qs.filter(
+                models.Q(student=self.request.user)
+                | models.Q(group_id__in=member_group_ids(self.request.user))
+            )
         return qs
 
     @action(detail=False, methods=["post"])
@@ -220,6 +274,22 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Group assessments (Sprint 27, row #5): resolve the student's
+        # group first — an unresolvable one is an authoring error, not a
+        # reason to silently hand out a private attempt.
+        from assessment.services.group_attempt_service import (
+            group_attempt_limit_reached,
+            group_for,
+            shared_attempt,
+        )
+        group = group_for(assessment, request.user)
+        if assessment.group_assignment and group is None:
+            return Response(
+                {"error": "You are not in a group for this group "
+                          "assessment."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         # Access code gate (Blackboard parity row #29)
         expected_code = (assessment.access_code or "").strip()
         if expected_code:
@@ -230,16 +300,40 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
-        # Check attempt count (honours per-student exceptions, row #61)
-        existing = AssessmentAttempt.objects.filter(
-            assessment=assessment, student=request.user,
-        ).count()
-        from assessment.services.exception_service import attempt_limit_reached
-        if attempt_limit_reached(assessment, request.user, existing):
-            return Response(
-                {"error": "Maximum attempts reached."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        if group is not None:
+            # One attempt per group: a member reopening start() gets the
+            # group's attempt back, never a second one. A fresh attempt
+            # (resume case) is only created when the previous one is no
+            # longer in progress.
+            live = shared_attempt(assessment, group)
+            if live is not None and live.status == "in_progress":
+                return Response(
+                    AssessmentAttemptSerializer(live).data,
+                    status=status.HTTP_200_OK,
+                )
+            # Number the group's attempts monotonically. Using each
+            # member's personal count would collide with the
+            # (assessment, student, attempt_number) uniqueness rule the
+            # moment one member starts twice.
+            existing = AssessmentAttempt.objects.filter(
+                assessment=assessment, group=group,
+            ).count()
+            if group_attempt_limit_reached(assessment, group, existing):
+                return Response(
+                    {"error": "Maximum attempts reached for this group."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            # Check attempt count (honours per-student exceptions, row #61)
+            existing = AssessmentAttempt.objects.filter(
+                assessment=assessment, student=request.user,
+            ).count()
+            from assessment.services.exception_service import attempt_limit_reached
+            if attempt_limit_reached(assessment, request.user, existing):
+                return Response(
+                    {"error": "Maximum attempts reached."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         # Calculate deadline with accommodations
         base_minutes = assessment.time_limit_minutes
@@ -258,6 +352,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
             attempt = AssessmentAttempt.objects.create(
                 assessment=assessment,
                 student=request.user,
+                group=group,
                 attempt_number=existing + 1,
                 deadline_at=deadline,
             )
@@ -301,11 +396,6 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
     def submit(self, request, pk=None):
         """POST /api/attempts/{id}/submit/ — final submission."""
         attempt = self.get_object()
-        if attempt.status != "in_progress":
-            return Response(
-                {"error": f"Cannot submit — status is '{attempt.status}'."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
 
         idempotency_key = request.data.get("idempotency_key")
         if not idempotency_key:
@@ -314,10 +404,19 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # The replay check runs BEFORE the status guard: a client whose
+        # first submit succeeded but whose response was lost must be able
+        # to retry and get 200 again, not 400 "cannot submit".
         if attempt.idempotency_key == idempotency_key:
+            payload = AssessmentAttemptSerializer(attempt).data
+            payload["grading"] = {"replayed": True}
+            return Response(payload)
+
+        if attempt.status != "in_progress":
             return Response(
-                AssessmentAttemptSerializer(attempt).data,
-            )  # idempotent — already submitted
+                {"error": f"Cannot submit — status is '{attempt.status}'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         attempt.status = "submitted"
         attempt.submitted_at = timezone.now()
@@ -339,7 +438,105 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
             time_spent_total_seconds=attempt.accumulated_time_seconds,
         )
 
-        return Response(AssessmentAttemptSerializer(attempt).data)
+        # Sprint 27 — score the objective part at submission. Manual
+        # questions leave the attempt totals null until a marker posts
+        # (see auto_grader.grade_attempt); the report rides along so the
+        # client can say "scored 8 of 10, 2 awaiting marking" honestly.
+        from assessment.services.auto_grader import grade_attempt
+        grading = grade_attempt(attempt)
+        attempt.refresh_from_db()
+
+        payload = AssessmentAttemptSerializer(attempt).data
+        payload["grading"] = grading
+        return Response(payload)
+
+    @action(detail=True, methods=["post"], url_path="apply-group-score")
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def apply_group_score(self, request, pk=None):
+        """POST /api/attempts/{id}/apply-group-score/ — fan the group's
+        score out to every member's gradebook row (row #5).
+
+        The shared attempt produced one score; this is the step that makes
+        it count for everyone. Reuses ``group_service.apply_group_grade``
+        so per-member overrides (excused, individual adjustments, row #46)
+        work exactly as they do for any other group assignment.
+        """
+        attempt = self.get_object()
+        if attempt.group_id is None:
+            return Response(
+                {"error": "This attempt is not a group attempt."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if attempt.total_score is None:
+            return Response(
+                {"error": "The attempt has no score yet — grade it first."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        component_id = request.data.get("component")
+        if not component_id:
+            return Response(
+                {"error": "component is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        from academic.models.gradebook import AssessmentComponent
+        from academic.services import group_service
+
+        component = AssessmentComponent.objects.filter(
+            pk=component_id,
+            course_offering_id=attempt.assessment.course_offering_id,
+        ).first()
+        if component is None:
+            return Response(
+                {"error": "Component not found in this course offering."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        overrides = request.data.get("overrides") or {}
+        if not isinstance(overrides, dict):
+            return Response(
+                {"error": "overrides must be an object keyed by enrollment id."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        # JSON object keys are strings — normalise so {"12": ...} hits
+        # enrollment 12 instead of being silently ignored.
+        normalised = {int(k): v for k, v in overrides.items()}
+
+        try:
+            entries = group_service.apply_group_grade(
+                group=attempt.group,
+                component=component,
+                score=attempt.total_score,
+                overrides=normalised,
+                actor=request.user,
+            )
+        except PermissionError as exc:
+            return Response({"error": str(exc)},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        return Response({
+            "group": attempt.group_id,
+            "component": component.id,
+            "score": str(attempt.total_score),
+            "members_graded": len(entries),
+        })
+
+    @action(detail=True, methods=["post"])
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def regrade(self, request, pk=None):
+        """POST /api/attempts/{id}/regrade/ — re-run objective scoring.
+
+        For when an answer key was wrong and has been fixed: grading is
+        idempotent, so this overwrites the previous numbers from the
+        immutable snapshot rather than stacking on top of them.
+        """
+        attempt = self.get_object()
+        from assessment.services.auto_grader import grade_attempt
+        grading = grade_attempt(attempt)
+        attempt.refresh_from_db()
+        payload = AssessmentAttemptSerializer(attempt).data
+        payload["grading"] = grading
+        return Response(payload)
 
     @action(detail=True, methods=["post"])
     def record_activity(self, request, pk=None):

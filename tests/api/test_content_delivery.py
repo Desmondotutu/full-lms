@@ -484,3 +484,164 @@ class TestCompleteStatus:
         setup["offering"].save()
         setup["offering"].refresh_from_db()
         assert setup["offering"].status == "complete"
+
+
+# ── Sprint 27: certificate-gated + regulatory release rules ──────────────────
+# Blackboard mapping High rows #15 (regulatory access restrictions) and
+# #16 (certificate-gated content) — release conditions Blackboard cannot
+# express at all.
+
+
+def _issue_certificate(setup, enrollment, *, number="AV-2026-0001",
+                       revoked_at=None):
+    from aviation.certificate_models import Certificate, CertificateRun
+
+    run = CertificateRun.objects.create(
+        enrollment=enrollment, institution=setup["institution"])
+    return Certificate.objects.create(
+        run=run, certificate_number=number,
+        verification_code=uuid.uuid4().hex, revoked_at=revoked_at)
+
+
+def _medical(pilot, *, days_valid=365):
+    import datetime as _dt
+
+    from aviation.licensing_models import MedicalCertificate
+
+    today = _dt.date.today()
+    return MedicalCertificate.objects.create(
+        pilot=pilot, certificate_number=f"MED-{uuid.uuid4().hex[:8]}",
+        medical_class="class2", issued_on=today - _dt.timedelta(days=30),
+        expires_on=today + _dt.timedelta(days=days_valid),
+        authority="EASA")
+
+
+def _rule_for(setup, rule_type, params, item=None):
+    rule = ContentAvailabilityRule_model(
+        content_item=item or setup["item_b"],
+        rule_type=rule_type, params=params,
+    )
+    rule.full_clean()
+    rule.save()
+    return rule
+
+
+def _item_state(setup, user, item):
+    from academic.services.content_delivery_service import item_state
+
+    return item_state(item, user, _enrollment(setup, user))
+
+
+def _why(state) -> str:
+    """All lock reasons as one string, for substring assertions."""
+    return " ".join(state.reasons)
+
+
+class TestCertificateGatedContent:
+    def test_without_the_certificate_the_item_is_locked(self, setup, student):
+        _rule_for(setup, "certificate",
+                  {"course_code": setup["course"].code})
+        state = _item_state(setup, student, setup["item_b"])
+        assert state.available is False
+        assert setup["course"].code in _why(state)
+
+    def test_holding_the_certificate_unlocks(self, setup, student):
+        _rule_for(setup, "certificate",
+                  {"course_code": setup["course"].code})
+        _issue_certificate(setup, _enrollment(setup, student))
+        state = _item_state(setup, student, setup["item_b"])
+        assert state.available is True
+
+    def test_revoked_certificate_locks_again(self, setup, student):
+        _rule_for(setup, "certificate",
+                  {"course_code": setup["course"].code})
+        certificate = _issue_certificate(setup, _enrollment(setup, student))
+        certificate.revoked_at = timezone.now()
+        certificate.save(update_fields=["revoked_at"])
+        state = _item_state(setup, student, setup["item_b"])
+        assert state.available is False
+
+    def test_a_different_certificate_number_does_not_count(
+            self, setup, student):
+        _rule_for(setup, "certificate",
+                  {"certificate_number": "AV-2026-9999"})
+        _issue_certificate(setup, _enrollment(setup, student),
+                           number="AV-2026-0001")
+        state = _item_state(setup, student, setup["item_b"])
+        assert state.available is False
+
+    def test_staff_bypass_the_gate(self, setup, instructor):
+        _rule_for(setup, "certificate",
+                  {"course_code": setup["course"].code})
+        from academic.services.content_delivery_service import item_state
+        state = item_state(setup["item_b"], instructor, None)
+        assert state.available is True
+
+    def test_rule_without_a_target_is_refused(self, setup, instructor):
+        response = _client(instructor).post(RULES_URL, {
+            "content_item": setup["item_b"].id,
+            "rule_type": "certificate",
+            "params": {},
+        }, format="json")
+        assert response.status_code == 400
+        assert "certificate_number" in str(response.data)
+
+
+class TestRegulatoryAccessRestriction:
+    def test_no_medical_locks_with_a_clear_reason(self, setup, student):
+        _rule_for(setup, "regulatory", {"credential": "medical"})
+        state = _item_state(setup, student, setup["item_b"])
+        assert state.available is False
+        assert "Requires a current medical certificate" in _why(state)
+
+    def test_a_valid_medical_unlocks(self, setup, student):
+        _rule_for(setup, "regulatory", {"credential": "medical"})
+        _medical(student, days_valid=365)
+        state = _item_state(setup, student, setup["item_b"])
+        assert state.available is True
+
+    def test_an_expired_medical_says_so(self, setup, student):
+        _rule_for(setup, "regulatory", {"credential": "medical"})
+        _medical(student, days_valid=-5)
+        state = _item_state(setup, student, setup["item_b"])
+        assert state.available is False
+        assert "expired" in _why(state)
+
+    def test_margin_requires_valid_days_left(self, setup, student):
+        _rule_for(setup, "regulatory",
+                  {"credential": "medical", "require_days_valid": 30})
+        _medical(student, days_valid=10)  # valid, but inside the margin
+        state = _item_state(setup, student, setup["item_b"])
+        assert state.available is False
+        assert "30 valid days" in _why(state)
+
+    def test_margin_accepts_a_fresh_medical(self, setup, student):
+        _rule_for(setup, "regulatory",
+                  {"credential": "medical", "require_days_valid": 30})
+        _medical(student, days_valid=120)
+        state = _item_state(setup, student, setup["item_b"])
+        assert state.available is True
+
+    def test_custom_reason_overrides_the_default(self, setup, student):
+        _rule_for(setup, "regulatory",
+                  {"credential": "medical",
+                   "reason": "Ops manual §4: medical required for this module."})
+        state = _item_state(setup, student, setup["item_b"])
+        assert "Ops manual §4" in _why(state)
+
+    def test_unknown_credential_is_refused(self, setup, instructor):
+        response = _client(instructor).post(RULES_URL, {
+            "content_item": setup["item_b"].id,
+            "rule_type": "regulatory",
+            "params": {"credential": "telepathy"},
+        }, format="json")
+        assert response.status_code == 400
+        assert "credential" in str(response.data)
+
+    def test_unauthenticated_evaluation_fails_closed(self, setup, student):
+        _rule_for(setup, "regulatory", {"credential": "medical"})
+        from academic.services.content_delivery_service import item_state
+        from django.contrib.auth.models import AnonymousUser
+
+        state = item_state(setup["item_b"], AnonymousUser(), None)
+        assert state.available is False

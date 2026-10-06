@@ -201,6 +201,7 @@ def _question_rows(attempt, assessment, primary, secondary) -> list[dict]:
             "status": answer.status,
             "time_spent_seconds": answer.time_spent_seconds,
             "marked": marking is not None,
+            "auto_graded": False,
             "earned_score": (
                 str(marking.score)
                 if marking is not None and marking.score is not None
@@ -218,6 +219,14 @@ def _question_rows(attempt, assessment, primary, secondary) -> list[dict]:
             "discrepancy_flagged": bool(
                 marking and marking.discrepancy_flagged),
         }
+
+        if marking is None and answer.score is not None:
+            # Sprint 27: the auto-grader's score, shown when no human
+            # marker has touched the answer. Manual marking, when it
+            # arrives, still wins — it is checked first above.
+            row["auto_graded"] = True
+            row["earned_score"] = str(answer.score)
+            row["max_score"] = str(version.points) if version else None
 
         if marking is not None:
             rubric = _rubric_for_answer(answer, assessment)
@@ -343,6 +352,7 @@ def build_assessment_result(
     own result is held to ``results_visible_to``; an official is not.
     ``attempt`` selects one attempt (default: the student's latest).
     """
+    group = None
     if attempt is None:
         attempt = (
             AssessmentAttempt.objects.filter(
@@ -350,12 +360,29 @@ def build_assessment_result(
             .order_by("-attempt_number")
             .first()
         )
+        if attempt is None and getattr(assessment, "group_assignment", False):
+            # Sprint 27 (row #5): for a group assessment the student's
+            # result *is* the group's shared attempt. Resolve through
+            # their membership rather than their own student FK.
+            from assessment.services.group_attempt_service import (
+                group_for,
+                shared_attempt,
+            )
+            group = group_for(assessment, student)
+            attempt = shared_attempt(assessment, group)
     if attempt is None:
         raise LookupError("No attempt exists for this student.")
-    if attempt.student_id != student.id:
+    if attempt.student_id != student.id and attempt.group_id is None:
         # Belt and braces: never render another student's attempt
         # through a route that resolved a different subject.
         raise LookupError("This attempt does not belong to that student.")
+    if attempt.group_id is not None and attempt.student_id != student.id:
+        # A shared attempt is readable by a member only — verifying the
+        # membership here keeps a guessed attempt id from disclosing the
+        # group's paper and score.
+        from assessment.services.group_attempt_service import may_use_attempt
+        if not may_use_attempt(attempt, student):
+            raise LookupError("This attempt does not belong to that student.")
 
     is_self = requester.id == student.id
     released, release_reason = results_visible_to(assessment, student)
@@ -367,7 +394,10 @@ def build_assessment_result(
     history = _attempt_history(assessment, student)
     attempt_markings = list(primary.values()) + list(secondary.values())
 
-    unmarked = sum(1 for q in questions if not q["marked"])
+    unmarked = sum(
+        1 for q in questions
+        if not q["marked"] and not q.get("auto_graded")
+    )
     return {
         "format": DOCUMENT_FORMAT,
         "generated_at": timezone.now().isoformat(),
@@ -382,6 +412,14 @@ def build_assessment_result(
             "email": student.email,
             "staff_id": student.staff_id,
         },
+        "group": (
+            {
+                "id": attempt.group_id,
+                "name": attempt.group.name,
+                "members": attempt.group.memberships.count(),
+            }
+            if attempt.group_id else None
+        ),
         "attempt": {
             "attempt_id": attempt.id,
             "attempt_number": attempt.attempt_number,

@@ -71,6 +71,14 @@ class Question(models.Model):
         ("passage_based", "Passage-Based (Reading Comprehension)"),
         ("ordering", "Ordering / Sequencing"),
         ("matching", "Matching / Pair Association"),
+        # Sprint 27 — aviation question types (Blackboard mapping rows
+        # #11–13). Answer shape mirrors mcq_single
+        # ("selected_option_id"), so they auto-grade through the same
+        # engine; the scenario sits in the stem and each option may
+        # carry a "regulation_ref" the explanation cites.
+        ("flight_scenario", "Flight Scenario"),
+        ("simulator_scenario", "Simulator Scenario"),
+        ("regulatory_interpretation", "Regulatory Interpretation"),
     ]
 
     STATUS_CHOICES = [
@@ -90,7 +98,9 @@ class Question(models.Model):
     ]
 
     title = models.CharField(max_length=500, help_text="Brief internal label for the question.")
-    question_type = models.CharField(max_length=20, choices=QUESTION_TYPES)
+    # 32: fits the longest choice value ('regulatory_interpretation',
+    # 25) — widening from 20 when the Sprint 27 aviation types landed.
+    question_type = models.CharField(max_length=32, choices=QUESTION_TYPES)
     difficulty = models.CharField(max_length=20, choices=DIFFICULTY_CHOICES, default="intermediate")
 
     # Categorization

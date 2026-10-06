@@ -338,12 +338,22 @@ class TestBoard:
 
     def test_a_unit_booked_later_today_reads_reserved(self, coordinator, unit,
                                                        student):
+        """Same clock trap as the test below, caught later in the suite.
+
+        "Later today" only exists inside the teaching day: booked two wall
+        hours from now, the booking lands past ``CLOSING_HOUR`` on any run
+        after 18:00 and the board — which looks no further than closing
+        time — correctly reports the unit available. The moment is pinned
+        and the booking is anchored to it, so the rule under test is
+        "a booking later the same day reads reserved", not the clock.
+        """
         _certify(student, unit.aircraft_type)
-        later = timezone.now() + datetime.timedelta(hours=2)
+        morning = _mid_morning()
+        later = morning + datetime.timedelta(hours=2)
         _book(_client(coordinator), unit.pk, student=student.pk,
               start_at=later.isoformat(),
               end_at=(later + datetime.timedelta(hours=2)).isoformat())
-        row = _board(_client(coordinator))["rows"][0]
+        row = _board(_client(coordinator), at=morning)["rows"][0]
         assert row["status"] == "reserved"
         assert row["until"]
 

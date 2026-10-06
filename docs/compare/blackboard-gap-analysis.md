@@ -252,3 +252,91 @@ preferences close the remaining UX gaps
 - Full pytest suite green (currently 463 passed; grows each phase).
 - `npx tsc -b --force` exit 0.
 - `TEST_FINDINGS.md` + relevant training docs updated.
+
+---
+
+## 5. Sprint 27 — the aviation layer of the mapping exercise (2026-10-06)
+
+The matrix above (rows #1–71) is Blackboard *LMS* parity, and it is
+complete. A second source document — `docs/lms-upgrade/Mapping Blackboard
+Learn Instructor Features to Unified Training Operations Platform.md`
+(derived from the same instructor walkthrough) — asks a different
+question: what does an **aviation training operations platform** need that
+Blackboard, an LMS, structurally cannot have? That document's §15.1 gap
+rows, §15.3 "new features" rows, and Part XVII priority matrix are the
+requirement register for this section.
+
+### 5.1 §15.1 gap rows
+
+| # | Blackboard gap | Priority | Status | How |
+|---|---|---|---|---|
+| 1 | Instructor language-pack control | Medium | ⬜ roadmap | Admin-only today; per-course + instructor locale override remains the last i18n item |
+| 2 | Unlimited folder nesting | Low | ⬜ roadmap | Two-level modules work; AI-organized unlimited nesting is a design to do, not a patch |
+| 3 | Anonymous grading editing | Medium | ✅ | Moderation override/return already allowed the edit; **this sprint added the audit event** (`grade.changed` with before/after, reason, student, blind flag) — `assessment/api/scoring_views.py` |
+| 4 | Cross-course messaging | Medium | ⬜ roadmap | Conversations are offering-scoped; cross-course needs a permission model, not a wider queryset |
+| 5 | Group assignment limitations | **High** | ✅ | Full shared group attempt: `Assessment.group_assignment` + `group_set` + `group_max_attempts`, `AssessmentAttempt.group`, any member opens/answers/submits the one attempt, `apply-group-score` fans the result to every member via `group_service.apply_group_grade` |
+| 6 | Test rubric limitation | High | ✅ | Verified: no code path restricts a rubric to questionless assessments — `RubricViewSet` binds to answer versions and to the assessment, both work with questions |
+| 7 | Parallel grading limitation | High | ✅ | Verified: `anonymous_grading="double"` drives secondary ManualMarking on any assessment; discrepancy flagging is assessment-driven, not answer-type-driven |
+| 8 | Peer review limitation | High | ✅ | Verified: `peer_review_service.distribute` runs over submitted attempts regardless of question types |
+| 9 | Anonymous grading + results | Medium | ✅ | Sprint 27 closed the last leak: `AttemptSnapshotSerializer` no longer ships `is_correct`/`correct_answer`/`answer_key` to any role; `ManualMarkingListSerializer` returns "(blind marking)" instead of the name |
+| 10 | SCORM analytics for ungraded | Low | ✅ | Rollup reports every `SCORMAttempt`, completion-only included |
+
+### 5.2 §15.3 new features (40 rows) — delivery
+
+**Critical (all delivered before or during this program):** Examiner,
+Certificate Approver, Training Coordinator, Chief Flight Instructor and
+Compliance Officer roles (rows #1–5) exist in `accounts` ROLE_CHOICES with
+permission mappings; Flight Training Record (#6), Simulator Session (#7)
+and Live Session (#8) content types exist as the aviation domain models
+with their own APIs; Regulatory Access Restrictions (#15) via
+`ContentAvailabilityRule`; Certificate-Gated Content (#16) via the new
+`certificate` rule type; Flight Training Attendance (#17) and Simulator
+Attendance (#18) via `AttendanceMeeting.session_type` + `hours_summary`;
+Regulatory Attendance Reporting (#19) via
+`/api/courses/{id}/attendance/regulatory/` (+ CSV); Regulatory Deadline,
+Currency Expiry and Certificate Status Notifications (#20–22) via the new
+`NotificationType` values and the nightly `alert_licence_expiry_nightly`
+beat; Flight Training and Simulator Usage Reports (#27–28) plus the
+Regulatory Compliance Dashboard (#29, #32) and Aviation Authority Report
+(#33) via `aviation/report_views.py` + the existing audit-package
+renderer.
+
+**High (this sprint):** Flight/Session assignment types (#9–10) as
+`Assessment.assignment_type`; the three aviation question types (#11–13);
+Medical Certificate and Flight Currency Accommodations (#23–24) as
+`AssessmentAccommodation` types that must cite the credential justifying
+them; Regulatory Exam Analysis (#34) as the question-analysis endpoint;
+MCP Flight Training / Certificate / Scheduling tools (#38–40) in
+`mcp/tools.py`; Flight Hours Progression (#30) in the flight-hours report.
+
+**Still roadmap (recorded, not quietly claimed):** Aviation CBT standard
+support (#14, AICC-in-SCORM), flight/simulator student-preview *modes*
+(#25–26 — the general preview exists, the aviation-flavoured one does
+not), AI-Generated Flight Briefings (#35), AI-Powered Flight Debriefs
+(#36), and the AI Regulatory Compliance Check (#37). These are
+AI-content-generation features; the platform exposes the training record
+they would read, so each is an additive service + prompt, not a
+re-architecture.
+
+### 5.3 The verification for this section
+
+New test functions this sprint (106 in new files + 14 added to
+`test_content_delivery.py`, 24 → 38):
+
+| Suite | File | Tests |
+|---|---|---|
+| Auto-grading engine + question analysis | `tests/assessment/test_auto_grading.py` | 18 |
+| Shared group assessment attempts (#5) | `tests/assessment/test_group_assessments.py` | 13 |
+| Aviation accommodations (#23–24) | `tests/assessment/test_aviation_accommodations.py` | 8 |
+| Rubric/parallel/peer with questions (#6–8) | `tests/assessment/test_grading_modes_with_questions.py` | 5 |
+| Anonymous-grading moderation audit (#3) | `tests/assessment/test_moderation_audit.py` | 4 |
+| Regulatory attendance report (#17–19) | `tests/api/test_regulatory_attendance.py` | 9 |
+| Aviation reports & dashboards (#27–33) | `tests/aviation/test_sprint27_reports.py` | 27 |
+| Regulatory notifications (#20–22) | `tests/aviation/test_regulatory_notifications.py` | 8 |
+| MCP tools (#38–40) | `tests/mcp/test_mcp_sprint27_tools.py` | 14 |
+| Content rules: certificate/regulatory (#15–16) | `tests/api/test_content_delivery.py` | +14 |
+
+- `makemigrations --check` clean; new migrations (assessment 0011–0013,
+  academic 0021–0022, communications 0007) applied to the shared `test`
+  schema.
+- Full nightly gate + frontend gates recorded in `TEST_FINDINGS.md` §6bd.

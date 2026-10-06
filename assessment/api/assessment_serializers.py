@@ -2,6 +2,29 @@
 Serializers for TG-3.2: Assessment Delivery API.
 """
 from rest_framework import serializers
+
+#: Keys that carry the answer to a question. Any snapshot content shipped
+#: to a client is projected through this set — the key lives *inside* the
+#: same JSON blob as the stem, so whitelisting is not available.
+ANSWER_KEY_FIELDS = frozenset({"is_correct", "correct_answer", "answer_key"})
+
+
+def redact_snapshot_data(node):
+    """Recursively drop answer-key fields from snapshot content.
+
+    Shared by the attempt-snapshot serializer and the peer-review payload:
+    a peer reviewer is a student, and a student must never receive the
+    key, however they reach the paper.
+    """
+    if isinstance(node, list):
+        return [redact_snapshot_data(child) for child in node]
+    if isinstance(node, dict):
+        return {
+            key: redact_snapshot_data(value)
+            for key, value in node.items()
+            if key not in ANSWER_KEY_FIELDS
+        }
+    return node
 from assessment.models import (
     Assessment,
     AssessmentSection,
@@ -59,6 +82,8 @@ class AssessmentListSerializer(serializers.ModelSerializer):
             "id", "course_offering", "title", "description",
             "time_limit_minutes", "navigation_mode", "max_attempts",
             "total_points", "passing_score_pct", "status",
+            "assignment_type", "group_assignment", "group_set",
+            "group_max_attempts",
             "section_count", "deadline", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
@@ -87,6 +112,8 @@ class AssessmentSerializer(serializers.ModelSerializer):
             "shuffle_questions", "shuffle_options",
             "access_code", "requires_access_code",
             "anonymous_grading", "peer_review_enabled", "peer_review_count",
+            "assignment_type", "group_assignment", "group_set",
+            "group_max_attempts",
             "status", "sections",
             "created_by", "created_by_name",
             "created_at", "updated_at",
@@ -105,16 +132,77 @@ class AssessmentSerializer(serializers.ModelSerializer):
 class AssessmentAccommodationSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source="student.get_full_name", read_only=True)
     approved_by_name = serializers.CharField(source="approved_by.get_full_name", read_only=True)
+    is_aviation = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = AssessmentAccommodation
         fields = [
             "id", "assessment", "student", "student_name",
             "accommodation_type", "value", "reason",
+            "credential_kind", "credential_id", "credential_reference",
+            "is_aviation",
             "approved_by", "approved_by_name", "approved_at",
             "created_at",
         ]
         read_only_fields = ["id", "created_at"]
+
+    def validate(self, attrs):
+        """Rows #23–24 — a credential-citing accommodation is verified.
+
+        The model's ``clean()`` states the rule; this enforces it at the
+        API edge *and* fills ``credential_reference`` from the real
+        record, so the stored justification is the credential's own
+        identifier rather than whatever the caller typed.
+        """
+        accommodation_type = attrs.get(
+            "accommodation_type",
+            getattr(self.instance, "accommodation_type", None))
+        from assessment.models import AssessmentAccommodation
+        if accommodation_type not in AssessmentAccommodation.AVIATION_TYPES:
+            return attrs
+
+        kind = attrs.get("credential_kind",
+                         getattr(self.instance, "credential_kind", ""))
+        credential_id = attrs.get("credential_id",
+                                  getattr(self.instance, "credential_id", None))
+        if not kind or not credential_id:
+            raise serializers.ValidationError(
+                "A medical or currency accommodation must reference the "
+                "credential that justifies it (credential_kind and "
+                "credential_id).")
+
+        reference = _aviation_credential_reference(kind, credential_id)
+        if reference is None:
+            raise serializers.ValidationError(
+                f"No {kind} credential with id {credential_id} exists.")
+        attrs["credential_reference"] = reference
+        return attrs
+
+
+def _aviation_credential_reference(kind: str, credential_id: int) -> str | None:
+    """Look the credential up in its owning table; None when absent.
+
+    Imported lazily so the assessment app keeps no import-time dependency
+    on aviation.
+    """
+    from aviation.licensing_models import (
+        MedicalCertificate, PilotLicense, TypeRating,
+    )
+    model = {
+        "medical": MedicalCertificate,
+        "licence": PilotLicense,
+        "type_rating": TypeRating,
+    }.get(kind)
+    if model is None:
+        return None
+    record = model.objects.filter(pk=credential_id).first()
+    if record is None:
+        return None
+    return (
+        getattr(record, "certificate_number", None)
+        or getattr(record, "licence_number", None)
+        or str(record.pk)
+    )
 
 
 # ── Attempt ────────────────────────────────────────────────────────────────────
@@ -141,6 +229,17 @@ class AttemptAnswerSerializer(serializers.ModelSerializer):
 
 
 class AttemptSnapshotSerializer(serializers.ModelSerializer):
+    """The attempt's paper, minus the answers.
+
+    Sprint 27: ``assessment_data`` holds the frozen options — and authoring
+    stores ``is_correct`` inside them. Serializing the blob verbatim handed
+    every correct answer to the client the moment the attempt started.
+    The redaction runs for **every** role: staff read keys through the
+    question API, not through a student's snapshot.
+    """
+
+    assessment_data = serializers.SerializerMethodField()
+
     class Meta:
         model = AttemptSnapshot
         fields = [
@@ -148,6 +247,19 @@ class AttemptSnapshotSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["id", "created_at"]
+
+    @staticmethod
+    def _redact(node):
+        """Strip answer-key material from snapshot data, recursively.
+
+        Delegates to the module-level helper so the peer-review payload
+        (a different app path) redacts identically — two copies of an
+        answer-key filter is how one of them ends up stale.
+        """
+        return redact_snapshot_data(node)
+
+    def get_assessment_data(self, obj):
+        return redact_snapshot_data(obj.assessment_data)
 
 
 class SubmissionReceiptSerializer(serializers.ModelSerializer):
@@ -170,7 +282,7 @@ class AssessmentAttemptListSerializer(serializers.ModelSerializer):
     class Meta:
         model = AssessmentAttempt
         fields = [
-            "id", "assessment", "assessment_title", "student",
+            "id", "assessment", "assessment_title", "student", "group",
             "attempt_number", "status",
             "started_at", "deadline_at", "last_activity_at",
             "total_score", "percentage", "passed",
@@ -192,7 +304,7 @@ class AssessmentAttemptSerializer(serializers.ModelSerializer):
     class Meta:
         model = AssessmentAttempt
         fields = [
-            "id", "assessment", "student", "attempt_number",
+            "id", "assessment", "student", "group", "attempt_number",
             "started_at", "deadline_at", "last_activity_at",
             "accumulated_time_seconds", "grace_period_minutes",
             "current_section_order", "current_question_order",

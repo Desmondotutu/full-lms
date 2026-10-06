@@ -9,12 +9,17 @@ from academic.models import AttendanceMeeting, AttendanceRecord
 
 class AttendanceMeetingSerializer(serializers.ModelSerializer):
     marked_count = serializers.IntegerField(read_only=True)
+    # Sprint 27 (rows #17–18): what a flight/simulator session credits.
+    credited_hours = serializers.FloatField(read_only=True)
+    session_type_display = serializers.CharField(
+        source="get_session_type_display", read_only=True)
 
     class Meta:
         model = AttendanceMeeting
         fields = [
             "id", "offering", "meeting_date", "topic", "duration_minutes",
-            "notes",
+            "notes", "session_type", "session_type_display",
+            "aircraft_type", "instructor", "credited_hours",
             "records_locked", "marked_count", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "records_locked", "created_at", "updated_at"]

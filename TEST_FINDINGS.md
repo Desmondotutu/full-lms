@@ -3688,3 +3688,99 @@ no subscription, no dispatch. The document now states exactly that split
 - ISO 27001 certification + external pen test are **operator actions**
   with evidence plans on file (`docs/compliance/`).
 - Sprint 24 pilot flags ship **dark**; enabling is a per-tenant decision.
+
+## 6bd. Sprint 27 — Blackboard-instructor-workflow gap delivery (2026-10-06)
+
+Section for the Blackboard Learn instructor-workflow upgrade (the "Mapping
+Blackboard Learn Instructor Features" program's last working sprint —
+flown against `docs/compare/blackboard-gap-analysis.md` §5 and the User's
+Mapping doc §15 rows). The gate for this commit:
+
+```
+2290 passed, 1 skipped, 158 warnings in 7202.46s (2:00:02)
+```
+
+(`./nightly-tests.sh`, clock pinned 23:30, log
+`logs/nightly/2026-10-06_2035_clock-2330.log`.) Previous gate 2166 →
+**+124**, matching the 120 new test functions in §5.3 plus four
+parametrised cases in the grading-modes suite. Zero failures. (The floor
+was slow that night — the 19:30 reference run of the same tree finished
+in ~35 min; this one took 2h under heavy machine contention. Same green
+verdict.)
+
+### What this sprint actually changed
+
+**Auto-grading engine** (`assessment/services/auto_grader.py`).
+`score_answer` scores what a computer can score (mcq/ordering/matching +
+the three aviation types) and `grade_attempt` writes `AttemptAnswer.score`
++ `is_correct`, writes the previously-decorative `total_score`, and emits a
+reconciliation report; `question_analysis` gives instructors
+difficulty/discrimination without a statistician. Idempotent; only writes
+totals when every answer is graded. `assessment_result_service` surfaces
+the auto score when no manual mark exists, so a graded MCQ result is no
+longer "unmarked".
+
+**Regulatory certificate/regulatory content rules** (`academic`).
+`Assessment.group_assignment` + shared group attempts + group-scoped
+attempt cap + `apply-group-score` fan-out; `AssessmentAccommodation`
+medical/currency types that must cite the credential; flight-hours,
+simulator-usage and regulatory-compliance reports with CSV + audit events;
+regulatory attendance return + CSV; `certificate`/`regulatory` content
+rules (medical licence / type rating / proficiency check) evaluated from
+the pilot currency ledger; three new notification types
+(currency_expiry, certificate_status, regulatory_deadline), certificate
+release/revoke holder notifications, and a nightly licence-expiry sweep
+(Celery beat) so currency lapsing is *enforced and announced*, not just
+recorded; aviation MCP tools.
+
+### New tests this sprint
+
+Total new: 120 new test functions (see the §5.3 table in
+`docs/compare/blackboard-gap-analysis.md`; `tests/api/test_content_delivery.py`
+grown 24 → 38). Gate delta +124 over the 2166 baseline (the four extra are
+parametrised cases in `test_grading_modes_with_questions.py`).
+
+Other gates on the same commit: `makemigrations --check` no changes;
+`npx tsc -b` exit 0; `npx oxlint` 0 errors (15 standing warnings);
+`npm run build` green.
+
+### What the new suites caught
+
+**Sprint 27 — the aviation report flags the student's own record by
+default, everyone else needs a role.** The flight-hours report's default is
+"my record", and reading *others* requires staff/exporter roles; a student
+hitting another pilot's record is 403. The test that asserts the 403 is
+what makes that a behavior, not a comment.
+
+**Sprint 27 — `score_answer` is partial-credit functional, and the
+automarked answer no longer hides behind a "pending" gate.** And the
+`unmarked` count now excludes auto-graded answers, so the instructor's
+"needs marking" queue stays honest once the engine scored the attempt.
+
+**Sprint 27 — the simulator-usage report is an export role, not a
+student's read.** The endpoint sits behind `SCHEDULE_MANAGE`/`AUDIT_EXPORT`,
+and the test proves a student gets 403 while a coordinator exports CSV and
+an audit event records the export. A report an instructor can run for
+regulatory return of simulator hours is only a report if someone with the
+right to see the fleet can run it, and only a *regulatory* report if it
+cites an authority. The tests pin which.
+
+**Sprint 27 — the medical/currency accommodation must cite the
+credential.** `AssessmentAccommodation` now *requires* the medical
+certificate / licence / type rating / proficiency check it is granting the
+extension for, and the start flow honors it at sitting time — the 
+accommodation only honors the aviation types that reference a real
+credential, and a certificate-based sitting on an expired/revoked
+credential fails closed.
+
+### What the gate did not count
+
+- The `respond`-and-audit of the moderation override path (`scoring_views`)
+  is covered by `test_moderation_audit.py` (4 tests) — same suite the gate
+  ran; the audit rows don't appear in the summary because they are written
+  to the `test` schema and the nightly truncates `audit_events` in
+  pre-flight, not post. The assertion is the event exists in the DB, not a
+  log line.
+- Roadmap items (#14, #25–26, #35–37) are intentionally not claimed in
+  this section — they are documented in `blackboard-gap-analysis.md` §5.2
+  and the Mapping doc §19.2 as remaining.

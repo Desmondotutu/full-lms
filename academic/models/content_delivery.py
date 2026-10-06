@@ -30,6 +30,11 @@ class ContentAvailabilityRule(models.Model):
       - user:        visible only to the listed user ids
       - group:       visible only to listed group ids (Phase C course
                      groups; until then non-empty group rules lock items)
+      - certificate: learner holds a non-revoked certificate
+                     ({certificate_number} or {course_code}) — Sprint 27
+      - regulatory:  medical / licence / type rating / proficiency check
+                     in date, optional require_days_valid margin —
+                     Sprint 27
 
     All rules must be satisfied for a student to see the item; staff
     (instructor / tenant_admin / teaching staff) bypass every rule.
@@ -41,6 +46,9 @@ class ContentAvailabilityRule(models.Model):
         ("sequence", "Sequence (complete another item first)"),
         ("user", "Specific users"),
         ("group", "Course groups"),
+        # Sprint 27 (Blackboard mapping High #15–16):
+        ("certificate", "Certificate held (gated content)"),
+        ("regulatory", "Regulatory credential in date (medical/licence)"),
     ]
 
     content_item = models.ForeignKey(
@@ -54,7 +62,10 @@ class ContentAvailabilityRule(models.Model):
             "Rule parameters. date: {release_at, hide_at}; "
             "performance: {component: name-or-activity_ref, min_score, max_score}; "
             "sequence: {prerequisite_item_id}; "
-            "user: {user_ids: [...]}; group: {group_ids: [...]}"
+            "user: {user_ids: [...]}; group: {group_ids: [...]}; "
+            "certificate: {certificate_number | course_code, reason?}; "
+            "regulatory: {credential: medical|licence|type_rating|"
+            "proficiency_check, require_days_valid?, reason?}"
         ),
     )
     description = models.CharField(
@@ -106,6 +117,28 @@ class ContentAvailabilityRule(models.Model):
         elif rule_type == "date":
             if not (params.get("release_at") or params.get("hide_at")):
                 errors["params"] = "date rules require 'release_at' and/or 'hide_at' (ISO datetimes)."
+        elif rule_type == "certificate":
+            if not (params.get("certificate_number")
+                    or params.get("course_code")):
+                errors["params"] = (
+                    "certificate rules require 'certificate_number' or "
+                    "'course_code'.")
+        elif rule_type == "regulatory":
+            allowed = {
+                "medical", "licence", "type_rating", "proficiency_check",
+            }
+            credential = params.get("credential", "medical")
+            if credential not in allowed:
+                errors["params"] = (
+                    f"credential must be one of: "
+                    f"{', '.join(sorted(allowed))}.")
+            if "require_days_valid" in params:
+                try:
+                    int(params["require_days_valid"])
+                except (TypeError, ValueError):
+                    errors["params"] = (
+                        "'require_days_valid' must be an integer number "
+                        "of days.")
 
         if errors:
             raise ValidationError(errors)

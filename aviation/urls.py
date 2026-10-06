@@ -45,6 +45,11 @@ from aviation.audit_views import (
     TrainingRecordExportView,
 )
 from aviation.sync_views import FlightLogSyncView
+from aviation.report_views import (
+    FlightHoursReportView,
+    RegulatoryComplianceDashboardView,
+    SimulatorUsageReportView,
+)
 from aviation.simulator_views import (
     SimulatorComplianceView,
     SimulatorMaintenanceViewSet,
@@ -168,6 +173,18 @@ urlpatterns = [
     path("aviation/reports/regulatory-audit/",
          RegulatoryAuditReportView.as_view(),
          name="aviation-regulatory-audit-report"),
+    # Sprint 27 — Blackboard-mapping aggregate reports (rows #27–33):
+    # own-record flight-hours chart, tenant simulator usage, and the
+    # credential-expiry / readiness dashboard behind audit rights.
+    path("aviation/reports/flight-hours/",
+         FlightHoursReportView.as_view(),
+         name="aviation-report-flight-hours"),
+    path("aviation/reports/simulator-usage/",
+         SimulatorUsageReportView.as_view(),
+         name="aviation-report-simulator-usage"),
+    path("aviation/reports/regulatory-compliance/",
+         RegulatoryComplianceDashboardView.as_view(),
+         name="aviation-report-regulatory-compliance"),
     # Phase 3 Sprint 16: the QR's destination. No authentication — a stranger
     # verifying a certificate is the entire use case, and the answer is
     # deliberately thin (holder, course, issuer, status; never a score).

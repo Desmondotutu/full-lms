@@ -22,9 +22,39 @@ from django.utils import timezone
 class AttendanceMeeting(models.Model):
     """A single class meeting for which attendance is taken."""
 
+    # Sprint 27 (Mapping §15.3 rows #17–18): a training session is
+    # attended the same way a classroom meeting is — the difference is
+    # what it logs. A flight or simulator session credits *hours* that a
+    # regulator counts, so the session type is what lets the attendance
+    # roll-up report ground, flight and simulator time separately.
+    SESSION_TYPE_CHOICES = [
+        ("classroom", "Classroom / ground school"),
+        ("flight", "Flight training session"),
+        ("simulator", "Simulator session"),
+        ("briefing", "Briefing / debrief"),
+    ]
+
     offering = models.ForeignKey(
         "academic.CourseOffering", on_delete=models.CASCADE,
         related_name="attendance_meetings",
+    )
+    session_type = models.CharField(
+        max_length=12, choices=SESSION_TYPE_CHOICES, default="classroom",
+        help_text="What kind of training this session is; drives how its "
+                  "hours are counted in regulatory reporting.",
+    )
+    # Optional links that make a flight/simulator session auditable: a
+    # regulator asking "which aircraft type was this hour flown in?"
+    # should get an answer, not an aggregate.
+    aircraft_type = models.ForeignKey(
+        "aviation.AircraftType", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="attendance_meetings",
+        help_text="Aircraft type flown/simulated in this session (optional).",
+    )
+    instructor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="attendance_meetings_instructed",
+        help_text="Instructor who delivered the session (optional).",
     )
     meeting_date = models.DateField()
     topic = models.CharField(
@@ -64,6 +94,21 @@ class AttendanceMeeting(models.Model):
     @property
     def marked_count(self) -> int:
         return self.records.count()
+
+    @property
+    def credited_hours(self) -> float | None:
+        """Hours this session credits to anyone who attended it.
+
+        ``None`` when no duration was recorded: an un-set duration must
+        never silently become "0.0 hours flown" in a regulatory return.
+        """
+        if self.duration_minutes is None:
+            return None
+        return round(self.duration_minutes / 60.0, 2)
+
+    @property
+    def is_training_session(self) -> bool:
+        return self.session_type in ("flight", "simulator")
 
 
 class AttendanceRecord(models.Model):

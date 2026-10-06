@@ -37,7 +37,7 @@ from .education_record_views import (
 )
 from .attendance_report_views import (
     AttendanceOfferingReportView, AttendanceStudentReportView,
-    AttendanceStudentSummaryView,
+    AttendanceStudentSummaryView, RegulatoryAttendanceReportView,
 )
 
 router = DefaultRouter()
@@ -169,5 +169,12 @@ urlpatterns += [
         "students/<int:student_id>/attendance/summary/",
         AttendanceStudentSummaryView.as_view(),
         name="student-attendance-summary",
+    ),
+    # Mapping §15.3 row #19 — the hours return an aviation authority
+    # reads (flight / simulator / ground hours per candidate).
+    path(
+        "courses/<int:offering_id>/attendance/regulatory/",
+        RegulatoryAttendanceReportView.as_view(),
+        name="attendance-regulatory",
     ),
 ]

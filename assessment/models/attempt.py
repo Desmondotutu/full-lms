@@ -44,6 +44,16 @@ class AssessmentAttempt(models.Model):
     student = models.ForeignKey(
         "accounts.CustomUser", on_delete=models.CASCADE, related_name="assessment_attempts",
     )
+    # Sprint 27 (Mapping §15.1 row #5) — group attempts. When the
+    # assessment is a group assignment this attempt is *shared*: every
+    # member of ``group`` may answer it, and the one resulting score is
+    # what each member's gradebook row receives. ``student`` stays as the
+    # creator so the auditable "who started it" fact is never lost.
+    group = models.ForeignKey(
+        "academic.CourseGroup", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="group_assessment_attempts",
+        help_text="The course group this attempt is shared by (group assessments only).",
+    )
     attempt_number = models.PositiveIntegerField(default=1)
 
     # Server-authoritative timing
@@ -86,6 +96,7 @@ class AssessmentAttempt(models.Model):
         indexes = [
             models.Index(fields=["assessment", "student"]),
             models.Index(fields=["status", "deadline_at"]),
+            models.Index(fields=["assessment", "group"]),
         ]
 
     def __str__(self):
@@ -191,6 +202,20 @@ class AttemptAnswer(models.Model):
     answer_data = models.JSONField(null=True, blank=True)
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="unanswered")
+
+    # Sprint 27 — objective auto-grading. ``score`` is the points the
+    # engine awarded for this answer; ``is_correct`` is the binary the
+    # question-analysis statistics run on. Both stay null for manually
+    # marked types (essay, passage) — the grader never invents a score
+    # a human marker should give.
+    score = models.DecimalField(
+        max_digits=7, decimal_places=2, null=True, blank=True,
+        help_text="Awarded points for this answer (objective auto-grade).",
+    )
+    is_correct = models.BooleanField(
+        null=True, blank=True,
+        help_text="Whether the answer matched the key (objective types only).",
+    )
 
     # Time tracking per question
     time_spent_seconds = models.PositiveIntegerField(default=0)

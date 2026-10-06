@@ -91,6 +91,12 @@ class ManualMarkingListSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "marked_at"]
 
     def get_student_name(self, obj) -> str:
+        # Blind marking means what the field says: the marker must not
+        # see who they are marking (mapping gap row #3 — anonymous
+        # grading editing/enforcement). The placeholder keeps the shape
+        # of the payload stable for clients that render the column.
+        if obj.is_blind:
+            return "(blind marking)"
         return obj.attempt_answer.attempt.student.get_full_name()
 
 

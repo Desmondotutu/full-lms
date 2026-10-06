@@ -18,7 +18,11 @@ export interface QuestionCategory {
 export interface Question {
   id: number;
   title: string;
-  question_type: 'mcq_single' | 'mcq_multi' | 'true_false' | 'fill_blank' | 'essay' | 'passage_based' | 'ordering' | 'matching';
+  question_type:
+    | 'mcq_single' | 'mcq_multi' | 'true_false' | 'fill_blank'
+    | 'essay' | 'passage_based' | 'ordering' | 'matching'
+    // Sprint 27 aviation scenario types (mapping rows #11–13).
+    | 'flight_scenario' | 'simulator_scenario' | 'regulatory_interpretation';
   difficulty: 'elementary' | 'intermediate' | 'advanced' | 'expert';
   categories: number[];
   categories_ids?: number[];
@@ -98,6 +102,13 @@ export interface Assessment {
   anonymous_grading?: 'none' | 'blind' | 'double';
   peer_review_enabled?: boolean;
   peer_review_count?: number;
+  // Sprint 27 — gradebook category and shared group attempts (row #5).
+  assignment_type:
+    | 'knowledge' | 'flight_training' | 'simulator_session'
+    | 'briefing' | 'competency';
+  group_assignment: boolean;
+  group_set: number | null;
+  group_max_attempts: number | null;
   status: 'draft' | 'published' | 'closed';
   sections: AssessmentSection[];
   created_by: number;
@@ -139,9 +150,17 @@ export interface AssessmentAccommodation {
   assessment: number;
   student: number;
   student_name: string;
-  accommodation_type: 'extra_time_pct' | 'extra_time_fixed' | 'separate_room' | 'screen_reader' | 'large_print' | 'color_blind' | 'custom';
+  accommodation_type:
+    | 'extra_time_pct' | 'extra_time_fixed' | 'separate_room'
+    | 'screen_reader' | 'large_print' | 'color_blind' | 'custom'
+    | 'medical_certificate' | 'flight_currency';
   value: string;
   reason: string;
+  // Rows #23–24 — the credential that justifies an aviation accommodation.
+  credential_kind: '' | 'licence' | 'medical' | 'type_rating';
+  credential_id: number | null;
+  credential_reference: string;
+  is_aviation: boolean;
   approved_by: number;
   approved_by_name: string;
   approved_at: string | null;
@@ -153,6 +172,8 @@ export interface AssessmentAttempt {
   assessment: number;
   assessment_title?: string;
   student: number;
+  // Set on shared group attempts; every member of the group can work it.
+  group: number | null;
   attempt_number: number;
   started_at: string;
   deadline_at: string;
@@ -192,6 +213,9 @@ export interface AttemptAnswer {
   question_order: number;
   answer_data: Record<string, unknown> | null;
   status: 'unanswered' | 'saved' | 'submitted' | 'flagged';
+  // Sprint 27 — objective auto-grading per answer.
+  score: string | null;
+  is_correct: boolean | null;
   time_spent_seconds: number;
   save_version: number;
   last_saved_at: string | null;

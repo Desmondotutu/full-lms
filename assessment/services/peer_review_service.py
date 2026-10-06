@@ -98,12 +98,25 @@ def submit_review(*, review: "PeerReview", reviewer, score=None,
 
 
 def review_payload(review: "PeerReview") -> dict:
-    """Anonymized attempt content for the reviewer (no student identity)."""
+    """Anonymized attempt content for the reviewer.
+
+    Two things are stripped, and both matter:
+
+    * **Identity** — a peer reviewer does not learn who wrote the paper.
+    * **The answer key** — the snapshot's option dictionaries carry
+      ``is_correct`` flags, and a reviewer who can read them is not
+      reviewing, they are reading the marking scheme. Redaction goes
+      through the same helper the attempt serializer uses, so the two
+      paths cannot drift apart (Sprint 27, mapping §15.1 rows #8/#9).
+    """
+    from assessment.api.assessment_serializers import redact_snapshot_data
+
     attempt = review.reviewee_attempt
     snapshot = getattr(attempt, "snapshot", None)
     sections = []
     if snapshot:
-        sections = snapshot.assessment_data.get("sections", [])
+        sections = redact_snapshot_data(
+            snapshot.assessment_data.get("sections", []))
     answers = list(attempt.answers.values(
         "question_version_id", "answer_data", "status",
     ))

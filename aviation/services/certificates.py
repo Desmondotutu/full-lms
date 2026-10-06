@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import base64
 import io
+import logging
 import secrets
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
@@ -853,6 +854,35 @@ def generate(*, run, actor, use_esign_bridge: bool = False) -> Any:
 # Stage 6 — release
 # --------------------------------------------------------------------------
 
+logger = logging.getLogger(__name__)
+
+
+def _notify_holder(run, template_key: str, **variables) -> None:
+    """Tell the holder what happened to their certificate (Sprint 27).
+
+    The notification runs AFTER the state change and swallows its own
+    failures: the release/revocation is already audited and committed,
+    and rolling it back because an in-app note could not be written
+    would trade a real state change for a cosmetic one.
+    """
+    try:
+        from core_platform.notifications import (
+            NotificationChannel,
+            NotificationPriority,
+            NotificationService,
+        )
+
+        NotificationService().send(
+            template_key=template_key,
+            recipient=run.enrollment.student,
+            channels=[NotificationChannel.IN_APP],
+            variables=variables,
+            priority=NotificationPriority.HIGH,
+        )
+    except Exception:
+        logger.warning("certificate notification '%s' failed", template_key)
+
+
 def release(*, run, actor) -> Any:
     """Put it on the student's dashboard. After this it is visible to them."""
     from aviation.certificate_models import CertificateRun
@@ -866,6 +896,16 @@ def release(*, run, actor) -> Any:
         run.completed_at = timezone.now()
         run.save(update_fields=["state", "completed_at", "updated_at"])
         _audit("certificate.released", "certificate_run", run.pk, actor)
+
+    certificate = getattr(run, "certificate", None)
+    if certificate is not None:
+        _notify_holder(
+            run, "certificate_issued",
+            certificate_number=certificate.certificate_number,
+            course=getattr(
+                run.enrollment.course_offering.course, "title", ""),
+            verify_url=verification_url(certificate.verification_code),
+        )
     return run
 
 
@@ -885,6 +925,12 @@ def revoke(*, certificate, actor, reason: str) -> Any:
         ])
         _audit("certificate.revoked", "certificate", certificate.pk, actor,
                reason=reason[:200])
+
+    _notify_holder(
+        certificate.run, "certificate_revoked",
+        certificate_number=certificate.certificate_number,
+        reason=certificate.revocation_reason,
+    )
     return certificate
 
 
