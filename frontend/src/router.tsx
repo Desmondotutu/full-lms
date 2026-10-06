@@ -26,6 +26,8 @@ import LiveClasses from '@/pages/LiveClasses';
 import AiOperations from '@/pages/AiOperations';
 import UnifiedCalendar from '@/pages/UnifiedCalendar';
 import Conversations from '@/pages/Conversations';
+import StandardsPlayer from '@/pages/StandardsPlayer';
+import ToolConnectors from '@/pages/ToolConnectors';
 import Certificates from '@/pages/Certificates';
 import { BulkImport } from '@/pages/BulkImport';
 import { Profile } from '@/pages/Profile';
@@ -155,6 +157,12 @@ function AppRoutes() {
               {/* Phase 4 Sprint 19 */}
               <Route path="schedule" element={<RoleGuard roles={ROUTE_ROLES['/schedule']}><UnifiedCalendar /></RoleGuard>} />
               <Route path="conversations" element={<RoleGuard roles={ROUTE_ROLES['/conversations']}><Conversations /></RoleGuard>} />
+              {/* Phase 4 Sprint 20. The player runs SCORM/cmi5/AICC content, so
+                  learners reach it; the connectors browse vendor libraries and
+                  are staff-only — the API re-checks both, this is navigation
+                  only. */}
+              <Route path="standards" element={<RoleGuard roles={ROUTE_ROLES['/standards']}><StandardsPlayer /></RoleGuard>} />
+              <Route path="tool-connectors" element={<RoleGuard roles={ROUTE_ROLES['/tool-connectors']}><ToolConnectors /></RoleGuard>} />
               {/* Phase 3 Sprint 16: the six-stage certificate lifecycle. A
                   student lands on "My certificates" only — the desk needs
                   certificate.view, and every transition is re-checked by the

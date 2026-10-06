@@ -189,28 +189,39 @@ class RuntimeView(APIView):
 
     @staticmethod
     def _serialize(runtime, call: str, result: str) -> dict:
-        if call in ("GetValue", "SetValue", "GetErrorString", "GetDiagnostic",
-                    "Initialize", "Terminate", "Commit"):
-            return {
-                "result": result,
-                "last_error": runtime.last_error,
-                "error_string": scorm_api.ERROR_TEXT.get(
-                    runtime.last_error, scorm_api.ERROR_TEXT["0"]),
-            }
-        if call == "GetLastError":
-            return {"result": "true" if runtime.last_error == "0" else "false",
-                    "last_error": runtime.last_error}
-        return {
-            "runtime": runtime.pk,
-            "attempt_number": runtime.attempt_number,
-            "version": runtime.version,
-            "completion_status": runtime.completion_status,
-            "success_status": runtime.success_status,
-            "score_raw": str(runtime.score_raw) if runtime.score_raw is not None else None,
-            "location": runtime.location,
-            "total_time": runtime.total_time,
+        """
+        One envelope for every call: the ADL triple, plus a runtime snapshot.
+
+        The snapshot is **not** optional. SCORM has no ``GetState`` call — the
+        eight are fixed and none of them returns the whole runtime — so a caller
+        that only gets the triple has no way to learn that Initialize produced
+        version 1.0 on attempt 1. The player gated its state panel on the
+        snapshot and therefore rendered every field as ``—`` forever, because
+        no ADL call ever produces one.
+
+        Additive on purpose: ``result``/``last_error``/``error_string`` keep
+        exactly the shape ``LMSInitialize`` and friends return to content, so
+        the injected shim reads the same string it always did.
+        """
+        envelope = {
+            "result": result,
             "last_error": runtime.last_error,
+            "error_string": scorm_api.ERROR_TEXT.get(
+                runtime.last_error, scorm_api.ERROR_TEXT["0"]),
         }
+        if call == "GetLastError":
+            envelope["result"] = "true" if runtime.last_error == "0" else "false"
+        envelope.update(
+            runtime=runtime.pk,
+            attempt_number=runtime.attempt_number,
+            version=runtime.version,
+            completion_status=runtime.completion_status,
+            success_status=runtime.success_status,
+            score_raw=str(runtime.score_raw) if runtime.score_raw is not None else None,
+            location=runtime.location,
+            total_time=runtime.total_time,
+        )
+        return envelope
 
 
 class AiccRuntimeView(APIView):

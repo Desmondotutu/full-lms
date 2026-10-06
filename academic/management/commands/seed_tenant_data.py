@@ -172,6 +172,31 @@ class Command(BaseCommand):
 
     def _clean(self):
         self.stdout.write("Cleaning existing data...")
+        # Imported here, not at module scope: `collaboration` and `standards`
+        # are tenant apps and the command is imported during app loading.
+        #
+        # These two imports were **missing** until Sprint 20 found it. Every
+        # Sprint 19 and 20 model was appended to the list below with no
+        # corresponding import, so `--clean` raised `NameError` on the first
+        # name and the entire teardown path had never executed. Nothing
+        # exercised it: the seed is normally run without `--clean`, and no test
+        # calls it. A dead code path is not a slow code path.
+        from collaboration.models import (  # noqa: F401
+            CalendarSubscription,
+            Conversation,
+            ConversationParticipant,
+            Mention,
+            NotificationPreference,
+            Post,
+            PushDelivery,
+            PushDevice,
+            WikiRevision,
+        )
+        from standards.models import (  # noqa: F401
+            ToolConnector,
+            ToolConnectorLink,
+        )
+
         models = [
             # Phase 3 Sprint 18: tutor messages hang off a conversation, draft
             # events off a draft, and spend rows off the model — all of which
@@ -181,6 +206,9 @@ class Command(BaseCommand):
             PushDelivery, PushDevice, NotificationPreference,
             Mention, Post, WikiRevision, ConversationParticipant,
             Conversation, CalendarSubscription,
+            # Phase 4 Sprint 20: a link hangs off a connector, which hangs off
+            # nothing else, so both go before courses do.
+            ToolConnectorLink, ToolConnector,
             AIDraftEvent, TutorMessage, TutorConversation,
             AIContentDraft, AIBudgetAlert, AIBudget, AIIncident,
             AIFeatureRoute, AIUsageLog,
@@ -2354,6 +2382,7 @@ class Command(BaseCommand):
             AiccAttempt,
             ScormInteraction,
             ScormRuntime,
+            ToolConnector,
             XapiActivity,
             XapiActor,
             XapiStatement,
@@ -2366,6 +2395,11 @@ class Command(BaseCommand):
             f"{XapiStatement.objects.count()} xapi statements, "
             f"{XapiActor.objects.count()} xapi actors, "
             f"{XapiActivity.objects.count()} xapi activities"
+        )
+        authorised = ToolConnector.objects.filter(is_authorised=True).count()
+        self.stdout.write(
+            f"  Tool connectors: {ToolConnector.objects.count()} configured, "
+            f"{authorised} authorised"
         )
         self.stdout.write(
             f"  AI operations: {AIFeatureRoute.objects.count()} routes, "
@@ -2836,7 +2870,7 @@ class Command(BaseCommand):
         from standards.models import ScormRuntime
 
         for key in ("standards.scorm", "standards.cmi5", "standards.aicc",
-                    "standards.xapi"):
+                    "standards.xapi", "standards.tools"):
             FeatureFlag.objects.update_or_create(
                 key=key, scope="global",
                 defaults={
@@ -2882,6 +2916,41 @@ class Command(BaseCommand):
         )
         if created:
             self.stdout.write("  seeded one resumable SCORM 2004 attempt")
+
+        self._seed_tool_connectors()
+
+    def _seed_tool_connectors(self):
+        """
+        One row per vendor, and **only one of them authorised**.
+
+        The unauthorised rows are the interesting part. With every vendor
+        authorised, the refusal path — the whole point of the adapters — has
+        nothing to refuse, and a reviewer poking the UI sees a list of
+        integrations that appear to work. Leaving Drive, Panopto, M365 and
+        Turnitin dark lets the 403 that names the vendor and the remediation be
+        exercised by hand, which is how the Sprint 19 CalDAV defect was found.
+        """
+        from standards.models import ToolConnector, ToolConnectorLink
+
+        specs = (
+            # (provider_key, kind, authorised)
+            ("gdrive", ToolConnector.Kind.DOCUMENT_LIBRARY, True),
+            ("panopto", ToolConnector.Kind.VIDEO_LIBRARY, False),
+            ("microsoft365", ToolConnector.Kind.DOCUMENT_LIBRARY, False),
+            ("turnitin", ToolConnector.Kind.ORIGINALITY, False),
+        )
+        for provider_key, kind, authorised in specs:
+            connector, _ = ToolConnector.objects.get_or_create(
+                provider_key=provider_key,
+                defaults={"kind": kind, "is_authorised": authorised},
+            )
+            # Drive is scoped to CS101 only, so the "authorised but not linked
+            # here" 404 is reachable by hand as well as in tests.
+            if provider_key == "gdrive":
+                ToolConnectorLink.objects.get_or_create(
+                    connector=connector,
+                    course_offering=self.offering_cs101,
+                )
 
     def _print_summary(self):
         from operations.classroom_models import Classroom, ClassroomBooking

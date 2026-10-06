@@ -3217,16 +3217,341 @@ pre-existing moved.
 
 ### Not yet done in this sprint
 
-Task 3's vendor adapters (Turnitin, Panopto, Google Drive, Microsoft 365) are
-**not implemented**. They need real OAuth credentials this environment does not
-have, and the project already has the right precedent for that — Sprint 18's
-transport seam with a deterministic local transport, with the live-credential
-path listed as the obvious next hardening step rather than claimed as done.
-Building them the same way is the plan, not a new decision.
+Task 3's vendor adapters (Turnitin, Panopto, Google Drive, Microsoft 365) were
+not implemented in this pass — see **§6aa** below, which does them along with
+the frontend surfaces and the browser verification.
 
-The frontend player surface and a browser verification pass also remain.
+## 6aa. Phase 4 Sprint 20 task 3 — vendor connectors, frontend surfaces, browser pass
 
-## 7. Not covered / remaining roadmap
+**Turnitin / Panopto / Google Drive / Microsoft 365 adapters, the player and
+connector desk, and the browser verification that found four defects the tests
+did not.**
+
+42 new tests (37 adapter/connector, 4 seed-contract, plus the seed run) — 160 in
+`tests/standards/` in total. Every one of them passed. **The browser pass found
+four defects anyway**, which is the finding worth recording.
+
+### The tests passed and the page was still broken
+
+Three of the four were the same shape: a helper was tested, and the view that
+calls it was not.
+
+**1. The connector desk never sent a course.** `ToolProxyView` resolves
+`offering` from the request body and answers **404** without one — correctly,
+because vendor access is granted per course section. The desk's `open()` posted
+`{}`. So *every* Browse button returned "not offered on this course", and the
+four refusals the page was written to distinguish were all unreachable from the
+only screen that offered them. The API tests passed because they posted a real
+offering; the page's own call site was never exercised.
+
+The fix is not to relax the proxy. It is to make the desk course-scoped, with a
+section picker, the offering list narrowed to what the caller could actually
+browse (`instructor_id` for instructors, as `Gradebook` already does). A picker
+listing courses that answer 404 would reproduce the same misleading message more
+politely.
+
+**2. The player's state panel could never populate.** `call()` set state only when
+`data.runtime !== undefined || data.attempt_number !== undefined`. The API
+returned the runtime snapshot from exactly one branch — the fallback for a
+non-ADL `GetState` call that the player never makes, because SCORM has no such
+call. The eight calls are fixed. So `setState` never ran and every field read
+`—` forever.
+
+`RuntimeView._serialize` now returns the ADL triple **and** the snapshot on
+every call. Additive: `result`/`last_error`/`error_string` keep exactly the
+shape `LMSInitialize` returns to content, so the injected shim reads the same
+string. Verified live — Initialize → Attempt 1 / Version 1.2; `SetValue`
+completion + score; Commit → `completed` / `87.000`, and the existing
+`academic_scormattempt` rollup row updated to `87.00` at the same second.
+
+**3. `last_used_at` never appeared.** The proxy stamps it on every successful
+call; the desk never invalidated `['tool-connectors']`, so the card kept reading
+"never" until a manual reload. Now invalidates on success, and renders through
+`formatWhen` rather than the raw ISO string.
+
+**4. The frame probe was unreadable.** `window.parent.API = window.API` cannot
+work: the frame is `sandbox="allow-scripts allow-forms"` with no
+`allow-same-origin`, so it has an opaque origin and the assignment always threw
+into a silent `catch`. The comment claimed packages that walk up to their host
+would find the API; they cannot, and could not have.
+
+Kept the sandbox — dropping `allow-same-origin` to make the comment true would
+hand packaged content the LMS origin's cookies, which is a far worse trade. The
+dead assignment is gone and the probe now reports over `postMessage`, the one
+channel that crosses an opaque origin by design. The host renders it, so the
+API surface is checkable:
+
+```
+window.API: true
+window.API_1484_11: true
+LMS endpoint: /api/standards/scorm/runtime/
+```
+
+### The refusals are the feature, so they must stay apart
+
+Four different failures, four different statuses, verified by driving the real
+API with the admin session:
+
+| call | status | body |
+|---|---|---|
+| `panopto` (no grant), valid offering | **403** | `not_authorised`, names the vendor, `remediation.action: authorise_account` |
+| `gdrive` `list_videos` | **400** | `capability_unsupported`, lists `["list_files", "share_link"]` |
+| `gdrive`, no offering / other course | **404** | `Not found.` |
+| `gdrive` `list_files`, its own course | **200** | three files |
+
+An unauthorised connector returning an empty list would be indistinguishable
+from a course with no files, and the instructor would conclude the wrong thing
+about their own materials. A 502 means the tenant authorised a provider this
+deployment has no adapter for — a platform bug, not a user one, and invisible
+unless named.
+
+**Turnitin is deliberately absent from the dispatcher.** Its capabilities are
+`submit` and `poll`, both of which take an attempt the caller must not choose; a
+generic `{capability}` endpoint handed `poll` plus an arbitrary id would read
+another student's originality report. It is reached through
+`academic.services.originality_service`, which owns the attempt.
+
+`TurnitinOriginalityProvider` resolves the connector **per call** and **raises**
+rather than falling back to the internal provider. `get_provider`'s internal
+fallback is right for a typo and dangerous for Turnitin: the caller would get a
+plausible similarity number computed by a different algorithm, with nothing
+marking it as not-Turnitin.
+
+### An authorisation record is not a token
+
+`ToolConnector.is_authorised` records that an administrator completed an OAuth
+grant out of band. It never stores a token. There is also no endpoint that
+*mints* one — an endpoint that flipped `is_authorised` would let anyone grant
+themselves a Turnitin account for the institution. The viewset is read-only for
+that reason, not by habit.
+
+### Pre-existing bug found on the way: `--clean` had never run
+
+`seed_tenant_data --clean` has been raising `NameError: name 'PushDelivery' is
+not defined`. Eleven Sprint 19/20 models were appended to the teardown list
+with **no imports**, so the teardown path had never executed — not once, in any
+sprint that added a model. The seed runs without `--clean` by default and no
+test invoked it, so nothing noticed. Fixed with function-local imports;
+`--clean` now works end to end for the first time, and `test_seed_contract.py`
+now AST-guards `_clean` so the next appended model cannot repeat it.
+
+This is the same lesson as §6y, one level down: a path nobody runs is not a path
+that works.
+
+### Seed
+
+`_seed_tool_connectors()` configures four connectors and authorises **only**
+gdrive, scoped to `offering_cs101`. Deliberate: the 403 path has to stay
+reachable by hand, and the only authorised connector is also the only scoped
+one, so the desk demonstrates success *and* the honest 404 on the same screen.
+Idempotent: `Tool connectors: 4 configured, 1 authorised` across three runs.
+
+### Gates
+
+`tsc -b` clean · `npm run build` ✓1.94s · i18n **327 keys × 5 locales** all
+covered · oxlint **15 warnings, 0 errors, none in the Sprint 20 files**
+(`ToolConnectors.tsx` and `StandardsPlayer.tsx` are individually clean) ·
+`makemigrations --check` clean.
+
+Full regression: `./nightly-tests.sh` — **2075 passed, 1 skipped, 0 failed**
+(32m26s, exit 0). See §6bb for why the gate is that script and not
+`pytest tests/`, and for the two isolation defects the attempts to run it
+uncovered.
+
+### The pattern, again
+
+Three of the four defects were a tested helper and an untested call site. A test
+written from the same assumption as the code confirms the assumption; it does not
+check the wiring. What found all of them was opening the page and clicking the
+button — a question nobody had asked, asked for the first time.
+
+## 6bb. The test suite and the dev tenant share one database
+
+**A 16-test failure that existed only in the full regression, was caused by
+state no test created, and could not be reproduced by any subset of the suite.**
+
+Sprint 20's full regression came back `16 failed, 2057 passed, 1 skipped`
+(31m53s). All sixteen were in `tests/standards/test_tool_adapters.py` — a file
+whose 37 tests passed, together, one minute earlier, and passed in every
+subset combination tried since. Nothing was wrong with any of them.
+
+### What the failures actually were
+
+Two shapes, and the second is the one worth reading twice:
+
+- **14 × `IntegrityError: duplicate key value violates unique constraint
+  "uniq_tool_connector_per_tenant"`** — `Key (provider_key)=(gdrive) already
+  exists`. The `connector` fixture issued an `INSERT`, and four rows already
+  existed.
+- **1 × `test_unauthorised_is_403_naming_the_vendor`: `assert 404 == 403`.** No
+  crash. The endpoint did something defensible and the assertion was simply
+  wrong for the database it was running against.
+
+That second one is the dangerous half. A test that raises is a test that
+announces itself. A test that asserts 403, is handed 404 by correct behaviour,
+and fails for a reason unrelated to the code path it was written to examine is a
+test that will be "fixed" by someone loosening the assertion.
+
+### Why four connectors existed that no test made
+
+`tests/conftest.py` does not build a throwaway database. It detects a
+pre-migrated `test` schema and reuses it — deliberate, documented, and correct
+for a suite that seeds its own tenants. But that schema is not a test artefact.
+It is **the development tenant's schema**: the same `full-lms` database, the
+same `test` schema, reachable at `test.localhost`.
+
+And Sprint 20 wrote into it. The browser-verification pass runs
+`manage.py seed_tenant_data --schema=test`, and `_seed_tool_connectors()`
+writes four connectors — turnitin, panopto, microsoft365, and **gdrive,
+authorised and scoped to `offering_cs101`**.
+
+So the sequence was: seed the tenant so a human can click through the page,
+run the suite, and 16 tests meet their own seed data.
+
+`provider_key` is unique per tenant — correctly, since it records *one* grant
+per vendor. That constraint is doing its job. The defect is that the tests
+treated an empty table as a precondition they never stated.
+
+### The refusal test is the clearest evidence
+
+`test_unauthorised_is_403_naming_the_vendor` never created a connector. It
+called the proxy with no `offering` scope in play and asserted **403**, which is
+what the endpoint returns when no authorised connector matches the offering.
+
+Against the seeded tenant, a matching gdrive connector *does* exist: authorised,
+and linked to `offering_cs101` rather than the test's own offering. The endpoint
+returned **404** — the honest answer for "exists, authorised, but not available
+to this course". Correct code, wrong assertion, green suite before the seed and
+red suite after it.
+
+Two further tests inherited the same unstated precondition:
+`test_unauthorised_tenant_raises_rather_than_falling_back` expected
+`NotAuthorised` from a tenant that, once seeded, was in fact authorised.
+
+### Why four bisect steps found nothing
+
+Every subset passed:
+
+| Run | Result |
+|---|---|
+| `test_tool_adapters.py` alone | 37 passed |
+| `test_seed_contract.py` + `test_tool_adapters.py` | 41 passed |
+| `test_publication.py` + `test_tool_adapters.py` | 46 passed |
+| `test_smoke` + `test_isolation` + `test_integration` + adapters | 187 passed |
+| a live poll of the connector table during a run | 0 rows, the whole time |
+
+The failure is a property of the whole run, not of any part of it, and no
+amount of subsetting finds a property that only exists in the combination.
+Worse, the schema had already been emptied by the time the bisect began, so the
+state that caused the failures was gone and unrecoverable. The evidence was in
+the log — `DETAIL: Key (provider_key)=(gdrive) already exists` — and the first
+thing to ask of that line was *which* gdrive.
+
+### What was fixed
+
+1. **The `connector` fixture upserts and resets.** `get_or_create` on
+   `provider_key`, then writes `kind`, `is_authorised` and scope on every call.
+   A test now states the connector state it needs instead of inheriting
+   whatever last touched the schema. Non-destructive: it reuses the seeded row
+   rather than deleting it.
+2. **Every refusal test states its precondition.** Both tests above now create
+   the unauthorised connector they are asserting about.
+3. **`ToolConnector.objects.get()` → `.get(pk=row.pk)`** in the write-contract
+   test, which would raise `MultipleObjectsReturned` the moment the dev seed
+   shares the schema.
+
+### The guard, and proof that it bites
+
+`TestAmbientSeedIsolation` plants the exact seeded state — an authorised,
+other-offering-scoped gdrive — *inside* the test and then asserts the behaviour
+that must hold anyway. It is written with `get_or_create` so it passes in both
+the empty and the seeded case; a guard that only worked in the empty case would
+have sailed through the failure it was written for.
+
+Verified by mutation: reverting the fixture to `create()` makes **both** guards
+fail; restoring it makes them pass.
+
+```
+mutated: fixture INSERTs again
+2 failed, 2 warnings in 1.07s        # TestAmbientSeedIsolation
+RESTORED
+164 passed, 4 warnings in 134.92s    # tests/standards/ against the seeded schema
+```
+
+### The pattern, one level out
+
+§6y and §6aa both recorded the same fault: *a tested helper and an untested
+call site*. This is the same shape with the code removed entirely. The
+assumption lived in neither the helper nor the caller — it lived in the
+**environment**, and the environment was not reset between the person clicking
+through the UI and the person running the suite.
+
+An assumption about the database is an assumption about a shared resource. If
+two things use it, it is shared until something proves otherwise, and "the tests
+pass" is not that proof — it is what you observe when the other user happens to
+be logged out.
+
+### The converse, and a cache nobody looks at
+
+Isolating the fix meant running the gate repeatedly, and three full runs came
+back with **three disjoint failure sets**:
+
+| Run | Schema | Failed | Where |
+|---|---|---|---|
+| 20b | seeded | 16 | `tests/standards/test_tool_adapters.py` only |
+| 20c | re-seeded | 10 | `tests/assessment`, `tests/api` |
+| 20d | emptied | 14 | `tests/aviation`, `tests/operations` |
+
+Zero overlap. Nothing in the three files under test changed between runs. A
+failure that moves between runs is not a code defect — it is state, and there
+were two of it.
+
+**The converse of the fixture defect.** Run 20d's failures all read `No
+institution exists to register risks in.` `TestSafetyRiskRegister` and the
+operations suites create a user and post a payload — and **no institution**.
+`SafetyRiskEntry.perform_create` resolves one with `_default_institution()`.
+They passed in 20b and in the 1712-green Sprint 20 core run for the same reason
+the connector tests failed there: the dev seed was in the schema. So the
+standards suite assumed the shared schema was **empty** and the aviation suite
+assumes it is **populated**. No schema state satisfies both by luck; it has to
+be a documented state.
+
+**The cache.** 20c's failures were burst- and rate-limit counters reading one or
+two requests high — `assert 101 == (50 * 2)`. Those counters live in `Redis`,
+which outlives the test process, the dev server, and the run. `nightly-tests.sh`
+flushes it in pre-flight and says why in its own header: *browser verification
+writes into the `test` schema*. My three runs skipped that flush, so counters
+from the browser session and from each other leaked in. None of the debugging
+was looking at a cache, because the symptom looked like test isolation.
+
+**The gate is therefore the script, not the command.** `pytest tests/` by itself
+is not a regression run on this project: it needs `TRUNCATE test.audit_events`,
+a Redis `flushdb`, the demo seed present, and the clock pinned
+(`NIGHTLY_CLOCK=23:30`) — all four of which `nightly-tests.sh` does, and all
+four of which this sprint's first three attempts omitted. Sprint 20 task 3's
+gate was run with it.
+
+Gate result:
+
+```
+$ ./nightly-tests.sh            # clock pinned to 23:30, audit_events truncated,
+                                # redis flushed, demo seed present
+2075 passed, 1 skipped, 158 warnings in 1946.20s (0:32:26)   exit code 0
+```
+
+2076 total. The script re-applies the demo seed afterwards, so the browser
+session keeps its state.
+
+#### Collection note
+
+Sprint 20 core's 1712 was collected over a **subset** of `tests/` — operations,
+aviation, api, security, lti, ai, collaboration, standards — so it is not
+directly comparable to a full-suite total. Runs 20b, 20c, 20d and this gate all
+collect the same suite and land within two tests of one another (2074–2076);
+the two are the `TestAmbientSeedIsolation` guards added while fixing the
+connector fixture, which is the only test-count change this task made.
+
+
 
 ### ✅ Shipped in Phase F (2026-09-30) — tests/api/test_phase_f.py (21 tests)
 - Availability-rule + exception authoring UI (Authoring tab in

@@ -383,6 +383,94 @@ class XapiStatement(models.Model):
         return f"{self.actor_id} {self.verb_id} {self.activity_id} @{self.timestamp}"
 
 
+class ToolConnector(models.Model):
+    """
+    A tenant's authorisation for one vendor connector, and its per-offering links.
+
+    ``is_authorised`` is the whole point of the row. It is recorded by an
+    administrator who completed the OAuth grant out of band; the platform never
+    holds the vendor's refresh token — it is in the tenant's secret store, not
+    here — so this row says *that* a grant exists, never *how* to use it. That
+    keeps the same table safe to render in an admin list.
+
+    ``links`` records which offerings a connector is available to, because an
+    institution's Turnitin account is usually scoped to some faculties and not
+    others, and a connector that silently applied everywhere would submit work
+    to an account that cannot accept it.
+    """
+
+    class Kind(models.TextChoices):
+        DOCUMENT_LIBRARY = "document_library", "Document library"
+        VIDEO_LIBRARY = "video_library", "Video library"
+        ORIGINALITY = "originality", "Originality checking"
+        LTI_TOOL = "lti_tool", "LTI 1.3 tool"
+
+    provider_key = models.CharField(max_length=40, db_index=True)
+    label = models.CharField(max_length=100, blank=True)
+    kind = models.CharField(max_length=20, choices=Kind.choices,
+                            default=Kind.DOCUMENT_LIBRARY)
+    #: Set by the admin who completed the grant. Never stores a token.
+    is_authorised = models.BooleanField(default=False)
+    authorised_at = models.DateTimeField(null=True, blank=True)
+    authorised_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="tool_connectors_authorised",
+    )
+    #: Non-secret configuration only — a Drive folder id, a Panopto playlist.
+    settings = models.JSONField(default=dict, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["provider_key"]
+        constraints = [
+            models.UniqueConstraint(fields=["provider_key"],
+                                    name="uniq_tool_connector_per_tenant"),
+        ]
+
+    def __str__(self):
+        state = "authorised" if self.is_authorised else "not authorised"
+        return f"{self.provider_key} ({state})"
+
+    def mark_used(self) -> None:
+        from django.utils import timezone
+        self.last_used_at = timezone.now()
+        self.save(update_fields=["last_used_at", "updated_at"])
+
+    def is_available_to(self, offering) -> bool:
+        """Authorised, and either unscoped or explicitly linked to ``offering``."""
+        if not self.is_authorised:
+            return False
+        linked = self.offerings.filter(course_offering=offering)
+        if linked.exists():
+            return True
+        return not self.offerings.exists()
+
+
+class ToolConnectorLink(models.Model):
+    """Which offerings a connector may be used from."""
+
+    connector = models.ForeignKey(
+        ToolConnector, on_delete=models.CASCADE, related_name="offerings",
+    )
+    course_offering = models.ForeignKey(
+        "academic.CourseOffering", on_delete=models.CASCADE,
+        related_name="tool_connector_links",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["connector", "course_offering"]
+        constraints = [
+            models.UniqueConstraint(fields=["connector", "course_offering"],
+                                    name="uniq_tool_connector_link"),
+        ]
+
+    def __str__(self):
+        return f"{self.connector_id} → {self.course_offering_id}"
+
+
 class XapiStateDocument(models.Model):
     """A State API document (activity state), keyed by stateId + activity."""
 

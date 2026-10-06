@@ -21,6 +21,8 @@
     "loading": "Loading..."
   },
   "nav": {
+    "standards": "Standards player",
+    "toolConnectors": "Tool connectors",
     "dashboard": "Dashboard",
     "courses": "Courses",
     "myCourses": "My Courses",
@@ -406,5 +408,76 @@
     "exit": "Exit preview",
     "buttonHint": "See the course exactly as a student does.",
     "activeBanner": "You are viewing this course as a student."
-  }
+  },
+  "standards": {
+      "title": "Standards player",
+      "packageId": "Package id",
+      "initialize": "Initialize",
+      "commit": "Commit",
+      "suspend": "Suspend",
+      "frame": "Content frame",
+      "frameTitle": "Hosted package",
+      "frameHint": "A SCORM package discovers window.API here. The probe below reports what it found.",
+      "state": "Runtime state",
+      "attempt": "Attempt",
+      "version": "Version",
+      "completion": "Completion",
+      "success": "Success",
+      "score": "Score",
+      "location": "Location",
+      "lastError": "Last error",
+      "log": "Call log",
+      "logEmpty": "No calls yet."
+    }
+  ,
+  "tools": {
+      "title": "Tool connectors",
+      "subtitle": "Vendor libraries this tenant has connected. Only authorised connectors can be read.",
+      "authorised": "Authorised",
+      "notAuthorised": "Not authorised",
+      "browse": "Browse",
+      "browseFailed": "Could not read that connector.",
+      "close": "Close",
+      "name": "Name",
+      "type": "Type",
+      "size": "Size",
+      "state": "State",
+      "owner": "Owner",
+      "noFiles": "No items returned.",
+      "never": "never",
+      "lastUsed": "Last used",
+      "available": "Adapters in this deployment",
+      "grantHint": "An administrator must complete this vendor's OAuth grant before it can be read.",
+      "scope": "Course section",
+      "scopeNone": "Select a section…",
+      "scopeHint": "Vendor access is granted per course section. Choose one before browsing — without it the platform cannot tell which course you are asking about, and answers \"not offered on this course\" for every connector.",
+      "pickCourseFirst": "Select a course section first.",
+      "loadFailed": "Could not load the connector list.",
+      "retry": "Reload the page to try again.",
+      "noAdapter": "No adapter is installed",
+      "noAdapterBody": "This connector is authorised but this deployment has no code to reach the vendor.",
+      "refusal": {
+        "authorised": {
+          "title": "Grant not completed",
+          "body": "Someone must complete this vendor's OAuth grant. The integration is pending, not broken."
+        },
+        "adapter": {
+          "title": "Platform misconfiguration",
+          "body": "This connector has no adapter behind it. That is a defect on our side - please report it."
+        },
+        "capability": {
+          "title": "This vendor cannot answer that",
+          "body": "Available capabilities:"
+        },
+        "unavailable": {
+          "title": "Not offered on this course",
+          "body": "Nothing is wrong. The connector is scoped to other courses."
+        },
+        "unknown": {
+          "title": "Unexpected response",
+          "body": ""
+        }
+      }
+    }
+  
 }

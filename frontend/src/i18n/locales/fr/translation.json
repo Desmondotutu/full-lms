@@ -21,6 +21,8 @@
     "loading": "Chargement..."
   },
   "nav": {
+    "standards": "Lecteur de standards",
+    "toolConnectors": "Connecteurs d'outils",
     "dashboard": "Tableau de bord",
     "courses": "Cours",
     "myCourses": "Mes cours",
@@ -406,5 +408,76 @@
     "exit": "Quitter l'aperçu",
     "buttonHint": "Voyez le cours tel qu'un étudiant le voit.",
     "activeBanner": "Vous consultez ce cours en tant qu'étudiant."
-  }
+  },
+  "standards": {
+      "title": "Lecteur de standards",
+      "packageId": "Identifiant du paquet",
+      "initialize": "Initialiser",
+      "commit": "Valider",
+      "suspend": "Suspendre",
+      "frame": "Cadre du contenu",
+      "frameTitle": "Paquet hébergé",
+      "frameHint": "Un paquet SCORM trouve window.API ici. La sonde ci-dessous indique ce qu'elle a détecté.",
+      "state": "État du runtime",
+      "attempt": "Tentative",
+      "version": "Version",
+      "completion": "Achèvement",
+      "success": "Réussite",
+      "score": "Note",
+      "location": "Emplacement",
+      "lastError": "Dernière erreur",
+      "log": "Journal des appels",
+      "logEmpty": "Aucun appel pour l'instant."
+    }
+  ,
+  "tools": {
+      "title": "Connecteurs d'outils",
+      "subtitle": "Bibliothèques de fournisseurs connectées par ce locataire. Seuls les connecteurs autorisés peuvent être lus.",
+      "authorised": "Autorisé",
+      "notAuthorised": "Non autorisé",
+      "browse": "Parcourir",
+      "browseFailed": "Impossible de lire ce connecteur.",
+      "close": "Fermer",
+      "name": "Nom",
+      "type": "Type",
+      "size": "Taille",
+      "state": "État",
+      "owner": "Propriétaire",
+      "noFiles": "Aucun élément renvoyé.",
+      "never": "jamais",
+      "lastUsed": "Dernière utilisation",
+      "available": "Adaptateurs dans ce déploiement",
+      "grantHint": "Un administrateur doit accorder l'accès OAuth de ce fournisseur avant toute lecture.",
+      "scope": "Section de cours",
+      "scopeNone": "Sélectionnez une section…",
+      "scopeHint": "L'accès fournisseur est accordé par section de cours. Choisissez-en une avant de parcourir : sans elle, la plateforme ne peut pas savoir de quel cours il s'agit et répond « non disponible sur ce cours » pour tous les connecteurs.",
+      "pickCourseFirst": "Sélectionnez d'abord une section de cours.",
+      "loadFailed": "Impossible de charger la liste des connecteurs.",
+      "retry": "Rechargez la page pour réessayer.",
+      "noAdapter": "Aucun adaptateur installé",
+      "noAdapterBody": "Ce connecteur est autorisé mais ce déploiement n'a aucun moyen de joindre le fournisseur.",
+      "refusal": {
+        "authorised": {
+          "title": "Autorisation non accordée",
+          "body": "Quelqu'un doit accorder l'accès OAuth de ce fournisseur. L'intégration est en attente, pas défaillante."
+        },
+        "adapter": {
+          "title": "Défaut de configuration",
+          "body": "Ce connecteur n'a aucun adaptateur. C'est un défaut de notre côté - merci de le signaler."
+        },
+        "capability": {
+          "title": "Ce fournisseur ne peut pas répondre",
+          "body": "Capacités disponibles :"
+        },
+        "unavailable": {
+          "title": "Non proposé sur ce cours",
+          "body": "Rien d'anormal. Le connecteur est limité à d'autres cours."
+        },
+        "unknown": {
+          "title": "Réponse inattendue",
+          "body": ""
+        }
+      }
+    }
+  
 }

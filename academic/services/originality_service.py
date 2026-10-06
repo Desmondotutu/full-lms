@@ -100,8 +100,49 @@ class InternalOriginalityProvider(OriginalityProvider):
         return ""
 
 
+class TurnitinOriginalityProvider(OriginalityProvider):
+    """
+    Resolves the Turnitin adapter *per call* rather than holding one instance.
+
+    Two things forced this shape.
+
+    First, authorisation is per tenant and lives in the database, so an instance
+    built at import time can only ever carry a stale answer. Registering
+    ``TurnitinAdapter(authorised=False)`` once would have made Turnitin refuse
+    forever, even for a tenant that completed the grant — the one thing the
+    connector row exists to allow.
+
+    Second, ``get_provider`` falls back to the internal provider for an unknown
+    name. That fallback is deliberate for typos, and dangerous here: a caller
+    asking for Turnitin who got the internal heuristic would see a plausible
+    similarity number that came from a different algorithm entirely, with
+    nothing on the page saying so. This provider therefore **raises** rather
+    than being silent, and the request fails loudly instead.
+    """
+
+    key = "turnitin"
+
+    def _adapter(self):
+        from standards.models import ToolConnector
+        from standards.tool_adapters import TurnitinAdapter
+
+        connector = ToolConnector.objects.filter(
+            provider_key=self.key).first()
+        return TurnitinAdapter(authorised=bool(connector and connector.is_authorised))
+
+    def submit(self, *, attempt, text: str) -> "OriginalityReport":
+        return self._adapter().submit(attempt=attempt, text=text)
+
+    def poll(self, report) -> "OriginalityReport":
+        return self._adapter().poll(report)
+
+
 PROVIDERS: dict[str, OriginalityProvider] = {
     InternalOriginalityProvider.key: InternalOriginalityProvider(),
+    # Phase 4 Sprint 20: Turnitin plugs into the Sprint 1 interface rather than
+    # a second one, so the originality API and the gradebook do not learn that
+    # Turnitin exists.
+    TurnitinOriginalityProvider.key: TurnitinOriginalityProvider(),
 }
 
 

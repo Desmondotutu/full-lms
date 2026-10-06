@@ -163,6 +163,16 @@ class OriginalityReport(models.Model):
         help_text="0–100% similarity to existing sources.",
     )
     report_url = models.URLField(blank=True)
+    #: The provider's own id for this submission.
+    #:
+    #: Needed because a report is a *two-phase* operation for any real vendor:
+    #: submit returns a reference, and only a later poll can be made against it.
+    #: With one internal provider there was nothing to poll against and no
+    #: column was required; adding a vendor adapter made the gap concrete.
+    external_reference = models.CharField(
+        max_length=255, blank=True,
+        help_text="The provider's own submission id, for polling.",
+    )
     matches = models.JSONField(
         default=list, blank=True,
         help_text="Provider-specific match details (source, %, url).",

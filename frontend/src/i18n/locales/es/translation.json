@@ -21,6 +21,8 @@
     "loading": "Cargando..."
   },
   "nav": {
+    "standards": "Reproductor de estándares",
+    "toolConnectors": "Conectores de herramientas",
     "dashboard": "Panel",
     "courses": "Cursos",
     "myCourses": "Mis cursos",
@@ -406,5 +408,76 @@
     "exit": "Salir de la vista",
     "buttonHint": "Mira el curso tal como lo ve un estudiante.",
     "activeBanner": "Estás viendo este curso como estudiante."
-  }
+  },
+  "standards": {
+      "title": "Reproductor de estándares",
+      "packageId": "Id del paquete",
+      "initialize": "Inicializar",
+      "commit": "Confirmar",
+      "suspend": "Suspender",
+      "frame": "Marco de contenido",
+      "frameTitle": "Paquete alojado",
+      "frameHint": "Un paquete SCORM encuentra window.API aquí. La sonda indica lo que detectó.",
+      "state": "Estado del runtime",
+      "attempt": "Intento",
+      "version": "Versión",
+      "completion": "Finalización",
+      "success": "Éxito",
+      "score": "Puntuación",
+      "location": "Ubicación",
+      "lastError": "Último error",
+      "log": "Registro de llamadas",
+      "logEmpty": "Aún no hay llamadas."
+    }
+  ,
+  "tools": {
+      "title": "Conectores de herramientas",
+      "subtitle": "Bibliotecas de proveedores conectadas por este inquilino. Solo se pueden leer los conectores autorizados.",
+      "authorised": "Autorizado",
+      "notAuthorised": "No autorizado",
+      "browse": "Explorar",
+      "browseFailed": "No se pudo leer ese conector.",
+      "close": "Cerrar",
+      "name": "Nombre",
+      "type": "Tipo",
+      "size": "Tamaño",
+      "state": "Estado",
+      "owner": "Propietario",
+      "noFiles": "No se devolvieron elementos.",
+      "never": "nunca",
+      "lastUsed": "Último uso",
+      "available": "Adaptadores en esta instalación",
+      "grantHint": "Un administrador debe completar la autorización OAuth de este proveedor antes de leerlo.",
+      "scope": "Sección de curso",
+      "scopeNone": "Seleccione una sección…",
+      "scopeHint": "El acceso del proveedor se concede por sección de curso. Elija una antes de explorar: sin ella, la plataforma no puede saber a qué curso se refiere y responde \"no está disponible en este curso\" para todos los conectores.",
+      "pickCourseFirst": "Seleccione primero una sección de curso.",
+      "loadFailed": "No se pudo cargar la lista de conectores.",
+      "retry": "Recarga la página para reintentar.",
+      "noAdapter": "No hay adaptador instalado",
+      "noAdapterBody": "Este conector está autorizado pero esta instalación no tiene código para llegar al proveedor.",
+      "refusal": {
+        "authorised": {
+          "title": "Autorización no completada",
+          "body": "Alguien debe completar la autorización OAuth de este proveedor. La integración está pendiente, no rota."
+        },
+        "adapter": {
+          "title": "Error de configuración",
+          "body": "Este conector no tiene adaptador. Es un defecto de nuestro lado - por favor, avísanos."
+        },
+        "capability": {
+          "title": "Este proveedor no puede responder",
+          "body": "Capacidades disponibles:"
+        },
+        "unavailable": {
+          "title": "No disponible en este curso",
+          "body": "No hay ningún problema. El conector está limitado a otros cursos."
+        },
+        "unknown": {
+          "title": "Respuesta inesperada",
+          "body": ""
+        }
+      }
+    }
+  
 }

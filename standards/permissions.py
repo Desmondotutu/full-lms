@@ -10,6 +10,10 @@ Four flags, one per standard, because they have genuinely different risk
 profiles: a broken xAPI LRS is a noisy integration failure, while broken SCORM
 runtime silently corrupts every learner's e-learning progress and is invisible
 until someone reads a gradebook.
+
+A fifth gates the vendor connectors, which are not a standard at all and are
+therefore *not* filed under any of the four — they need their own switch because
+they are the only surface here that hands a learner's work to a third party.
 """
 
 from __future__ import annotations
@@ -22,8 +26,9 @@ FLAG_SCORM = "standards.scorm"
 FLAG_CMI5 = "standards.cmi5"
 FLAG_AICC = "standards.aicc"
 FLAG_XAPI = "standards.xapi"
+FLAG_TOOLS = "standards.tools"
 
-ALL_FLAGS = (FLAG_SCORM, FLAG_CMI5, FLAG_AICC, FLAG_XAPI)
+ALL_FLAGS = (FLAG_SCORM, FLAG_CMI5, FLAG_AICC, FLAG_XAPI, FLAG_TOOLS)
 
 
 def flag_enabled(key: str, *, user=None, tenant=None) -> bool:

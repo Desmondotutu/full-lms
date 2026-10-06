@@ -87,6 +87,14 @@ export const ROUTE_ROLES: Record<string, readonly string[]> = {
     'training_coordinator', 'instructor', 'chief_flight_instructor', 'student'],
   '/conversations': ['tenant_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor', 'student'],
+  // Phase 4 Sprint 20: the player is for everyone — a learner launches their own
+  // e-learning. The connector desk is not: browsing a vendor's document library
+  // is an authoring action, and the API refuses learners and graders with a 404
+  // regardless of this list.
+  '/standards': ['tenant_admin', 'platform_admin', 'course_admin',
+    'training_coordinator', 'instructor', 'chief_flight_instructor', 'student'],
+  '/tool-connectors': ['tenant_admin', 'platform_admin', 'course_admin',
+    'training_coordinator', 'instructor', 'chief_flight_instructor'],
   // Phase 3 Sprint 14: instructor availability. Instructors declare and read
   // their own; the full board and on-behalf edits need SCHEDULE_MANAGE.
   '/instructors': ['tenant_admin', 'platform_admin', 'course_admin',
