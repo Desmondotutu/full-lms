@@ -1100,6 +1100,8 @@ def verify(code: str) -> dict:
     if certificate is None:
         return {"found": False, "valid": False,
                 "detail": "No certificate matches that code."}
+    from aviation.services.certificate_anchor import anchor_status
+
     return {
         "found": True,
         "valid": not certificate.is_revoked,
@@ -1114,6 +1116,7 @@ def verify(code: str) -> dict:
         "signing_identity": certificate.signing_identity,
         "revoked": certificate.is_revoked,
         "revocation_reason": certificate.revocation_reason,
+        "anchor": anchor_status(certificate),
         "detail": (
             "This certificate has been revoked."
             if certificate.is_revoked else "This certificate is valid."

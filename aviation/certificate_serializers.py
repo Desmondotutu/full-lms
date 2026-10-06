@@ -228,6 +228,8 @@ class CertificateVerifySerializer(serializers.Serializer):
     signing_identity = serializers.CharField(required=False)
     revoked = serializers.BooleanField(required=False)
     revocation_reason = serializers.CharField(required=False)
+    # Sprint 24 — anchoring. Absent entirely for unanchored certificates.
+    anchor = serializers.DictField(required=False)
     detail = serializers.CharField()
 
 

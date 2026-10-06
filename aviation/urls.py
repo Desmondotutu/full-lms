@@ -40,9 +40,11 @@ from aviation.compliance_views import (
 from aviation.audit_views import (
     AuditReadinessView,
     AuthorityCatalogueView,
+    RegulatoryAuditReportView,
     StudentAuditReadinessView,
     TrainingRecordExportView,
 )
+from aviation.sync_views import FlightLogSyncView
 from aviation.simulator_views import (
     SimulatorComplianceView,
     SimulatorMaintenanceViewSet,
@@ -159,6 +161,13 @@ router.register(
 urlpatterns = [
     path("aviation/simulator-compliance/", SimulatorComplianceView.as_view(),
          name="aviation-simulator-compliance"),
+    # Sprint 24 — offline flight-record capture replay (idempotent on
+    # client_uuid) and the regulator-facing audit report form.
+    path("aviation/flight-log/sync/", FlightLogSyncView.as_view(),
+         name="aviation-flight-log-sync"),
+    path("aviation/reports/regulatory-audit/",
+         RegulatoryAuditReportView.as_view(),
+         name="aviation-regulatory-audit-report"),
     # Phase 3 Sprint 16: the QR's destination. No authentication — a stranger
     # verifying a certificate is the entire use case, and the answer is
     # deliberately thin (holder, course, issuer, status; never a score).

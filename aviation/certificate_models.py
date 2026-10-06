@@ -380,6 +380,21 @@ class Certificate(models.Model):
         null=True, blank=True, related_name="certificates_revoked",
     )
 
+    # Sprint 24 — content anchoring. ``anchor_hash`` is a SHA-256 over the
+    # certificate face (see aviation/services/certificate_anchor.py); the
+    # chain names where the hash is witnessed. An empty hash means the
+    # certificate is issued but not yet anchored.
+    anchor_hash = models.CharField(
+        max_length=64, blank=True, editable=False,
+        help_text="SHA-256 over the canonical certificate payload.")
+    anchor_chain = models.CharField(
+        max_length=20, blank=True, editable=False,
+        help_text="Where the hash is witnessed: internal_ledger, clr, sepolia.")
+    anchor_tx_ref = models.CharField(
+        max_length=255, blank=True, editable=False,
+        help_text="Ledger/chain transaction reference, when one exists.")
+    anchored_at = models.DateTimeField(null=True, blank=True, editable=False)
+
     class Meta:
         ordering = ["-issued_at"]
 

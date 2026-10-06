@@ -167,6 +167,7 @@ class Command(BaseCommand):
             self._seed_collaboration()
             self._seed_standards()
             self._seed_mcp()
+            self._seed_sprint24()
 
         self.stdout.write(self.style.SUCCESS("\nSeed complete!"))
         self._print_summary()
@@ -2974,6 +2975,34 @@ class Command(BaseCommand):
             },
         )
 
+    def _seed_sprint24(self):
+        """
+        Sprint 24: the pilot-exposure flags exist but ship **dark**, same
+        posture as mcp.server — the seed's job is to make enabling a
+        decision, not to take it.
+        """
+        from ai.models import FeatureFlag
+
+        dark_flags = {
+            "reports.regulatory_audit": (
+                "Phase 4 Sprint 24: regulator audit-report submissions"
+            ),
+            "certificates.anchoring": (
+                "Phase 4 Sprint 24: certificate content anchoring"
+            ),
+            "flightrecords.offline_sync": (
+                "Phase 4 Sprint 24: offline flight-record capture sync"
+            ),
+        }
+        for key, description in dark_flags.items():
+            FeatureFlag.objects.update_or_create(
+                key=key, scope="global",
+                defaults={
+                    "enabled": False, "rollout_percentage": 100, "roles": [],
+                    "description": description,
+                },
+            )
+
     def _print_summary(self):
         from operations.classroom_models import Classroom, ClassroomBooking
         from operations.instructor_models import (
@@ -3066,6 +3095,11 @@ class Command(BaseCommand):
         self.stdout.write(
             f"  Live classes:  {_LS.objects.count()} sessions "
             f"({_LA.objects.count()} launches recorded)"
+        )
+        from ai.models import FeatureFlag as _FF
+        self.stdout.write(
+            f"  Feature flags: {_FF.objects.count()} "
+            f"(sprint-24 pilot flags shipped dark)"
         )
         from ai.ops_models import (
             AIContentDraft as _CD,
