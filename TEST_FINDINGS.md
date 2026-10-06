@@ -3582,3 +3582,109 @@ connector fixture, which is the only test-count change this task made.
 - Privacy: scheduled (Celery beat) retention sweep + admin UI for retention
   settings; erasure of users who only appear as enrollment actors
 - Playwright suite run + Locust baseline; S3 storage config; git remote/CI green run
+
+## 6bc. Phase 4 Sprints 21–26 + the final full gate (2026-10-06)
+
+### The gate result — the numbers a reviewer should stop at
+
+`./nightly-tests.sh` (seed → truncate → Redis flush → run → re-seed, clock
+pinned 23:30), log `logs/nightly/2026-10-06_1409_clock-2330.log`:
+
+```
+2166 passed, 1 skipped, 158 warnings in 1911.64s (0:31:51)
+```
+
+vs the previous gate's 2075 → **+91 = exactly this program's new tests**:
+20 MCP (S21) + 15 connectors (S22) + 25 provider/key-vault (S23) +
+31 audit-export/anchor/sync (S24). Zero failures on the first full run.
+
+Other gates on the same commit:
+
+| Gate | Result |
+|---|---|
+| `manage.py makemigrations --check` | No changes detected |
+| `npx tsc -b` | exit 0, no output |
+| `npx oxlint` | 0 errors (15 standing warnings) |
+| `npm run build` | built in 2.18s (standing chunk/sourcemap warnings) |
+| `scripts/check_i18n_keys.py` | All 5 locales cover 327 referenced keys |
+
+### What the new suites caught before the gate did
+
+**Sprint 23 — `BedrockBackend` was abstract.** The new backend overrode
+`_call_api` but not `count_tokens`, so `create_backend("aws_bedrock", …)`
+raised `TypeError: Can't instantiate abstract class` at *call* time, not
+import time. Fixed by delegating to `OpenAIBackend.count_tokens` (same
+wire it rides). Lesson re-learned: the factory-resolution test in
+`tests/ai/test_sprint23_providers.py` parameterises every provider ×
+expected class, which is what found it — a test that only checked
+"openai works" would not.
+
+**Sprint 23 — `health_snapshot` "latest" was nondeterministic.** Probes
+written in one transaction share `checked_at` (identical microsecond not
+guaranteed to differ); `checks.first()` under `-checked_at` ordering then
+returns either row. Fixed with an explicit `-id` tiebreaker. Timestamp
+ordering without a unique tiebreaker is a coin flip dressed as an order.
+
+**Sprint 23 — a 429'd key is `active` but not serving.** `mark_exhausted`
+deliberately keeps `status=active` (audit trail) and sets `priority=0`.
+The health panel originally counted it as an available key; it now reports
+`sitting_out` separately, so the panel can say "serving on fewer keys than
+it owns". The first test run is what exposed the ambiguity — the model
+was right, the panel's vocabulary was not.
+
+**Sprint 23 — models never registered.** `ai/keys_models.py` defines
+Django models but lives outside `models.py`; without the re-export at the
+bottom of `ai/models.py` (the `ops_models`/`governance_models` pattern)
+Django would not discover the tables and `makemigrations` would have
+silently produced nothing. Caught before running, by checking for the
+existing import pattern.
+
+**Sprint 24 — `AuditLogger().log(actor=None)` crashes.** `audit.py:279`
+does `actor.id` unconditionally → `AttributeError`, i.e. an anchor written
+by the system would have been an orphaned 500. Fixed with the nullable-
+actor path Sprint 22 established: build `AuditEvent` directly with
+`actor_email="system@certificates"`. The pattern exists and is now used
+in three apps; a fourth app rediscovered why it exists.
+
+**Sprint 24 — instructors do not hold `schedule.manage`.** The offline
+sync's "sync for another pilot" gate was written against the permission
+enum; the actual RBAC table gives schedule.manage to coordinators, not
+instructors — who are precisely the people logging entries for students.
+Widened to `effective_system_roles ∩ {instructor, chief_flight_instructor}`
+∨ `schedule.manage` ∧ staff. A permission written from memory instead of
+from `ROLE_PERMISSIONS` is a bug waiting for its first user.
+
+**Sprint 24 — the shared schema has 11 seeded flight-log entries.**
+`FlightLogEntry.objects.get()` in a test returns them; own-row queries
+must go through the response's `entry_id`. Same lesson as 6bb: the dev
+seed is always in the room.
+
+**Sprint 24 — slash conventions are not cosmetic.** The test constants
+missed trailing slashes (301s from `APPEND_SLASH`, empty bodies) and the
+public verify route has *no* trailing slash while everything else does.
+Both are conventions a test now pins.
+
+### Sprints 25–26 — documentation, and the honesty check in it
+
+Seven documents: `docs/development/API-REFERENCE.md`,
+`docs/development/EXTENSION-GUIDES.md`,
+`docs/integrations/MONDAY-INTEGRATION.md`,
+`docs/integrations/WEBHOOK-EVENT-CATALOG.md`,
+`docs/training/ROLE-MANUALS-UPGRADE.md`,
+`docs/operations/UAT-SCRIPT.md`, `docs/operations/CUTOVER-PLAN.md`.
+
+One caught a claim that would not have survived contact with the code:
+the webhook catalog read like events are dispatched, but only the
+catalog (`OUTBOUND_EVENTS`) and the *inbound* ingest exist — no emitter,
+no subscription, no dispatch. The document now states exactly that split
+(live inbound / contract-only outbound) instead of a fiction.
+
+### Still open, deliberately, and recorded where it will be read
+
+- Monday.com mapping workshop entry criterion **not held**; live-credential
+  transports are local fakes (`docs/integrations/MONDAY-INTEGRATION.md` §4).
+- Outbound webhook **dispatch** is a contract, not a feature
+  (`WEBHOOK-EVENT-CATALOG.md` status note).
+- ISO 27001 certification + external pen test are **operator actions**
+  with evidence plans on file (`docs/compliance/`).
+- Sprint 24 pilot flags ship **dark**; enabling is a per-tenant decision.
