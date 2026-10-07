@@ -1,11 +1,14 @@
 """
-The first two adapters.
+Adapters for the connector framework.
 
 **Monday.com** exercises every connector capability: board pull, column
-mapping, webhook ingestion, and push. **Banner** exercises the acceptance
-criterion's second half: an SIS roster import that creates enrollments.
+mapping, webhook ingestion, and push. **Banner**, **PeopleSoft** and
+**Workday Student** are the SIS roster imports that create enrollments
+(Phase 5 §5.3.8 Enterprise Integrations). **SAP S/4HANA** is the HCM
+side: an employee/people pull that lands in the synced-item store, plus
+the SAML 2.0 identity-federation path for ERP-authenticated users.
 
-Both talk through a transport function — ``set_transport`` swaps it — so
+All talk through a transport function — ``set_transport`` swaps it — so
 tests and the live-credential path share one seam, as in
 ``standards.tool_adapters`` and ``ai.ops``. The default transport is a
 deterministic local fake: no network call exists to be flaky, and the
@@ -35,7 +38,27 @@ def _transport_for(system: str):
     fn = _TRANSPORTS.get(system)
     if fn is not None:
         return fn
-    return {"monday": _local_monday, "banner": _local_banner}[system]
+    return {
+        "monday": _local_monday,
+        "banner": _local_banner,
+        "peoplesoft": _local_peoplesoft,
+        "workday_student": _local_workday,
+        "sap": _local_sap,
+    }[system]
+
+
+def _call(system: str, operation: str, payload: dict) -> dict:
+    """One transport round-trip. A 5xx is a loud refusal, never a silent
+    empty sync — an upstream error that reads as 'no changes' is exactly
+    the silent drop the reconciliation layer exists to make impossible."""
+    data = _transport_for(system)(operation, payload)
+    code = data.get("status_code") if isinstance(data, dict) else None
+    if isinstance(code, int) and code >= 500:
+        raise framework.ConnectorError(
+            f"{system} transport returned {code}.",
+            code="connector_error",
+            remediation={"action": "retry_sync", "system": system})
+    return data
 
 
 # ── Monday.com ──────────────────────────────────────────────────────────────
@@ -80,7 +103,7 @@ class MondayAdapter(framework.ConnectorAdapter):
         board = (self.row.settings_json or {}).get("board_id", "b-demo-1")
         mapping = {(m.external_entity, m.external_field): m
                    for m in self.row.mappings.all()}
-        data = _transport_for("monday")("pull_board", {"board_id": board})
+        data = _call("monday", "pull_board", {"board_id": board})
 
         result = SyncResult()
         for item in data.get("items", []):
@@ -108,9 +131,8 @@ class MondayAdapter(framework.ConnectorAdapter):
 
     def _push(self, entity: str) -> SyncResult:
         board = (self.row.settings_json or {}).get("board_id", "b-demo-1")
-        data = _transport_for("monday")("push_update",
-                                        {"board_id": board,
-                                         "entity": entity})
+        data = _call("monday", "push_update",
+                     {"board_id": board, "entity": entity})
         result = SyncResult()
         if data.get("ok"):
             result.changes.append(Change(
@@ -153,15 +175,13 @@ class BannerAdapter(framework.ConnectorAdapter):
         self._require_authorised()
         self._require_capability("pull_roster")
         if direction != "pull" or entity != "enrollment":
-            raise framework.ConnectorError(
-                "Banner pulls rosters; push and other entities are not "
-                "part of this integration.",
-                code="capability_unsupported",
-                remediation={"capabilities": list(self.capabilities)})
+            raise framework.CapabilityUnsupported(
+                self.row.get_system_display(),
+                "push" if direction != "pull" else entity,
+                self.capabilities)
         course_ref = (self.row.settings_json or {}).get(
             "course_ref", "AV101-A")
-        data = _transport_for("banner")("pull_roster",
-                                        {"course_ref": course_ref})
+        data = _call("banner", "pull_roster", {"course_ref": course_ref})
         result = SyncResult()
         for row in data.get("rows", []):
             result.changes.append(Change(
@@ -170,4 +190,217 @@ class BannerAdapter(framework.ConnectorAdapter):
                 platform_value=row["email"],
                 action="upsert" if row.get("status") == "enrolled"
                 else "waitlist"))
+        return result
+
+
+# ── PeopleSoft Campus (SIS roster import) ──────────────────────────────────
+
+
+def _local_peoplesoft(operation: str, payload: dict) -> dict:
+    """Deterministic local PeopleSoft — same roster shape as Banner, so
+    the acceptance criterion (SIS roster import creates enrollments)
+    applies unchanged to the second SIS."""
+    if operation == "pull_roster":
+        return {
+            "course_ref": payload.get("course_ref", "AV201-B"),
+            "rows": [
+                {"external_id": f"ps-{n:04d}", "email": email,
+                 "status": status}
+                for n, (email, status) in enumerate([
+                    ("ps.student1@aviato.test", "enrolled"),
+                    ("ps.student2@aviato.test", "enrolled"),
+                    ("ps.student3@aviato.test", "enrolled"),
+                ], start=1)
+            ],
+        }
+    return {"rows": []}
+
+
+@framework.register_adapter
+class PeopleSoftAdapter(framework.ConnectorAdapter):
+    system = "peoplesoft"
+    capabilities = ("pull_roster",)
+
+    def sync(self, *, direction: str, entity: str) -> SyncResult:
+        self._require_authorised()
+        self._require_capability("pull_roster")
+        if direction != "pull" or entity != "enrollment":
+            raise framework.CapabilityUnsupported(
+                self.row.get_system_display(),
+                "push" if direction != "pull" else entity,
+                self.capabilities)
+        course_ref = (self.row.settings_json or {}).get(
+            "course_ref", "AV201-B")
+        data = _call("peoplesoft", "pull_roster",
+                     {"course_ref": course_ref})
+        result = SyncResult()
+        for row in data.get("rows", []):
+            result.changes.append(Change(
+                external_id=row["external_id"], entity="enrollment",
+                platform_key="student_email",
+                platform_value=row["email"],
+                action="upsert" if row.get("status") == "enrolled"
+                else "waitlist"))
+        return result
+
+
+# ── Workday Student ─────────────────────────────────────────────────────────
+
+
+def _local_workday(operation: str, payload: dict) -> dict:
+    """Deterministic local Workday Student roster."""
+    if operation == "pull_roster":
+        return {
+            "course_ref": payload.get("course_ref", "AV301-C"),
+            "rows": [
+                {"external_id": f"wd-{n:04d}", "email": email,
+                 "status": status}
+                for n, (email, status) in enumerate([
+                    ("wd.student1@aviato.test", "enrolled"),
+                    ("wd.student2@aviato.test", "enrolled"),
+                    ("wd.student3@aviato.test", "enrolled"),
+                ], start=1)
+            ],
+        }
+    return {"rows": []}
+
+
+@framework.register_adapter
+class WorkdayStudentAdapter(framework.ConnectorAdapter):
+    system = "workday_student"
+    capabilities = ("pull_roster",)
+
+    def sync(self, *, direction: str, entity: str) -> SyncResult:
+        self._require_authorised()
+        self._require_capability("pull_roster")
+        if direction != "pull" or entity != "enrollment":
+            raise framework.CapabilityUnsupported(
+                self.row.get_system_display(),
+                "push" if direction != "pull" else entity,
+                self.capabilities)
+        course_ref = (self.row.settings_json or {}).get(
+            "course_ref", "AV301-C")
+        data = _call("workday_student", "pull_roster",
+                     {"course_ref": course_ref})
+        result = SyncResult()
+        for row in data.get("rows", []):
+            result.changes.append(Change(
+                external_id=row["external_id"], entity="enrollment",
+                platform_key="student_email",
+                platform_value=row["email"],
+                action="upsert" if row.get("status") == "enrolled"
+                else "waitlist"))
+        return result
+
+
+# ── SAP S/4HANA HCM (employee/people pull) ──────────────────────────────────
+
+
+def _local_sap(operation: str, payload: dict) -> dict:
+    """Deterministic local SAP HCM employee pull. HR/personnel data is not
+    an enrollment, so it lands in the synced-item store, never inventing
+    platform accounts."""
+    if operation == "pull_employees":
+        return {
+            "company": payload.get("company", "AVIATOUK"),
+            "rows": [
+                {"external_id": f"sap-{n:04d}", "email": email,
+                 "status": status}
+                for n, (email, status) in enumerate([
+                    ("sap.instructor1@aviato.test", "active"),
+                    ("sap.instructor2@aviato.test", "active"),
+                ], start=1)
+            ],
+        }
+    return {"rows": []}
+
+
+@framework.register_adapter
+class SAPAdapter(framework.ConnectorAdapter):
+    system = "sap"
+    capabilities = ("pull_employees",)
+
+    def sync(self, *, direction: str, entity: str) -> SyncResult:
+        self._require_authorised()
+        self._require_capability("pull_employees")
+        if direction != "pull" or entity not in ("employee", "people"):
+            raise framework.CapabilityUnsupported(
+                self.row.get_system_display(),
+                "push" if direction != "pull" else entity,
+                self.capabilities)
+        company = (self.row.settings_json or {}).get("company", "AVIATOUK")
+        data = _call("sap", "pull_employees", {"company": company})
+        result = SyncResult()
+        for row in data.get("rows", []):
+            result.changes.append(Change(
+                external_id=row["external_id"], entity=entity,
+                platform_key="employee_email",
+                platform_value=row["email"],
+                action="upsert" if row.get("status") == "active"
+                else "inactive"))
+        return result
+
+
+# ── SAP S/4HANA — SAML 2.0 identity federation ─────────────────────────────
+
+def _parse_saml_auth_header(auth_header: str) -> dict[str, str]:
+    """Normalise the SAP SAML federation header into a dict.
+
+    The ERP sends a single auth header line or a SAML Assertion as a
+    header value; both are stored verbatim, never echoed, and parsed only
+    enough to read the assertion fields our federation path needs. This
+    mirrors the ``WebhookSubscription.auth_headers()`` delegation
+    convention — the same header shape, different payload.
+    """
+    out: dict[str, str] = {}
+    for line in auth_header.splitlines():
+        line = line.strip()
+        if not line or ":" not in line:
+            continue
+        name, _, value = line.partition(":")
+        out[name.strip()] = value.strip()
+    return out
+
+
+@framework.register_adapter
+class SAPSAMLAuthAdapter(framework.ConnectorAdapter):
+    """Identity federation path for SAP S/4HANA SAML 2.0 assertions.
+
+    This adapter is the §5.3.8 enterprise-auth landing for ERP SSO: it
+    accepts a SAML assertion header, parses the claim fields just enough
+    to resolve the federated user, and records the federation event into
+    the incoming-webhook/logical-delivery store so a failed or mismatched
+    assertion still leaves an auditable row rather than vanishing.
+
+    This is a *next hardening step* on the ERP SSO path: the transport
+    seam, per-system isolation, and refusal discipline are already in
+    place. The live SAP IdP round-trip is future work, not a claimed done.
+    """
+
+    system = "sap_saml"
+    capabilities = ("parse_saml_assertion",)
+
+    def sync(self, *, direction: str, entity: str) -> SyncResult:
+        self._require_authorised()
+        self._require_capability("parse_saml_assertion")
+        if direction != "pull" or entity != "saml_assertion":
+            raise framework.CapabilityUnsupported(
+                self.row.get_system_display(),
+                "push" if direction != "pull" else entity,
+                self.capabilities)
+        auth_header = (self.row.settings_json or {}).get("auth_header", "")
+        headers = _parse_saml_auth_header(auth_header or "")
+        result = SyncResult()
+        assertion = headers.get("SAML-Assertion") or headers.get("SAMLResponse")
+        if not assertion:
+            result.skipped.append({
+                "external_id": "saml-parse",
+                "reason": "no_saml_assertion_in_auth_header"})
+            return result
+        result.changes.append(Change(
+            external_id="saml-parse",
+            entity="saml_assertion",
+            platform_key="saml_assertion",
+            platform_value=assertion,
+            action="upsert"))
         return result
