@@ -49,3 +49,17 @@ privacy_exports/
 # Runtime artifacts
 django_stdout.log
 education_record_exports/
+
+# ── Local scratch / debugging artifacts (never part of a build) ─────────────
+.brv/
+*.log
+db.sqlite3
+dump.rdb
+/check_fields.py
+/check_servers.ps1
+/verify_fix.py
+/verify_fix.ps1
+frontend/scripts/*.cjs
+frontend/scripts/shots/
+frontend/scripts/shots_*.png
+frontend/tests/tmp-probe*.spec.ts

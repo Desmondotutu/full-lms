@@ -1,0 +1,45 @@
+# AviatoLMS / UTOP — Platform Build
+
+Django (DRF) backend + React/Vite frontend for the Unified Training Operations
+Platform: an aviation training centre LMS covering courses, scheduling,
+simulator sessions, examinations & certification, QMS, hospitality, inventory
+and platform services, plus a workflow engine.
+
+## Where the documentation lives
+
+The specification is **not** kept in this repository. It lives one level up, in
+[`../docs`](../docs), and [`../docs/00-index/README.md`](../docs/00-index/README.md)
+is the entry point:
+
+| Folder | Contents |
+|---|---|
+| `../docs/00-index` | Package README and `MASTER-INDEX.md` (the document map) |
+| `../docs/01-architecture` | Architecture and RBAC |
+| `../docs/02-features` | Feature specs and the Blackboard parity checklist |
+| `../docs/03-specs` | Module specifications |
+| `../docs/04-operations` | SDLC, deployment runbook, risk register |
+| `../docs/05-training` | Operator, instructor and student guides |
+| `../docs/06-compliance` | Security spec, audits, ISO 27001 evidence |
+| `../docs/07-integrations` | CRM/webhook/connector references |
+| `../docs/08-reference` | API documentation and indexes |
+| `../docs/09-plans` | Task design and implementation plan |
+| `../docs/10-progress` | Progress and verification records |
+
+Read `../docs/00-index/README.md` first: it states which documents are final,
+which decisions are still open, and the order of authority between documents.
+
+## Running the project
+
+Backend (from this directory):
+
+```bash
+python manage.py migrate
+python manage.py runserver 127.0.0.1:8000
+```
+
+Frontend (from `frontend/`):
+
+```bash
+npm install
+npm run dev      # http://127.0.0.1:3000
+```
