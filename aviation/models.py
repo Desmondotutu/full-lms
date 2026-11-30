@@ -965,6 +965,7 @@ from aviation.qms_models import (  # noqa: E402,F401
     ComplianceFinding,
     CorrectiveAction,
     SafetyRiskEntry,
+    SecurityIncident,
 )
 
 # 7. Simulator fleet (Sprint 15) — same rationale.

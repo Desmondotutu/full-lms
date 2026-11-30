@@ -101,6 +101,17 @@ def _audit(action: str, target_type: str, target_id, actor, **metadata) -> None:
         pass
 
 
+def _emit_event(event_key: str, payload: dict, event_id: str) -> None:
+    """Fire a §4.7 outbound webhook (best-effort: never breaks the QMS
+    action — the transition is already committed at this point)."""
+    try:
+        from connectors.dispatch import emit
+
+        emit(event_key, payload, event_id=event_id)
+    except Exception:
+        logger.warning("QMS webhook emit %s failed", event_key, exc_info=True)
+
+
 def _mark_finding_actioned(finding: ComplianceFinding) -> None:
     """A finding with live corrective actions is no longer bare 'open'."""
     if finding.status == "open":
@@ -215,6 +226,26 @@ def transition_corrective_action(action: CorrectiveAction, to_status: str, actor
            action.id, actor, **{"from": current, "to": to_status},
            finding_id=action.finding_id,
            evidence_count=len(action.evidence or []))
+
+    # §4.7 outbound event. The id is unique per occurrence: legal moves
+    # can repeat (evidence → more work → evidence again), and a
+    # re-emission of a *different* closure must never be deduplicated
+    # away just because an earlier one used the same pair.
+    _emit_event("corrective_action.transitioned", {
+        "action_id": action.pk,
+        "title": action.title,
+        "finding_id": action.finding_id,
+        "finding_code": action.finding.code or "",
+        "from_status": current,
+        "to_status": to_status,
+        "owner": action.owner.email if action.owner_id else None,
+        "due_on": action.due_on.isoformat(),
+        "evidence_count": len(action.evidence or []),
+        "verified_by": (
+            action.verified_by.email if action.verified_by_id else None),
+        "closed_by": action.closed_by.email if action.closed_by_id else None,
+    }, event_id=(f"corrective-action-{action.pk}-{to_status}-"
+                f"{timezone.now().strftime('%Y%m%d%H%M%S%f')}"))
 
     # Tell the auditor somebody moved the work, and tell the owner it is
     # done — the two notifications the QMS actually depends on.

@@ -28,8 +28,8 @@ the ``alternatives`` a coordinator can take, in the same shape as the Sprint 10
 scheduling refusal and the Sprint 14 assignment refusal.
 """
 from __future__ import annotations
-
 import datetime
+import logging
 from typing import Any, Optional
 
 from django.db import transaction
@@ -37,6 +37,8 @@ from django.utils import timezone
 
 from core_platform.audit import AuditLogger
 from core_platform.rbac import Permission, has_permission
+
+logger = logging.getLogger(__name__)
 
 #: Mirrors the Sprint 10 alternative scanner's teaching day, so "utilisation"
 #: and "free at this hour" mean the same thing on both surfaces.
@@ -492,7 +494,29 @@ def book_session(*, simulator: Any, student: Any = None, instructor: Any = None,
         student_id=getattr(student, "id", None),
         instructor_id=getattr(instructor, "id", None),
     )
+    emit_session_scheduled(booking)
     return booking, [issue.as_dict() for issue in issues]
+
+
+def emit_session_scheduled(booking) -> None:
+    """Fire the §4.7 outbound event for a scheduled simulator session.
+
+    Best-effort by design: a webhook fault must never roll back a slot
+    that was successfully booked. The payload is the published contract
+    in ``docs/integrations/WEBHOOK-EVENT-CATALOG.md`` (classroom sessions
+    surface through ``booking.created`` instead).
+    """
+    try:
+        from connectors.dispatch import emit
+
+        emit("session.scheduled", {
+            "session_kind": "simulator",
+            "room_or_sim": booking.tail_number,
+            "starts_at": booking.start_at.isoformat(),
+            "ends_at": booking.end_at.isoformat(),
+        }, event_id=f"session-{booking.pk}")
+    except Exception:  # noqa: BLE001 — outbound side effects never crash the write
+        logger.exception("session.scheduled webhook emit failed")
 
 
 # ---------------------------------------------------------------------------

@@ -248,9 +248,8 @@ class RegulatoryAuditReportView(APIView):
 
 def _may_read_others(user) -> bool:
     from core_platform.rbac import AuthContext, PolicyViolation, authorize
-    from core_platform.tenant_context import get_current_tenant_schema
 
-    ctx = AuthContext(user=user, tenant_schema=get_current_tenant_schema())
+    ctx = AuthContext(user=user)
     try:
         authorize(Permission.AUDIT_EXPORT, ctx)
     except PolicyViolation:

@@ -23,6 +23,27 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 
+# ISO 9001:2015 clause traceability (T-ISO-01) — the Flow B RTM clause set.
+# Every QMS entity must carry one of these; a test enumerates the entities and
+# fails if any lacks a clause.
+ISO_9001_CLAUSES = [
+    "6.1", "6.2", "7.1.3", "8.4", "8.5", "8.7",
+    "9.1", "9.2", "9.3", "10.1", "10.2",
+]
+ISO_9001_CLAUSE_CHOICES = [(c, c) for c in ISO_9001_CLAUSES]
+
+
+def iso_clause_field(*, blank=True, default=""):
+    """A reusable ISO 9001:2015 clause field."""
+    return models.CharField(
+        max_length=12,
+        choices=ISO_9001_CLAUSE_CHOICES,
+        blank=blank,
+        default=default,
+        help_text="ISO 9001:2015 clause this record traces to.",
+    )
+
+
 class ComplianceAudit(models.Model):
     """One compliance monitoring audit (QMS Tier 1/Tier 2)."""
 
@@ -58,6 +79,7 @@ class ComplianceAudit(models.Model):
     standard = models.CharField(
         max_length=10, choices=STANDARD_CHOICES, default="internal",
     )
+    iso_9001_clause = iso_clause_field(default="9.2")
     status = models.CharField(
         max_length=12, choices=STATUS_CHOICES, default="planned",
     )
@@ -142,6 +164,7 @@ class ComplianceFinding(models.Model):
         max_length=60, blank=True,
         help_text="Area, e.g. 'Training records' or 'Information security'.",
     )
+    iso_9001_clause = iso_clause_field(default="10.2")
     due_on = models.DateField(null=True, blank=True)
     status = models.CharField(
         max_length=10, choices=STATUS_CHOICES, default="open",
@@ -210,6 +233,7 @@ class CorrectiveAction(models.Model):
     )
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
+    iso_9001_clause = iso_clause_field(default="8.5")
     due_on = models.DateField()
     status = models.CharField(
         max_length=18, choices=STATUS_CHOICES, default="open",
@@ -259,7 +283,6 @@ class CorrectiveAction(models.Model):
         if self.evidence is None:
             self.evidence = []
 
-
 class SafetyRiskEntry(models.Model):
     """One row of the SMS risk register.
 
@@ -300,6 +323,7 @@ class SafetyRiskEntry(models.Model):
     area = models.CharField(
         max_length=60, blank=True, help_text="Operational area, e.g. 'Simulator ops'.",
     )
+    iso_9001_clause = iso_clause_field(default="6.1")
     initial_likelihood = models.PositiveSmallIntegerField(default=3)
     initial_severity = models.PositiveSmallIntegerField(default=3)
     residual_likelihood = models.PositiveSmallIntegerField(
@@ -395,3 +419,89 @@ class SafetyRiskEntry(models.Model):
                 "Risk acceptance must name the person accepting it — an "
                 "unowned acceptance is not a decision."
             )
+
+
+class SecurityIncident(models.Model):
+    """Security-incident workflow (T-ISO-02) — detection → containment → notification.
+
+    ISO 27001 aligned: every incident is written to the audit log on creation,
+    escalates through the QMS NCR/CAPA machinery, and tracks detection →
+    containment → notification → closure. Notification timelines and the
+    authority to notify are configuration (settings.SECURITY_INCIDENT_*), not
+    hard-coded — the D6/D7 rulings plug in there.
+    """
+
+    STAGE_CHOICES = [
+        ("detected", "Detected"),
+        ("contained", "Contained"),
+        ("notified", "Notified"),
+        ("closed", "Closed"),
+    ]
+    SEVERITY_CHOICES = [
+        ("low", "Low"),
+        ("medium", "Medium"),
+        ("high", "High"),
+        ("critical", "Critical"),
+    ]
+
+    reference = models.CharField(max_length=40, blank=True)
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    severity = models.CharField(
+        max_length=10, choices=SEVERITY_CHOICES, default="medium",
+    )
+    stage = models.CharField(
+        max_length=12, choices=STAGE_CHOICES, default="detected",
+    )
+    detected_at = models.DateTimeField(auto_now_add=True)
+    contained_at = models.DateTimeField(null=True, blank=True)
+    notified_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    # Optional link to the CAPA/CorrectiveAction opened for this incident.
+    corrective_action = models.ForeignKey(
+        "CorrectiveAction", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="security_incidents",
+    )
+    reported_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="security_incidents_reported",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "aviation_security_incident"
+        ordering = ["-detected_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["reference"], name="uniq_security_incident_reference",
+                condition=~models.Q(reference=""),
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.reference or self.pk} · {self.title} ({self.get_stage_display()})"
+
+    def transition(self, new_stage: str, *, actor, notify_authority: bool = False):
+        """Advance the workflow. Each transition is audited by the service."""
+        from django.utils import timezone
+        from django.core.exceptions import ValidationError as VE
+
+        order = [s for s, _ in self.STAGE_CHOICES]
+        if new_stage not in order:
+            raise VE("Unknown incident stage.")
+        current_index = order.index(self.stage)
+        new_index = order.index(new_stage)
+        if new_index <= current_index:
+            raise VE("Incident stages may only move forward.")
+
+        self.stage = new_stage
+        if new_stage == "contained":
+            self.contained_at = timezone.now()
+        elif new_stage == "notified":
+            self.notified_at = timezone.now()
+        elif new_stage == "closed":
+            self.closed_at = timezone.now()
+        self.save()
+        return self

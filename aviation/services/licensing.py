@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 COORDINATION_ROLES = (
     "training_coordinator",
     "chief_flight_instructor",
-    "tenant_admin",
+    "institution_admin",
     "compliance_officer",
 )
 

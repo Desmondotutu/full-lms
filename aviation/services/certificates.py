@@ -45,7 +45,6 @@ from typing import Any, Optional
 from django.conf import settings
 from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
-from django_tenants.utils import get_public_schema_name, get_tenant_model
 
 from core_platform.audit import AuditLogger
 from core_platform.rbac import AuthContext, Permission, has_permission
@@ -125,13 +124,7 @@ def _name(user: Any) -> str:
 
 
 def _ctx(user) -> AuthContext:
-    schema = "public"
-    try:
-        from django.db import connection
-        schema = getattr(connection, "schema_name", None) or "public"
-    except Exception:
-        pass
-    return AuthContext(user=user, tenant_schema=schema)
+    return AuthContext(user=user)
 
 
 def _require(user, permission: Permission, what: str) -> None:
@@ -847,6 +840,14 @@ def generate(*, run, actor, use_esign_bridge: bool = False) -> Any:
         _audit("certificate.generated", "certificate", stub.pk, actor,
                certificate_number=number, run=run.pk,
                signature_method=method, size=len(pdf_bytes))
+
+    _emit_outbound(
+        "certificate.issued",
+        {"certificate_number": number,
+         "student_email": run.enrollment.student.email,
+         "course_code": run.enrollment.course_offering.course.code,
+         "verification_code": verification_code},
+        event_id=f"certificate-issued-{stub.pk}")
     return stub
 
 
@@ -883,6 +884,22 @@ def _notify_holder(run, template_key: str, **variables) -> None:
         logger.warning("certificate notification '%s' failed", template_key)
 
 
+def _emit_outbound(event_key: str, payload: dict, *, event_id: str | None = None) -> None:
+    """Fire the §4.7 outbound event for a certificate state change.
+
+    Best-effort by design: a webhook fault must never roll back a
+    release/revocation that is already committed and audited. Failures
+    are logged, and the dispatch engine's own retry covers the
+    at-least-once guarantee.
+    """
+    try:
+        from connectors.dispatch import emit
+
+        emit(event_key, payload, event_id=event_id)
+    except Exception:  # noqa: BLE001 — outbound side effects never crash the write
+        logger.warning("outbound event '%s' emit failed", event_key)
+
+
 def release(*, run, actor) -> Any:
     """Put it on the student's dashboard. After this it is visible to them."""
     from aviation.certificate_models import CertificateRun
@@ -906,6 +923,15 @@ def release(*, run, actor) -> Any:
                 run.enrollment.course_offering.course, "title", ""),
             verify_url=verification_url(certificate.verification_code),
         )
+        _emit_outbound(
+            "certificate.released",
+            {"certificate_id": certificate.pk,
+             "certificate_number": certificate.certificate_number,
+             "holder": certificate.run.enrollment.student.email,
+             "course": getattr(
+                 run.enrollment.course_offering.course, "title", ""),
+             "released_at": timezone.now().isoformat()},
+            event_id=f"certificate-released-{certificate.pk}")
     return run
 
 
@@ -931,6 +957,12 @@ def revoke(*, certificate, actor, reason: str) -> Any:
         certificate_number=certificate.certificate_number,
         reason=certificate.revocation_reason,
     )
+    _emit_outbound(
+        "certificate.revoked",
+        {"certificate_id": certificate.pk,
+         "certificate_number": certificate.certificate_number,
+         "revocation_reason": certificate.revocation_reason or ""},
+        event_id=f"certificate-revoked-{certificate.pk}")
     return certificate
 
 
@@ -940,35 +972,14 @@ def revoke(*, certificate, actor, reason: str) -> Any:
 
 def _public_origin() -> str:
     """
-    The origin a stranger with no session and no tenant context can reach.
+    The origin a stranger with no session can reach.
 
-    A single global ``SITE_URL`` is wrong for a multi-tenant platform.
-    django-tenants picks the schema from the ``Host`` header, so a QR pointing
-    at the bare apex domain resolves to the *public* schema, the tenant
-    urlconf never loads, and the code 404s. A certificate nobody can verify is
-    a dead certificate, so the tenant's own registered domain is the only
-    trustworthy base — it is literally the string django-tenants matches on.
+    Prefer an explicitly configured ``CERTIFICATE_VERIFY_BASE_URL``; fall
+    back to the deployment's single ``SITE_URL``.
     """
     configured = getattr(settings, "CERTIFICATE_VERIFY_BASE_URL", "")
     if configured:
         return str(configured).rstrip("/")
-
-    schema = getattr(connection, "schema_name", None)
-    if schema and schema != get_public_schema_name():
-        try:
-            tenant = get_tenant_model().objects.filter(schema_name=schema).first()
-            domain = (
-                tenant.domains.order_by("-is_primary", "id").first()
-                if tenant is not None else None
-            )
-        except DatabaseError:
-            # A tenant row we cannot read is a reason to fall back, not to
-            # raise: printing a certificate must not depend on tenant routing.
-            domain = None
-        if domain is not None:
-            host = str(domain.domain)
-            scheme = "http" if host.endswith("localhost") else "https"
-            return f"{scheme}://{host}"
 
     return str(getattr(settings, "SITE_URL", "")).rstrip("/")
 

@@ -28,6 +28,7 @@ with ``{code, detail, alternatives}`` — and here the alternatives are the
 """
 from __future__ import annotations
 
+import logging
 from datetime import date as date_type
 from datetime import datetime
 
@@ -52,7 +53,41 @@ from aviation.simulator_serializers import (
     SimulatorSessionSerializer,
 )
 from aviation.services import simulators as sim_service
+from aviation.services.institutions import resolve_write_institution
 from aviation.services.scheduling import SchedulingRefusal
+
+logger = logging.getLogger(__name__)
+
+
+def _emit(event_key: str, payload: dict, event_id: str) -> None:
+    """Fire a §4.7 outbound webhook (best-effort: a webhook fault must
+    never roll back a maintenance write)."""
+    try:
+        from connectors.dispatch import emit
+
+        emit(event_key, payload, event_id=event_id)
+    except Exception:
+        logger.exception("webhook emit failed for %s", event_key)
+
+
+def _maintenance_payload(record: SimulatorMaintenance) -> dict:
+    """The §4.7 maintenance event body — shared by scheduled/completed."""
+    return {
+        "maintenance_id": record.pk,
+        "simulator": record.simulator.code,
+        "kind": record.kind,
+        "status": record.status,
+        "scheduled_for": record.scheduled_for.isoformat(),
+        "completed_at": (
+            record.completed_at.isoformat() if record.completed_at else None),
+        "next_due": (
+            record.next_due.isoformat() if record.next_due else None),
+        "duration_minutes": record.duration_minutes,
+        "reference": record.reference,
+        "notes": record.notes,
+        "performed_by": (
+            record.performed_by.email if record.performed_by_id else None),
+    }
 
 
 def _refusal(refusal) -> Response:
@@ -117,13 +152,13 @@ class SimulatorViewSet(viewsets.ModelViewSet):
         a second campus's type cannot be silently filed under the first.
         """
         aircraft_type = serializer.validated_data.get("aircraft_type")
-        institution = (
-            aircraft_type.institution if aircraft_type is not None else None
-        ) or Institution.objects.first()
-        if institution is None:
-            from rest_framework.exceptions import ValidationError
-
-            raise ValidationError("No institution exists to register a unit in.")
+        institution = resolve_write_institution(
+            fallback=(
+                aircraft_type.institution
+                if aircraft_type is not None else None
+            ),
+            refusal="No institution exists to register a unit in.",
+        )
         simulator = serializer.save(institution=institution)
         sim_service._audit(
             "aviation.simulator_registered", "simulator", simulator.pk,
@@ -315,6 +350,21 @@ class SimulatorMaintenanceViewSet(viewsets.ModelViewSet):
             record.pk, self.request.user, simulator=record.simulator_id,
             kind=record.kind, scheduled_for=record.scheduled_for.isoformat(),
         )
+        if record.status == "completed":
+            _emit("maintenance.completed", _maintenance_payload(record),
+                  event_id=f"maintenance-completed-{record.pk}")
+        else:
+            _emit("maintenance.scheduled", _maintenance_payload(record),
+                  event_id=f"maintenance-scheduled-{record.pk}")
+
+    def perform_update(self, serializer):
+        """A PATCH may complete a record (the serializer allows it); the
+        completion event must fire on that path too, exactly once."""
+        previous = serializer.instance.status
+        record = serializer.save()
+        if record.status == "completed" and previous != "completed":
+            _emit("maintenance.completed", _maintenance_payload(record),
+                  event_id=f"maintenance-completed-{record.pk}")
 
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):
@@ -347,6 +397,8 @@ class SimulatorMaintenanceViewSet(viewsets.ModelViewSet):
             record.pk, request.user, simulator=record.simulator_id,
             next_due=record.next_due.isoformat() if record.next_due else None,
         )
+        _emit("maintenance.completed", _maintenance_payload(record),
+              event_id=f"maintenance-completed-{record.pk}")
         return Response(SimulatorMaintenanceSerializer(record).data)
 
 

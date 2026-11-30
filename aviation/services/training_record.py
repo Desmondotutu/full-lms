@@ -31,7 +31,7 @@ TRAINING_STAFF_ROLES = {
     "instructor",
     "chief_flight_instructor",
     "training_coordinator",
-    "tenant_admin",
+    "institution_admin",
     "platform_admin",
 }
 
@@ -43,7 +43,7 @@ SIGNER_ROLES = {
     "instructor",
     "chief_flight_instructor",
     "training_coordinator",
-    "tenant_admin",
+    "institution_admin",
     "platform_admin",
 }
 

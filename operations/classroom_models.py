@@ -9,10 +9,24 @@ scheduling engine (Sprint 10).
 """
 from __future__ import annotations
 
+import logging
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
+
+logger = logging.getLogger(__name__)
+
+
+def can_use_virtual_classroom() -> bool:
+    """Check if virtual classrooms are enabled (D8 decision)."""
+    try:
+        from core_platform.models import get_setting
+        setting = get_setting("virtual_classroom_enabled", {"enabled": False})
+        return setting.get("enabled", False)
+    except Exception:
+        return False
 
 
 class Classroom(models.Model):
@@ -73,6 +87,12 @@ class Classroom(models.Model):
     @property
     def is_virtual(self) -> bool:
         return self.room_type == "virtual"
+
+    def can_be_booked(self) -> bool:
+        """Virtual classrooms can only be booked if D8 allows them."""
+        if self.is_virtual and not can_use_virtual_classroom():
+            return False
+        return True
 
     def fits(self, headcount: int) -> bool:
         """A virtual room fits anyone; a physical one has seats."""
@@ -193,3 +213,33 @@ class ClassroomBooking(models.Model):
             "status", "cancelled_at", "cancelled_by", "cancellation_reason",
             "updated_at",
         ])
+        _emit_cancelled(self)
+
+
+def _emit_cancelled(booking: ClassroomBooking) -> None:
+    """Fire the §4.7 ``booking.cancelled`` event (best-effort: a webhook
+    fault must never roll back a cancellation that already saved)."""
+    try:
+        from connectors.dispatch import emit
+
+        emit("booking.cancelled", {
+            "booking_id": booking.pk,
+            "resource": booking.classroom.code,
+            "title": booking.title,
+            "start_at": booking.start_at.isoformat(),
+            "end_at": booking.end_at.isoformat(),
+            "instructor": (
+                booking.instructor.get_full_name()
+                if booking.instructor_id else ""),
+            "expected_attendance": booking.expected_attendance,
+            "status": booking.status,
+            "cancellation_reason": booking.cancellation_reason,
+            "cancelled_at": (
+                booking.cancelled_at.isoformat()
+                if booking.cancelled_at else None),
+            "cancelled_by": (
+                booking.cancelled_by.email
+                if booking.cancelled_by_id else None),
+        }, event_id=f"booking-cancelled-{booking.pk}")
+    except Exception:  # noqa: BLE001 — outbound side effects never crash the write
+        logger.exception("booking cancellation webhook emit failed")

@@ -33,6 +33,7 @@ validation problems stay 400.
 """
 
 import datetime
+import logging
 
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -42,7 +43,6 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from academic.models.institution import Institution
 from core_platform.rbac import Permission, has_permission
 from aviation.compliance_serializers import (
     ComplianceAuditSerializer,
@@ -66,6 +66,7 @@ from aviation.models import (
     SafetyRiskEntry,
     TypeRating,
 )
+from aviation.services.institutions import resolve_write_institution
 from aviation.services.licensing import (
     currency_report,
     send_expiry_alerts,
@@ -82,6 +83,9 @@ from aviation.services.qms import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 def _audit(action: str, target_type: str, target_id, actor, **metadata) -> None:
     try:
         from core_platform.audit import AuditLogger
@@ -92,6 +96,33 @@ def _audit(action: str, target_type: str, target_id, actor, **metadata) -> None:
         )
     except Exception:
         pass
+
+
+def _emit(event_key: str, payload: dict, event_id: str) -> None:
+    """Fire a §4.7 outbound webhook (best-effort: a webhook fault must
+    never roll back a compliance write)."""
+    try:
+        from connectors.dispatch import emit
+
+        emit(event_key, payload, event_id=event_id)
+    except Exception:
+        logger.exception("webhook emit failed for %s", event_key)
+
+
+def _risk_payload(entry) -> dict:
+    """The §4.7 risk event body — shared by created and closed."""
+    return {
+        "risk_id": entry.pk,
+        "reference": entry.reference,
+        "hazard": entry.hazard,
+        "area": entry.area,
+        "status": entry.status,
+        "risk_band": entry.risk_band,
+        "residual_band": entry.residual_band,
+        "owner": entry.owner.email if entry.owner_id else None,
+        "identified_on": entry.identified_on.isoformat(),
+        "review_due": entry.review_due.isoformat() if entry.review_due else None,
+    }
 
 
 def _refusal(exc: QmsTransitionError) -> Response:
@@ -128,10 +159,6 @@ class ComplianceWriter(BasePermission):
         return may_write_compliance(request.user)
 
 
-def _default_institution():
-    return Institution.objects.first()
-
-
 # ---------------------------------------------------------------------------
 # Audits, findings, corrective actions
 # ---------------------------------------------------------------------------
@@ -147,16 +174,25 @@ class ComplianceAuditViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, ComplianceWriter]
 
     def perform_create(self, serializer):
-        institution = _default_institution()
-        if institution is None:
-            from rest_framework.exceptions import ValidationError
-
-            raise ValidationError("No institution exists to audit.")
+        institution = resolve_write_institution(
+            refusal="No institution exists to audit.")
         audit = serializer.save(institution=institution,
                                 created_by=self.request.user)
         _audit("aviation.compliance_audit_created", "compliance_audit",
                audit.id, self.request.user, standard=audit.standard,
                tier=audit.tier)
+        _emit("compliance.audit.created", {
+            "audit_id": audit.pk,
+            "reference": audit.reference,
+            "title": audit.title,
+            "tier": audit.tier,
+            "standard": audit.standard,
+            "status": audit.status,
+            "scheduled_for": (
+                audit.scheduled_for.isoformat()
+                if audit.scheduled_for else None),
+            "created_by": audit.created_by.email if audit.created_by_id else None,
+        }, event_id=f"compliance-audit-{audit.pk}")
 
     def perform_update(self, serializer):
         audit = serializer.save()
@@ -352,31 +388,50 @@ class SafetyRiskViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, ComplianceWriter]
 
     def perform_create(self, serializer):
-        institution = _default_institution()
-        if institution is None:
-            from rest_framework.exceptions import ValidationError
-
-            raise ValidationError("No institution exists to register risks in.")
+        institution = resolve_write_institution(
+            refusal="No institution exists to register risks in.")
         entry = serializer.save(institution=institution,
                                 created_by=self.request.user)
         _audit("aviation.safety_risk_registered", "safety_risk_entry",
                entry.id, self.request.user, band=entry.risk_band,
                score=entry.initial_risk)
+        _emit("risk.created", _risk_payload(entry),
+              event_id=f"risk-created-{entry.pk}")
 
     def perform_update(self, serializer):
+        previous = serializer.instance.status
         entry = serializer.save()
         _audit("aviation.safety_risk_updated", "safety_risk_entry",
                entry.id, self.request.user, status=entry.status,
                residual_band=entry.residual_band)
+        if entry.status == "closed" and previous != "closed":
+            self._emit_risk_closed(entry)
+
+    @staticmethod
+    def _emit_risk_closed(entry) -> None:
+        """A closure carries its own moment: risks may be re-mitigated and
+        closed again, so the event id is unique per closure."""
+        when = entry.closed_at or timezone.now()
+        payload = _risk_payload(entry)
+        payload["closed_at"] = (
+            entry.closed_at.isoformat() if entry.closed_at else None)
+        payload["closed_by"] = (
+            entry.closed_by.email if entry.closed_by_id else None)
+        _emit("risk.closed", payload,
+              event_id=(f"risk-closed-{entry.pk}-"
+                        f"{when.strftime('%Y%m%d%H%M%S%f')}"))
 
     def _set_status(self, request, status_value, **extra):
         entry = self.get_object()
+        previous = entry.status
         entry.status = status_value
         for field, value in extra.items():
             setattr(entry, field, value)
         entry.save()
         _audit(f"aviation.safety_risk_{status_value}", "safety_risk_entry",
                entry.id, request.user, residual_band=entry.residual_band)
+        if status_value == "closed" and previous != "closed":
+            self._emit_risk_closed(entry)
         return Response(self.get_serializer(entry).data)
 
     @action(detail=True, methods=["post"])

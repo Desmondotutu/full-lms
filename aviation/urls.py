@@ -44,6 +44,7 @@ from aviation.audit_views import (
     StudentAuditReadinessView,
     TrainingRecordExportView,
 )
+from aviation.security_incident_views import SecurityIncidentViewSet
 from aviation.sync_views import FlightLogSyncView
 from aviation.report_views import (
     FlightHoursReportView,
@@ -161,6 +162,12 @@ router.register(
 router.register(
     r"aviation/requirement-evidence", RequirementEvidenceViewSet,
     basename="aviation-requirement-evidence",
+)
+
+# Security incidents (T-ISO-02) — detection → containment → notification → closure.
+router.register(
+    r"aviation/security-incidents", SecurityIncidentViewSet,
+    basename="aviation-security-incident",
 )
 
 urlpatterns = [

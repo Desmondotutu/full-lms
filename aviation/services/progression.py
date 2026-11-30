@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 #: System roles that may approve a prerequisite waiver. Mirrored by the
 #: waiver serializer's validate() — one definition, imported there.
 APPROVER_ROLES = (
-    "tenant_admin", "course_admin", "training_coordinator",
+    "institution_admin", "course_admin", "training_coordinator",
     "chief_flight_instructor", "instructor",
 )
 

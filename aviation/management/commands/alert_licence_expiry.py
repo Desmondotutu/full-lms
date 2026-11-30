@@ -7,12 +7,11 @@ Runs from Celery beat or cron; the scan itself lives in
 and this command can never drift apart.
 
 Usage:
-    python manage.py alert_licence_expiry --schema=test [--horizon-days=30]
+    python manage.py alert_licence_expiry --horizon-days=30
     python manage.py alert_licence_expiry --dry-run
 """
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connection
 
 
 class Command(BaseCommand):
@@ -22,7 +21,6 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser):
-        parser.add_argument("--schema", default="", help="Tenant schema to scan.")
         parser.add_argument(
             "--horizon-days", type=int, default=30,
             help="Warn this many days before expiry (default 30).",
@@ -33,11 +31,6 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        schema = options["schema"]
-        if schema:
-            connection.set_schema(schema)
-            self.stdout.write(f"Schema: {schema}")
-
         from aviation.services.licensing import send_expiry_alerts
 
         summary = send_expiry_alerts(

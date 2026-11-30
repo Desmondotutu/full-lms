@@ -30,7 +30,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from academic.models.institution import Institution
+from aviation.services.institutions import resolve_write_institution
 from core_platform.audit import AuditLogger
 from core_platform.rbac import Permission, has_permission
 from aviation.models import DutyTimePolicy, ResourceBooking
@@ -124,6 +124,24 @@ class ResourceBookingViewSet(viewsets.ModelViewSet):
             qs = qs.filter(start_at__date__lte=date_to)
         return qs
 
+    def list(self, request, *args, **kwargs):
+        """Bookings, plus the zone their ``start_at``/``end_at`` are read in.
+
+        The rows are instants and the page shows them on a wall clock; which
+        wall clock is the campus's (``settings.TIME_ZONE``), the same answer
+        the classroom and instructor boards give. Without it the board formats
+        on the reader's laptop and a 10:00 slot reads as 11:00 one zone over.
+        """
+        from operations.services.classrooms import campus_timezone
+
+        response = super().list(request, *args, **kwargs)
+        # Pagination is on in this deployment, so the body is the
+        # ``{count, next, previous, results}`` envelope; an unpaginated body is
+        # a bare list and has nowhere to carry the key.
+        if isinstance(response.data, dict):
+            response.data["timezone"] = campus_timezone()
+        return response
+
     # -- scheduling gates --------------------------------------------------
 
     @staticmethod
@@ -189,16 +207,13 @@ class ResourceBookingViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         aircraft_type = serializer.validated_data.get("aircraft_type")
-        institution = (
-            aircraft_type.institution if aircraft_type is not None
-            else None
-        ) or Institution.objects.first()
-        if institution is None:
-            from rest_framework.exceptions import ValidationError
-
-            raise ValidationError(
-                "No institution exists to schedule into."
-            )
+        institution = resolve_write_institution(
+            fallback=(
+                aircraft_type.institution
+                if aircraft_type is not None else None
+            ),
+            refusal="No institution exists to schedule into.",
+        )
         booking = serializer.save(
             created_by=self.request.user, institution=institution
         )
@@ -206,6 +221,16 @@ class ResourceBookingViewSet(viewsets.ModelViewSet):
                self.request.user, booking_type=booking.booking_type,
                start_at=booking.start_at.isoformat(),
                student_id=booking.student_id, instructor_id=booking.instructor_id)
+        if booking.booking_type == "simulator":
+            # §4.7 outbound event — the direct API path for simulator
+            # sessions (the service path emits inside ``book_session``).
+            # Best-effort: a webhook fault must never fail a booked slot.
+            try:
+                from aviation.services.simulators import emit_session_scheduled
+
+                emit_session_scheduled(booking)
+            except Exception:  # noqa: BLE001 — side effects never crash the write
+                pass
 
     def perform_update(self, serializer):
         booking = serializer.save()

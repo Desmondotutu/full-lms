@@ -64,6 +64,7 @@ from aviation.models import (
     TrainingCheck,
     TrainingStage,
 )
+from aviation.services.institutions import resolve_write_institution
 from aviation.services.progression import (
     PrerequisiteError,
     check_prerequisites,
@@ -752,7 +753,6 @@ class CompetencyFrameworkViewSet(viewsets.ReadOnlyModelViewSet):
         when a tenant runs several schools: the framework belongs to one
         of them, so without it the tenant's first institution is used.
         """
-        from academic.models.institution import Institution
         from core_platform.rbac import has_permission
 
         user = request.user
@@ -769,19 +769,13 @@ class CompetencyFrameworkViewSet(viewsets.ReadOnlyModelViewSet):
         gate_id = request.data.get("stage_gate")
         if gate_id:
             stage_gate = get_object_or_404(TrainingStage, pk=gate_id)
-        institution_id = (
-            request.data.get("institution")
-            or request.query_params.get("institution")
+        institution = resolve_write_institution(
+            explicit_id=(
+                request.data.get("institution")
+                or request.query_params.get("institution")
+            ),
+            refusal="No institution exists to import into.",
         )
-        if institution_id:
-            institution = get_object_or_404(Institution, pk=institution_id)
-        else:
-            institution = Institution.objects.first()
-        if institution is None:
-            return Response(
-                {"detail": "No institution exists to import into."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         framework = import_easa_100ksa(
             institution=institution, actor=user, stage_gate=stage_gate
         )

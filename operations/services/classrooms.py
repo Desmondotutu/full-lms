@@ -10,12 +10,15 @@ never show a refusal without a way forward.
 from __future__ import annotations
 
 import datetime
+import logging
 from typing import Optional
 
 from django.conf import settings
 from django.utils import timezone
 
 from operations.classroom_models import Classroom, ClassroomBooking
+
+logger = logging.getLogger(__name__)
 
 #: Bookable hours, local. A campus that runs evening classes widens these.
 DAY_START_HOUR = 7
@@ -208,7 +211,7 @@ def create_booking(
                 exclude_classroom=classroom,
             ),
         )
-    return ClassroomBooking.objects.create(
+    booking = ClassroomBooking.objects.create(
         classroom=classroom,
         title=title,
         session_type=session_type,
@@ -221,6 +224,30 @@ def create_booking(
         notes=notes,
         created_by=actor,
     )
+    _emit_booking_event(booking)
+    return booking
+
+
+def _emit_booking_event(booking) -> None:
+    """Fire the §4.7 outbound event for a new booking (best-effort: a
+    webhook fault must never roll back a room that was successfully
+    booked)."""
+    try:
+        from connectors.dispatch import emit
+
+        emit("booking.created", {
+            "booking_id": booking.pk,
+            "resource": booking.classroom.code,
+            "title": booking.title,
+            "start_at": booking.start_at.isoformat(),
+            "end_at": booking.end_at.isoformat(),
+            "instructor": (
+                booking.instructor.get_full_name()
+                if booking.instructor_id else ""),
+            "expected_attendance": booking.expected_attendance,
+        }, event_id=f"booking-{booking.pk}")
+    except Exception:  # noqa: BLE001 — outbound side effects never crash the write
+        logger.exception("booking webhook emit failed")
 
 
 def availability(classroom: Classroom, day: datetime.date) -> dict:
