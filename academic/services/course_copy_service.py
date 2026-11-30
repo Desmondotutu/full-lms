@@ -125,7 +125,7 @@ def copy_course(
             instructor=(
                 actor
                 if actor is not None
-                and actor.role in ("instructor", "tenant_admin")
+                and actor.role in ("instructor", "institution_admin")
                 else source_offering.instructor
             ),
             status="draft",
@@ -147,6 +147,10 @@ def copy_course(
         # already shared — only offering-scoped data is duplicated. Modules
         # are only copied when the target is a different course.
         if target_course is not None and target_course.id != source_offering.course_id:
+            # Parents are remapped after all modules exist: a child may be
+            # copied before its parent, and "unlimited nesting" means the
+            # copy cannot assume parents sort before children by ``order``.
+            old_to_new = {}
             for module in CourseModule.objects.filter(
                 course=source_offering.course
             ).order_by("order"):
@@ -158,6 +162,7 @@ def copy_course(
                     is_published=False,  # copied modules start unpublished
                     is_required=module.is_required,
                 )
+                old_to_new[module.pk] = new_module.pk
                 result.modules_copied += 1
                 for item in ContentItem.objects.filter(module=module).order_by("order"):
                     release = _shift(item.release_at)
@@ -179,6 +184,17 @@ def copy_course(
                     )
                     result.content_items_copied += 1
                     result.dates_shifted += 1 if (release or hide) else 0
+
+            for old_module_id, new_module_id in old_to_new.items():
+                old_module = CourseModule.objects.filter(pk=old_module_id).first()
+                if old_module is None or old_module.parent_id is None:
+                    continue
+                new_parent_id = old_to_new.get(old_module.parent_id)
+                if new_parent_id is None:
+                    continue
+                CourseModule.objects.filter(pk=new_module_id).update(
+                    parent_id=new_parent_id,
+                )
 
         # Assessment components belong to the offering, not the course.
         for comp in AssessmentComponent.objects.filter(

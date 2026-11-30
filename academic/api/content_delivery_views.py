@@ -10,10 +10,12 @@ import logging
 
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
+from django.utils.crypto import get_random_string
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from accounts.models.custom_user import CustomUser
 from core_platform.audit import AuditEventAction, AuditLogger
 from core_platform.ferpa_guard import guard_record_bulk_access
 from core_platform.rbac import Permission, require_perm
@@ -34,7 +36,7 @@ def _is_offering_staff(user, offering) -> bool:
     """Primary instructor, TeachingAssignment staff, or tenant admin."""
     if not user or not user.is_authenticated:
         return False
-    if user.role == "tenant_admin":
+    if user.role == "institution_admin":
         return True
     return cds.is_course_staff(user, offering.course)
 
@@ -51,8 +53,11 @@ class ContentProgressViewSet(viewsets.ViewSet):
     @action(detail=True, methods=["post"], url_path="mark-started")
     def mark_started(self, request, pk=None):
         item = get_object_or_404(ContentItem, pk=pk)
+        # Student preview: while the instructor is previewing, progress is
+        # recorded against the preview student, not the instructor.
+        student = _preview_student(request) or request.user
         try:
-            progress = cds.mark_started(item=item, user=request.user)
+            progress = cds.mark_started(item=item, user=student)
         except ValidationError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(self._serialize(progress))
@@ -60,8 +65,9 @@ class ContentProgressViewSet(viewsets.ViewSet):
     @action(detail=True, methods=["post"], url_path="mark-completed")
     def mark_completed(self, request, pk=None):
         item = get_object_or_404(ContentItem, pk=pk)
+        student = _preview_student(request) or request.user
         try:
-            progress = cds.mark_completed(item=item, user=request.user)
+            progress = cds.mark_completed(item=item, user=student)
         except ValidationError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         _audit(
@@ -78,7 +84,8 @@ class ContentProgressViewSet(viewsets.ViewSet):
         """The requesting student's per-item progress in one course."""
         from academic.models.course import Course
         course = get_object_or_404(Course, pk=course_id)
-        enrollment = cds._active_enrollment(request.user, course)
+        student = _preview_student(request) or request.user
+        enrollment = cds._active_enrollment(student, course)
         if enrollment is None:
             return Response(
                 {"detail": "You are not actively enrolled in this course."},
@@ -184,12 +191,16 @@ class ProgressReportViewSet(viewsets.ViewSet):
                 {"detail": "Only course staff can use student preview."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        # Learner-eyes view: evaluate with user=None and enrollment=None so
-        # no staff bypass and no progress applies — a fresh student's view.
-        learner_view = _learner_view_for_preview(course)
+        # Learner-eyes view. With an active preview student, render with
+        # that student's enrollment so availability rules and their real
+        # progress apply; otherwise fall back to a fresh student's view.
+        preview_user = _preview_student(request)
+        enrollment = cds._active_enrollment(preview_user, course) if preview_user else None
+        learner_view = _learner_view_for_preview(course, preview_user, enrollment)
         return Response({
             "course_id": course.id,
             "preview": True,
+            "preview_user": _preview_user_payload(preview_user) if preview_user else None,
             "modules": learner_view,
         })
 
@@ -201,10 +212,14 @@ class ProgressReportViewSet(viewsets.ViewSet):
         """
         POST /api/progress-reports/student-preview/enter/ {course_id}
 
-        Turns on per-session student-preview mode for one course the staff
-        member teaches. While active, /api/student/my-courses/ additionally
-        returns the course rendered with learner eyes (no staff bypass,
-        no progress), exactly as a fresh student would see it.
+        Blackboard Ultra student preview (docs/compare/blackboard-instructor-
+        guide.md): entering creates a preview student identified by the
+        instructor's username with `_previewuser` appended (this platform
+        signs in by email, so the email local part is the username), last
+        name suffixed `_PreviewUser`, enrolled active in the course. The
+        session then impersonates that student for learner endpoints so the
+        instructor gets the full student experience — availability rules,
+        lock reasons, real progress — without touching their own record.
         """
         from academic.models.course import Course
 
@@ -220,33 +235,96 @@ class ProgressReportViewSet(viewsets.ViewSet):
                 {"detail": "Only course staff can use student preview."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+
+        offering_id = request.data.get("offering_id")
+        offering = (
+            CourseOffering.objects.filter(pk=offering_id, course=course).first()
+            if offering_id else course.offerings.first()
+        )
+        if offering is None:
+            return Response(
+                {"detail": "This course has no offering to preview."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        preview_user = _get_or_create_preview_user(request.user)
+        enrollment, _ = Enrollment.objects.get_or_create(
+            student=preview_user,
+            course_offering=offering,
+            defaults={"status": "active", "enrollment_source": "student_preview"},
+        )
+        if enrollment.status != "active":
+            enrollment.status = "active"
+            enrollment.save(update_fields=["status"])
+
         request.session["student_preview_course_id"] = course.id
+        request.session["student_preview_user_id"] = preview_user.id
+        request.session["student_preview_offering_id"] = offering.id
         _audit(
             actor=request.user,
             action="course.student_preview_started",
             target_type="course",
             target_id=course.id,
+            metadata={
+                "preview_user_id": preview_user.id,
+                "preview_user_email": preview_user.email,
+                "offering_id": offering.id,
+            },
         )
         return Response({
             "active": True,
             "course_id": course.id,
             "course_code": course.code,
             "course_title": course.title,
+            "offering_id": offering.id,
+            "preview_user": _preview_user_payload(preview_user),
+            "enrollment_id": enrollment.id,
         })
 
     @require_perm(Permission.COURSE_VIEW)
     @action(detail=False, methods=["post"], url_path="student-preview/exit")
     def student_preview_exit(self, request):
-        """POST /api/progress-reports/student-preview/exit/ — leave preview mode."""
-        ended_id = request.session.pop("student_preview_course_id", None)
-        if ended_id:
+        """
+        POST /api/progress-reports/student-preview/exit/ {delete_data: bool}
+
+        Leaves preview mode. Blackboard offers the choice on exit: save the
+        preview student (and its data) or delete the preview user and the
+        data it generated. Default is save.
+        """
+        course_id = request.session.get("student_preview_course_id")
+        user_id = request.session.get("student_preview_user_id")
+        preview_user = (
+            CustomUser.objects.filter(pk=user_id).first() if user_id else None
+        )
+        deleted = False
+        if preview_user is not None and request.data.get("delete_data"):
+            # Remove the preview student's footprint: its progress rows and
+            # enrollment in this course, then the user itself.
+            ContentProgress.objects.filter(
+                enrollment__student=preview_user,
+                enrollment__course_offering__course_id=course_id,
+            ).delete()
+            Enrollment.objects.filter(
+                student=preview_user,
+                course_offering__course_id=course_id,
+            ).delete()
+            preview_user.delete()
+            deleted = True
+        for key in (
+            "student_preview_course_id",
+            "student_preview_user_id",
+            "student_preview_offering_id",
+        ):
+            request.session.pop(key, None)
+        if course_id:
             _audit(
                 actor=request.user,
                 action="course.student_preview_ended",
                 target_type="course",
-                target_id=ended_id,
+                target_id=course_id,
+                metadata={"deleted_preview_user": deleted},
             )
-        return Response({"active": False})
+        return Response({"active": False, "deleted": deleted})
 
     @action(detail=False, methods=["get"], url_path="student-preview/state")
     def student_preview_state(self, request):
@@ -259,47 +337,144 @@ class ProgressReportViewSet(viewsets.ViewSet):
         course = Course.objects.filter(pk=course_id).first()
         if course is None or not cds.is_course_staff(request.user, course):
             # Stale or unauthorized state — clear it defensively.
-            request.session.pop("student_preview_course_id", None)
+            for key in (
+                "student_preview_course_id",
+                "student_preview_user_id",
+                "student_preview_offering_id",
+            ):
+                request.session.pop(key, None)
             return Response({"active": False})
+        user_id = request.session.get("student_preview_user_id")
+        preview_user = (
+            CustomUser.objects.filter(pk=user_id, is_active=True).first()
+            if user_id else None
+        )
         return Response({
             "active": True,
             "course_id": course.id,
             "course_code": course.code,
             "course_title": course.title,
+            "preview_user": _preview_user_payload(preview_user) if preview_user else None,
         })
 
 
-def _learner_view_for_preview(course) -> list:
-    """What a hypothetical enrolled student with no progress would see."""
+def _preview_user_payload(user) -> dict:
+    return {
+        "id": user.id,
+        "email": user.email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "role": user.role,
+    }
+
+
+def _get_or_create_preview_user(instructor) -> CustomUser:
+    """Create (or reuse) the preview student for this instructor.
+
+    Blackboard naming: the username is the instructor's username with
+    `_previewuser` appended and the last name gets `_PreviewUser`. This
+    platform authenticates by email, so the email local part is the
+    username and carries the suffix.
+    """
+    local, _, domain = (instructor.email or f"user{instructor.id}").partition("@")
+    local = local or f"user{instructor.id}"
+    email = (
+        f"{local}_previewuser@{domain}" if domain else f"{local}_previewuser@aviato.test"
+    )
+    last_name = (
+        f"{instructor.last_name}_PreviewUser" if instructor.last_name else "PreviewUser"
+    )
+    preview_user, created = CustomUser.objects.get_or_create(
+        email=email,
+        defaults={
+            "first_name": instructor.first_name,
+            "last_name": last_name,
+            "role": "student",
+            "is_active": True,
+        },
+    )
+    if not created:
+        # Re-entry: refresh identity fields in case the instructor's name
+        # changed since the preview user was first created.
+        CustomUser.objects.filter(pk=preview_user.pk).update(
+            first_name=instructor.first_name,
+            last_name=last_name,
+            role="student",
+            is_active=True,
+        )
+        preview_user.refresh_from_db()
+    if not preview_user.has_usable_password():
+        # Preview users never log in; they are only impersonated server-side.
+        preview_user.set_password(get_random_string(24))
+        preview_user.save(update_fields=["password"])
+    return preview_user
+
+
+def _preview_student(request):
+    """The preview user this session impersonates, or None.
+
+    Only honored for course staff of the stored preview course; a stale or
+    unauthorized flag is cleared so a session can never act as another
+    student by accident.
+    """
+    course_id = request.session.get("student_preview_course_id")
+    user_id = request.session.get("student_preview_user_id")
+    if not course_id or not user_id:
+        return None
+    from academic.models.course import Course
+
+    course = Course.objects.filter(pk=course_id).first()
+    if course is None or not cds.is_course_staff(request.user, course):
+        for key in (
+            "student_preview_course_id",
+            "student_preview_user_id",
+            "student_preview_offering_id",
+        ):
+            request.session.pop(key, None)
+        return None
+    return CustomUser.objects.filter(pk=user_id, is_active=True).first()
+
+
+def _learner_view_for_preview(course, user=None, enrollment=None) -> list:
+    """What an enrolled student would see — with their real progress."""
     from academic.services.content_delivery_service import (
         item_state,
         module_state,
     )
     from academic.models.course import CourseModule
 
+    progress_map = {}
+    if enrollment:
+        progress_map = {
+            p.content_item_id: p.status
+            for p in ContentProgress.objects.filter(enrollment=enrollment)
+        }
+
     out = []
     for mod in CourseModule.objects.filter(course=course).order_by("order"):
-        m_state = module_state(mod, None, None)
+        m_state = module_state(mod, user, enrollment)
         if not m_state.available:
             continue
         items_out = []
         for item in mod.content_items.order_by("order"):
-            i_state = item_state(item, None, None)
+            i_state = item_state(item, user, enrollment)
             items_out.append({
                 "id": item.id,
                 "title": item.title,
                 "content_type": item.content_type,
                 "order": item.order,
                 "is_formative": item.is_formative,
+                "container_type": getattr(mod, "container_type", "folder"),
                 "locked": not i_state.available,
                 "lock_reason": "; ".join(i_state.reasons) if not i_state.available else "",
-                "progress_status": "not_started",
+                "progress_status": progress_map.get(item.id, "not_started"),
             })
         out.append({
             "id": mod.id,
             "title": mod.title,
             "order": mod.order,
             "description": mod.description or "",
+            "container_type": getattr(mod, "container_type", "folder"),
             "content_items": items_out,
         })
     return out
@@ -321,7 +496,7 @@ class AvailabilityRuleViewSet(viewsets.ModelViewSet):
         item_id = self.request.query_params.get("content_item")
         if item_id:
             qs = qs.filter(content_item_id=item_id)
-        if user.role != "tenant_admin":
+        if user.role != "institution_admin":
             from academic.models.teaching import TeachingAssignment
             taught_courses = set(
                 user.courses_taught.values_list("course_id", flat=True)

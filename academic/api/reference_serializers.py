@@ -36,6 +36,22 @@ class DepartmentSerializer(serializers.ModelSerializer):
 
 
 class ProgramSerializer(serializers.ModelSerializer):
+    # Explicit FK field so the admin-panel FKSelect (which sends integer IDs)
+    # is accepted by DRF's serializer without ambiguity.  allow_null covers
+    # the optional-department case; the model enforces institution required.
+    institution = serializers.PrimaryKeyRelatedField(
+        queryset=Institution.objects.all(),
+        allow_null=False,
+        required=True,
+    )
+
+    # Explicit choice field so the admin-panel <select> sends plain strings
+    # (e.g. "elective") that are validated against the model choices.
+    program_type = serializers.ChoiceField(
+        choices=Program.PROGRAM_TYPE_CHOICES,
+        required=True,
+    )
+
     institution_name = serializers.CharField(source="institution.name", read_only=True)
     department_name = serializers.CharField(source="department.name", read_only=True)
     required_course_ids = serializers.PrimaryKeyRelatedField(

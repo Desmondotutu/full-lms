@@ -122,7 +122,7 @@ class ReceiptPdfView(APIView):
         # owner or assessment staff only
         is_owner = receipt.attempt.student_id == request.user.id
         is_staff = (
-            request.user.role == "tenant_admin"
+            request.user.role == "institution_admin"
             or receipt.attempt.assessment.course_offering.instructor_id
             == request.user.id
         )
@@ -173,7 +173,7 @@ class SCORMPackageViewSet(viewsets.ModelViewSet):
         course_id = self.request.query_params.get("course")
         if course_id:
             qs = qs.filter(course_id=course_id)
-        if user.role != "tenant_admin":
+        if user.role != "institution_admin":
             from academic.models import CourseOffering
             from academic.models.teaching import TeachingAssignment
             # courses_taught yields OFFERING ids — map to course ids
@@ -262,7 +262,7 @@ class OriginalityViewSet(viewsets.ViewSet):
         if attempt_id:
             qs = qs.filter(attempt_id=attempt_id)
         # students may see their own reports; staff see their courses'
-        if request.user.role != "tenant_admin":
+        if request.user.role != "institution_admin":
             qs = qs.filter(
                 attempt__assessment__course_offering__instructor=request.user,
             ) | qs.filter(attempt__student=request.user)

@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 def _offering_staff(user, offering) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if user.role == "tenant_admin":
+    if user.role == "institution_admin":
         return True
     return user.id == offering.instructor_id or is_course_staff(
         user, offering.course
@@ -236,7 +236,7 @@ class ItemChatLinkViewSet(viewsets.ViewSet):
 def _offering_staff_of_course(user, course) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if user.role == "tenant_admin":
+    if user.role == "institution_admin":
         return True
     return is_course_staff(user, course)
 

@@ -79,7 +79,7 @@ class CanManageAssessments(BasePermission):
     def has_permission(self, request, view):
         return (
             request.user and request.user.is_authenticated
-            and request.user.role in ("instructor", "tenant_admin", "platform_admin")
+            and request.user.role in ("instructor", "institution_admin", "platform_admin")
         )
 
 
@@ -172,7 +172,7 @@ class ManualMarkingViewSet(viewsets.ModelViewSet):
         if answer_id:
             qs = qs.filter(attempt_answer_id=answer_id)
         # Markers only see their own markings
-        if self.request.user.role not in ("tenant_admin", "platform_admin"):
+        if self.request.user.role not in ("institution_admin", "platform_admin"):
             qs = qs.filter(marker=self.request.user)
         return qs
 

@@ -62,7 +62,7 @@ class CourseCopyViewSet(viewsets.GenericViewSet):
         term = get_object_or_404(Term, pk=term_id)
 
         user = request.user
-        if user.role != "tenant_admin" and not _is_offering_staff(user, source):
+        if user.role != "institution_admin" and not _is_offering_staff(user, source):
             return Response(
                 {"detail": "Only teaching staff of this offering can copy it."},
                 status=status.HTTP_403_FORBIDDEN,

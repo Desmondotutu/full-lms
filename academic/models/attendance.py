@@ -14,7 +14,10 @@ Attendance can optionally be pushed into the gradebook as a weighted
 so it participates in the existing weighted calculation engine like any
 other column.
 """
+from decimal import Decimal
+
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
@@ -162,3 +165,125 @@ class AttendanceRecord(models.Model):
             raise ValidationError(
                 "Enrollment must belong to the same offering as the meeting."
             )
+
+
+class AttendancePolicy(models.Model):
+    """Per-offering attendance settings (INSTRUCTOR-COURSE-VIEW-SPEC §5.3).
+
+    How a status counts towards a student's overall attendance figure, and
+    whether that figure becomes a gradebook column:
+
+      * ``present_value`` / ``late_value`` / ``absent_value`` — the percentage
+        each status is worth (defaults 100 / 50 / 0).
+      * ``excused_value`` — blank means "no value"; it can only be counted once
+        a number is supplied, which is why ``include_excused`` requires it.
+      * ``include_excused`` — off by default: an excused session is dropped
+        from the denominator rather than scored.
+      * ``use_as_grade`` — on by default: attendance is pushed into the
+        gradebook as a weighted component.
+      * ``grading_scale`` — the scale the overall attendance figure is read
+        against; ``None`` falls back to the course's own scale.
+
+    One row per offering. The defaults reproduce the grading contract that
+    predates this model, so a course that never opens the panel keeps the
+    exact figure it had before: (present + late × 0.5) / (marked − excused).
+    """
+
+    DEFAULT_PRESENT = Decimal("100")
+    DEFAULT_LATE = Decimal("50")
+    DEFAULT_ABSENT = Decimal("0")
+    DEFAULT_WEIGHT = Decimal("10")
+    MIN_VALUE = Decimal("0")
+    MAX_VALUE = Decimal("100")
+
+    offering = models.OneToOneField(
+        "academic.CourseOffering", on_delete=models.CASCADE,
+        related_name="attendance_policy",
+    )
+    present_value = models.DecimalField(
+        max_digits=5, decimal_places=2, default=DEFAULT_PRESENT,
+        help_text="Percentage credited for a 'present' mark.",
+    )
+    late_value = models.DecimalField(
+        max_digits=5, decimal_places=2, default=DEFAULT_LATE,
+        help_text="Percentage credited for a 'late' mark.",
+    )
+    absent_value = models.DecimalField(
+        max_digits=5, decimal_places=2, default=DEFAULT_ABSENT,
+        help_text="Percentage credited for an 'absent' mark.",
+    )
+    excused_value = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+        help_text=(
+            "Percentage credited for an 'excused' mark. Blank means no value "
+            "is defined; required once excused sessions are counted."
+        ),
+    )
+    include_excused = models.BooleanField(
+        default=False,
+        help_text=(
+            "Off: excused sessions are excluded from the calculation. On: "
+            "they count in the denominator using 'excused value'."
+        ),
+    )
+    use_as_grade = models.BooleanField(
+        default=True,
+        help_text="Push the attendance figure into the gradebook as a column.",
+    )
+    gradebook_weight = models.DecimalField(
+        max_digits=5, decimal_places=2, default=DEFAULT_WEIGHT,
+        help_text="Weight of the attendance gradebook column, as a percentage.",
+    )
+    grading_scale = models.ForeignKey(
+        "academic.GradingScale", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="attendance_policies",
+        help_text="Scale for the overall attendance figure (course default when unset).",
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="attendance_policies_updated",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name_plural = "attendance policies"
+
+    def __str__(self):
+        return f"Attendance policy — {self.offering}"
+
+    # ── Values the calculation actually reads ───────────────────────────
+
+    @property
+    def value_by_status(self) -> dict[str, Decimal]:
+        """Per-status credit as a ratio (100% → Decimal('1')).
+
+        An unset excused value reads as zero credit; the ``include_excused``
+        guard in :meth:`clean` is what stops that from being reachable by
+        accident.
+        """
+        return {
+            "present": self.present_value / Decimal("100"),
+            "late": self.late_value / Decimal("100"),
+            "absent": self.absent_value / Decimal("100"),
+            "excused": (self.excused_value or Decimal("0")) / Decimal("100"),
+        }
+
+    def clean(self):
+        errors: dict[str, str] = {}
+        for field in (
+            "present_value", "late_value", "absent_value",
+            "excused_value", "gradebook_weight",
+        ):
+            value = getattr(self, field)
+            if value is None:
+                continue
+            if value < self.MIN_VALUE or value > self.MAX_VALUE:
+                errors[field] = "Value must be between 0 and 100."
+        if self.include_excused and self.excused_value is None:
+            errors["excused_value"] = (
+                "An excused value is required before excused sessions can "
+                "be included in the calculation."
+            )
+        if errors:
+            raise ValidationError(errors)

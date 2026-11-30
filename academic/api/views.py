@@ -8,20 +8,22 @@ from decimal import Decimal
 import logging
 
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Prefetch, Q, Subquery
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from accounts.api.serializers import avatar_url_for
 from rest_framework import status, viewsets, filters
+from rest_framework.views import APIView
+from rest_framework.response import Response as DRFResponse
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from academic.models import (
-    Course, CourseOffering, CourseModule, ContentItem, CourseVersion,
+    Course, CourseOffering, CourseModule, ContentItem, ContentBlock, CourseVersion,
     CourseFavorite,
     Enrollment, AddDropRequest,
     AssessmentComponent, ScoreEntry, GradeRecord,
@@ -56,6 +58,7 @@ from core_platform.tenant_context import get_current_tenant_schema
 from .course_serializers import (
     CourseSerializer, CourseListSerializer, CourseOfferingSerializer,
     CourseModuleSerializer, ContentItemSerializer, CourseVersionSerializer,
+    ContentBlockSerializer,
 )
 from .enrollment_serializers import EnrollmentSerializer, AddDropRequestSerializer
 from .gradebook_serializers import (
@@ -354,6 +357,29 @@ class CourseOfferingViewSet(OfferingFreezeMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
+        # Which section is *the caller's*? The course view lists every section
+        # of a course, so it needs the one this person teaches or attends —
+        # not whichever row the database returned first. Two correlated
+        # lookups answer it without a query per offering; the serializer
+        # exposes the result as `viewer_role`.
+        user = self.request.user
+        if user and user.is_authenticated:
+            from academic.models.teaching import TeachingAssignment
+
+            qs = qs.annotate(
+                viewer_teaching_role=Subquery(
+                    TeachingAssignment.objects.filter(
+                        offering=OuterRef("pk"), user=user,
+                    ).values("role")[:1]
+                ),
+                viewer_is_enrolled=Exists(
+                    Enrollment.objects.filter(
+                        course_offering=OuterRef("pk"),
+                        student=user,
+                        status="active",
+                    )
+                ),
+            )
         term_id = self.request.query_params.get("term_id")
         if term_id:
             qs = qs.filter(term_id=term_id)
@@ -363,6 +389,24 @@ class CourseOfferingViewSet(OfferingFreezeMixin, viewsets.ModelViewSet):
         instructor_id = self.request.query_params.get("instructor_id")
         if instructor_id:
             qs = qs.filter(instructor_id=instructor_id)
+        # `?member=1` keeps only the courses the caller belongs to, using the
+        # same gate the gradebook applies (course_access: an active enrollment,
+        # a course assignment, or a records role). The student gradebook uses
+        # it so its picker cannot offer a section whose gradebook answers 403 —
+        # and does not hide one the caller can legitimately open, which an
+        # enrollment-status filter got wrong in both directions. The catalog
+        # still sees every offering because it never passes this.
+        if self.request.query_params.get("member") in ("1", "true", "me"):
+            if not self.request.user.is_authenticated:
+                return qs.none()
+            from academic.services.course_access import course_access
+
+            accessible = {
+                course_id
+                for course_id in qs.values_list("course_id", flat=True).distinct()
+                if course_access(self.request.user, course_id).is_member
+            }
+            qs = qs.filter(course_id__in=accessible)
         return qs
 
     @action(
@@ -521,6 +565,29 @@ class CourseModuleViewSet(viewsets.ModelViewSet):
     @require_course_perm(Permission.COURSE_EDIT, Permission.CONTENT_BUILD)
     def destroy(self, request, *args, **kwargs):
         return super().destroy(request, *args, **kwargs)
+
+    @action(detail=True, methods=["post"], url_path="convert")
+    @require_course_perm(Permission.COURSE_EDIT, Permission.CONTENT_BUILD)
+    def convert(self, request, pk=None):
+        """Convert between Folder and Learning Module (§2.4.1 CON-03/04)."""
+        from academic.models.course import CourseModule
+        from academic.api.course_serializers import CourseModuleSerializer
+        module = self.get_object()
+        target = request.data.get("to")
+        if target not in ("folder", "learning_module"):
+            return Response({"detail": "target must be 'folder' or 'learning_module'."}, status=400)
+        if target == "folder":
+            module.container_type = "folder"
+            module.forced_sequence = False
+            module.progress_tracking_enabled = False
+            module.thumbnail = None
+        else:
+            module.container_type = "learning_module"
+            from django.conf import settings as _s
+            if getattr(_s, "PROGRESS_TRACKING_DEFAULT", False):
+                module.progress_tracking_enabled = True
+        module.save()
+        return Response(CourseModuleSerializer(module).data)
 
 
 # ---------------------------------------------------------------------------
@@ -783,6 +850,43 @@ class ContentItemViewSet(viewsets.ModelViewSet):
                 chat_link_service.ensure_item_channel(item, actor=self.request.user)
             except Exception:
                 logger.debug("item chat auto-link failed", exc_info=True)
+
+
+class ContentBlockViewSet(viewsets.ModelViewSet):
+    """CRUD for ContentBlock (block-based document editing within content items)."""
+    queryset = ContentBlock.objects.all()
+    serializer_class = ContentBlockSerializer
+    permission_classes = [IsAuthenticated, IsCourseMember]
+    filter_backends = [filters.OrderingFilter]
+    ordering_fields = ["order", "block_type", "created_at"]
+    ordering = ["order"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        qs = restrict_to_member_courses(
+            qs, self.request.user,
+            course_lookup="content_item__module__course",
+        )
+        content_item_id = self.request.query_params.get("content_item_id")
+        if content_item_id:
+            qs = qs.filter(content_item_id=content_item_id)
+        return qs
+
+    @require_course_perm(Permission.COURSE_EDIT, Permission.CONTENT_BUILD)
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @require_course_perm(Permission.COURSE_EDIT, Permission.CONTENT_BUILD)
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @require_course_perm(Permission.COURSE_EDIT, Permission.CONTENT_BUILD)
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
+
+    @require_course_perm(Permission.COURSE_EDIT, Permission.CONTENT_BUILD)
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -1912,3 +2016,113 @@ class TermViewSet(viewsets.ModelViewSet):
     @require_perm(Permission.TENANT_MANAGE)
     def destroy(self, request, *args, **kwargs):
         return super().destroy(request, *args, **kwargs)
+
+def _get_all_module_ids(course_id: int) -> set[int]:
+    """Recursively collect all module IDs in a course, including nested modules.
+
+    Walks the module tree via the ``parent`` ForeignKey so that content items
+    living in deeply-nested modules are also indexed by the type-ahead search
+    (SRCH-04).
+    """
+    visited: set[int] = set()
+
+    def _walk(module_id: int):
+        if module_id in visited:
+            return
+        visited.add(module_id)
+        # Enrollee this module's children
+        for child in CourseModule.objects.filter(parent_id=module_id):
+            _walk(child.id)
+
+    # Start with all top-level modules (parent IS NULL)
+    for top in CourseModule.objects.filter(course_id=course_id, parent__isnull=True):
+        _walk(top.id)
+
+    return visited
+
+
+class ContentSearchView(APIView):
+    """Type-ahead title search across a course's full content tree (SRCH-01..04)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from academic.models.course import CourseModule, ContentItem
+        from academic.services.course_access import course_access
+        course_id = request.query_params.get("course_id")
+        q = (request.query_params.get("q") or "").strip()
+        if not course_id or not q:
+            return DRFResponse([])
+        try:
+            course = CourseModule.objects.filter(course_id=course_id).first().course
+        except Exception:
+            course = None
+        if course is not None:
+            access = course_access(request.user, course.id)
+            if not (access.is_member or access.is_staff):
+                return DRFResponse({"detail": "not a member"}, status=403)
+        # Optional filters (SRCH-02..04): content_type, module_id, and
+        # searching inside the item body, not just the title.
+        content_type = (request.query_params.get("content_type") or "").strip()
+        module_id = request.query_params.get("module_id")
+        search_body = request.query_params.get("search_body", "").lower() in ("1", "true", "yes")
+
+        all_module_ids = _get_all_module_ids(int(course_id))
+        qs = ContentItem.objects.filter(module_id__in=all_module_ids)
+        if content_type:
+            qs = qs.filter(content_type=content_type)
+        if module_id:
+            qs = qs.filter(module_id=module_id)
+        if search_body:
+            qs = qs.filter(
+                Q(title__icontains=q) | Q(body__icontains=q)
+            )
+        else:
+            qs = qs.filter(title__icontains=q)
+
+        items = qs.select_related("module").order_by("module__order", "order")[:25]
+        results = [
+            {
+                "id": ci.id,
+                "title": ci.title,
+                "content_type": ci.content_type,
+                "module_id": ci.module_id,
+                "module_title": ci.module.title,
+                "module_order": ci.module.order,
+                "snippet": (ci.body or "")[:120] if search_body else "",
+            }
+            for ci in items
+        ]
+        return DRFResponse(results)
+
+class CourseMapView(APIView):
+    """Course map: per-learner covered/remaining modules (§7)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from academic.services.course_map_service import (
+            learner_course_map, instructor_course_map, admin_course_map,
+        )
+        from academic.models.course import Course
+        from core_platform.rbac import has_permission, Permission
+        course_id = request.query_params.get("course_id")
+        if not course_id:
+            return DRFResponse({"detail": "course_id required"}, status=400)
+        user_id = request.query_params.get("user_id")
+        try:
+            course = Course.objects.get(pk=course_id)
+        except Course.DoesNotExist:
+            return DRFResponse({"detail": "course not found"}, status=404)
+        # RBAC: learner sees own; instructor/admin can see others
+        target_user = request.user
+        if user_id and str(user_id) != str(request.user.id):
+            if not (has_permission(request.user, Permission.COURSE_EDIT)
+                    or has_permission(request.user, Permission.TENANT_MANAGE)):
+                return DRFResponse({"detail": "forbidden"}, status=403)
+            from accounts.models.custom_user import CustomUser
+            target_user = CustomUser.objects.get(pk=user_id)
+        # Admin/cohort view if requested
+        view = request.query_params.get("view", "learner")
+        if view == "cohort" and (has_permission(request.user, Permission.COURSE_EDIT)
+                                 or has_permission(request.user, Permission.TENANT_MANAGE)):
+            return DRFResponse(instructor_course_map(course.id))
+        return DRFResponse(learner_course_map(course.id, target_user))

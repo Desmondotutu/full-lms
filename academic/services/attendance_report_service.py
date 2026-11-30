@@ -41,7 +41,13 @@ from collections import defaultdict
 from django.utils import timezone
 
 from academic.models import (
-    AttendanceMeeting, AttendanceRecord, Enrollment,
+    AttendanceMeeting, AttendancePolicy, AttendanceRecord, Enrollment,
+)
+from decimal import Decimal
+
+from academic.services.attendance_service import (
+    attendance_grade,
+    scale_for,
 )
 
 DOCUMENT_FORMAT = "aviatolms-attendance/1"
@@ -83,21 +89,31 @@ def _course_hours(columns: list[dict]) -> dict:
     }
 
 
-def _summary_from_marks(marks: dict) -> dict:
+def _summary_from_marks(marks: dict, policy: AttendancePolicy,
+                        scale=None) -> dict:
     """Grading-contract roll-up computed from already-loaded marks.
 
     Mirrors ``attendance_service.attendance_summary`` exactly, but
     without re-querying — a roster export loads every student's
     records once, so per-enrollment queries (2 × N) become 1.
+
+    The offering's attendance settings (§5.3) decide what each status
+    is worth and whether excused sessions stay in the denominator; the
+    report defaults to the same values as the panel when no settings
+    have ever been saved, so the two surfaces cannot disagree about a
+    student's figure.
     """
     counts = {code: 0 for code in STATUS_ORDER}
     for record in marks.values():
         counts[record.status] = counts.get(record.status, 0) + 1
     total = sum(counts.values())
-    denominator = total - counts["excused"]
+    values = policy.value_by_status
+    denominator = total if policy.include_excused else total - counts["excused"]
+    numerator = sum(
+        Decimal(counts[status]) * values[status] for status in counts
+    )
     ratio = (
-        (counts["present"] + 0.5 * counts["late"]) / denominator
-        if denominator > 0 else 0.0
+        float(numerator / Decimal(denominator)) if denominator > 0 else 0.0
     )
     return {
         "total_meetings": total,
@@ -106,15 +122,23 @@ def _summary_from_marks(marks: dict) -> dict:
         "absent": counts["absent"],
         "excused": counts["excused"],
         "attendance_ratio": round(ratio, 4),
+        # §5.3.4 — the same figure in the scale the offering chose, so an
+        # exported roster reads "B+" where the instructor's panel does.
+        "attendance_grade": attendance_grade(scale, ratio * 100),
     }
 
 
+
 def _student_rows(enrollments, columns_by_offering: dict,
-                  marks_by_enrollment: dict) -> list[dict]:
+                  marks_by_enrollment: dict,
+                  policies_by_offering: dict,
+                  scales_by_offering: dict) -> list[dict]:
     """One report row per enrollment, with its session matrix.
 
-    All attendance rows are pre-loaded (``marks_by_enrollment``) and
-    every meeting's duration comes from ``columns_by_offering``, so
+    All attendance rows are pre-loaded (``marks_by_enrollment``), every
+    meeting's duration comes from ``columns_by_offering``, every
+    offering's attendance values from ``policies_by_offering`` and the
+    scale its figures are read against from ``scales_by_offering``, so
     building a 30-student roster costs no further queries.
     """
     rows = []
@@ -122,13 +146,19 @@ def _student_rows(enrollments, columns_by_offering: dict,
         offering = enrollment.course_offering
         columns = columns_by_offering[offering.id]
         marks = marks_by_enrollment.get(enrollment.id, {})
-        summary = _summary_from_marks(marks)
+        policy = policies_by_offering.get(offering.id) or AttendancePolicy(
+            offering_id=offering.id,
+        )
+        summary = _summary_from_marks(
+            marks, policy, scales_by_offering.get(offering.id),
+        )
 
         attended_hours = 0.0
         for column in columns:
             record = marks.get(column["meeting_id"])
             if record is not None and record.status in ATTENDED_STATUSES:
                 attended_hours += column["hours"]
+        summary["attended_hours"] = round(attended_hours, 2)
 
         sessions = [
             {
@@ -272,8 +302,22 @@ def build_attendance_report(
         .filter(enrollment_id__in=[e.id for e in enrollments])
     ):
         marks_by_enrollment[record.enrollment_id][record.meeting_id] = record
+    # …and one for the settings those marks are scored against (§5.3).
+    policies_by_offering = {
+        policy.offering_id: policy
+        for policy in AttendancePolicy.objects.filter(offering_id__in=offerings)
+    }
+    # …and one for the scale each offering's overall figure is read against
+    # (the panel's choice, else the course's own scale). One query per
+    # offering — never one per student.
+    offerings_by_id = {e.course_offering_id: e.course_offering for e in enrollments}
+    scales_by_offering = {
+        oid: scale_for(offering, policy=policies_by_offering.get(oid))
+        for oid, offering in offerings_by_id.items()
+    }
     rows = _student_rows(enrollments, columns_by_offering,
-                         marks_by_enrollment)
+                         marks_by_enrollment, policies_by_offering,
+                         scales_by_offering)
 
     return {
         "format": DOCUMENT_FORMAT,
@@ -302,6 +346,128 @@ def build_attendance_report(
     }
 
 
+def _overview_stats(rows: list[dict], sessions: int) -> dict:
+    """The §5.2 stats bar, computed from the same figures the grid shows.
+
+    * average      — the mean of every student's overall figure
+    * perfect      — students whose figure is full credit (1.0 or better)
+    * at_or_above  — students at or above that average (the rest are below)
+    * shares       — each count as a whole percent of the class
+
+    With no sessions scheduled every figure is 0 by the grading contract, and
+    the buckets would then announce "the whole class is at or above average"
+    about an empty term. ``has_sessions`` is false in that case and the counts
+    stay zero, so the bar can say nothing rather than something misleading.
+    """
+    students = len(rows)
+    empty = {
+        "students": students,
+        "sessions": sessions,
+        "has_sessions": False,
+        "average_ratio": 0.0,
+        "perfect": 0,
+        "at_or_above": 0,
+        "below": 0,
+        "perfect_share": 0,
+        "at_or_above_share": 0,
+        "below_share": 0,
+    }
+    if students == 0 or sessions == 0:
+        return empty
+
+    ratios = [row["attendance_ratio"] for row in rows]
+    average = sum(ratios) / students
+    perfect = sum(1 for ratio in ratios if ratio >= 1.0)
+    at_or_above = sum(1 for ratio in ratios if ratio >= average)
+    below = students - at_or_above
+
+    def share(count: int) -> int:
+        return round(count * 100 / students)
+
+    return {
+        **empty,
+        "has_sessions": True,
+        "average_ratio": round(average, 4),
+        "perfect": perfect,
+        "at_or_above": at_or_above,
+        "below": below,
+        "perfect_share": share(perfect),
+        "at_or_above_share": share(at_or_above),
+        "below_share": share(below),
+    }
+
+
+def build_attendance_overview(offering) -> dict:
+    """§5.2 overall view — the roster matrix and the stats bar in one payload.
+
+    The interactive sibling of the §5.1 document: the same sessions and the
+    same figures (the offering's attendance settings, read against its chosen
+    grading scale), shaped so one screenful renders from one request instead
+    of one request per meeting, and without the bulk-export guard a
+    print/download document carries.
+
+    ``cells`` is keyed by meeting id and holds the student's status, or ""
+    where the instructor has not marked that session — the grid offers a
+    Mark link for exactly those cells.
+    """
+    columns = _meeting_columns(offering.id)
+    enrollments = list(
+        Enrollment.objects
+        .filter(course_offering=offering, status="active")
+        .select_related("student")
+        .order_by("student__last_name", "student__first_name")
+    )
+    # One query for every mark on the roster.
+    marks_by_enrollment: dict[int, dict] = defaultdict(dict)
+    for record in (
+        AttendanceRecord.objects.filter(
+            enrollment_id__in=[e.id for e in enrollments]
+        )
+    ):
+        marks_by_enrollment[record.enrollment_id][record.meeting_id] = record
+
+    policy = (
+        AttendancePolicy.objects.filter(offering=offering).first()
+        or AttendancePolicy(offering_id=offering.id)
+    )
+    scale = scale_for(offering, policy=policy)
+
+    rows = []
+    for enrollment in enrollments:
+        marks = marks_by_enrollment.get(enrollment.id, {})
+        rows.append({
+            "enrollment_id": enrollment.id,
+            "student_id": enrollment.student_id,
+            "student_name": enrollment.student.get_full_name(),
+            **_summary_from_marks(marks, policy, scale),
+            "cells": {
+                str(column["meeting_id"]): (
+                    marks[column["meeting_id"]].status
+                    if column["meeting_id"] in marks else ""
+                )
+                for column in columns
+            },
+        })
+
+    return {
+        "offering_id": offering.id,
+        "course_code": offering.course.code,
+        "course_title": offering.course.title,
+        "section": offering.section,
+        "term": offering.term.name,
+        "meetings": [
+            {
+                "id": column["meeting_id"],
+                "date": column["date"],
+                "topic": column["topic"],
+            }
+            for column in columns
+        ],
+        "students": rows,
+        "stats": _overview_stats(rows, len(columns)),
+    }
+
+
 def _session_matrix(document: dict) -> list[dict]:
     """Flatten rows into session-detail records (CSV/audit use)."""
     detail = []
@@ -316,6 +482,7 @@ _STUDENT_HEADERS = [
     "Staff ID", "Enrollment", "Scheduled meetings", "Scheduled hours",
     "Present", "Late", "Absent", "Excused", "Attendance %",
     "Hours attended",
+    "Grade",
 ]
 
 _SESSION_HEADERS = [
@@ -356,5 +523,6 @@ def attendance_csv(document: dict, *, detail: bool = False) -> str:
             row["present"], row["late"], row["absent"], row["excused"],
             f"{round(ratio * 100, 1)}%" if row["total_meetings"] else "",
             row["attended_hours"],
+            row.get("attendance_grade", {}).get("display", "") or "",
         ])
     return buffer.getvalue()

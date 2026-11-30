@@ -10,7 +10,11 @@ from rest_framework.routers import DefaultRouter
 from .dashboard_views import DashboardViewSet
 from .views import (
     CourseViewSet, CourseVersionViewSet, CourseOfferingViewSet,
-    CourseModuleViewSet, ContentItemViewSet,
+    CourseModuleViewSet, ContentItemViewSet, ContentBlockViewSet,
+    ContentSearchView, CourseMapView,
+)
+from .course_map_views import CourseMapViewSet
+from .views import (
     EnrollmentViewSet, AddDropRequestViewSet,
     AssessmentComponentViewSet, ScoreEntryViewSet, GradeRecordViewSet,
     GradingScaleViewSet, GradePointViewSet,
@@ -18,16 +22,27 @@ from .views import (
     InstitutionViewSet, DepartmentViewSet, ProgramViewSet,
     AcademicSessionViewSet, TermViewSet,
 )
+from .batch_edit_views import BatchEditView
+from .course_export_views import CourseExportView
+from .goals_views import (
+    GoalSetViewSet, GoalAlignmentViewSet, GoalReportViewSet,
+)
 from .bulk_import_views import BulkImportViewSet
 from .announcement_views import AnnouncementViewSet
-from .calendar_views import CalendarEventViewSet
+from .achievement_views import AchievementViewSet
+from .calendar_views import (
+    CalendarEventViewSet,
+    OfferingCalendarFeedView,
+    OfferingCalendarView,
+)
 from .chat_views import ChatChannelViewSet, ChatMessageViewSet
 from .course_copy_views import CourseCopyViewSet
 from .teaching_views import TeachingAssignmentViewSet
 from .content_delivery_views import (
     AvailabilityRuleViewSet, ContentProgressViewSet, ProgressReportViewSet,
 )
-from .attendance_views import AttendanceMeetingViewSet
+from .attendance_views import AttendanceMeetingViewSet, AttendanceSettingsView
+from .analytics_views import CourseAnalyticsView
 from .group_views import GroupSetViewSet
 from .calculation_views import CalculationColumnViewSet, CourseActivityViewSet
 from .accessibility_views import AccessibilityCheckView, AlternativeFormatsView
@@ -55,6 +70,7 @@ router.register(r"course-versions", CourseVersionViewSet, basename="course-versi
 router.register(r"offerings", CourseOfferingViewSet, basename="offering")
 router.register(r"modules", CourseModuleViewSet, basename="module")
 router.register(r"content-items", ContentItemViewSet, basename="content-item")
+router.register(r"blocks", ContentBlockViewSet, basename="block")
 
 # Attendance (Phase B — Blackboard row #66)
 router.register(r"attendance-meetings", AttendanceMeetingViewSet, basename="attendance-meeting")
@@ -86,6 +102,7 @@ router.register(r"announcements", AnnouncementViewSet, basename="announcement")
 
 # Calendar
 router.register(r"calendar-events", CalendarEventViewSet, basename="calendar-event")
+router.register(r"achievements", AchievementViewSet, basename="achievement")
 
 # Course group chat
 chat_router = DefaultRouter()
@@ -94,6 +111,11 @@ chat_router.register(r"chat/messages", ChatMessageViewSet, basename="chat-messag
 
 # Course copy
 router.register(r"course-copy", CourseCopyViewSet, basename="course-copy")
+
+# Goals / outcomes alignment (Blackboard parity — T-BB-03)
+router.register(r"goal-sets", GoalSetViewSet, basename="goal-set")
+router.register(r"goal-alignments", GoalAlignmentViewSet, basename="goal-alignment")
+router.register(r"goals", GoalReportViewSet, basename="goal")
 
 # Course-level teaching roles
 router.register(r"teaching-assignments", TeachingAssignmentViewSet, basename="teaching-assignment")
@@ -108,6 +130,38 @@ dashboard_router = DefaultRouter()
 dashboard_router.register(r"dashboard", DashboardViewSet, basename="dashboard")
 
 urlpatterns = [
+    path("content/search/", ContentSearchView.as_view(), name="content-search"),
+    path("course-map/", CourseMapView.as_view(), name="course-map"),
+    path(
+        "course-map/admin/",
+        CourseMapViewSet.as_view({"get": "admin_dashboard_map"}),
+        name="course-map-admin",
+    ),
+    # Batch edit of content items (Blackboard parity — T-BB-01)
+    path("batch-edit/", BatchEditView.as_view(), name="batch-edit"),
+    # Course content/archive export (T-BB-12). Explicit path: the router's
+    # detail route is /courses/{pk}/ and would never reach /export/.
+    path(
+        "courses/<int:course_id>/export/",
+        CourseExportView.as_view(),
+        name="course-export",
+    ),
+    # The course's own calendar (CourseCalendarTab). An explicit path, not a
+    # viewset action: it reads the same aggregate adapters the personal
+    # calendar does, so a client's `?sources=` and `?from=&to=` mean the same
+    # thing on both. See OfferingCalendarView's docstring.
+    path(
+        "offerings/<int:offering_id>/calendar/",
+        OfferingCalendarView.as_view(),
+        name="offering-calendar",
+    ),
+    # The same rows as .ics, for an external calendar app. A plain Django view:
+    # the body is not JSON and the credential is a token, not a session.
+    path(
+        "offerings/<int:offering_id>/calendar.ics",
+        OfferingCalendarFeedView.as_view(),
+        name="offering-calendar-feed",
+    ),
     path("", include(router.urls)),
     path("", include(dashboard_router.urls)),
     path("", include(chat_router.urls)),
@@ -155,6 +209,16 @@ urlpatterns += [
 # Read (?format=json) draws the FERPA read budget; pdf/csv draw the
 # export budget. Every generation is audited.
 urlpatterns += [
+    path(
+        "offerings/<int:offering_id>/analytics/",
+        CourseAnalyticsView.as_view(),
+        name="offering-analytics",
+    ),
+    path(
+        "courses/<int:offering_id>/attendance/settings/",
+        AttendanceSettingsView.as_view(),
+        name="attendance-settings",
+    ),
     path(
         "courses/<int:offering_id>/attendance/print/",
         AttendanceOfferingReportView.as_view(),

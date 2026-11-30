@@ -43,7 +43,7 @@ class CalculationColumnSerializer(serializers.ModelSerializer):
 def _is_staff(user, offering) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if user.role == "tenant_admin":
+    if user.role == "institution_admin":
         return True
     if user.id == offering.instructor_id:
         return True
@@ -70,7 +70,7 @@ class CalculationColumnViewSet(viewsets.ModelViewSet):
         offering_id = self.request.query_params.get("offering")
         if offering_id:
             qs = qs.filter(offering_id=offering_id)
-        if user.role != "tenant_admin":
+        if user.role != "institution_admin":
             from academic.models.teaching import TeachingAssignment
             ids = set(user.courses_taught.values_list("id", flat=True)) | set(
                 TeachingAssignment.objects.filter(user=user).values_list(
@@ -161,71 +161,16 @@ class CourseActivityViewSet(viewsets.ViewSet):
 
 def _activity_report(offering) -> dict:
     """
-    Weekly buckets (ISO week) of content completions and assessment
-    submissions per student, in the last 8 weeks.
+    The weekly buckets, from the service that owns their definition.
+
+    Kept as a module-level name because the viewset above (and its tests) refer
+    to it; the body moved to ``academic.services.activity_service`` so the
+    course analytics tab reduces the *same* series instead of growing a second
+    copy of the week policy.
     """
-    from datetime import timedelta
-    from django.utils import timezone
-    from academic.models import ContentProgress
-    from assessment.models import AssessmentAttempt
+    from academic.services.activity_service import course_activity
 
-    now = timezone.now()
-    start = now - timedelta(weeks=8)
-
-    progress = (
-        ContentProgress.objects.filter(
-            enrollment__course_offering=offering,
-            completed_at__gte=start,
-        )
-        .values_list("enrollment_id", "completed_at")
-    )
-    submissions = (
-        AssessmentAttempt.objects.filter(
-            assessment__course_offering=offering,
-            status="submitted",
-            submitted_at__gte=start,
-        )
-        .values_list("student_id", "submitted_at")
-    )
-
-    def week_key(dt):
-        return dt.isocalendar()[:2]
-
-    enrollment_names = {}
-    student_names = {}
-    for e in offering.enrollments.filter(status="active").select_related("student"):
-        enrollment_names[e.id] = e.student.get_full_name()
-        student_names[e.student_id] = e.student.get_full_name()
-
-    weeks: dict[tuple, dict] = {}
-    for enrollment_id, completed_at in progress:
-        key = week_key(completed_at)
-        weeks.setdefault(key, {}).setdefault(enrollment_id, 0)
-        weeks[key][enrollment_id] += 1
-    submission_counts: dict[tuple, dict] = {}
-    for student_id, submitted_at in submissions:
-        key = week_key(submitted_at)
-        submission_counts.setdefault(key, {}).setdefault(student_id, 0)
-        submission_counts[key][student_id] += 1
-
-    series = []
-    for offset in range(8):
-        week_start = (now - timedelta(weeks=7 - offset)).replace(
-            hour=0, minute=0, second=0, microsecond=0,
-        )
-        key = week_key(week_start)
-        series.append({
-            "week": week_start.date().isoformat(),
-            "completions": {
-                enrollment_names.get(eid, f"enrollment {eid}"): count
-                for eid, count in weeks.get(key, {}).items()
-            },
-            "submissions": {
-                student_names.get(sid, f"student {sid}"): count
-                for sid, count in submission_counts.get(key, {}).items()
-            },
-        })
-    return {"offering_id": offering.id, "weeks": series}
+    return course_activity(offering)
 
 
 def _audit(actor, action, target, metadata):

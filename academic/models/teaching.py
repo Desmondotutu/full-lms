@@ -59,7 +59,7 @@ class TeachingAssignment(models.Model):
         # course_access.assignable_teaching_roles().
         limit_choices_to={
             "role__in": [
-                "platform_admin", "tenant_admin", "instructor",
+                "platform_admin", "institution_admin", "instructor",
                 "chief_flight_instructor", "course_admin",
                 "training_coordinator", "examiner", "student",
             ]

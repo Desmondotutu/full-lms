@@ -2,7 +2,7 @@
 Student education-record export endpoints (FERPA / GDPR §5.1 —
 docs/lms-upgrade/Unified_System_Upgrade.md, PART V).
 
-Endpoints (mounted under ``api/`` in tenant_urls.py):
+Endpoints (mounted under ``api/`` in flexicash/urls.py):
 
   GET  /api/student/education-record/
       The caller's own education record, inline. Students see

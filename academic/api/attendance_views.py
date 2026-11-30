@@ -14,15 +14,17 @@ from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from accounts.api.serializers import avatar_url_for
 from core_platform.audit import AuditLogger
 from core_platform.rbac import Permission, require_perm
-from academic.models import AttendanceMeeting, CourseOffering
-from academic.services import attendance_service
+from academic.models import AttendanceMeeting, CourseOffering, GradingScale
+from academic.services import attendance_report_service, attendance_service
 from .attendance_serializers import (
     AttendanceMarkSerializer,
     AttendanceMeetingSerializer,
+    AttendancePolicySerializer,
     AttendanceRecordSerializer,
 )
 
@@ -43,7 +45,7 @@ def _taught_offering_ids(user) -> set[int]:
 def _is_staff_for(user, offering) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if user.role == "tenant_admin":
+    if user.role == "institution_admin":
         return True
     return offering.id in _taught_offering_ids(user)
 
@@ -61,7 +63,7 @@ class AttendanceMeetingViewSet(viewsets.ModelViewSet):
         if offering_id:
             qs = qs.filter(offering_id=offering_id)
         user = self.request.user
-        if user.role != "tenant_admin":
+        if user.role != "institution_admin":
             qs = qs.filter(offering_id__in=_taught_offering_ids(user))
         return qs
 
@@ -141,6 +143,34 @@ class AttendanceMeetingViewSet(viewsets.ModelViewSet):
             )
         return Response(AttendanceRecordSerializer(saved, many=True).data)
 
+    @require_perm(Permission.GRADEBOOK_VIEW)
+    @action(detail=False, methods=["get"])
+    def overall(self, request):
+        """GET /api/attendance-meetings/overall/?offering=N — §5.2 view.
+
+        The instructor's overall view: the roster × session matrix plus the
+        stats bar, in one response (a grid that issued one request per
+        session would be unusable on a full term). Staff-only, and
+        deliberately *not* routed through the print/export views: reading a
+        grid is not downloading a record, so it must not raise the FERPA
+        bulk-export alerts those routes carry.
+        """
+        offering_id = request.query_params.get("offering")
+        if not offering_id:
+            return Response(
+                {"detail": "'offering' is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        offering = get_object_or_404(CourseOffering, pk=offering_id)
+        if not _is_staff_for(request.user, offering):
+            return Response(
+                {"detail": "Only course staff can view the attendance overview."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return Response(
+            attendance_report_service.build_attendance_overview(offering)
+        )
+
     @action(detail=True, methods=["get"])
     def grid(self, request, pk=None):
         """Roster rows for this meeting with current marks + ratios."""
@@ -151,13 +181,20 @@ class AttendanceMeetingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
         marks = {r.enrollment_id: r.status for r in meeting.records.all()}
+        # One policy and one (band-prefetched) scale for the whole roster:
+        # reading each student's figure against the chosen scale must not cost
+        # two extra queries per student.
+        policy = attendance_service.policy_for(meeting.offering)
+        scale = attendance_service.scale_for(meeting.offering, policy=policy)
         rows = []
         for enrollment in (
             meeting.offering.enrollments.filter(status="active")
             .select_related("student")
             .order_by("student__last_name")
         ):
-            summary = attendance_service.attendance_summary(enrollment)
+            summary = attendance_service.attendance_summary(
+                enrollment, policy=policy, scale=scale,
+            )
             rows.append({
                 "enrollment_id": enrollment.id,
                 "student_id": enrollment.student_id,
@@ -166,6 +203,9 @@ class AttendanceMeetingViewSet(viewsets.ModelViewSet):
                 "status": marks.get(enrollment.id, ""),
                 "total_meetings": summary["total_meetings"],
                 "attendance_ratio": summary["attendance_ratio"],
+                # §5.3.4 — the same overall figure, read against the scale
+                # the instructor picked (percentage when none applies).
+                "attendance_grade": summary["attendance_grade"],
             })
         return Response({
             "meeting_id": meeting.id,
@@ -218,13 +258,20 @@ class AttendanceMeetingViewSet(viewsets.ModelViewSet):
                 {"detail": "Only course staff can sync attendance."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        try:
-            weight = float(request.data.get("weight", 10))
-        except (TypeError, ValueError):
-            return Response(
-                {"detail": "weight must be numeric."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        # No weight in the payload means "use the settings panel's weight" —
+        # the panel owns that number now, so an unqualified resync must not
+        # silently write a hard-coded 10% over it.
+        raw_weight = request.data.get("weight")
+        if raw_weight in (None, ""):
+            weight = None
+        else:
+            try:
+                weight = float(raw_weight)
+            except (TypeError, ValueError):
+                return Response(
+                    {"detail": "weight must be numeric."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         component = attendance_service.sync_to_gradebook(
             offering, weight=weight, actor=request.user,
         )
@@ -233,6 +280,125 @@ class AttendanceMeetingViewSet(viewsets.ModelViewSet):
             "component_name": component.name,
             "weight": str(component.weight),
         })
+
+
+def _attendance_settings_payload(offering, policy=None) -> dict:
+    """The settings panel's whole state in one response.
+
+    The panel needs the saved values *and* the pickable scales, so it makes
+    one request rather than two. The scale list is whatever the institution
+    actually has on file (never a hard-coded menu); ``effective_grading_scale_id``
+    resolves unset to the course's own scale, and ``None`` means the default
+    percentage reading.
+    """
+    policy = policy or attendance_service.policy_for(offering)
+    scales = (
+        GradingScale.objects
+        .filter(institution_id=offering.course.institution_id)
+        .prefetch_related("grade_points")
+        .order_by("name")
+    )
+    return {
+        "offering_id": offering.id,
+        "settings": AttendancePolicySerializer(policy).data,
+        "effective_grading_scale_id": (
+            policy.grading_scale_id or offering.course.grading_scale_id
+        ),
+        "course_grading_scale_id": offering.course.grading_scale_id,
+        "grading_scales": [
+            {
+                "id": scale.id,
+                "name": scale.name,
+                "scale_type": scale.scale_type,
+                "scale_type_display": scale.get_scale_type_display(),
+                "is_default": scale.is_default,
+                # The bands are the conversion the picker performs: the panel
+                # shows what each choice does to a student's overall figure
+                # instead of only storing an id (§5.3.4).
+                "grade_points": [
+                    {
+                        "letter_grade": band.letter_grade,
+                        "grade_point": str(band.grade_point),
+                        "min_percentage": str(band.min_percentage),
+                        "max_percentage": str(band.max_percentage),
+                        "is_passing": band.is_passing,
+                    }
+                    for band in scale.grade_points.all()
+                ],
+            }
+            for scale in scales
+        ],
+        "gradebook": _gradebook_state(offering),
+    }
+
+
+def _gradebook_state(offering) -> dict:
+    """What the attendance column currently contributes, if anything."""
+    from academic.models.gradebook import AssessmentComponent, ScoreEntry
+
+    component = AssessmentComponent.objects.filter(
+        course_offering=offering,
+        name=attendance_service.ATTENDANCE_COMPONENT_NAME,
+    ).first()
+    if component is None:
+        return {"exists": False, "component_id": None, "weight": None,
+                "students_graded": 0}
+    return {
+        "exists": True,
+        "component_id": component.id,
+        "component_name": component.name,
+        "weight": str(component.weight),
+        "students_graded": ScoreEntry.objects.filter(component=component).count(),
+    }
+
+
+class AttendanceSettingsView(APIView):
+    """Attendance settings panel — INSTRUCTOR-COURSE-VIEW-SPEC §5.3.
+
+    GET   /api/courses/{offering_id}/attendance/settings/
+    PATCH /api/courses/{offering_id}/attendance/settings/
+
+    Reading is a gradebook read; writing is a gradebook edit *and* must be
+    course staff, because the values it sets move every student's grade.
+    Saving recalculates the gradebook column (and, when the switch is off,
+    removes it) — the recalculation happens in the service, inside the same
+    transaction as the settings write.
+    """
+
+    @require_perm(Permission.GRADEBOOK_VIEW)
+    def get(self, request, offering_id, *args, **kwargs):
+        offering = get_object_or_404(CourseOffering, pk=offering_id)
+        if not _is_staff_for(request.user, offering):
+            return Response(
+                {"detail": "Only course staff can view attendance settings."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return Response(_attendance_settings_payload(offering))
+
+    @require_perm(Permission.GRADEBOOK_EDIT)
+    def patch(self, request, offering_id, *args, **kwargs):
+        offering = get_object_or_404(CourseOffering, pk=offering_id)
+        if not _is_staff_for(request.user, offering):
+            return Response(
+                {"detail": "Only course staff can change attendance settings."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        policy = attendance_service.policy_for(offering)
+        serializer = AttendancePolicySerializer(
+            policy, data=request.data, partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            policy, _component = attendance_service.save_attendance_policy(
+                offering=offering,
+                values=serializer.validated_data,
+                actor=request.user,
+            )
+        except ValidationError as exc:
+            return Response(
+                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(_attendance_settings_payload(offering, policy=policy))
 
 
 def _audit(*, actor, action, target_type, target_id, metadata=None):

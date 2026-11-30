@@ -9,10 +9,14 @@ Total Score = Σ(Earned_i / Maximum_i × Weight_i)
 Rounding: intermediate calculations use Decimal(10,5), final grade
 rounded to configured precision (default 2 decimal places).
 """
+import logging
+
 from decimal import Decimal, ROUND_HALF_UP
 from django.db import models
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+
+logger = logging.getLogger(__name__)
 
 
 def _decimal_to_float(obj):
@@ -212,23 +216,29 @@ class GradeCalculator:
     def calculate_total(
         self,
         scores: list[dict],
+        mode: str = "weighted",
     ) -> dict:
         """
-        Calculate total weighted grade from a list of score dicts.
+        Calculate total overall grade from a list of score dicts.
 
-        Each score dict must have: earned (Decimal), maximum (Decimal),
-        weight (Decimal), and status (str).
+        ``mode``:
+          - "weighted" (default): Σ(earned/max × weight), weights sum to 100.
+          - "points": cumulative points earned / points possible × 100.
 
         Returns:
             {
                 "total": Decimal,
                 "percentage": Decimal,
+                "mode": str,
                 "components_count": int,
                 "components_counted": int,
                 "components_excluded": int,
                 "breakdown": [{name, ratio, contribution, status}],
             }
         """
+        if mode == "points":
+            return self._calculate_points(scores)
+
         total = Decimal("0")
         counted = 0
         excluded = 0
@@ -271,6 +281,56 @@ class GradeCalculator:
         return {
             "total": final_total,
             "percentage": final_total,
+            "mode": mode,
+            "components_count": len(scores),
+            "components_counted": counted,
+            "components_excluded": excluded,
+            "breakdown": breakdown,
+        }
+
+    def _calculate_points(self, scores: list[dict]) -> dict:
+        """Cumulative points: Σ earned / Σ max × 100."""
+        earned_total = Decimal("0")
+        max_total = Decimal("0")
+        counted = 0
+        excluded = 0
+        breakdown = []
+
+        for s in scores:
+            if s["status"] in ("excused", "exempt"):
+                excluded += 1
+                breakdown.append({
+                    "name": s.get("name", ""),
+                    "ratio": Decimal("0"),
+                    "contribution": Decimal("0"),
+                    "status": s["status"],
+                })
+                continue
+            earned = s["earned"] if s["status"] != "missing" else Decimal("0")
+            if earned is None:
+                earned = Decimal("0")
+            earned_total += earned
+            max_total += s["maximum"]
+            counted += 1
+            ratio = self.calculate_component_ratio(earned, s["maximum"])
+            breakdown.append({
+                "name": s.get("name", ""),
+                "ratio": ratio.quantize(Decimal("0.00001"), rounding=ROUND_HALF_UP),
+                "contribution": earned,
+                "status": s["status"],
+            })
+
+        percentage = Decimal("0")
+        if max_total > 0:
+            percentage = (earned_total / max_total * Decimal("100")).quantize(
+                self.precision, rounding=ROUND_HALF_UP
+            )
+        return {
+            "total": percentage,
+            "percentage": percentage,
+            "mode": "points",
+            "points_earned": earned_total,
+            "points_possible": max_total,
             "components_count": len(scores),
             "components_counted": counted,
             "components_excluded": excluded,
@@ -278,7 +338,8 @@ class GradeCalculator:
         }
 
     @classmethod
-    def from_scores_for_student(cls, course_offering_id: int, student_id: int) -> dict:
+    def from_scores_for_student(cls, course_offering_id: int, student_id: int,
+                                mode: str = "weighted") -> dict:
         """
         Convenience method: calculate total grade for a student
         in a course offering from ScoreEntry records.
@@ -300,7 +361,7 @@ class GradeCalculator:
             for entry in entries
         ]
 
-        return calculator.calculate_total(scores)
+        return calculator.calculate_total(scores, mode=mode)
 
 
 # ---------------------------------------------------------------------------
@@ -413,6 +474,36 @@ class GradeRecord(models.Model):
         self.published_by = published_by
         self.published_at = timezone.now()
         self.save()
+
+        # A published grade is the evidence a GRADE_AVERAGE / GRADE_PUBLISHED
+        # achievement reads, so the learner's awards are recomputed once this
+        # publication commits. Best-effort and post-commit: see
+        # achievements_service.after_learning_event.
+        try:
+            from academic.services.achievements_service import after_learning_event
+
+            after_learning_event(
+                offering_id=self.course_offering_id,
+                student_ids=[self.student_id],
+                reason="grade.published",
+            )
+        except Exception:  # noqa: BLE001 — awarding never blocks a publication
+            logger.exception("achievement trigger failed for grade %s", self.pk)
+
+        # §4.7 outbound event — best-effort: a webhook fault must never
+        # roll back a publication that is already written. The payload is
+        # the published contract in
+        # ``docs/integrations/WEBHOOK-EVENT-CATALOG.md``.
+        try:
+            from connectors.dispatch import emit
+
+            emit("grade.published", {
+                "student_email": self.student.email,
+                "course_code": self.course_offering.course.code,
+                "grade": self.letter_grade,
+            }, event_id=f"grade-{self.pk}")
+        except Exception:  # noqa: BLE001 — outbound side effects never crash the write
+            logger.exception("grade.published webhook emit failed")
 
     def correct(self, new_total_score, new_letter_grade, authorized_by, reason):
         """

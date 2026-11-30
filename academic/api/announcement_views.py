@@ -49,7 +49,7 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         if course_id:
             qs = qs.filter(course_offering__course_id=course_id)
         # Only published for non-admin users
-        if self.request.user.role not in ("tenant_admin", "instructor"):
+        if self.request.user.role not in ("institution_admin", "instructor"):
             qs = qs.filter(is_published=True)
         # Course announcements are visible only to members of that course.
         # Tenant-wide ones are not course-scoped, so they stay for everyone

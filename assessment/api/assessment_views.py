@@ -344,6 +344,12 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         for acc in accs:
             effective_minutes = acc.effective_time_limit(effective_minutes)
 
+        # Course-wide accommodation (T-BB-07): extra time applied to every
+        # learner in the offering, on top of per-assessment accommodations.
+        offering = assessment.course_offering
+        if offering is not None and offering.accommodation_extra_time_minutes:
+            effective_minutes = (effective_minutes or 0) + offering.accommodation_extra_time_minutes
+
         deadline = timezone.now() + timezone.timedelta(
             minutes=effective_minutes or 120,
         )

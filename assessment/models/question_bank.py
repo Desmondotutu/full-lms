@@ -4,7 +4,8 @@ TG-3.1: Versioned Question Bank
 Question entities with versioning, categories/taxonomy, multiple question types,
 randomization policies, and immutable attempt snapshots.
 
-Tenant-scoped: all models run inside the tenant schema.
+Institution-scoped at the data level (course/institution FKs), inside the
+single 'public' schema.
 """
 from django.db import models
 from django.core.exceptions import ValidationError

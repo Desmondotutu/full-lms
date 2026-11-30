@@ -2,12 +2,16 @@
 Enrollment service — orchestrates add/drop operations with business rule
 validation, audit logging, and optimistic concurrency handling.
 """
+import logging
+
 from django.db import transaction, DatabaseError
 from django.utils import timezone
 from academic.models.enrollment import (
     Enrollment, EnrollmentAudit, EnrollmentRules, AddDropRequest,
 )
 from core_platform.audit import AuditLogger, AuditEventAction
+
+logger = logging.getLogger(__name__)
 
 
 class EnrollmentService:
@@ -66,6 +70,9 @@ class EnrollmentService:
         # Notify student
         _notify_enrollment(student, course_offering, "enrolled")
 
+        _emit_enrollment_event("enrollment.created", enrollment,
+                               event_id=f"enrollment-{enrollment.pk}")
+
         return enrollment
 
     @transaction.atomic
@@ -109,7 +116,11 @@ class EnrollmentService:
         )
 
         # Notify student
-        _notify_enrollment(enrollment.student, enrollment.course_offering, "dropped")
+        _notify_enrollment(enrollment.student, enrollment.course_offering,
+                           "dropped")
+
+        _emit_enrollment_event("enrollment.dropped", enrollment,
+                               event_id=f"enrollment-dropped-{enrollment.pk}")
 
         return enrollment
 
@@ -165,6 +176,29 @@ class EnrollmentService:
             raise ValueError(f"Unknown action: {action}")
 
         return request_obj
+
+
+def _emit_enrollment_event(event_key: str, enrollment: Enrollment, *,
+                           event_id: str) -> None:
+    """Fire the §4.7 outbound event for an enrollment state change.
+
+    Best-effort by design: a webhook fault must never roll back an
+    enrollment that is already written and audited. Failures are logged;
+    the dispatch engine's own retry covers the at-least-once guarantee.
+    Payload shape is the published contract in
+    ``docs/integrations/WEBHOOK-EVENT-CATALOG.md`` (student_email,
+    course_code, offering_id).
+    """
+    try:
+        from connectors.dispatch import emit
+
+        emit(event_key, {
+            "student_email": enrollment.student.email,
+            "course_code": enrollment.course_offering.course.code,
+            "offering_id": enrollment.course_offering_id,
+        }, event_id=event_id)
+    except Exception:  # noqa: BLE001 — outbound side effects never crash the write
+        logger.exception("enrollment webhook emit failed (%s)", event_key)
 
 
 def _notify_enrollment(student, course_offering, action: str) -> None:

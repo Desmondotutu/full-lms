@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 def _is_staff(user, offering) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if user.role == "tenant_admin":
+    if user.role == "institution_admin":
         return True
     if user.id == offering.instructor_id:
         return True
@@ -117,7 +117,7 @@ class GroupSetViewSet(viewsets.ModelViewSet):
         offering_id = self.request.query_params.get("offering")
         if offering_id:
             qs = qs.filter(offering_id=offering_id)
-        if user.role != "tenant_admin":
+        if user.role != "institution_admin":
             qs = qs.filter(offering_id__in=_taught_or_enrolled_offering_ids(user))
         return qs
 

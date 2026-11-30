@@ -34,6 +34,7 @@ from academic.models import (
     GradeRecord,
 )
 from assessment.models import AssessmentAttempt, SubmissionReceipt
+from academic.services import attendance_service
 
 
 def _gpa(grade_rows) -> str | None:
@@ -208,6 +209,12 @@ def _attendance_summary(student) -> dict:
             })
         total = sum(counts.values())
         attended = counts["present"] + counts["late"] + counts["excused"]
+        # §5.3.4: the overall attendance figure is a single converted
+        # number, read against the offering's chosen scale (percentage
+        # when none applies). The education record carries it both full
+        # (attendance_pct, the raw count ratio) and converted
+        # (attendance_grade.display), the same surface the attendance
+        # report renders.
         summaries.append({
             "course_code": offering.course.code,
             "course_title": offering.course.title,
@@ -218,6 +225,10 @@ def _attendance_summary(student) -> dict:
             **counts,
             "attendance_pct": (
                 round(attended * 100 / total, 1) if total else None
+            ),
+            "attendance_grade": attendance_service.attendance_grade(
+                attendance_service.scale_for(enrollment.course_offering),
+                round(attended * 100 / total, 2) if total else None,
             ),
         })
     return {"summary": summaries, "sessions": sessions}

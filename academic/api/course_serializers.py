@@ -3,8 +3,20 @@ DRF serializers for Course Catalog models (TG-2.2).
 """
 from rest_framework import serializers
 from academic.models import (
-    Course, CourseOffering, CourseModule, ContentItem, CourseVersion,
+    Course, CourseOffering, CourseModule, ContentItem, ContentBlock, CourseVersion,
 )
+
+
+class ContentBlockSerializer(serializers.ModelSerializer):
+    """Serializer for ContentBlock (block-based document editing)."""
+
+    class Meta:
+        model = ContentBlock
+        fields = [
+            "id", "content_item", "block_type", "order", "content_json",
+            "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
 
 
 class CourseSerializer(serializers.ModelSerializer):
@@ -24,12 +36,33 @@ class CourseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Course
         fields = [
-            "id", "institution", "department", "code", "title",
+            "id", "institution", "department", "program", "code", "title",
             "description", "learning_objectives", "credits", "level",
             "grading_scale", "is_active", "created_at", "updated_at",
             "viewer",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        """T-PG-01: every course belongs to exactly one programme.
+
+        The caller may name one; otherwise the institution's default
+        programme is used, so a catalogue entry can never be created
+        silently programme-less.
+        """
+        institution = attrs.get("institution") or getattr(
+            self.instance, "institution", None,
+        )
+        # Create only: an update that leaves `program` out must not reset it.
+        if self.instance is None and not attrs.get("program") and institution is not None:
+            from academic.management.commands.assign_course_programs import (
+                default_program_for_institution,
+            )
+            attrs["program"] = default_program_for_institution(institution)
+        return attrs
+
+    def create(self, validated_data):
+        return super().create(validated_data)
 
     def get_viewer(self, obj) -> dict:
         from academic.services.course_access import (
@@ -202,6 +235,37 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
     # Self-enrollment flags (row #12) — the access code itself is never exposed
     requires_access_code = serializers.SerializerMethodField()
     instructor_name = serializers.SerializerMethodField()
+    viewer_role = serializers.SerializerMethodField()
+
+    def get_viewer_role(self, obj) -> str:
+        """The requesting user's own role *in this section*, or ``""``.
+
+        ``CourseViewer`` answers "what may I do in this course?". A course
+        with several sections needs the narrower question, because a
+        timetable, a roster and a calendar belong to one section: the course
+        view opens the section whose ``viewer_role`` is non-empty rather than
+        whichever row came back first, which showed a student or a TA another
+        section's timetable.
+
+        A teaching role wins over an enrolment — someone who both teaches and
+        takes a section should land on the one they teach. The values come
+        from annotations the offerings list adds (see
+        ``CourseOfferingViewSet.get_queryset``), so this costs no query per
+        row; a freshly created offering has neither and simply reports the
+        primary-instructor case.
+        """
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not user or not user.is_authenticated:
+            return ""
+        if obj.instructor_id and obj.instructor_id == user.id:
+            return "instructor"
+        role = getattr(obj, "viewer_teaching_role", None)
+        if role:
+            return role
+        if getattr(obj, "viewer_is_enrolled", False):
+            return "student"
+        return ""
 
     def get_requires_access_code(self, obj) -> bool:
         return bool((obj.access_code or "").strip())
@@ -213,7 +277,8 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
         model = CourseOffering
         fields = [
             "id", "course", "course_code", "course_title", "term", "term_name",
-            "section", "instructor", "instructor_name", "status", "capacity",
+            "section", "instructor", "instructor_name", "viewer_role",
+            "status", "capacity",
             "waitlist_capacity", "schedule_days", "schedule_start_time",
             "schedule_end_time", "location", "banner_image",
             "banner_alt_text", "banner_is_decorative",
@@ -227,23 +292,66 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
 
 class CourseModuleSerializer(serializers.ModelSerializer):
     content_count = serializers.SerializerMethodField()
+    depth = serializers.SerializerMethodField()
 
     class Meta:
         model = CourseModule
         fields = [
-            "id", "course", "title", "description", "order",
+            "id", "course", "parent", "title", "description", "order",
             "is_required", "is_published", "release_at", "hide_at", "appearance",
-            "content_count", "created_at", "updated_at",
+            "container_type", "thumbnail", "forced_sequence", "progress_tracking_enabled",
+            "depth", "content_count", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def get_content_count(self, obj):
         return obj.content_items.count()
 
+    def get_depth(self, obj):
+        return obj.depth()
+
+    def validate_parent(self, value):
+        # Cross-course parents are refused here (and again in the model) so a
+        # bad id fails validation, not integrity.
+        if value is not None and self.initial_data.get("course") is not None:
+            if value.course_id != self.initial_data.get("course"):
+                raise serializers.ValidationError(
+                    "A parent module must belong to the same course."
+                )
+        return value
+
+    def validate(self, attrs):
+        """Cycle check runs against the *instance*, so a module cannot be
+        moved under one of its own descendants — the edit that silently
+        amputates a subtree from the tree."""
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        module = self.instance or CourseModule(**{
+            "course_id": attrs.get("course").pk if attrs.get("course") else None,
+        })
+        parent = attrs.get("parent", module.parent)
+        if parent is not None:
+            if attrs.get("course") is not None and parent.course_id != attrs["course"].pk:
+                raise serializers.ValidationError(
+                    {"parent": "A parent module must belong to the same course."}
+                )
+            if module.would_create_cycle(parent):
+                raise serializers.ValidationError(
+                    {"parent": "Setting this parent would create a folder cycle."}
+                )
+            # Depth is unbounded, but a pre-existing corrupt chain must not be
+            # extended silently.
+            try:
+                module.validate_parent(parent)
+            except DjangoValidationError as exc:
+                raise serializers.ValidationError(exc.messages)
+        return attrs
+
 
 class ContentItemSerializer(serializers.ModelSerializer):
     content_url = serializers.SerializerMethodField()
     content_text = serializers.SerializerMethodField()
+    blocks = ContentBlockSerializer(many=True, read_only=True)
 
     class Meta:
         model = ContentItem
@@ -251,6 +359,8 @@ class ContentItemSerializer(serializers.ModelSerializer):
             "id", "module", "title", "content_type", "content_url",
             "content_text", "order", "duration_minutes",
             "is_published", "release_at", "hide_at", "is_formative",
+            "body", "video_url", "external_url", "document",
+            "activity_reference", "blocks",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]

@@ -15,7 +15,7 @@ This module is that missing layer. Membership in a course means one of:
     course role from ``rbac.COURSE_ROLE_PERMISSIONS``;
   * **learner** — an active ``Enrollment`` on one of the course's offerings;
   * **administrator** — a system role that is institution-wide by design
-    (``tenant_admin``, ``platform_admin``, and the Part VII officers whose
+    (``institution_admin``, ``platform_admin``, and the Part VII officers whose
     remit covers records: ``transcript_officer``, ``compliance_officer``,
     ``course_admin``, ``chief_flight_instructor``).
 
@@ -37,10 +37,13 @@ logger = logging.getLogger(__name__)
 #: Kept narrow on purpose: `instructor` and `student` are NOT here — an
 #: instructor teaches the courses they are assigned to, and a student sees
 #: the courses they enroll in. That is the whole point of the course layer.
+#:
+#: Per the platform's role hierarchy, institutional admins can CREATE courses
+#: but do NOT automatically get access to every course's content. Course
+#: access (including admin access) requires a course-level assignment
+#: (TeachingAssignment or primary instructor). Only compliance/records
+#: officers who need cross-course visibility retain course-wide access.
 COURSE_WIDE_SYSTEM_ROLES: frozenset[str] = frozenset({
-    "platform_admin",
-    "tenant_admin",
-    "course_admin",
     "transcript_officer",
     "compliance_officer",
     "chief_flight_instructor",
@@ -59,9 +62,10 @@ LEARNER_COURSE_ROLES: frozenset[str] = frozenset({"student", "guest"})
 #: That is also why staff is not derived by scanning the union of granted
 #: permissions for an editing marker — `instructor` holds COURSE_EDIT
 #: institution-wide and would become staff everywhere.
-STAFF_SYSTEM_ROLES: frozenset[str] = frozenset({
-    "platform_admin", "tenant_admin", "course_admin",
-})
+#:
+#: Per the platform's role hierarchy, admins do NOT automatically become
+#: staff for every course. Staff-ness requires a course-level assignment.
+STAFF_SYSTEM_ROLES: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -207,7 +211,7 @@ def assignable_teaching_roles() -> list[str]:
     the assignment serializer's validation, so the two cannot drift.
     """
     return [
-        "platform_admin", "tenant_admin", "instructor",
+        "platform_admin", "institution_admin", "instructor",
         "chief_flight_instructor", "course_admin",
         "training_coordinator", "examiner", "student",
     ]
@@ -220,7 +224,7 @@ def can_create_courses(user: Any, tenant: Any = None) -> bool:
     course says nothing about the catalogue. Two ways to qualify:
 
     1. a system role that grants COURSE_CREATE (the Part VII catalogue
-       owners: platform_admin, tenant_admin, course_admin,
+       owners: platform_admin, institution_admin, course_admin,
        training_coordinator); or
     2. the tenant's ``allow_instructor_course_creation`` flag with an
        ``instructor`` system role — an administrator's explicit opt-in, so

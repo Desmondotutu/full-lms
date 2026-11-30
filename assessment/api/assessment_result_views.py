@@ -3,7 +3,7 @@ Per-assessment result print/export — §5.1 scope matrix row
 "Per-Assessment Result" (docs/lms-upgrade/Unified_System_Upgrade.md,
 PART V / §5.2).
 
-Endpoints (mounted under ``api/`` in tenant_urls.py):
+Endpoints (mounted under ``api/`` in flexicash/urls.py):
 
   GET /api/assessments/{assessment_id}/result/?format=json|pdf
       The caller's own latest result. ``?attempt=N`` selects an

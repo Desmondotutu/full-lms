@@ -15,7 +15,15 @@ class QuestionCategorySerializer(serializers.ModelSerializer):
     """Full serializer for question categories (admin operations)."""
     parent_id = serializers.PrimaryKeyRelatedField(
         source="parent", queryset=QuestionCategory.objects.all(), write_only=True,
-        required=False, allow_null=True,
+        # default=None (rather than just required=False) is load-bearing:
+        # ModelSerializer attaches a UniqueTogetherValidator from
+        # unique_together=(parent, code), whose enforce_required_fields()
+        # raises "This field is required" for ANY create that omits parent —
+        # i.e. every root-level bank, because the field's source is absent
+        # from validated_data. With default=None the source is always
+        # present, and the validator skips uniqueness when the value is
+        # None (SQL NULL semantics), so root banks create normally.
+        required=False, allow_null=True, default=None,
     )
     parent_code = serializers.CharField(source="parent.code", read_only=True)
     children_count = serializers.SerializerMethodField()
@@ -84,7 +92,7 @@ class QuestionVersionSerializer(serializers.ModelSerializer):
         """QA-GATE-3.1: Only reveal answer keys to authorized roles (instructor, admin)."""
         request = self.context.get("request")
         if request and request.user.is_authenticated:
-            if request.user.role in ("instructor", "tenant_admin", "platform_admin"):
+            if request.user.role in ("instructor", "institution_admin", "platform_admin"):
                 if hasattr(obj, "answer_key") and obj.answer_key is not None:
                     return ObjectiveAnswerKeySerializer(obj.answer_key).data
         return None

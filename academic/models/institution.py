@@ -6,6 +6,8 @@ Supports tenant-level configuration for academic calendars and grading policies.
 
 Tenant-scoped: all models run inside the tenant schema.
 """
+from decimal import Decimal
+
 from django.db import models
 from django.core.exceptions import ValidationError
 from django.utils import timezone
@@ -69,7 +71,7 @@ class Department(models.Model):
     head = models.ForeignKey(
         "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="departments_headed",
-        help_text="User with instructor/tenant_admin role",
+        help_text="User with instructor/institution_admin role",
     )
 
     is_active = models.BooleanField(default=True)
@@ -100,6 +102,7 @@ class Program(models.Model):
         ("doctorate", "Doctorate"),
         ("professional", "Professional"),
         ("non_degree", "Non-Degree"),
+        ("cbta", "CBTA-Based"),
     ]
 
     institution = models.ForeignKey(
@@ -312,6 +315,25 @@ class GradingScale(models.Model):
     def __str__(self):
         return f"{self.name} ({self.get_scale_type_display()})"
 
+    def grade_for_percentage(self, percentage) -> "GradePoint | None":
+        """The band a percentage falls in — the scale's actual conversion.
+
+        Picks the highest band whose floor the figure has reached, so an
+        institution that leaves a sliver undefined between two bands (say
+        89.99–90.00) still gets the grade the student holds rather than
+        nothing. Reads the bands through the relation, so a roster converts
+        every student against one prefetched scale instead of querying per
+        student.
+        """
+        figure = Decimal(str(percentage))
+        best = None
+        for band in self.grade_points.all():
+            if figure >= band.min_percentage and (
+                best is None or band.min_percentage > best.min_percentage
+            ):
+                best = band
+        return best
+
 
 class GradePoint(models.Model):
     """A single grade within a grading scale."""
@@ -342,10 +364,6 @@ class GradePoint(models.Model):
     def __str__(self):
         return f"{self.letter_grade} ({self.grade_point})"
 
-    def percentage_to_grade(self, percentage: float) -> "GradePoint":
+    def percentage_to_grade(self, percentage: float) -> "GradePoint | None":
         """Map a numeric percentage to a grade within this scale."""
-        return GradePoint.objects.filter(
-            grading_scale=self.grading_scale,
-            min_percentage__lte=percentage,
-            max_percentage__gte=percentage,
-        ).order_by("sort_order").first()
+        return self.grading_scale.grade_for_percentage(percentage)

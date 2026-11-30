@@ -29,7 +29,7 @@ def activity_stream(user, limit: int = 30) -> dict:
     window = now - timedelta(days=30)
     items = []
 
-    is_staff = getattr(user, "role", "") in ("instructor", "tenant_admin")
+    is_staff = getattr(user, "role", "") in ("instructor", "institution_admin")
 
     if is_staff:
         from academic.models import CourseOffering

@@ -141,7 +141,7 @@ class TeachingAssignmentViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         offering = serializer.validated_data["offering"]
         user = self.request.user
-        if user.role != "tenant_admin" and not is_offering_staff(user, offering):
+        if user.role != "institution_admin" and not is_offering_staff(user, offering):
             self.permission_denied(
                 self.request,
                 message="Only teaching staff of this offering can assign roles.",

@@ -3,7 +3,7 @@ Accessibility API — Ally-style content accessibility checks and
 alternative-format inventories (docs/compare/blackboard-gap-analysis.md
 row #23; docs/lms-upgrade/PHASE-1-FOUNDATION.md Sprint 6 task 3).
 
-Endpoints (mounted under ``api/`` in flexicash/tenant_urls.py):
+Endpoints (mounted under ``api/`` in flexicash/urls.py):
   POST /api/content/accessibility-check/
       {content_item_id, check_type?} → runs the check, persists an
       immutable ContentAccessibilityReport, returns it. Course staff

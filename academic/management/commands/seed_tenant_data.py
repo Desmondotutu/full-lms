@@ -20,6 +20,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import CustomUser
+from core_platform.dev_credentials import display_lines, set_dev_password
 from ai.models import AIDataPolicy, AIInvocationLog, FeatureFlag
 from aviation.models import (
     AircraftType,
@@ -125,22 +126,13 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--schema",
-            required=True,
-            help="Tenant schema name to seed (e.g. 'test')",
-        )
-        parser.add_argument(
             "--clean",
             action="store_true",
             help="Delete existing data before seeding",
         )
 
     def handle(self, *args, **options):
-        schema = options["schema"]
         clean = options["clean"]
-
-        self.stdout.write(f"Setting schema to '{schema}'...")
-        connection.set_schema(schema)
 
         if clean:
             self._clean()
@@ -337,14 +329,34 @@ class Command(BaseCommand):
                 "staff_id": "ADM001",
                 "first_name": "Alice",
                 "last_name": "Admin",
-                "role": "tenant_admin",
+                "role": "institution_admin",
                 "is_staff": True,
                 "is_active": True,
                 "phone_number": "+254700000001",
             },
         )
-        self.admin_user.set_password("admin123")
+        set_dev_password(self.admin_user)
         self.admin_user.save()
+
+        # ── aviatolms.com accounts (Playwright test contract, see TEST_FINDINGS.md §6) ──
+        # Platform superuser — the login start-dev.bat has always advertised.
+        # It belongs to no tenant, so it is created here rather than with a
+        # tenant roster.
+        self.platform_superadmin, _ = CustomUser.objects.update_or_create(
+            email="superadmin@aviato.test",
+            defaults={
+                "first_name": "Super",
+                "last_name": "Admin",
+                "role": "platform_admin",
+                "is_staff": True,
+                "is_superuser": True,
+                "is_active": True,
+            },
+        )
+        set_dev_password(self.platform_superadmin)
+        self.platform_superadmin.save()
+
+        self._seed_aviatolms_accounts()
 
         self.instructor, _ = CustomUser.objects.update_or_create(
             email="instructor@aviato.test",
@@ -358,7 +370,7 @@ class Command(BaseCommand):
                 "phone_number": "+254700000002",
             },
         )
-        self.instructor.set_password("instructor123")
+        set_dev_password(self.instructor)
         self.instructor.save()
 
         # The chief flight instructor (Part VII training oversight). The code
@@ -378,7 +390,7 @@ class Command(BaseCommand):
                 "phone_number": "+254700000021",
             },
         )
-        self.cfi.set_password("cfi123")
+        set_dev_password(self.cfi)
         self.cfi.save()
 
         self.student1, _ = CustomUser.objects.update_or_create(
@@ -392,7 +404,7 @@ class Command(BaseCommand):
                 "phone_number": "+254700000003",
             },
         )
-        self.student1.set_password("student123")
+        set_dev_password(self.student1)
         self.student1.save()
 
         self.student2, _ = CustomUser.objects.update_or_create(
@@ -406,7 +418,7 @@ class Command(BaseCommand):
                 "phone_number": "+254700000004",
             },
         )
-        self.student2.set_password("student123")
+        set_dev_password(self.student2)
         self.student2.save()
 
         self.registrar, _ = CustomUser.objects.update_or_create(
@@ -422,7 +434,7 @@ class Command(BaseCommand):
                 "phone_number": "+254700000005",
             },
         )
-        self.registrar.set_password("registrar123")
+        set_dev_password(self.registrar)
         self.registrar.save()
 
         self.observer, _ = CustomUser.objects.update_or_create(
@@ -437,7 +449,7 @@ class Command(BaseCommand):
                 "phone_number": "+254700000006",
             },
         )
-        self.observer.set_password("observer123")
+        set_dev_password(self.observer)
         self.observer.save()
 
         self.instructor2, _ = CustomUser.objects.update_or_create(
@@ -452,7 +464,7 @@ class Command(BaseCommand):
                 "phone_number": "+254700000007",
             },
         )
-        self.instructor2.set_password("instructor123")
+        set_dev_password(self.instructor2)
         self.instructor2.save()
 
         # Training Coordinator — the Part VII owner of schedules. Added in
@@ -470,7 +482,7 @@ class Command(BaseCommand):
                 "phone_number": "+254700000008",
             },
         )
-        self.coordinator.set_password("coordinator123")
+        set_dev_password(self.coordinator)
         self.coordinator.save()
 
         # Authority inspector — the only role holding audit.export, i.e.
@@ -488,7 +500,7 @@ class Command(BaseCommand):
                 "phone_number": "+254700000019",
             },
         )
-        self.auditor.set_password("auditor123")
+        set_dev_password(self.auditor)
         self.auditor.save()
 
     def _seed_session_and_term(self):
@@ -569,6 +581,21 @@ class Command(BaseCommand):
         self.offering_cs201 = self._make_offering(self.cs201, "01", self.instructor)
         self.offering_math101 = self._make_offering(self.math101, "01", self.instructor)
 
+        # ── Course 3 for the staff-panel / course-detail specs ────────────────
+        self.cs3, _ = Course.objects.get_or_create(
+            institution=self.institution,
+            code="CS301",
+            defaults={
+                "title": "Introduction to Localization",
+                "description": "Localization fundamentals and tooling.",
+                "credits": 3,
+                "level": "undergraduate",
+                "department": self.department,
+                "grading_scale": self.scale,
+            },
+        )
+        self.offering_cs3 = self._make_offering(self.cs3, "01", self.uicheck_instructor)
+
         # A module per course
         for course, title in [
             (self.cs101, "Python Basics"),
@@ -635,6 +662,7 @@ class Command(BaseCommand):
             (self.instructor2, self.offering_cs201, "course_builder"),
             (self.instructor2, self.offering_math101, "grader"),
             (self.student1, self.offering_cs201, "ta"),
+            (self.uicheck_instructor, self.offering_cs3, "course_builder"),
         ]:
             TeachingAssignment.objects.get_or_create(
                 offering=offering, user=user, defaults={"role": role},
@@ -1801,7 +1829,7 @@ class Command(BaseCommand):
                 "phone_number": "+254700000031",
             },
         )
-        examiner.set_password("examiner123")
+        set_dev_password(examiner)
         examiner.save()
         self.examiner = examiner
 
@@ -3003,6 +3031,88 @@ class Command(BaseCommand):
                 },
             )
 
+    def _seed_aviatolms_accounts(self):
+        """Seed the aviatolms.com accounts the Playwright suites assert on."""
+        self.superadmin, _ = CustomUser.objects.update_or_create(
+            email="superadmin@aviatolms.com",
+            defaults={
+                "first_name": "Platform",
+                "last_name": "Superuser",
+                "is_staff": True,
+                "is_active": True,
+                "role": "platform_admin",
+            },
+        )
+        self.superadmin.set_password("admin123")
+        self.superadmin.save()
+
+        self.uicheck_admin, _ = CustomUser.objects.update_or_create(
+            email="uicheck_admin@aviatolms.com",
+            defaults={
+                "first_name": "UI",
+                "last_name": "Check Admin",
+                "is_staff": True,
+                "is_active": True,
+                "role": "institution_admin",
+            },
+        )
+        self.uicheck_admin.set_password("UiCheck123!")
+        self.uicheck_admin.save()
+
+        self.uicheck_instructor, _ = CustomUser.objects.update_or_create(
+            email="uicheck_instructor@aviatolms.com",
+            defaults={
+                "first_name": "UI",
+                "last_name": "Check Instructor",
+                "is_staff": True,
+                "is_active": True,
+                "role": "instructor",
+            },
+        )
+        self.uicheck_instructor.set_password("UiCheck123!")
+        self.uicheck_instructor.save()
+
+    def _seed_aviatolms_accounts(self):
+        """Seed the aviatolms.com accounts the Playwright suites assert on."""
+        self.superadmin, _ = CustomUser.objects.update_or_create(
+            email="superadmin@aviatolms.com",
+            defaults={
+                "first_name": "Platform",
+                "last_name": "Superuser",
+                "is_staff": True,
+                "is_active": True,
+                "role": "platform_admin",
+            },
+        )
+        self.superadmin.set_password("admin123")
+        self.superadmin.save()
+
+        self.uicheck_admin, _ = CustomUser.objects.update_or_create(
+            email="uicheck_admin@aviatolms.com",
+            defaults={
+                "first_name": "UI",
+                "last_name": "Check Admin",
+                "is_staff": True,
+                "is_active": True,
+                "role": "institution_admin",
+            },
+        )
+        self.uicheck_admin.set_password("UiCheck123!")
+        self.uicheck_admin.save()
+
+        self.uicheck_instructor, _ = CustomUser.objects.update_or_create(
+            email="uicheck_instructor@aviatolms.com",
+            defaults={
+                "first_name": "UI",
+                "last_name": "Check Instructor",
+                "is_staff": True,
+                "is_active": True,
+                "role": "instructor",
+            },
+        )
+        self.uicheck_instructor.set_password("UiCheck123!")
+        self.uicheck_instructor.save()
+
     def _print_summary(self):
         from operations.classroom_models import Classroom, ClassroomBooking
         from operations.instructor_models import (
@@ -3114,15 +3224,6 @@ class Command(BaseCommand):
         )
         self.stdout.write("")
         self.stdout.write("Test accounts (password shown in parentheses):")
-        self.stdout.write(f"  admin@aviato.test         (admin123)")
-        self.stdout.write(f"  instructor@aviato.test    (instructor123)")
-        self.stdout.write(f"  instructor2@aviato.test   (instructor123)")
-        self.stdout.write(f"  cfi@aviato.test           (cfi123)")
-        self.stdout.write(f"  student1@aviato.test      (student123)")
-        self.stdout.write(f"  student2@aviato.test      (student123)")
-        self.stdout.write(f"  registrar@aviato.test     (registrar123)")
-        self.stdout.write(f"  coordinator@aviato.test   (coordinator123)")
-        self.stdout.write(f"  auditor@aviato.test       (auditor123)")
-        self.stdout.write(f"  observer@aviato.test      (observer123)")
-        self.stdout.write(f"  examiner@aviato.test      (examiner123)")
+        for line in display_lines():
+            self.stdout.write(line)
         self.stdout.write(sep)

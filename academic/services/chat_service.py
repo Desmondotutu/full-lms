@@ -94,7 +94,7 @@ def user_can_moderate(user, channel) -> bool:
     """Delete/pin any message: teaching staff of the offering, or tenant admin."""
     if not user or not user.is_authenticated:
         return False
-    if user.role == "tenant_admin":
+    if user.role == "institution_admin":
         return True
     return is_offering_staff(user, channel.offering)
 
@@ -106,7 +106,7 @@ def visible_channel_ids(user) -> set[int]:
         return set()
     ids: set[int] = set()
     # Tenant admins see every channel in the tenant.
-    if user.role == "tenant_admin":
+    if user.role == "institution_admin":
         ids |= set(
             ChatChannel.objects.filter(is_active=True).values_list("id", flat=True)
         )

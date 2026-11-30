@@ -18,7 +18,7 @@ from core_platform.audit import AuditLogger
 def _is_assessment_staff(user, assessment) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if user.role == "tenant_admin":
+    if user.role == "institution_admin":
         return True
     offering = assessment.course_offering
     if user.id == offering.instructor_id:

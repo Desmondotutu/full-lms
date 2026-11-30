@@ -32,7 +32,7 @@ from academic.models import (
 def _is_offering_staff(user, offering) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if user.role == "tenant_admin":
+    if user.role == "institution_admin":
         return True
     if user.id == offering.instructor_id:
         return True

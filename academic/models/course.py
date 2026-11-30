@@ -42,6 +42,13 @@ class Course(models.Model):
         related_name="courses",
     )
 
+    # Training programme this course belongs to (Phase 4 sprint 30).
+    program = models.ForeignKey(
+        "academic.Program", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="courses",
+        help_text="Training programme this course belongs to. Every course belongs to exactly one programme.",
+    )
+
     # Prerequisites — M2M to self
     prerequisites = models.ManyToManyField(
         "self", symmetrical=False, blank=True,
@@ -112,7 +119,7 @@ class CourseOffering(models.Model):
     instructor = models.ForeignKey(
         "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="courses_taught",
-        limit_choices_to={"role__in": ["instructor", "tenant_admin"]},
+        limit_choices_to={"role__in": ["instructor", "institution_admin"]},
     )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="draft")
     capacity = models.PositiveSmallIntegerField(default=30)
@@ -170,6 +177,26 @@ class CourseOffering(models.Model):
         help_text="Optional code required to self-enroll. Blank = no code needed.",
     )
 
+    # Accommodations & overall grade (Phase 4 sprint 29)
+    accommodation_extra_time_minutes = models.PositiveIntegerField(
+        default=0,
+        help_text="Extra time granted on every timed assessment, in minutes.",
+    )
+    accommodation_no_late_penalty = models.BooleanField(
+        default=False,
+        help_text="True disables late penalties for every assessment in this course.",
+    )
+    overall_grade_mode = models.CharField(
+        max_length=20,
+        choices=[("weighted", "Weighted percentage"), ("points", "Cumulative points")],
+        default="weighted",
+        help_text="How the Overall Grade is computed for this course.",
+    )
+    show_overall_grade_to_students = models.BooleanField(
+        default=False,
+        help_text="Whether students may see their Overall Grade (set up before viewing).",
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -200,10 +227,16 @@ class CourseOffering(models.Model):
 class CourseModule(models.Model):
     """
     A module/unit within a course. Modules contain ordered content items.
+    Folders may nest arbitrarily deep via ``parent``.
     """
 
     course = models.ForeignKey(
         Course, on_delete=models.CASCADE, related_name="modules"
+    )
+    parent = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="children",
+        help_text="Parent folder module. Null for a top-level module.",
     )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
@@ -216,6 +249,28 @@ class CourseModule(models.Model):
     appearance = models.CharField(
         max_length=30, blank=True, default="",
         help_text="Optional UI style hint for this module (e.g. 'grid', 'list', 'highlight').",
+    )
+
+    # Ultra Course View container type (§2.4.1)
+    CONTAINER_TYPE_CHOICES = [
+        ("folder", "Folder"),
+        ("learning_module", "Learning Module"),
+    ]
+    container_type = models.CharField(
+        max_length=20, choices=CONTAINER_TYPE_CHOICES, default="learning_module",
+        help_text="Folder (no progress/sequence) or Learning Module (progress + optional forced sequence).",
+    )
+    thumbnail = models.ImageField(
+        upload_to="module_thumbnails/", null=True, blank=True,
+        help_text="Thumbnail shown for Learning Modules.",
+    )
+    forced_sequence = models.BooleanField(
+        default=False,
+        help_text="Learning Module only: items must be completed in order.",
+    )
+    progress_tracking_enabled = models.BooleanField(
+        default=False,
+        help_text="Learning Module only: track per-item progress for students.",
     )
     is_required = models.BooleanField(
         default=True,
@@ -231,6 +286,70 @@ class CourseModule(models.Model):
 
     def __str__(self):
         return f"{self.course.code} — Module {self.order}: {self.title}"
+
+    def save(self, *args, **kwargs):
+        if self.parent is not None:
+            self.validate_parent(self.parent)
+        super().save(*args, **kwargs)
+
+    def depth(self) -> int:
+        """Number of ancestors (root = 0). Unbounded."""
+        level = 0
+        current = self.parent
+        seen = {self.pk}
+        while current is not None:
+            if current.pk in seen:
+                # Guard against a corrupt cycle in stored data.
+                break
+            seen.add(current.pk)
+            level += 1
+            current = current.parent
+        return level
+
+    def would_create_cycle(self, parent) -> bool:
+        """True if setting ``self.parent = parent`` would close a cycle."""
+        if parent is None:
+            return False
+        if parent.pk == self.pk:
+            return True
+        current = parent
+        seen = {self.pk}
+        while current is not None:
+            if current.pk in seen:
+                return True
+            seen.add(current.pk)
+            current = current.parent
+        return False
+
+    def validate_parent(self, parent=None):
+        """Validate a (proposed) parent. Defaults to ``self.parent``.
+
+        Raises ``django.core.exceptions.ValidationError`` on self-parent,
+        cycle, or cross-course parent.
+        """
+        from django.core.exceptions import ValidationError
+
+        target = self.parent if parent is None else parent
+        if target is None:
+            return
+        if target.pk == self.pk:
+            raise ValidationError("A module cannot be its own parent.")
+        if self.would_create_cycle(target):
+            raise ValidationError("Setting this parent would create a folder cycle.")
+        if target.course_id != self.course_id:
+            raise ValidationError("A parent module must belong to the same course.")
+
+        # Nesting depth limit (§2.4.1 CON-06):
+        # – by default (ALLOW_LEVEL_4_NESTING = False) nesting is unbounded,
+        #   preserving existing behaviour and test expectations.
+        # – when ALLOW_LEVEL_4_NESTING = True a hard limit of 4 nesting levels
+        #   (depth ≤ 4, root = depth 0) is enforced on parent assignment.
+        _max_depth = 4 if settings.ALLOW_LEVEL_4_NESTING else None
+        if _max_depth is not None and self.depth() > _max_depth:
+            raise ValidationError(
+                f"Nested modules exceed the maximum depth of {_max_depth} "
+                f"(current depth {self.depth()} — root is depth 0)."
+            )
 
 
 class ContentItem(models.Model):
@@ -295,6 +414,45 @@ class ContentItem(models.Model):
 
     def __str__(self):
         return f"{self.module}: {self.title} ({self.get_content_type_display()})"
+
+
+# ---------------------------------------------------------------------------
+# Block-Based Document Editing
+# ---------------------------------------------------------------------------
+
+class ContentBlock(models.Model):
+    """
+    Block within a document/content item for block-based editing.
+    Supports text, HTML, knowledge checks, file uploads, cloud uploads, images, and dividers.
+    """
+
+    BLOCK_TYPE_CHOICES = [
+        ("text", "Text Editor"),
+        ("html", "HTML"),
+        ("knowledge-check", "Knowledge Check"),
+        ("file-upload", "File Upload"),
+        ("cloud-upload", "Cloud Upload"),
+        ("image", "Image"),
+        ("divider", "Divider"),
+    ]
+
+    content_item = models.ForeignKey(
+        ContentItem, on_delete=models.CASCADE, related_name="blocks"
+    )
+    block_type = models.CharField(max_length=20, choices=BLOCK_TYPE_CHOICES)
+    order = models.PositiveSmallIntegerField(default=0)
+    content_json = models.JSONField(
+        help_text="JSON content specific to block type (e.g., question text, file metadata)",
+        default=dict,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["content_item", "order"]
+
+    def __str__(self):
+        return f"{self.block_type} block in {self.content_item.title}"
 
 
 # ---------------------------------------------------------------------------

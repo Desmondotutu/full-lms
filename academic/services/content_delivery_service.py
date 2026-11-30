@@ -39,7 +39,7 @@ def is_course_staff(user, course) -> bool:
     """Primary instructors, teaching staff, and tenant admins bypass rules."""
     if not user or not getattr(user, "is_authenticated", False):
         return False
-    if getattr(user, "role", "") == "tenant_admin":
+    if getattr(user, "role", "") == "institution_admin":
         return True
     if user.courses_taught.filter(course=course).exists():
         return True
@@ -432,11 +432,24 @@ def mark_completed(*, item: ContentItem, user) -> ContentProgress:
     if progress.started_at is None:
         progress.started_at = now
         changed = True
-    if progress.completed_at is None:
+    newly_completed = progress.completed_at is None
+    if newly_completed:
         progress.completed_at = now
         changed = True
     if changed:
         progress.save(update_fields=["started_at", "completed_at", "updated_at"])
+    if newly_completed:
+        # Finishing an item is what a CONTENT_COMPLETION / COURSE_COMPLETED
+        # achievement measures, so this learner's awards are recomputed once
+        # the write commits. Re-marking an already-complete item is not an
+        # event and does not trigger a pass.
+        from academic.services.achievements_service import after_learning_event
+
+        after_learning_event(
+            offering_id=enrollment.course_offering_id,
+            student_ids=[enrollment.student_id],
+            reason="content.completed",
+        )
     return progress
 
 

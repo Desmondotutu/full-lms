@@ -2,7 +2,7 @@
 Role-aware dashboard API endpoints.
 
 GET /api/dashboard/ — returns dashboard data appropriate to the user's role:
-  - tenant_admin: system counts (users, courses, enrollments)
+  - platform_admin / institution_admin: system counts (users, courses, enrollments)
   - instructor: their course offerings with enrollment counts
   - student: enrolled courses, grades, GPA (delegates to StudentDashboardService)
 
@@ -40,7 +40,7 @@ class DashboardViewSet(viewsets.ViewSet):
         user = request.user
         if user.role == "platform_admin":
             return Response(self._platform_dashboard())
-        elif user.role == "tenant_admin":
+        elif user.role == "institution_admin":
             return Response(self._admin_dashboard())
         elif user.role == "instructor":
             return Response(self._instructor_dashboard(user))
@@ -179,24 +179,25 @@ class DashboardViewSet(viewsets.ViewSet):
         return response
 
     # ------------------------------------------------------------------
-    # Platform admin dashboard (public schema — no academic tables)
+    # Platform admin dashboard (global view)
     # ------------------------------------------------------------------
 
     def _platform_dashboard(self):
-        """Dashboard for platform admins in the public schema."""
-        from tenants.models import Tenant
-        total_tenants = Tenant.objects.filter(is_active=True).count()
+        """Dashboard for platform admins — the whole single-app deployment."""
         total_users = CustomUser.objects.filter(is_active=True, is_global_user=False).count()
 
         return {
             "role": "platform_admin",
             "counts": {
-                "total_tenants": total_tenants,
                 "total_users": total_users,
+                "total_courses": Course.objects.count(),
+                "total_offerings": CourseOffering.objects.count(),
+                "total_enrollments": Enrollment.objects.count(),
+                "active_enrollments": Enrollment.objects.filter(status="active").count(),
             },
-            "recent_tenants": list(
-                Tenant.objects.order_by("-id")[:10].values(
-                    "id", "organization_name", "subdomain", "is_active"
+            "recent_users": list(
+                CustomUser.objects.order_by("-id")[:10].values(
+                    "id", "email", "role", "is_active"
                 )
             ),
         }
@@ -254,13 +255,13 @@ class DashboardViewSet(viewsets.ViewSet):
         )
 
         return {
-            "role": "tenant_admin",
+            "role": "institution_admin",
             "counts": {
                 "total_users": total_users,
                 "users_by_role": {
                     role: user_counts.get(role, 0)
                     for role in (
-                        "tenant_admin", "instructor", "student",
+                        "institution_admin", "instructor", "student",
                         "transcript_officer", "guest",
                     )
                 },

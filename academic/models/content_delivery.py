@@ -37,7 +37,7 @@ class ContentAvailabilityRule(models.Model):
                      Sprint 27
 
     All rules must be satisfied for a student to see the item; staff
-    (instructor / tenant_admin / teaching staff) bypass every rule.
+    (instructor / institution_admin / teaching staff) bypass every rule.
     """
 
     RULE_TYPE_CHOICES = [
