@@ -3,34 +3,36 @@
 AVIATOLMS — DISASTER RECOVERY RUNBOOK
 =============================================================================
 Phase 4 TG-4.4 | RPO: 15 minutes | RTO: 4 hours
-Last updated: 2026-07-19
+Last updated: 2026-10-09
 Owner: Platform Engineering
 
 This module serves as the authoritative disaster recovery runbook for the
-AviatoLMS multi-tenant LMS platform.  It documents the backup strategy,
+AviatoLMS single-application LMS platform.  It documents the backup strategy,
 restoration procedures, verification steps, and escalation paths for
 recovering from a database outage or data loss event.
 
 --- Architecture Overview ---------------------------------------------------
 
-AviatoLMS uses PostgreSQL (Neon serverless) with django-tenants for
-schema-per-tenant data isolation.  Each tenant lives in its own PostgreSQL
-schema within a single logical database.  Backups operate at the schema
-level, isolating each tenant's data.
+AviatoLMS runs on PostgreSQL (Neon serverless) with a single 'public'
+schema: one deployment, one schema (django-tenants schema-per-tenant
+isolation was removed in the single-app switch).  Backups cover that whole
+schema.
 
 Backups are produced by:
-  1. pg_dump -n <schema_name> — schema-level logical dump
+  1. pg_dump -n public — logical dump of the one schema
   2. gzip compression
   3. Optional PGP encryption (for off-site / cold storage)
-  4. SHA-256 checksum verification
+  4. SHA-256 checksum verification (a .sha256 companion file per artifact)
 
 --- RPO / RTO Definitions ---------------------------------------------------
 
 RPO (Recovery Point Objective): 15 minutes
-  - Backups run every 15 minutes via Celery Beat or system cron.
-  - Maximum data loss: 15 minutes of transactions.
-  - In practice, Neon's Point-in-Time Recovery (PITR) can supplement logical
-    backups for sub-minute granularity if enabled.
+  - Neon's Point-in-Time Recovery (PITR) is the primary safety net; logical
+    backups from `backup_tenant public` supplement it.
+  - Celery Beat runs the backup validation drill nightly at 01:00
+    (core_platform.tasks.validate_backups_nightly): a real backup of the
+    public schema followed by a dry-run restore. Corrupted backups are
+    detected within a day instead of at incident time.
 
 RTO (Recovery Time Objective): 4 hours
   - From detection of failure to verified restoration.
@@ -39,26 +41,26 @@ RTO (Recovery Time Objective): 4 hours
 
 --- Backup Schedule ---------------------------------------------------------
 
-Frequency:  Every 15 minutes
-Method:    Celery Beat periodic task (recommended) or system cron
+Frequency:  Nightly validation drill (Beat), plus manual backups on demand
+Method:     Celery Beat periodic task (already configured) or manual CLI
 
-  Celery Beat config (add to CELERY_BEAT_SCHEDULE):
+  Celery Beat config (in CELERY_BEAT_SCHEDULE, flexicash/settings.py):
     {
-        "backup-all-tenants": {
-            "task": "core_platform.tasks.backup_all_tenants_task",
-            "schedule": crontab(minute="*/15"),
-            "options": {"queue": "backups"},
+        "validate-backups-nightly": {
+            "task": "core_platform.tasks.validate_backups_nightly",
+            "schedule": crontab(hour=1, minute=0),
+            "options": {"queue": "ops"},
         },
     }
 
-  Equivalent cron entry (if not using Celery Beat):
-    */15 * * * * cd /app && python manage.py backup_all_tenants --output-dir /backups
+  Manual backup (what the drill runs):
+    python manage.py backup_tenant public --output-dir /backups
 
-  A Celery task wrapper (core_platform.tasks.backup_all_tenants_task) should
-  call `call_command("backup_all_tenants", output_dir="/backups")`.
+  The drill calls `backup_tenant public`, locates the artifact, and validates
+  it with `restore_tenant <file> --dry-run` (format + checksum, no DB writes).
 
 Retention:
-  - 15-minute backups: retain 48 hours (192 files per schema)
+  - Drill backups: retain 48 hours
   - Daily backups: retain 30 days
   - Weekly backups: retain 12 weeks
   - Monthly backups: retain 12 months
@@ -66,9 +68,9 @@ Retention:
 
 --- Backup Verification -----------------------------------------------------
 
-Weekly: Restore the latest backup of a randomly selected tenant into a
-        staging tenant schema (e.g., '_dr_verify_staging') and run:
-          1. Schema migration check (manage.py migrate_schemas --schema _dr_verify_staging)
+Weekly: Restore the latest backup into a staging schema (e.g.,
+        '_dr_verify_staging') and run:
+          1. Schema migration check (manage.py migrate)
           2. Row-count comparison against key tables (accounts_customuser,
              academic_course, academic_enrollment)
           3. Application-level smoke test (login, browse courses, submit
@@ -87,10 +89,10 @@ PREREQUISITES:
   - GPG private key (if backups are encrypted)
 
 STEP 1 — ASSESS THE SITUATION
-  a. Confirm the outage: Is the entire Neon instance down, or a specific
-     tenant schema corrupted?
+  a. Confirm the outage: Is the entire Neon instance down, or is specific
+     data corrupted?
   b. Check https://status.neon.tech for platform-level incidents.
-  c. Determine if this is full DR (all tenants) or single-tenant recovery.
+  c. Determine whether this is an instance outage or data-level corruption.
 
 STEP 2 — CHOOSE THE RESTORE TARGET
   - If Neon is operational but data is corrupted:
@@ -107,41 +109,32 @@ STEP 3 — VERIFY THE BACKUP
     - SQL format is parseable (CREATE TABLE statements detected)
 
 STEP 4 — RESTORE THE SCHEMA
-  a. For a single tenant:
-       python manage.py restore_tenant /backups/<file> --target-schema <schema>
+  a. Standard restore (single schema):
+       python manage.py restore_tenant /backups/<file> --force
 
-  b. For all tenants (from a manifest):
-       Use the manifest file to locate each backup:
-         jq -r '.entries[] | select(.status=="success") | .path' backup_manifest_*.json
-       Then restore each one sequentially:
-         for f in $(jq -r '.entries[].path' manifest.json); do
-           python manage.py restore_tenant "$f" --force
-         done
-
-  c. If restoring to a NEW schema name (tenant migration):
-       python manage.py restore_tenant /backups/<file> --target-schema <new_schema>
+  b. If restoring into a staging schema for verification first:
+       python manage.py restore_tenant /backups/<file> --target-schema _dr_verify_staging
 
 STEP 5 — RUN MIGRATIONS
-  The restore_tenant command automatically runs migrate_schemas after restore.
+  The restore_tenant command automatically runs migrate after restore.
   If it fails (schema version mismatch), run manually:
-    python manage.py migrate_schemas --schema <schema_name>
+    python manage.py migrate
 
 STEP 6 — VALIDATE THE RESTORE
   a. Row counts:
        python manage.py shell -c "
-         from django.db import connection
-         connection.set_schema('<schema_name>')
          from accounts.models import CustomUser
+         from academic.models import Course
          print('Users:', CustomUser.objects.count())
+         print('Courses:', Course.objects.count())
        "
   b. Application health check:
        python manage.py health_check --json
-  c. Smoke test the tenant's web interface.
+  c. Smoke test the web interface.
 
 STEP 7 — CUT OVER
-  - If using a new tenant schema name, update the Tenant record:
-      UPDATE public.tenants_tenant SET schema_name='<new_schema>' WHERE schema_name='<old>';
-  - If using a local Postgres instance, update DNS / connection string.
+  - If restoring into a local Postgres instance, update DNS / connection
+    string to point at it.
   - Restart application servers to pick up any configuration changes.
 
 STEP 8 — COMMUNICATE
@@ -149,18 +142,12 @@ STEP 8 — COMMUNICATE
   - Update the incident channel / status page.
   - Log a post-mortem timeline.
 
---- Single-Tenant Recovery (vs. Full DR) ------------------------------------
+--- Single-Schema Recovery (vs. Full DR) ------------------------------------
 
-If only one tenant's schema is corrupted (and Neon is operational):
-  1. Suspend the tenant to prevent further writes:
-       python manage.py shell -c "
-         from tenants.models import Tenant
-         t = Tenant.objects.get(schema_name='<corrupted>')
-         t.is_active = False; t.save()
-       "
-  2. Restore from backup (same schema name).
-  3. Validate.
-  4. Reactivate: t.is_active = True; t.save()
+The app is single-schema ('public'), so there is no per-tenant schema to
+suspend. To pause writes without restoring first, lock the app down at the
+app/infra layer (e.g., stop the workers/runserver, revoke DB credentials)
+rather than touching a schema:
 
 --- What to Do If Neon Is Down --------------------------------------------
 
@@ -179,11 +166,8 @@ Local Postgres fallback procedure:
                     -e POSTGRES_PASSWORD=<password> postgres:16
        - Or use a managed instance on AWS RDS / Supabase / Railway.
 
-  b. Restore all schemas into the new instance:
-       for f in $(ls -t /backups/*.sql.gz | head -20); do
-         schema=$(basename "$f" | cut -d_ -f1)
-         python manage.py restore_tenant "$f" --target-schema "$schema" --force
-       done
+  b. Restore into the new instance:
+       python manage.py restore_tenant "$(ls -t /backups/public_*.sql.gz | head -1)" --force
 
   c. Update DATABASE_URL / settings to point to the new instance.
 
@@ -200,32 +184,14 @@ If backups are encrypted with GPG (--encrypt --gpg-recipient):
   - Test decryption monthly as part of the backup verification drill.
   - The restore command supports --gpg-key and --gpg-passphrase flags.
 
---- Manifest File Format ---------------------------------------------------
+--- Artifact Layout ---------------------------------------------------------
 
-Each backup_all_tenants run produces a manifest:
-  backup_manifest_YYYYMMDD_HHMMSS.json
+Each `backup_tenant public` run produces:
+  public_YYYYMMDD_HHMMSS.sql.gz       — gzip-compressed pg_dump of 'public'
+  public_YYYYMMDD_HHMMSS.sql.gz.sha256 — companion checksum
 
-Format:
-  {
-    "manifest_version": "1.0",
-    "generated_at": "2026-07-19T12:00:00+00:00",
-    "total_schemas": 12,
-    "successful": 11,
-    "failed": 1,
-    "output_dir": "/backups",
-    "entries": [
-      {
-        "schema_name": "school_alpha",
-        "status": "success",
-        "file": "school_alpha_20260719_120000.sql.gz",
-        "path": "/backups/school_alpha_20260719_120000.sql.gz",
-        "size_mb": 2.4,
-        "sha256": "abc123...",
-        "encrypted": false
-      },
-      ...
-    ]
-  }
+`restore_tenant <file> --dry-run` validates the pair: file exists and is
+non-empty, SHA-256 matches, and the SQL parses (CREATE TABLE detected).
 
 --- Logging and Monitoring --------------------------------------------------
 
@@ -237,13 +203,12 @@ Key loggers:
   - core_platform.audit — backup/restore events
   - core_platform.management.commands.backup_tenant
   - core_platform.management.commands.restore_tenant
-  - core_platform.management.commands.backup_all_tenants
 
 Monitor with:
   - Sentry alerts for ERROR-level events in these loggers
-  - Celery task success rate (backup_all_tenants should be >= 95%)
+  - Celery task success rate (validate_backups_nightly should be >= 95%)
   - Disk usage on /backups volume
-  - Backup manifest "failed" count > 0 = alert
+  - Drill failure count > 0 = alert
 
 --- Health Check ------------------------------------------------------------
 
@@ -265,13 +230,13 @@ Integrate with container health probes:
   YES              NO -> Standard incident response
    |
    v
-  SINGLE TENANT     ALL TENANTS / NEON DOWN
+  SINGLE DATA SET     NEON INSTANCE DOWN
    |                    |
    v                    v
-  Suspend tenant      Check status.neon.tech
+  Stop workers        Check status.neon.tech
   Restore from backup |
   Validate             > 4hr ETA?
-  Reactivate           /        \
+  Resume service      /        \
                       YES        NO
                        |          |
                        v          v
@@ -280,13 +245,13 @@ Integrate with container health probes:
                        |
                        v
                   Provision PG
-                  Restore all
+                  Restore public schema
                   Cut over DNS
 
   POST-RECOVERY
          |
          v
-  Validate all tenants
+  Validate the restore
   Update status page
   Schedule post-mortem
   Document timeline
@@ -321,5 +286,4 @@ Monthly backup verification:
 - Deployment Guide: docs/deployment.md
 - Security Incident Response: docs/security-ir.md
 - Neon Documentation: https://neon.tech/docs
-- django-tenants: https://django-tenants.readthedocs.io/
 """

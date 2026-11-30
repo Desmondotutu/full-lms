@@ -57,9 +57,6 @@ def _sanitize_event(event: dict, hint: dict) -> Optional[dict]:
     # Sanitize breadcrumbs
     _sanitize_breadcrumbs(event)
 
-    # Attach tenant tag
-    _attach_tenant_tag(event)
-
     return event
 
 
@@ -100,17 +97,6 @@ def _sanitize_breadcrumbs(event: dict) -> None:
         data = crumb.get("data")
         if isinstance(data, dict):
             crumb["data"] = _redact_dict(data)
-
-
-def _attach_tenant_tag(event: dict) -> None:
-    """Pull the Django tenant schema name and set it as a Sentry tag."""
-    try:
-        from django.db import connection
-        schema = connection.schema_name
-        if schema and schema != "public":
-            event.setdefault("tags", {})["tenant_schema"] = schema
-    except Exception:
-        pass
 
 
 def _redact_str(text: str) -> str:

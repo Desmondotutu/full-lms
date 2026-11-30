@@ -1,12 +1,12 @@
 """
-TG-4.5: Verify tenant data integrity post-migration.
+Verify database data integrity.
 
 Usage:
     python manage.py verify_tenant_data <schema_name>
     python manage.py verify_tenant_data <schema_name> --json
 
-Runs read-only integrity checks against a tenant schema:
-  1. Row counts for all tenant tables.
+Runs read-only integrity checks against a schema:
+  1. Row counts for all tables.
   2. Orphaned FK detection for common FK patterns.
   3. Sequence integrity (sequence values >= max IDs).
   4. Default/expected data presence checks.
@@ -41,8 +41,6 @@ _EXCLUDED_TABLES = {
     "django_content_type",
     "django_migrations",
     "django_session",
-    "django_tenants_tenant",
-    "django_tenants_domain",
     "onboarding_onboardinglog",
 }
 
@@ -239,7 +237,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument(
             "schema_name",
-            help="Tenant schema name to verify (e.g. 'school_alpha').",
+            help="Schema name to verify (e.g. 'public').",
         )
         parser.add_argument(
             "--json",

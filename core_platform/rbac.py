@@ -28,8 +28,8 @@ class Permission(Enum):
 
     # Platform-level
     PLATFORM_MANAGE = "platform.manage"                # Manage platform settings
-    PLATFORM_VIEW_TENANTS = "platform.view_tenants"     # List/view all tenants
-    PLATFORM_MANAGE_TENANTS = "platform.manage_tenants" # Create/suspend tenants
+    PLATFORM_VIEW_TENANTS = "platform.view_tenants"     # List/view orgs (legacy "tenants" codename)
+    PLATFORM_MANAGE_TENANTS = "platform.manage_tenants" # Provision/suspend orgs (legacy codename)
 
     # Tenant admin
     TENANT_MANAGE = "tenant.manage"                     # Manage tenant settings
@@ -75,6 +75,7 @@ class Permission(Enum):
     # Platform configuration (Unified Upgrade Sprint 1 — additive only)
     AI_PROVIDERS_MANAGE = "ai.providers.manage"    # Admin AI provider registry (keys, toggles)
     FEATURE_FLAGS_MANAGE = "flags.manage"          # Create/enable/disable capability flags
+    SYSTEM_SETTINGS_MANAGE = "system.settings.manage"  # Manage system settings
 
     # Role model alignment (docs/role_extract_for_reference.txt Part VII).
     # Additive only: no existing permission is removed or renamed, so any
@@ -112,8 +113,9 @@ ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.AUDIT_EXPORT,
         Permission.AI_PROVIDERS_MANAGE,
         Permission.FEATURE_FLAGS_MANAGE,
-        # Sprint 2 (additive): platform admins can operate inside tenants —
-        # user console, Login As, permanent deletion. Superset of tenant_admin.
+        Permission.SYSTEM_SETTINGS_MANAGE,
+        # Sprint 2 (additive): platform admins also hold the institution-admin
+        # user console — Login As, permanent deletion. Superset of institution_admin.
         Permission.TENANT_VIEW_USERS,
         Permission.TENANT_MANAGE_USERS,
         # The superset claim above has to be literally true, including for
@@ -129,7 +131,7 @@ ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.COURSE_VIEW,
         Permission.COURSE_PUBLISH,
     },
-    "tenant_admin": {
+    "institution_admin": {
         Permission.TENANT_MANAGE,
         Permission.TENANT_VIEW_USERS,
         Permission.TENANT_MANAGE_USERS,
@@ -155,10 +157,13 @@ ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.CERTIFICATE_APPROVE,
         Permission.AI_PROVIDERS_MANAGE,
         Permission.FEATURE_FLAGS_MANAGE,
-        # The tenant administrator administers every tenant surface, and the
-        # training program (Sprint 7: syllabi, stages, progression, type
-        # certificates) is one — `training_coordinator` holds the same grant
-        # for the same reason. Additive only.
+        # The institution administrator administers every institution surface,
+        # and the training program (Sprint 7: syllabi, stages, progression,
+        # type certificates) is one — `training_coordinator` holds the same
+        # grant for the same reason. Additive only.
+        #
+        # Formerly the ``institution_admin`` role; renamed as part of the single-app
+        # naming cleanup.
         Permission.SCHEDULE_MANAGE,
     },
     # Instructor is a TEACHING role, not a catalogue role: it authors and
@@ -303,8 +308,8 @@ ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.FILE_DOWNLOAD,
     },
     # `authority_inspector` and `training_center_director` were folded into
-    # compliance_officer (read-only audit) and tenant_admin respectively per
-    # docs/role_extract_for_reference.txt Part VII. Each replacement is a
+    # compliance_officer (read-only audit) and the renamed institution_admin role (formerly tenant_admin) respectively
+    # per docs/role_extract_for_reference.txt Part VII. Each replacement is a
     # permission superset of what it replaced, so no user loses access —
     # asserted by tests/security/test_role_model.py.
 }
@@ -333,7 +338,7 @@ RETIRED_ROLE_MAP: dict[str, str] = {
     "registrar": "transcript_officer",
     "observer": "guest",
     "authority_inspector": "compliance_officer",
-    "training_center_director": "tenant_admin",
+    "training_center_director": "institution_admin",
 }
 
 
@@ -460,10 +465,10 @@ class AuthContext:
     """The full context against which an authorization decision is made."""
 
     user: Any                        # CustomUser instance
-    tenant_schema: str               # Current schema name ('public' = platform)
     organization_id: Optional[int] = None   # Optional org-scoped check
     object_owner_id: Optional[int] = None   # Optional object-level check
-    tenant: Any = None               # Optional Tenant object for feature-flag checks
+    tenant: Any = None               # Optional tenant instance
+    tenant_schema: Optional[str] = None     # Optional tenant schema name
 
 
 class PolicyViolation(Exception):
@@ -475,7 +480,7 @@ class PolicyViolation(Exception):
         self.reason = reason
         super().__init__(
             f"Access denied: {permission.value} for "
-            f"{context.user.email} in {context.tenant_schema}. {reason}"
+            f"{context.user.email}. {reason}"
         )
 
 
@@ -540,7 +545,7 @@ def has_course_permission(
     """Course-scoped check: does this user hold ``permission`` *in this
     offering*, via their course role or their system role?
 
-    A system role (instructor, tenant_admin) still applies everywhere,
+    A system role (instructor, institution_admin) still applies everywhere,
     which is what the reference's System Scoping rule requires.
     """
     if not user or not getattr(user, "is_active", False):
@@ -559,12 +564,12 @@ def has_permission(user: Any, permission: Permission) -> bool:
 
     This is the core permission check. It looks up the user's role in
     ROLE_PERMISSIONS and returns True only if the permission is explicitly
-    granted. Platform admins get all permissions when in the public schema.
+    granted. Platform admins get every permission.
 
     Multi-role users get the union across their primary and additional
-    system roles. Tenant-defined custom roles
-    (accounts.models.CustomRole) are consulted last so tenants can grant
-    extra permissions to users via custom roles.
+    system roles. Custom roles (accounts.models.CustomRole) are consulted
+    last so an organisation can grant extra permissions to users via
+    custom roles.
     """
     if not user or not user.is_active:
         return False
@@ -610,7 +615,7 @@ def authorize(
 
     Args:
         permission: The permission being checked.
-        context: Full AuthContext (user, tenant, org, object owner).
+        context: Full AuthContext (user, org, object owner).
         allow_same_user: If True and target_user_id matches context.user.id, allow.
         target_user_id: Optional target user ID for self-access checks.
     """
@@ -618,25 +623,22 @@ def authorize(
     if allow_same_user and target_user_id and target_user_id == context.user.id:
         return True
 
-    # 2. Platform admin blanket access (platform-scoped permissions only in public)
+    # 2. Platform admin blanket access
     if context.user.role == "platform_admin" and context.user.is_global_user:
-        if context.tenant_schema == "public":
-            return True
-        # Platform admin in a tenant schema: still check granular permissions
+        return True
 
     # 3. Check role-based permission
     if not has_permission(context.user, permission):
-        # Instructor override: if tenant admin has enabled course creation for
-        # instructors, allow COURSE_CREATE and COURSE_EDIT even though they are
-        # not in the default instructor permission set.
+        # Instructor override: when the deployment opts in via
+        # INSTRUCTOR_COURSE_CREATION_ENABLED, allow COURSE_CREATE even
+        # though it is not in the default instructor permission set.
+        from django.conf import settings as django_settings
         if (
-            context.tenant is not None
+            getattr(django_settings, "INSTRUCTOR_COURSE_CREATION_ENABLED", False)
             and context.user.role == "instructor"
-            and permission
-            == Permission.COURSE_CREATE
-            and context.tenant.allow_instructor_course_creation
+            and permission == Permission.COURSE_CREATE
         ):
-            pass  # permitted via tenant feature flag
+            pass  # permitted via deployment feature flag
         else:
             raise PolicyViolation(
                 permission, context,
@@ -663,21 +665,15 @@ def require_perm(permission: Permission):
         def edit_course(request, course_id):
             ...
 
-    The decorator reads the authenticated user from request.user and the
-    tenant from request.tenant. Returns a 403 JSON response on denial
-    rather than raising an unhandled exception.
+    The decorator reads the authenticated user from request.user. Returns a
+    403 JSON response on denial rather than raising an unhandled exception.
     """
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
         def wrapper(view, request, *args, **kwargs):
             from django.http import JsonResponse
-            from .tenant_context import get_current_tenant_schema
 
-            ctx = AuthContext(
-                user=request.user,
-                tenant_schema=get_current_tenant_schema(),
-                tenant=getattr(request, "tenant", None),
-            )
+            ctx = AuthContext(user=request.user)
             try:
                 authorize(permission, ctx)
             except PolicyViolation as e:
@@ -709,13 +705,8 @@ def require_any_perm(*permissions: Permission):
         @functools.wraps(func)
         def wrapper(view, request, *args, **kwargs):
             from django.http import JsonResponse
-            from .tenant_context import get_current_tenant_schema
 
-            ctx = AuthContext(
-                user=request.user,
-                tenant_schema=get_current_tenant_schema(),
-                tenant=getattr(request, "tenant", None),
-            )
+            ctx = AuthContext(user=request.user)
             violations = []
             for permission in permissions:
                 try:

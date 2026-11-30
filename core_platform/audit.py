@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import zlib
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -113,6 +114,11 @@ class AuditEventAction:
 
     # Controlled corrections
     CORRECTION = "audit.correction"
+
+    # Instructor language-pack control (§15.1 gap #1) — request/decide trail.
+    LANGUAGE_PACK_REQUESTED = "language_pack.requested"
+    LANGUAGE_PACK_APPROVED = "language_pack.approved"
+    LANGUAGE_PACK_REJECTED = "language_pack.rejected"
 
     # Zero-trust pipeline (Sprint 3)
     SECURITY_ACCESS_DENIED = "security.access_denied"
@@ -267,8 +273,6 @@ class AuditLogger:
         Returns:
             The built event dict (also logged).
         """
-        from .tenant_context import get_current_tenant_schema
-
         request_id = None
         ip_address = None
         if request:
@@ -282,7 +286,10 @@ class AuditLogger:
             action=action,
             target_type=target_type,
             target_id=str(target_id),
-            tenant_schema=get_current_tenant_schema(),
+            # Single-app switch: the schema label is always 'public'. It is
+            # kept in the payload because the tamper-evident hash chain salts
+            # with it — historical rows carry their original label.
+            tenant_schema="public",
             severity=severity,
             before_state=before_state,
             after_state=after_state,
@@ -303,34 +310,54 @@ class AuditLogger:
 
         # Persist to DB with tamper-evident chained hash
         try:
+            from django.db import connection, transaction
+
             from communications.models import AuditEvent as AuditEventModel
 
-            # Get the hash of the most recent event for this tenant for chaining
-            last_event = (
-                AuditEventModel.objects.order_by("-created_at", "-id").values("event_hash").first()
-            )
-            previous_hash = last_event["event_hash"] if last_event else "genesis"
+            # The read-then-insert below is a race: two concurrent writers
+            # (e.g. parallel 403 responses hitting ZeroTrustAuditMiddleware)
+            # would both read the same "last" hash, so the second row's
+            # previous_hash would not match the first row's event_hash and
+            # chain verification reports broken linkage. Serialize appends
+            # with a transaction-scoped Postgres advisory lock, keyed per
+            # schema (one schema in a single-app install) so unrelated
+            # chains do not contend.
+            with transaction.atomic():
+                if connection.vendor == "postgresql":
+                    lock_key = zlib.crc32(
+                        f"audit.chain:{event['tenant_schema']}".encode()
+                    )
+                    with connection.cursor() as cursor:
+                        cursor.execute(
+                            "SELECT pg_advisory_xact_lock(%s)", [lock_key]
+                        )
 
-            # Compute chained hash over the deterministic DB-stored fields
-            # (verifiable — see AUDIT_HASHED_FIELDS / compute_event_hash).
-            computed_hash = compute_event_hash(previous_hash, {**event, "previous_hash": previous_hash})
+                # Get the hash of the most recent event for this tenant for chaining
+                last_event = (
+                    AuditEventModel.objects.order_by("-created_at", "-id").values("event_hash").first()
+                )
+                previous_hash = last_event["event_hash"] if last_event else "genesis"
 
-            AuditEventModel.objects.create(
-                actor_id=event["actor_id"],
-                actor_email=event["actor_email"],
-                actor_role=event["actor_role"],
-                action=event["action"],
-                target_type=event["target_type"],
-                target_id=event["target_id"],
-                severity=event["severity"],
-                before_state=event["before_state"],
-                after_state=event["after_state"],
-                metadata=event["metadata"],
-                request_id=event["request_id"],
-                ip_address=event["ip_address"],
-                previous_hash=previous_hash,
-                event_hash=computed_hash,
-            )
+                # Compute chained hash over the deterministic DB-stored fields
+                # (verifiable — see AUDIT_HASHED_FIELDS / compute_event_hash).
+                computed_hash = compute_event_hash(previous_hash, {**event, "previous_hash": previous_hash})
+
+                AuditEventModel.objects.create(
+                    actor_id=event["actor_id"],
+                    actor_email=event["actor_email"],
+                    actor_role=event["actor_role"],
+                    action=event["action"],
+                    target_type=event["target_type"],
+                    target_id=event["target_id"],
+                    severity=event["severity"],
+                    before_state=event["before_state"],
+                    after_state=event["after_state"],
+                    metadata=event["metadata"],
+                    request_id=event["request_id"],
+                    ip_address=event["ip_address"],
+                    previous_hash=previous_hash,
+                    event_hash=computed_hash,
+                )
         except Exception as exc:
             # Logging must never crash the calling code
             logger.exception("Failed to persist audit event: %s", exc)

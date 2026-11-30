@@ -7,7 +7,7 @@ Design:
 - Idempotency keys prevent duplicate processing of mutation operations.
 - Cursor-based pagination as default, offset pagination as fallback.
 - Consistent query parameter conventions across all list endpoints.
-- Rate limiting is configurable per-endpoint, per-user, per-tenant, and per-IP.
+- Rate limiting is configurable per-endpoint, per-user, and per-IP.
 """
 from __future__ import annotations
 
@@ -398,14 +398,13 @@ class RateLimitConfig:
     window_seconds: int        # Sliding window size
     per_endpoint: bool = True
     per_user: bool = True
-    per_tenant: bool = True
     per_ip: bool = False
 
 
 # Default rate limits
 DEFAULT_RATE_LIMITS = {
     "default": RateLimitConfig(max_requests=100, window_seconds=60),
-    "login": RateLimitConfig(max_requests=5, window_seconds=60, per_ip=True),
+    "login": RateLimitConfig(max_requests=20, window_seconds=300, per_ip=True),
     "password_reset": RateLimitConfig(max_requests=3, window_seconds=300, per_ip=True),
     "file_upload": RateLimitConfig(max_requests=20, window_seconds=60, per_user=True),
     # FERPA breach prevention (ferpa_guard): reads are bounded
@@ -457,6 +456,15 @@ def check_rate_limit(
     Returns:
         (is_allowed, retry_after_seconds)
     """
+    # Dev/test affordance: when DEBUG is on (local dev server), rate limiting
+    # is effectively disabled so interactive testing is never throttled.
+    # Production (DEBUG=False) is unaffected.
+    from django.conf import settings as dj_settings
+    if getattr(dj_settings, "DEBUG", False) and getattr(
+        dj_settings, "DISABLE_RATE_LIMIT_IN_DEBUG", True
+    ):
+        return True, 0
+
     config = DEFAULT_RATE_LIMITS.get(limit_key, DEFAULT_RATE_LIMITS["default"])
 
     # Build bucket key
@@ -465,9 +473,6 @@ def check_rate_limit(
         parts.append(request.path)
     if config.per_user:
         parts.append(str(getattr(request.user, 'id', 'anonymous')))
-    if config.per_tenant:
-        from django.db import connection
-        parts.append(getattr(connection, 'schema_name', 'public'))
     if config.per_ip:
         ip = request.META.get("REMOTE_ADDR", "unknown")
         parts.append(ip)

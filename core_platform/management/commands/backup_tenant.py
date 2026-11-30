@@ -1,15 +1,15 @@
 """
-Phase 4 TG-4.4: Per-tenant schema backup with SHA-256 checksum and optional PGP encryption.
+Database backup with SHA-256 checksum and optional PGP encryption.
 
 Usage:
     python manage.py backup_tenant <schema_name> [--output-dir <path>] [--encrypt] [--gpg-recipient <email>]
 
-Creates a gzip-compressed pg_dump of only the tenant's schema tables.
+Creates a gzip-compressed pg_dump of the specified schema (for single-tenant mode, use 'public').
 Naming: {schema_name}_{YYYYMMDD_HHMMSS}.sql.gz  (or .gpg if encrypted)
 A companion .sha256 file is written alongside the backup.
 
 Design:
-- Calls pg_dump with -n <schema_name> for schema-level isolation.
+- Calls pg_dump with -n <schema_name> for schema-level backup.
 - Connection parameters are read from settings.DATABASES['default'].
 - Schema names are validated against a safe regex before passing to subprocess.
 - Audit events are logged to the 'core_platform.audit' logger.

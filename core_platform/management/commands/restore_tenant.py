@@ -1,11 +1,11 @@
 """
-Phase 4 TG-4.4: Per-tenant schema restore with integrity verification.
+Database restore with integrity verification.
 
 Usage:
     python manage.py restore_tenant <backup_file> [--target-schema <name>] [--dry-run]
 
 Restores a pg_dump backup (optionally gzip-compressed and/or PGP-encrypted)
-into a tenant schema.
+into a schema.
 
 Safety:
 - SHA-256 checksum verification before restore.
@@ -423,10 +423,11 @@ class Command(BaseCommand):
                         )
                     )
 
-            # Run migrations on the restored schema to fix any version drift
-            self.stdout.write("Running migrations on restored schema ...")
+            # Run migrations to fix any version drift (single-app: the
+            # restored schema set is just 'public', so a plain migrate covers it)
+            self.stdout.write("Running migrations ...")
             subprocess.run(
-                ["python", "manage.py", "migrate_schemas", "--schema", schema_name],
+                ["python", "manage.py", "migrate"],
                 check=True,
                 timeout=120,
             )

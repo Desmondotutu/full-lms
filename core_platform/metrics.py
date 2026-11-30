@@ -9,7 +9,7 @@ Usage:
     # In settings.py MIDDLEWARE, add:
     #   'core_platform.metrics.MetricsMiddleware',
 
-    # In public_urls.py, add:
+    # In flexicash/urls.py, add:
     #   path("metrics/", metrics_view),
 
     # Celery signals are wired in core_platform/apps.py via ready().
@@ -66,10 +66,6 @@ def _get_or_create_metrics():
         "HTTP request duration in seconds",
         ["method", "path"],
         buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0),
-    )
-    _metrics["tenant_active_total"] = Gauge(
-        "tenant_active_total",
-        "Number of active tenants",
     )
     _metrics["celery_tasks_total"] = Counter(
         "celery_tasks_total",
@@ -151,13 +147,6 @@ def record_ai_evaluation(model: str, status: str, latency: float) -> None:
         c.labels(model=model, status=status).inc()
     if h:
         h.labels(model=model).observe(latency)
-
-
-def update_tenant_count(count: int) -> None:
-    """Update the active tenant gauge."""
-    g = _m("tenant_active_total")
-    if g:
-        g.set(count)
 
 
 def update_db_connections(count: int) -> None:
@@ -250,18 +239,7 @@ def metrics_view(request: HttpRequest) -> HttpResponse:
 
 def _refresh_gauges() -> None:
     """Update gauge values from live data sources."""
-    _refresh_tenant_count()
     _refresh_db_connections()
-
-
-def _refresh_tenant_count() -> None:
-    """Query the number of active tenants."""
-    try:
-        from tenants.models import Tenant
-        count = Tenant.objects.filter(is_active=True).count()
-        update_tenant_count(count)
-    except Exception:
-        pass
 
 
 def _refresh_db_connections() -> None:
