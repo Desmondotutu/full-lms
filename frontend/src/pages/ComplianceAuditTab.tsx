@@ -36,7 +36,7 @@ export function ComplianceAuditTab({
   if (!canRead) {
     return (
       <p className="rounded-lg bg-neutral-50 p-4 text-sm text-neutral-700">
-        The readiness matrix needs <code>audit.view</code>. Ask a tenant admin or
+        The readiness matrix needs <code>audit.view</code>. Ask an institution admin or
         auditor for access — you can still export your own training record from
         your profile.
       </p>

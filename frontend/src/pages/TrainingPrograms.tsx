@@ -50,7 +50,7 @@ export default function TrainingPrograms() {
   const [newSyllabus, setNewSyllabus] = useState({ code: '', title: '', authority: 'easa' });
   const [showNewSyllabus, setShowNewSyllabus] = useState(false);
 
-  const canAuthor = hasAnyRole(['tenant_admin', 'platform_admin', 'course_admin', 'training_coordinator']);
+  const canAuthor = hasAnyRole(['institution_admin', 'platform_admin', 'course_admin', 'training_coordinator']);
 
   const institutionsQuery = useQuery({
     queryKey: ['institutions'],

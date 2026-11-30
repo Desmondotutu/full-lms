@@ -72,7 +72,7 @@ const PRIMARY_NAV: NavItem[] = [
  * gets both nav sets, deduplicated.
  */
 const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
-  tenant_admin: [
+  institution_admin: [
     { to: '/training-programs', labelKey: 'nav.trainingPrograms', icon: 'courses' },
     { to: '/scheduling', labelKey: 'nav.scheduling', icon: 'courses' },
     { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
@@ -85,6 +85,8 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
     { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' },
     { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
+    { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
+    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
     { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
     { to: '/competencies', labelKey: 'nav.competencies', icon: 'courses' },
     { to: '/enrollments', labelKey: 'nav.enrollments', icon: 'enrollments' },
@@ -108,6 +110,8 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
     { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' },
     { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
+    { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
+    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
     { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
     { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
     { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: 'diagnostics' },
@@ -134,6 +138,8 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
     { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' },
     { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
+    { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
+    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
     { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
     { to: '/reference', labelKey: 'nav.referenceData', icon: 'reference' },
     { to: '/enrollments', labelKey: 'nav.enrollments', icon: 'enrollments' },
@@ -163,6 +169,8 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
     { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
+    { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
+    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
     { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
     { to: '/competencies', labelKey: 'nav.competencies', icon: 'courses' },
     { to: '/enrollments', labelKey: 'nav.enrollments', icon: 'enrollments' },
@@ -182,6 +190,8 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
     { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' },
     { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
+    { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
+    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
     { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
     { to: '/competencies', labelKey: 'nav.competencies', icon: 'courses' },
     { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
@@ -196,6 +206,8 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
     { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' },
     { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
+    { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
+    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
     { to: '/gradebook', labelKey: 'nav.grades', icon: 'gradebook' },
     { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: 'diagnostics' },
   ],
@@ -209,6 +221,8 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
     { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
+    { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
+    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
     { to: '/competencies', labelKey: 'nav.competencies', icon: 'courses' },
     { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: 'diagnostics' },
     { to: '/analytics', labelKey: 'nav.analytics', icon: 'analytics' },
@@ -220,7 +234,7 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
 
 /** Order the union is flattened in, highest tier first. */
 const ROLE_PRIORITY = [
-  'platform_admin', 'tenant_admin', 'compliance_officer', 'ai_administrator',
+  'platform_admin', 'institution_admin', 'compliance_officer', 'ai_administrator',
   'transcript_officer', 'training_coordinator', 'course_admin', 'user_admin',
   'chief_flight_instructor', 'examiner', 'instructor', 'student', 'guest',
 ];
@@ -242,7 +256,7 @@ const ROLE_PRIORITY = [
 // oxlint-disable-next-line react/only-export-components -- shared with CommandPalette; fast-refresh still works (pure function)
 export function navSectionsFor(roles: string[]): NavSection[] {
   const ordered = ROLE_PRIORITY.filter((r) => roles.includes(r));
-  // Roles not in ROLE_PRIORITY (a tenant custom role, a future slug) still
+  // Roles not in ROLE_PRIORITY (an institution custom role, a future slug) still
   // contribute their nav rather than being dropped.
   const extras = roles.filter((r) => !ROLE_PRIORITY.includes(r));
 

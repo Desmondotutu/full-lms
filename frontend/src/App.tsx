@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/react-query';
 import { AuthProvider } from '@/hooks/useAuth';
 import { AppRouter } from '@/router';
+import { apiErrorMessage } from '@/lib/apiError';
 
 const emitToast = (message: string, variant: 'success' | 'error') => {
   window.dispatchEvent(new CustomEvent('app:toast', { detail: { message, variant } }));
@@ -18,7 +19,9 @@ const queryClient = new QueryClient({
     },
     onError: (error: any, _variables, _context, mutation) => {
       const meta = mutation.meta as any;
-      const msg = meta?.toast?.error || error?.response?.data?.detail || 'Something went wrong.';
+      // Prefer the backend's actual error (field errors, permission detail,
+      // throttle message) over generic copy, so the user knows the fix.
+      const msg = apiErrorMessage(error, meta?.toast?.error || 'Something went wrong.');
       emitToast(msg, 'error');
     },
   }),

@@ -6,7 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Avatar } from '@/components/Avatar';
-import { tenantApi } from '@/api/tenant';
+import { platformApi } from '@/api/platform';
 import { notificationsApi, type InAppNotification } from '@/api/notifications';
 import type { User } from '@/types/models';
 
@@ -20,26 +20,26 @@ const RELATIVE_TIME_KEYS = [
 export function Header() {
   const { user, logout } = useAuth();
 
-  const { data: tenant } = useQuery({
-    queryKey: ['tenant-info'],
+  const { data: platform } = useQuery({
+    queryKey: ['platform-info'],
     queryFn: async () => {
-      const res = await tenantApi.info();
+      const res = await platformApi.info();
       return res.data;
     },
     staleTime: 5 * 60_000,
   });
 
-  const orgName = tenant?.organization_name || 'AviatoLMS';
+  const orgName = platform?.organization_name || 'AviatoLMS';
   const orgInitial = orgName.charAt(0).toUpperCase();
-  const brandBg = tenant?.brand_color || '#000000';
+  const brandBg = platform?.brand_color || '#000000';
 
   return (
     <header className="fixed top-0 inset-x-0 h-14 bg-white/95 backdrop-blur border-b border-neutral-200/80 shadow-xs flex items-center justify-between px-6 z-40">
-      {/* Left: Tenant branding */}
+      {/* Left: Platform branding */}
       <div className="flex items-center gap-3">
-        {tenant?.logo_url ? (
+        {platform?.logo_url ? (
           <img
-            src={tenant.logo_url}
+            src={platform.logo_url}
             alt={orgName}
             className="w-8 h-8 rounded-md object-cover"
           />

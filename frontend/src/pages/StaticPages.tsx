@@ -1,6 +1,6 @@
 /**
  * Static policy pages — GLOBAL-VIEWS-SPEC §1.5 footer links must resolve
- * to real content (§4.1 no dead ends). Tenant-branded copy arrives with
+ * to real content (§4.1 no dead ends). Institution-branded copy arrives with
  * the Customize-Login-Page/branding work; these render the platform defaults.
  */
 import { useTranslation } from 'react-i18next';

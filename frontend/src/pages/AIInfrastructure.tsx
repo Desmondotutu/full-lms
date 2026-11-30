@@ -35,7 +35,7 @@ type Tab =
 export function AIInfrastructure() {
   const { user } = useAuth();
   const { hasAnyRole } = useRoles();
-  const canEdit = user?.role === 'tenant_admin';
+  const canEdit = user?.role === 'institution_admin';
   // Reading the invocation log needs audit.view; the report, the CSV export
   // and the chain verification need audit.export (platform admin) — the
   // screen says so rather than silently omitting the buttons.

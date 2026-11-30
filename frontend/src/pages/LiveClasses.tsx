@@ -16,6 +16,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/useToast';
 import { useRoles } from '@/hooks/useRoles';
 import {
+  campusInstant,
+  campusParts,
+  formatWhen,
+  rememberCampusTimezone,
+} from '@/lib/campusTime';
+import {
   STATUS_STYLE,
   asLiveRefusal,
   isPermissionRefusal,
@@ -25,21 +31,22 @@ import {
   type LiveSession,
 } from '@/api/liveSessions';
 
-/** `datetime-local` wants `YYYY-MM-DDTHH:mm` in the viewer's own zone. */
+/**
+ * `datetime-local` wants `YYYY-MM-DDTHH:mm`, and the wall clock it means is
+ * the *campus's* — the same clock the list is rendered on. Using the laptop's
+ * zone here made a class scheduled at 10:00 land at 09:00 campus time.
+ */
 function toLocalInput(iso: string): string {
-  const d = new Date(iso);
+  const { day, hour, minute } = campusParts(iso);
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${day}T${pad(hour)}:${pad(minute)}`;
 }
 
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+/** A `datetime-local` pick in campus zone → an unambiguous instant. */
+function fromLocalInput(value: string): string {
+  const [day, clock] = value.split('T');
+  const [hour, minute] = (clock ?? '00:00').split(':').map(Number);
+  return campusInstant(day, hour || 0, minute || 0);
 }
 
 function formatDuration(seconds: number): string {
@@ -55,7 +62,7 @@ export default function LiveClasses() {
 
   const mayHost = hasAnyRole([
     'instructor', 'chief_flight_instructor', 'live_session_host',
-    'tenant_admin', 'platform_admin', 'course_admin', 'training_coordinator',
+    'institution_admin', 'platform_admin', 'course_admin', 'training_coordinator',
   ]);
 
   const [selected, setSelected] = useState<LiveSession | null>(null);
@@ -75,6 +82,10 @@ export default function LiveClasses() {
     queryKey: ['live-sessions'],
     queryFn: async () => (await liveSessionsApi.list()).data,
   });
+
+  // The list names the zone its instants are read in; the form writes on that
+  // same wall clock, so both go through `campusTime`.
+  rememberCampusTimezone(sessions.data?.timezone);
 
   const offerings = useQuery({
     queryKey: ['live-offerings'],
@@ -106,9 +117,9 @@ export default function LiveClasses() {
         course_offering: Number(offering),
         provider: provider as never,
         title,
-        // `datetime-local` is deliberately naive; tell the API it is UTC so a
-        // class in Nairobi is not silently filed in the server's zone.
-        starts_at: new Date(startsAt).toISOString(),
+        // `datetime-local` is deliberately naive, and the wall clock it means
+        // is the campus's, not the browser's — resolve it against that zone.
+        starts_at: fromLocalInput(startsAt),
         duration_minutes: Number(minutes),
         agenda,
         student_recording_access: release,
@@ -356,7 +367,7 @@ function SessionTable({
                 onClick={() => onOpen(s)}>
                 <td className="px-3 py-2">{s.title}</td>
                 <td className="px-3 py-2">{s.course_code}</td>
-                <td className="px-3 py-2">{formatDateTime(s.starts_at)}</td>
+                <td className="px-3 py-2">{formatWhen(s.starts_at)}</td>
                 <td className="px-3 py-2">{s.provider_name}</td>
                 <td className="px-3 py-2">
                   <span className={`rounded px-2 py-0.5 text-xs ${STATUS_STYLE[s.status]}`}>
@@ -405,7 +416,7 @@ function ClassPanel({
           <h2 className="font-semibold">{session.title}</h2>
           <p className="text-sm text-neutral-600">
             {session.course_code} · {session.provider_name} ·{' '}
-            {formatDateTime(session.starts_at)} · {session.duration_minutes} min
+            {formatWhen(session.starts_at)} · {session.duration_minutes} min
           </p>
         </div>
         <button onClick={onClose} className="text-sm text-neutral-500 hover:text-neutral-800">

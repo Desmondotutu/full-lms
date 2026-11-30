@@ -108,7 +108,7 @@ export default function Classrooms() {
   // Mirrors the backend's RoomBooker: reading is open, writing needs
   // schedule.manage, which lands on coordinators and admins.
   const canBook = hasAnyRole([
-    'platform_admin', 'tenant_admin', 'course_admin', 'training_coordinator',
+    'platform_admin', 'institution_admin', 'course_admin', 'training_coordinator',
   ]);
 
   const [tab, setTab] = useState<Tab>('rooms');

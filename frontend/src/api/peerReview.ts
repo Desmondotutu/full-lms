@@ -1,4 +1,5 @@
 import apiClient from './client';
+import type { PaginatedResponse } from './pagination';
 
 export interface PeerReviewSummary {
   review_id: number;
@@ -62,9 +63,13 @@ export interface CalculationColumn {
 
 export const calculationsApi = {
   list(offeringId: number) {
-    return apiClient.get<CalculationColumn[]>('/calculation-columns/', {
-      params: { offering: String(offeringId) },
-    });
+    // The backend paginates this list ({count, next, previous, results});
+    // typing it as a bare array made consumers call .map on the envelope
+    // and crash the Activity panel. Use unpackList() on the result.
+    return apiClient.get<CalculationColumn[] | PaginatedResponse<CalculationColumn>>(
+      '/calculation-columns/',
+      { params: { offering: String(offeringId) } },
+    );
   },
   create(data: { offering: number; name: string; formula: string }) {
     return apiClient.post<CalculationColumn>('/calculation-columns/', data);

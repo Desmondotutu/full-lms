@@ -34,18 +34,22 @@ export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }
 
   // Course-scoped when the caller says so; otherwise fall back to the
   // role-derived default, which is the standalone /gradebook page.
-  const canGrade = canGradeProp ?? (user?.role === 'tenant_admin' || user?.role === 'instructor');
+  const canGrade = canGradeProp ?? (user?.role === 'institution_admin' || user?.role === 'instructor');
 
   const { data: offeringsResp } = useQuery({
     queryKey: ['offerings', user?.role],
     queryFn: async () => {
       const params: Record<string, string> = {};
       if (user?.role === 'instructor') params.instructor_id = String(user.id);
+      // Students may only pick a section whose gradebook they can open: the
+      // server applies the same course-membership gate as the gradebook, so
+      // the picker cannot offer a section that would answer 403.
+      if (user?.role === 'student') params.member = '1';
       const res = await offeringsApi.list(params);
       return res.data;
     },
     // The course view already has this course's offerings; fetching every
-    // offering in the tenant here is what let the tab show unrelated ones.
+    // offering in the institution here is what let the tab show unrelated ones.
     enabled: scopedOfferings === undefined,
     staleTime: 60_000,
   });
@@ -53,6 +57,8 @@ export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }
   // Nothing to choose when the list has exactly one entry — which is the
   // usual case for a single-section course view. The standalone page keeps
   // its selector so a multi-course instructor can switch.
+  const offeringsLoaded = scopedOfferings !== undefined || offeringsResp !== undefined;
+  const noOfferings = offeringsLoaded && (offerings?.length ?? 0) === 0;
   const showSelector = (offerings?.length ?? 0) > 1;
 
   // Auto-select the single offering so the tab renders grades immediately
@@ -124,7 +130,13 @@ export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }
         </select>
       </div>
 
-      {!selectedOfferingId ? (
+      {noOfferings && !selectedOfferingId ? (
+        <div className="p-12 text-center text-neutral-500 bg-white rounded-lg border border-neutral-200">
+          {canGrade
+            ? 'No offerings yet — add a course offering to grade it.'
+            : 'You are not enrolled in any courses, so there are no grades to show.'}
+        </div>
+      ) : !selectedOfferingId ? (
         <div className="p-12 text-center text-neutral-500 bg-white rounded-lg border border-neutral-200">
           Select an offering to view or manage grades.
         </div>

@@ -8,6 +8,7 @@ import { useState, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '@/api/client';
+import { apiErrorMessage } from '@/lib/apiError';
 import {
   adminList, adminCreate, adminPatch, adminDelete, adminListAll,
   type AdminListParams,
@@ -102,13 +103,15 @@ export function GenericAdminTable({ config }: Props) {
     <div>
       {/* Toolbar */}
       <div className="flex items-center gap-3 mb-4">
-        <input
-          type="text"
-          placeholder={`Search ${config.labelPlural.toLowerCase()}...`}
-          value={search}
-          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-          className="flex-1 max-w-sm px-3 py-2 text-sm border border-neutral-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-        />
+        {config.searchable !== false && (
+          <input
+            type="text"
+            placeholder={`Search ${config.labelPlural.toLowerCase()}...`}
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            className="flex-1 max-w-sm px-3 py-2 text-sm border border-neutral-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+          />
+        )}
         {/* Filters */}
         {config.filters?.map((f) => (
           <select
@@ -151,23 +154,26 @@ export function GenericAdminTable({ config }: Props) {
       )}
 
       {/* Table */}
-      <div className="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+      <div className="bg-white border border-neutral-200 rounded-lg overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-neutral-50 border-b border-neutral-200">
-              {config.columns.map((col) => (
-                <th
-                  key={col.key}
-                  onClick={() => col.sortable !== false && toggleSort(col.key)}
-                  className={`px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase tracking-wider ${col.sortable !== false ? 'cursor-pointer hover:text-neutral-700 select-none' : ''} ${col.width || ''}`}
-                >
-                  <span className="flex items-center gap-1">
-                    {col.label}
-                    {col.sortable !== false && ordering === col.key && <span>↑</span>}
-                    {col.sortable !== false && ordering === `-${col.key}` && <span>↓</span>}
-                  </span>
-                </th>
-              ))}
+              {config.columns.map((col) => {
+                const sortable = config.sortable !== false && col.sortable !== false;
+                return (
+                  <th
+                    key={col.key}
+                    onClick={() => sortable && toggleSort(col.key)}
+                    className={`px-4 py-3 text-left text-xs font-medium text-neutral-500 uppercase tracking-wider ${sortable ? 'cursor-pointer hover:text-neutral-700 select-none' : ''} ${col.width || ''}`}
+                  >
+                    <span className="flex items-center gap-1">
+                      {col.label}
+                      {sortable && ordering === col.key && <span>↑</span>}
+                      {sortable && ordering === `-${col.key}` && <span>↓</span>}
+                    </span>
+                  </th>
+                );
+              })}
               {!config.readOnly && <th className="px-4 py-3 text-right text-xs font-medium text-neutral-500 uppercase w-24">Actions</th>}
             </tr>
           </thead>
@@ -325,7 +331,7 @@ function AdminFormModal({ config, initialData, onClose, onSave, saving, error }:
         )}
         {error && (
           <div className="p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-700">
-            {error?.response?.data?.detail || error?.message || 'An error occurred.'}
+            {apiErrorMessage(error, 'The record could not be saved.')}
           </div>
         )}
 
@@ -365,6 +371,8 @@ function FormField({ field, value, onChange }: FieldProps) {
       </label>
       {field.type === 'fk' && field.fkEndpoint ? (
         <FKSelect field={field} value={value} onChange={onChange} />
+      ) : field.type === 'multiselect' && field.fkEndpoint ? (
+        <MultiselectField field={field} value={value} onChange={onChange} />
       ) : field.type === 'checkbox' ? (
         <label className="flex items-center gap-2 cursor-pointer">
           <input
@@ -383,6 +391,8 @@ function FormField({ field, value, onChange }: FieldProps) {
           rows={3}
           className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
         />
+      ) : field.type === 'json' ? (
+        <JsonField field={field} value={value} onChange={onChange} />
       ) : field.type === 'select' ? (
         <select
           value={value || ''}
@@ -404,6 +414,58 @@ function FormField({ field, value, onChange }: FieldProps) {
           className="w-full px-3 py-2 text-sm border border-neutral-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 disabled:bg-neutral-50"
         />
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// JSON Field — for JSONField columns that hold a list or object
+// (e.g. PromptTemplate.variables, AIModel.capabilities).
+//
+// The raw text is kept locally while the admin types: a half-written list is
+// not valid JSON, and parsing on every keystroke would either push a partial
+// value into the payload or reformat the text under the cursor. Only a value
+// that parses is propagated; the message says so rather than failing silently.
+// ---------------------------------------------------------------------------
+
+function JsonField({ field, value, onChange }: FieldProps) {
+  const [text, setText] = useState(() =>
+    value === undefined || value === null || value === ''
+      ? ''
+      : JSON.stringify(value, null, 2),
+  );
+  const [error, setError] = useState('');
+
+  const handle = (next: string) => {
+    setText(next);
+    if (next.trim() === '') {
+      // Blank → omitted from the payload (same rule as every other field), so
+      // the model keeps its own default.
+      setError('');
+      onChange('');
+      return;
+    }
+    try {
+      onChange(JSON.parse(next));
+      setError('');
+    } catch {
+      setError('Not valid JSON — this field is left out of the request until it parses.');
+    }
+  };
+
+  return (
+    <div>
+      <textarea
+        value={text}
+        onChange={(e) => handle(e.target.value)}
+        placeholder={field.placeholder}
+        rows={4}
+        spellCheck={false}
+        className={`w-full px-3 py-2 text-sm font-mono border rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 ${
+          error ? 'border-amber-400' : 'border-neutral-300'
+        }`}
+      />
+      {error && <p className="text-xs text-amber-700 mt-1">{error}</p>}
     </div>
   );
 }
@@ -438,6 +500,79 @@ function FKSelect({ field, value, onChange }: { field: FieldConfig; value: any; 
 }
 
 // ---------------------------------------------------------------------------
+// Multiselect Field — checkbox list of options from an API endpoint
+// (e.g. a group's Django permissions). Values are an array of numeric PKs.
+// ---------------------------------------------------------------------------
+
+function MultiselectField({
+  field,
+  value,
+  onChange,
+}: {
+  field: FieldConfig;
+  value: any;
+  onChange: (v: any) => void;
+}) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['admin-fk', field.fkEndpoint],
+    queryFn: () => adminListAll<{ id: number; [key: string]: any }>(field.fkEndpoint!),
+    staleTime: 60_000,
+  });
+
+  const options = data || [];
+  const selected: number[] = Array.isArray(value) ? value.map(Number) : [];
+  const labelField = field.fkLabel || 'name';
+
+  const toggle = (id: number) =>
+    onChange(
+      selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id],
+    );
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-xs text-neutral-500">
+          {selected.length} of {options.length || '…'} selected
+        </span>
+        {selected.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onChange([])}
+            className="text-xs text-neutral-500 hover:text-neutral-700 underline"
+          >
+            Clear
+          </button>
+        )}
+      </div>
+      <div className="border border-neutral-200 rounded-md p-3 max-h-56 overflow-y-auto space-y-1">
+        {isLoading ? (
+          <p className="text-sm text-neutral-500">{field.placeholder || 'Loading…'}</p>
+        ) : options.length === 0 ? (
+          <p className="text-sm text-neutral-500">No options available.</p>
+        ) : (
+          options.map((opt) => (
+            <label key={opt.id} className="flex items-center gap-2 cursor-pointer text-sm text-neutral-700">
+              <input
+                type="checkbox"
+                checked={selected.includes(opt.id)}
+                onChange={() => toggle(opt.id)}
+                className="w-3.5 h-3.5 text-primary-600 border-neutral-300 rounded"
+              />
+              <span className="truncate">
+                {opt[labelField] || opt.name || opt.codename || `#${opt.id}`}
+                {opt.content_type_display && (
+                  <span className="text-xs text-neutral-400"> — {opt.content_type_display}</span>
+                )}
+              </span>
+            </label>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Invite User Modal — email-based onboarding (POST /auth/invite-user/)
 // ---------------------------------------------------------------------------
 
@@ -455,7 +590,7 @@ const INVITE_ROLE_OPTIONS: Array<[string, string]> = [
   ['examiner', 'Examiner'],
   ['chief_flight_instructor', 'Chief Flight Instructor'],
   ['guest', 'Guest'],
-  ['tenant_admin', 'Tenant Admin'],
+  ['institution_admin', 'Institution Admin'],
 ];
 
 function InviteUserModal({ onClose, onInvited }: { onClose: () => void; onInvited: () => void }) {
@@ -470,9 +605,7 @@ function InviteUserModal({ onClose, onInvited }: { onClose: () => void; onInvite
       apiClient.post('/auth/invite-user/', payload),
     onSuccess: onInvited,
     onError: (err: any) => {
-      const data = err?.response?.data;
-      const msg = data?.detail || (data?.email && data.email[0]) || 'Failed to send invitation.';
-      setError(msg);
+      setError(apiErrorMessage(err, 'Failed to send invitation.'));
     },
   });
 

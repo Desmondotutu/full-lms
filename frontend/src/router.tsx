@@ -24,6 +24,8 @@ import Instructors from '@/pages/Instructors';
 import Simulators from '@/pages/Simulators';
 import LiveClasses from '@/pages/LiveClasses';
 import AiOperations from '@/pages/AiOperations';
+import FlightDocuments from '@/pages/FlightDocuments';
+import FlightReviewDesk from '@/pages/FlightReviewDesk';
 import UnifiedCalendar from '@/pages/UnifiedCalendar';
 import Conversations from '@/pages/Conversations';
 import StandardsPlayer from '@/pages/StandardsPlayer';
@@ -40,8 +42,9 @@ import { Diagnostics } from '@/pages/Diagnostics';
 import { Analytics } from '@/pages/Analytics';
 import { AIInfrastructure } from '@/pages/AIInfrastructure';
 import { SuperAdminPage } from '@/pages/admin/SuperAdminPage';
-import { TenantAdminPage } from '@/pages/admin/TenantAdminPage';
+import { InstitutionAdminPage } from '@/pages/admin/InstitutionAdminPage';
 import { AdminEntryPage } from '@/pages/admin/AdminEntryPage';
+import { SystemSettings } from '@/pages/admin/SystemSettings';
 import { useAuth } from '@/hooks/useAuth';
 import { RoleGuard } from '@/components/RoleGuard';
 import { ADMIN_ROLES, ROUTE_ROLES } from '@/hooks/useRoles';
@@ -128,7 +131,7 @@ function AppRoutes() {
                   authoring on course.create/schedule.manage; the guard keeps
                   the page out of navigation for pure learners. */}
               <Route path="training-programs" element={<RoleGuard roles={ROUTE_ROLES['/training-programs']}><TrainingPrograms /></RoleGuard>} />
-              <Route path="competencies" element={<RoleGuard roles={['tenant_admin', 'platform_admin', 'course_admin', 'training_coordinator', 'instructor', 'chief_flight_instructor', 'student']}><CompetencyDashboard /></RoleGuard>} />
+              <Route path="competencies" element={<RoleGuard roles={['institution_admin', 'platform_admin', 'course_admin', 'training_coordinator', 'instructor', 'chief_flight_instructor', 'student']}><CompetencyDashboard /></RoleGuard>} />
               {/* Phase 2 Sprint 10: scheduling & duty time. Instructors read
                   their own slots and duty ledger; authoring needs
                   schedule.manage (coordinators/admins), enforced by the API. */}
@@ -154,6 +157,13 @@ function AppRoutes() {
               <Route path="simulators" element={<RoleGuard roles={ROUTE_ROLES['/simulators']}><Simulators /></RoleGuard>} />
               <Route path="live-classes" element={<RoleGuard roles={ROUTE_ROLES['/live-classes']}><LiveClasses /></RoleGuard>} />
               <Route path="ai-operations" element={<RoleGuard roles={ROUTE_ROLES['/ai-operations']}><AiOperations /></RoleGuard>} />
+              {/* Phase 5 Sprint 30: AI flight briefings/debriefs. The pilot's
+                  list is scoped to their own record by the API (a staff
+                  member passes a student id and the training-record
+                  permission is re-checked there); the review desk is the
+                  staff counterpart and the API refuses a self-approval. */}
+              <Route path="flight-documents" element={<RoleGuard roles={ROUTE_ROLES['/flight-documents']}><FlightDocuments /></RoleGuard>} />
+              <Route path="flight-review-desk" element={<RoleGuard roles={ROUTE_ROLES['/flight-review-desk']}><FlightReviewDesk /></RoleGuard>} />
               {/* Phase 4 Sprint 19 */}
               <Route path="schedule" element={<RoleGuard roles={ROUTE_ROLES['/schedule']}><UnifiedCalendar /></RoleGuard>} />
               <Route path="conversations" element={<RoleGuard roles={ROUTE_ROLES['/conversations']}><Conversations /></RoleGuard>} />
@@ -177,11 +187,12 @@ function AppRoutes() {
                   route reads ROUTE_ROLES rather than repeating a list — the
                   Sidebar already filters through it, and two sources drift. */}
               <Route path="ai" element={<RoleGuard roles={ROUTE_ROLES['/ai']}><AIInfrastructure /></RoleGuard>} />
-              <Route path="admin" element={<RoleGuard roles={ADMIN_ROLES}><TenantAdminPage /></RoleGuard>} />
+              <Route path="admin" element={<RoleGuard roles={ADMIN_ROLES}><InstitutionAdminPage /></RoleGuard>} />
               {/* ADMIN-TAB-UI-SPEC §1.3 — direct URLs resolve to the same
                   shell; the entry's privilege gate applies inside. */}
-              <Route path="admin/:entry" element={<RoleGuard roles={ADMIN_ROLES}><AdminEntryPage variant="tenant" /></RoleGuard>} />
+              <Route path="admin/:entry" element={<RoleGuard roles={ADMIN_ROLES}><AdminEntryPage variant="institution" /></RoleGuard>} />
               <Route path="super-admin" element={<RoleGuard roles={['platform_admin']}><SuperAdminPage /></RoleGuard>} />
+              <Route path="system-settings" element={<RoleGuard roles={['platform_admin', 'head_of_training']}><SystemSettings /></RoleGuard>} />
               <Route path="profile" element={<Profile />} />
               <Route path="catalog" element={<Catalog />} />
               {/* GLOBAL-VIEWS-SPEC §1/§3 — global nav surfaces */}

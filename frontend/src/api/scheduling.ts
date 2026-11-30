@@ -147,9 +147,12 @@ export interface SchedulePerson {
 
 export const bookingsApi = {
   list(params?: Record<string, string>) {
-    return apiClient.get<PaginatedResponse<ResourceBooking>>('/aviation/bookings/', {
-      params,
-    });
+    // `timezone` rides alongside the page envelope: the zone the instants in
+    // `results` are to be read in, so the board and the booking form agree.
+    return apiClient.get<PaginatedResponse<ResourceBooking> & { timezone?: string }>(
+      '/aviation/bookings/',
+      { params },
+    );
   },
   create(data: BookingInput) {
     return apiClient.post<ResourceBooking>('/aviation/bookings/', data);

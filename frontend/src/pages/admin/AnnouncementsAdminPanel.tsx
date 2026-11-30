@@ -1,7 +1,7 @@
 /**
  * AnnouncementsAdminPanel — ADMIN-TAB-UI-SPEC §3.9 Announcements (core).
  *
- * Manages tenant-wide announcements over the real /api/announcements/ API:
+ * Manages institution-wide announcements over the real /api/announcements/ API:
  * list, publish/unpublish, delete (typed confirmation, §4.3). Course-scoped
  * authoring stays in the course views.
  */

@@ -18,7 +18,7 @@ export function Enrollments() {
   const [showEnrollForm, setShowEnrollForm] = useState(false);
   const queryClient = useQueryClient();
 
-  const canManage = user?.role === 'tenant_admin' || user?.role === 'instructor';
+  const canManage = user?.role === 'institution_admin' || user?.role === 'instructor';
 
   const { data: enrollmentsResp, isLoading } = useQuery({
     queryKey: ['enrollments', offeringFilter, user?.role],

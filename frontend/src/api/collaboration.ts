@@ -4,7 +4,7 @@
  * Two things the UI has to distinguish and therefore the types carry:
  *
  * - **403 `{code: "feature_disabled", feature}`** — the capability is switched
- *   off for this tenant. That is not an error to retry or a permissions
+ *   off for this institution. That is not an error to retry or a permissions
  *   problem to report; the page should not exist. Handled by the pages.
  * - **409** on a locked conversation, versus **400** on a malformed body. A
  *   locked thread means "this one is closed"; a 400 means "fix the form".
@@ -42,6 +42,9 @@ export interface UnifiedCalendar {
   events: UnifiedEvent[];
   by_day: CalendarDay[];
   window: { start: string; end: string };
+  /** The zone `start`/`end` are read in — the campus wall clock, not the
+   *  browser's. */
+  timezone: string;
   sources_queried: string[];
   sources_degraded: Record<string, string>;
   subscriptions: Record<string, string>;

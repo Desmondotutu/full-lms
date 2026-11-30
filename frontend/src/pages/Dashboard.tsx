@@ -5,6 +5,7 @@ import { dashboardApi, type DashboardData } from '@/api/dashboard';
 import { studentApi } from '@/api/student';
 import { PageSkeleton } from '@/components/Skeletons';
 import { ActivityStreamPanel } from '@/components/ActivityStreamPanel';
+import { CourseMapPanel } from '@/components/CourseMapPanel';
 
 export function Dashboard() {
   const { user } = useAuth();
@@ -25,7 +26,7 @@ export function Dashboard() {
   switch (data.role) {
     case 'platform_admin':
       return <PlatformDashboard data={data} />;
-    case 'tenant_admin':
+    case 'institution_admin':
       return <AdminDashboard data={data} />;
     case 'instructor':
       return <InstructorDashboard data={data} />;
@@ -89,7 +90,7 @@ function StatusPill({ status }: { status: string }) {
 
 function PlatformDashboard({ data }: { data: any }) {
   const { t } = useTranslation();
-  const { counts, recent_tenants } = data;
+  const { counts, recent_users } = data;
 
   return (
     <div>
@@ -98,29 +99,37 @@ function PlatformDashboard({ data }: { data: any }) {
         subtitle={t('dashboard.platformSubtitle')}
       />
 
-      <div className="grid grid-cols-2 gap-4 mb-6">
-        <StatCard label={t('dashboard.activeTenants')} value={counts.total_tenants} icon={tenantsIcon} />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <StatCard label={t('dashboard.totalPlatformUsers')} value={counts.total_users} icon={usersIcon} />
+        <StatCard label={t('dashboard.courses')} value={counts.total_courses} icon={coursesIcon} />
+        <StatCard label={t('dashboard.offerings')} value={counts.total_offerings} icon={calendarIcon} />
+        <StatCard
+          label={t('dashboard.activeEnrollments')}
+          value={`${counts.active_enrollments}/${counts.total_enrollments}`}
+          icon={enrollIcon}
+        />
       </div>
 
-      <Panel title={t('dashboard.recentTenants')}>
-        {recent_tenants?.length === 0 ? (
-          <EmptyHint>{t('dashboard.noTenants')}</EmptyHint>
+      <Panel title={t('dashboard.recentUsers')}>
+        {!recent_users?.length ? (
+          <EmptyHint>{t('dashboard.noUsers')}</EmptyHint>
         ) : (
           <div className="divide-y divide-neutral-100">
-            {recent_tenants?.map((tenant: any) => (
-              <div key={tenant.id} className="py-2.5 flex items-center justify-between">
+            {recent_users?.map((member: any) => (
+              <div key={member.id} className="py-2.5 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-lg bg-neutral-100 flex items-center justify-center text-sm font-semibold text-neutral-500">
-                    {tenant.organization_name?.charAt(0) ?? '?'}
+                    {(member.email ?? '?').charAt(0).toUpperCase()}
                   </div>
                   <div>
-                    <span className="text-sm font-medium text-neutral-900">{tenant.organization_name}</span>
-                    <span className="text-xs text-neutral-500 ml-2">{tenant.subdomain}</span>
+                    <span className="text-sm font-medium text-neutral-900">{member.email}</span>
+                    <span className="text-xs text-neutral-500 ml-2 capitalize">
+                      {String(member.role ?? '').replace(/_/g, ' ')}
+                    </span>
                   </div>
                 </div>
-                <span className={tenant.is_active ? 'pill-success' : 'pill-danger'}>
-                  {tenant.is_active ? t('dashboard.active') : t('dashboard.inactive')}
+                <span className={member.is_active ? 'pill-success' : 'pill-danger'}>
+                  {member.is_active ? t('dashboard.active') : t('dashboard.inactive')}
                 </span>
               </div>
             ))}
@@ -382,6 +391,7 @@ function StudentDashboard({ data }: { data: any }) {
                   <div className="text-xs text-neutral-500 mt-0.5">
                     {c.term} · {c.credits} {t('common.credits')} · {t('common.section')} {c.section}
                   </div>
+                  <CourseMapPanel courseId={c.id} />
                 </div>
               ))}
             </div>
@@ -456,12 +466,6 @@ const starIcon = (
     <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 18.75h-6m2.25-9.75V3.375c0-.621.504-1.125 1.125-1.125h5.25c.621 0 1.125.504 1.125 1.125v17.25c0 .621-.504 1.125-1.125 1.125h-5.25a1.125 1.125 0 01-1.125-1.125v-1.5m-6-3.75H3.375a1.125 1.125 0 01-1.125-1.125v-9.75c0-.621.504-1.125 1.125-1.125H9.75c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375" />
   </svg>
 );
-const tenantsIcon = (
-  <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 21h19.5m-18-18v18m10.5-18v18m6-13.5V21M6.75 6.75h.75m-.75 3h.75m-.75 3h.75m3-6h.75m-.75 3h.75m-.75 3h.75M6.75 21v-3.375c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21M3 3h12m-.75 4.5H21m-3.75 3.75h.008v.008h-.008v-.008zm0 3h.008v.008h-.008v-.008zm0 3h.008v.008h-.008v-.008z" />
-  </svg>
-);
-
 function StatCard({ label, value, highlight, icon }: { label: string; value: number | string; highlight?: boolean; icon?: React.ReactNode }) {
   return (
     <div className="card-hover p-5">
@@ -502,4 +506,4 @@ function CapacityBar({ count, capacity }: { count: number; capacity: number }) {
       <span className="text-xs text-neutral-500 tabular-nums whitespace-nowrap">{count}/{capacity}</span>
     </div>
   );
-}
+}

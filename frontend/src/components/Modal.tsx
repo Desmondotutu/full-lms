@@ -22,6 +22,23 @@ const dialogStack: symbol[] = [];
 let scrollLockCount = 0;
 
 /**
+ * Scroll restoration for overlay layers (ITM-05 / LM-S06): capture the
+ * window scroll position when a dialog opens and restore it when it closes,
+ * so closing an item overlay returns the learner to the exact spot they were
+ * reading.
+ */
+function useScrollRestoration(open: boolean) {
+  const savedYRef = useRef(0);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (open && !wasOpenRef.current) savedYRef.current = window.scrollY;
+    if (!open && wasOpenRef.current) window.scrollTo(0, savedYRef.current);
+    wasOpenRef.current = open;
+  }, [open]);
+}
+
+/**
  * Shared dialog behavior: focus moves into `contentRef` on open, is trapped
  * while open (Tab/Shift+Tab cycle), `Esc` invokes onClose, background scroll
  * is locked, and focus returns to the invoking element on close.
@@ -111,10 +128,33 @@ export function CloseButton({ onClose, label = 'Close dialog' }: { onClose: () =
 export function Modal({ open, onClose, title, children, wide }: ModalProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const titleId = useRef(`modal-title-${Math.random().toString(36).slice(2, 9)}`).current;
+  useScrollRestoration(open);
 
   useModalBehavior(open, onClose, contentRef);
 
   if (!open) return null;
+
+  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    // Check if click is on the backdrop itself (e.target IS the backdrop element)
+    if (e.target === e.currentTarget) {
+      onClose();
+      return;
+    }
+
+    // Check if click is outside the dialog content area
+    // This handles cases where stopPropagation is used on internal elements
+    const dialog = e.currentTarget.closest('[role="dialog"]');
+    if (dialog) {
+      const content = dialog.querySelector('[role="dialog"] > div');
+      if (content && !content.contains(e.target as Node)) {
+        // Click is outside the inner content - close the modal
+        onClose();
+        return;
+      }
+    }
+
+    // Click was on dialog content - do not close
+  };
 
   return (
     <div
@@ -122,9 +162,8 @@ export function Modal({ open, onClose, title, children, wide }: ModalProps) {
       aria-modal="true"
       aria-labelledby={titleId}
       className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] bg-black/40"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      onClick={handleBackdropClick}
+      onMouseDown={handleBackdropClick}
     >
       <div
         ref={contentRef}

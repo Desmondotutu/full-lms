@@ -16,7 +16,7 @@ interface ImportResult {
 
 export function BulkImport() {
   const { user } = useAuth();
-  const canImport = user?.role === 'tenant_admin';
+  const canImport = user?.role === 'institution_admin';
 
   const [offeringId, setOfferingId] = useState('');
   const [file, setFile] = useState<File | null>(null);

@@ -64,7 +64,7 @@ export default function Instructors() {
   const { hasAnyRole } = useRoles();
 
   const canManage = hasAnyRole([
-    'platform_admin', 'tenant_admin', 'course_admin', 'training_coordinator',
+    'platform_admin', 'institution_admin', 'course_admin', 'training_coordinator',
     'chief_flight_instructor',
   ]);
 

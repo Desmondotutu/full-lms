@@ -80,7 +80,7 @@ function ConversationList({ onOpen }: { onOpen: (id: number) => void }) {
 
       {query.isError && isFeatureDisabled(query.error) ? (
         <p className="text-sm text-neutral-600">
-          The communications suite is not enabled for this tenant yet. A tenant
+          The communications suite is not enabled for this institution yet. An institution
           administrator can switch it on under feature flags.
         </p>
       ) : query.isLoading ? (

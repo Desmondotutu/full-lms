@@ -30,6 +30,17 @@ export const coursesApi = {
   unfavorite(id: number) {
     return apiClient.delete<{ favorited: boolean }>(`/courses/${id}/favorite/`);
   },
+  /**
+   * T-BB-12 — course export/archive. `scope=archive` includes the archived
+   * history; the server streams JSON or a ZIP, so this asks for a blob and
+   * the caller saves it.
+   */
+  exportCourse(id: number, scope: 'content' | 'archive' = 'content', format: 'json' | 'zip' = 'json') {
+    return apiClient.get<Blob>(`/courses/${id}/export/`, {
+      params: { scope, as: format },
+      responseType: 'blob',
+    });
+  },
 };
 
 export const offeringsApi = {
@@ -96,6 +107,36 @@ export const contentItemsApi = {
   },
   delete(id: number) {
     return apiClient.delete(`/content-items/${id}/`);
+  },
+};
+
+/**
+ * T-BB-01 — batch edit. One action over many content items; the server applies
+ * every change in a single transaction and audits each item.
+ */
+export interface BatchEditPayload {
+  course_id: number;
+  item_ids: number[];
+  action: 'update' | 'delete';
+  changes?: {
+    release_at?: string | null;
+    hide_at?: string | null;
+    is_published?: boolean;
+    module_id?: number;
+  };
+  shift_days?: number;
+  confirm_delete?: boolean;
+}
+
+export interface BatchEditResult {
+  action: 'update' | 'delete';
+  updated?: number;
+  deleted?: number;
+}
+
+export const batchEditApi = {
+  apply(payload: BatchEditPayload) {
+    return apiClient.post<BatchEditResult>('/batch-edit/', payload);
   },
 };
 

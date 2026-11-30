@@ -27,6 +27,7 @@ import {
   type CalendarSource,
   type UnifiedEvent,
 } from '@/api/collaboration';
+import { formatTime, rememberCampusTimezone } from '@/lib/campusTime';
 import { useToast } from '@/hooks/useToast';
 
 /** Stable empties — a fresh `[]` per render is a new identity each time. */
@@ -48,11 +49,16 @@ function isoDay(offsetDays: number): string {
   return day.toISOString().slice(0, 10);
 }
 
+/**
+ * A row's time, on the campus wall clock.
+ *
+ * These are instants, and the timetable says a class is at 10:00 *on the
+ * campus*. Formatting on the reader's laptop turned that into 11:00 one zone
+ * over — the same defect the course calendar had.
+ */
 function timeOf(iso: string): string {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? ''
-    : date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(date.getTime()) ? '' : formatTime(iso);
 }
 
 function rangeLabel(days: number): string {
@@ -110,6 +116,9 @@ export default function UnifiedCalendar() {
 
   const sources = sourcesQuery.data ?? NO_SOURCES;
   const calendar = calendarQuery.data;
+  // The payload names the zone its instants are read in; keep it current before
+  // any row renders (module-level, as `campusTime` documents).
+  rememberCampusTimezone(calendar?.timezone);
   const byDay: CalendarDay[] = calendar?.by_day ?? NO_DAYS;
 
   const visibleDays = useMemo(
@@ -134,7 +143,7 @@ export default function UnifiedCalendar() {
       <div className="p-6">
         <h1 className="text-xl font-semibold text-neutral-900">Schedule</h1>
         <p className="mt-3 text-sm text-neutral-600">
-          The unified calendar is not enabled for this tenant yet. A tenant
+          The unified calendar is not enabled for this institution yet. An institution
           administrator can switch it on under feature flags.
         </p>
       </div>

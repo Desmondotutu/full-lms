@@ -135,7 +135,7 @@ export function isPermissionRefusal(error: unknown): boolean {
 
 export const liveSessionsApi = {
   list: (params?: { course_offering?: number }) =>
-    apiClient.get<{ count: number; results: LiveSession[] }>(
+    apiClient.get<{ count: number; results: LiveSession[]; timezone: string }>(
       '/lti/live-sessions/',
       { params },
     ),

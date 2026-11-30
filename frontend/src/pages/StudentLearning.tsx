@@ -11,7 +11,7 @@ import type { StudentCourse, StudentPreviewCourse } from '@/types/models';
 export function StudentLearning() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const isStaff = user?.role === 'tenant_admin' || user?.role === 'instructor';
+  const isStaff = user?.role === 'institution_admin' || user?.role === 'instructor';
 
   const { data: response, isLoading } = useQuery({
     queryKey: ['student-my-courses'],

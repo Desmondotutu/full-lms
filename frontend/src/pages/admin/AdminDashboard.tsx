@@ -28,12 +28,12 @@ interface Props {
   modules?: AdminModule[];
   /** Landing-page heading override (platform variant). */
   landingTitle?: string;
-  tenantName?: string;
+  orgName?: string;
   /** Entry preselected on mount (deep links, e.g. /admin/audit). */
   startKey?: string;
 }
 
-export function AdminDashboard({ models, panels = [], modules, landingTitle, tenantName = 'your institution', startKey }: Props) {
+export function AdminDashboard({ models, panels = [], modules, landingTitle, orgName = 'your institution', startKey }: Props) {
   const [selectedKey, setSelectedKey] = useState<string | null>(startKey ?? null);
 
   const selectedPanel = useMemo(
@@ -70,7 +70,7 @@ export function AdminDashboard({ models, panels = [], modules, landingTitle, ten
         <AdminLanding
           modules={modules!}
           onOpen={setSelectedKey}
-          tenantName={tenantName}
+          orgName={orgName}
           title={landingTitle}
         />
       ) : (

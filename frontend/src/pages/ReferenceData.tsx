@@ -9,9 +9,22 @@ import type { Institution, Department, Program, AcademicSession, Term } from '@/
 
 type Tab = 'institutions' | 'departments' | 'programs' | 'sessions' | 'terms';
 
+// Mirrors academic.models.institution.Program.PROGRAM_TYPE_CHOICES
+const PROGRAM_TYPE_OPTIONS: [string, string][] = [
+  ['certificate', 'Certificate'],
+  ['diploma', 'Diploma'],
+  ['associate', 'Associate Degree'],
+  ['bachelor', "Bachelor's Degree"],
+  ['master', "Master's Degree"],
+  ['doctorate', 'Doctorate'],
+  ['professional', 'Professional'],
+  ['non_degree', 'Non-Degree'],
+  ['cbta', 'CBTA-Based'],
+];
+
 export function ReferenceData() {
   const { user } = useAuth();
-  const canManage = user?.role === 'tenant_admin';
+  const canManage = user?.role === 'institution_admin';
   const [tab, setTab] = useState<Tab>('institutions');
 
   if (!canManage) {
@@ -207,8 +220,11 @@ function ProgramsTab() {
           <Field label="Code *">
             <input className="input" value={form.code ?? ''} onChange={(e) => setForm({ ...form, code: e.target.value })} />
           </Field>
-          <Field label="Program Type">
-            <input className="input" value={form.program_type ?? ''} onChange={(e) => setForm({ ...form, program_type: e.target.value })} />
+          <Field label="Program Type *">
+            <select className="input" value={form.program_type ?? ''} onChange={(e) => setForm({ ...form, program_type: e.target.value })}>
+              <option value="">— Select type —</option>
+              {PROGRAM_TYPE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
           </Field>
           <div className="grid grid-cols-2 gap-4">
             <Field label="Total Credits">

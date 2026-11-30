@@ -78,37 +78,37 @@ const STEPS: Step[] = [
     label: 'Mark course complete',
     stage: 'course_completion',
     roles: ['instructor', 'chief_flight_instructor', 'course_admin', 'training_coordinator',
-      'tenant_admin', 'platform_admin'],
+      'institution_admin', 'platform_admin'],
   },
   {
     key: 'recordResult',
     label: 'Record result',
     stage: 'examiner_assessment',
-    roles: ['examiner', 'tenant_admin', 'platform_admin'],
+    roles: ['examiner', 'institution_admin', 'platform_admin'],
   },
   {
     key: 'verify',
     label: 'Verify pass mark',
     stage: 'pass_mark_verification',
-    roles: ['training_coordinator', 'tenant_admin', 'platform_admin'],
+    roles: ['training_coordinator', 'institution_admin', 'platform_admin'],
   },
   {
     key: 'approve',
     label: 'Approve',
     stage: 'admin_approval',
-    roles: ['tenant_admin', 'platform_admin'],
+    roles: ['institution_admin', 'platform_admin'],
   },
   {
     key: 'generate',
     label: 'Generate & sign',
     stage: 'certificate_generation',
-    roles: ['tenant_admin', 'platform_admin'],
+    roles: ['institution_admin', 'platform_admin'],
   },
   {
     key: 'release',
     label: 'Release to student',
     stage: 'student_release',
-    roles: ['tenant_admin', 'platform_admin'],
+    roles: ['institution_admin', 'platform_admin'],
   },
 ];
 
@@ -146,7 +146,7 @@ export default function Certificates() {
   const templates = useQuery({
     queryKey: ['certificate-templates'],
     queryFn: async () => (await certificatesApi.templates()).data,
-    enabled: tab === 'templates' && hasAnyRole(['tenant_admin', 'platform_admin', 'course_admin']),
+    enabled: tab === 'templates' && hasAnyRole(['institution_admin', 'platform_admin', 'course_admin']),
   });
 
   /**
@@ -251,7 +251,7 @@ export default function Certificates() {
     const items: { key: Tab; label: string }[] = [];
     if (!isStudent) items.push({ key: 'desk', label: 'Desk' });
     items.push({ key: 'mine', label: 'My certificates' });
-    if (hasAnyRole(['tenant_admin', 'platform_admin', 'course_admin'])) {
+    if (hasAnyRole(['institution_admin', 'platform_admin', 'course_admin'])) {
       items.push({ key: 'templates', label: 'Templates' });
     }
     return items;

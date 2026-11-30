@@ -7,9 +7,10 @@
  * /api/offerings/{id}/display-settings/ as multipart; the course view
  * banner updates immediately on success.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useModalBehavior } from './Modal';
 import { offeringsApi } from '@/api/courses';
 import type { CourseOffering } from '@/types/models';
 
@@ -39,6 +40,11 @@ export function DisplaySettingsPanel({
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState('');
+  // §1.3 dialog standard: register with the dialog stack so Escape closes
+  // THIS panel instead of falling through to the course overlay underneath
+  // (without this, Esc while the panel is open closed the whole course view).
+  const contentRef = useRef<HTMLDivElement>(null);
+  useModalBehavior(open, onClose, contentRef);
 
   const { data: settings } = useQuery({
     queryKey: ['display-settings', offering.id],
@@ -117,7 +123,7 @@ export function DisplaySettingsPanel({
   return (
     <div className="fixed inset-0 z-[70]" role="dialog" aria-modal="true" aria-label="Display Settings">
       <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <div className="absolute inset-y-0 end-0 w-full max-w-md bg-white shadow-2xl flex flex-col">
+      <div ref={contentRef} tabIndex={-1} className="absolute inset-y-0 end-0 w-full max-w-md bg-white shadow-2xl flex flex-col focus:outline-none">
         <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-200">
           <div>
             <h2 className="text-sm font-semibold text-neutral-900">Display Settings</h2>

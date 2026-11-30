@@ -33,14 +33,15 @@ export function Login() {
     }
   }, []);
 
-  // Check whether this tenant offers SSO (public endpoint, branding only)
+  // Check whether this deployment offers SSO (public endpoint, branding only).
+  // Served by /platform-info/ since the tenants→institution rename.
   useEffect(() => {
-    apiClient.get('/tenant-info/')
+    apiClient.get('/platform-info/')
       .then((res) => {
         setSsoAvailable(!!res.data?.features?.sso_enabled);
         if (res.data?.features?.sso_label) setSsoLabel(res.data.features.sso_label);
       })
-      .catch(() => { /* tenant-info unavailable — hide the button */ });
+      .catch(() => { /* platform-info unavailable — hide the button */ });
   }, []);
 
   // Already logged in — redirect to dashboard

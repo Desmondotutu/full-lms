@@ -9,7 +9,7 @@ type Tab = 'performance' | 'cohorts' | 'instructor';
 
 export function Analytics() {
   const { user } = useAuth();
-  const isInstructor = user?.role === 'instructor' || user?.role === 'tenant_admin';
+  const isInstructor = user?.role === 'instructor' || user?.role === 'institution_admin';
 
   const [tab, setTab] = useState<Tab>(isInstructor ? 'cohorts' : 'performance');
 
@@ -25,7 +25,7 @@ export function Analytics() {
         <TabButton active={tab === 'performance'} onClick={() => setTab('performance')}>
           My Performance
         </TabButton>
-        {(isInstructor || user?.role === 'tenant_admin') && (
+        {(isInstructor || user?.role === 'institution_admin') && (
           <>
             <TabButton active={tab === 'cohorts'} onClick={() => setTab('cohorts')}>
               Cohorts

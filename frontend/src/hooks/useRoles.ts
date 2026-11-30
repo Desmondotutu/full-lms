@@ -35,7 +35,7 @@ export function useRoles() {
 /**
  * Roles that get the Admin console (§1.4 of the admin spec): every
  * institutional-administration role in the Part VII hierarchy, not only
- * tenant_admin. Course-level roles are deliberately absent — they are
+ * institution_admin. Course-level roles are deliberately absent — they are
  * per-offering, and their Control Panel lives inside the course.
  *
  * Shared by Sidebar (whether to render the entry) and router.tsx (whether
@@ -43,7 +43,7 @@ export function useRoles() {
  * The backend stays the source of truth: it 403s anything not granted.
  */
 export const ADMIN_ROLES: readonly string[] = [
-  'platform_admin', 'tenant_admin', 'course_admin', 'user_admin',
+  'platform_admin', 'institution_admin', 'course_admin', 'user_admin',
   'compliance_officer', 'ai_administrator', 'transcript_officer',
   'training_coordinator', 'instructor',
 ];
@@ -61,55 +61,55 @@ export const ADMIN_ROLES: readonly string[] = [
  */
 export const ROUTE_ROLES: Record<string, readonly string[]> = {
   // Reference data (terms, institutions, programs) — the catalogue desk.
-  '/reference': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/reference': ['institution_admin', 'platform_admin', 'course_admin',
     'transcript_officer', 'training_coordinator'],
   // Phase 2 Sprint 7: training programs (syllabi/stages/type certificates).
   // Instructors and the chief flight instructor read; authoring is
   // re-gated inside (course.create / schedule.manage).
-  '/training-programs': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/training-programs': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor'],
   // Phase 2 Sprint 10: scheduling — instructors read their own slots and
   // duty ledger; SCHEDULE_MANAGE (coordinators/admins) authors bookings.
-  '/scheduling': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/scheduling': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor'],
   // Phase 2 Sprint 11: QMS audits, corrective actions, safety risks,
   // currency and the Part-IS map — the compliance officer's desk.
-  '/compliance': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/compliance': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'compliance_officer', 'chief_flight_instructor'],
   // Phase 3 Sprint 13: classrooms & sessions — anyone enrolled may read the
   // estate (a student needs to find their room); booking needs SCHEDULE_MANAGE.
-  '/classrooms': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/classrooms': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor', 'student'],
   // Phase 4 Sprint 19: the unified calendar and the communications suite are
   // for everyone — a student's own schedule and their course conversations are
   // not staff-only surfaces. Access inside them is decided server-side per row.
-  '/schedule': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/schedule': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor', 'student'],
-  '/conversations': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/conversations': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor', 'student'],
   // Phase 4 Sprint 20: the player is for everyone — a learner launches their own
   // e-learning. The connector desk is not: browsing a vendor's document library
   // is an authoring action, and the API refuses learners and graders with a 404
   // regardless of this list.
-  '/standards': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/standards': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor', 'student'],
-  '/tool-connectors': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/tool-connectors': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor'],
   // Phase 3 Sprint 14: instructor availability. Instructors declare and read
   // their own; the full board and on-behalf edits need SCHEDULE_MANAGE.
-  '/instructors': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/instructors': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'chief_flight_instructor', 'instructor'],
   // Phase 3 Sprint 15: simulator fleet. A student reads the board and their
   // own hours; booking a unit, logging a session and scheduling maintenance
   // need schedule.manage (enforced by the API, not just this guard).
-  '/simulators': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/simulators': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor', 'student'],
   // Phase 3 Sprint 17: live classes. A student sees the classes on their own
   // courses and joins them; scheduling needs course.live_session.manage,
   // which is a *course* role granted by a TeachingAssignment — so the API
   // re-checks per offering, and this guard only keeps the page off the
   // studentless one's screen.
-  '/live-classes': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/live-classes': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor',
     'live_session_host', 'student'],
   // Phase 3 Sprint 18: AI operations. A student gets the tutor and whatever
@@ -117,21 +117,34 @@ export const ROUTE_ROLES: Record<string, readonly string[]> = {
   // page — the approval desk, budgets, routing, incidents — is staff-only,
   // and the API re-checks each of them per offering rather than trusting the
   // route guard alone.
-  '/ai-operations': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/ai-operations': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor',
     'admin', 'coordinator', 'registrar', 'auditor', 'student'],
+  // Sprint 30: flight briefings/debriefs. The pilot-facing list is private
+  // by construction — the API scopes rows to the requesting pilot's target
+  // and re-checks a staff member's right to view a named student's record —
+  // so the guard only keeps the surface off irrelevant desks.
+  '/flight-documents': ['institution_admin', 'platform_admin', 'course_admin',
+    'training_coordinator', 'instructor', 'chief_flight_instructor',
+    'examiner', 'student'],
+  // The review desk is the staff counterpart: submit, approve, publish,
+  // reject. The desk itself only shows aviation kinds; the API refuses a
+  // self-approval regardless of what this list admits.
+  '/flight-review-desk': ['institution_admin', 'platform_admin', 'course_admin',
+    'training_coordinator', 'instructor', 'chief_flight_instructor'],
   // Phase 3 Sprint 16: certificate lifecycle. A student reads only their own
   // ("My certificates"); the desk is certificate.view, opening a run is
   // certificate.request, recording a result is the examiner's, and approving,
   // generating, releasing and revoking need certificate.approve — which the API
   // re-checks, since presentation must never be the only gate.
-  '/certificates': ['tenant_admin', 'platform_admin', 'course_admin',
+  '/certificates': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor',
     'examiner', 'student'],
-  // Bulk import posts users and enrollments: needs TENANT_MANAGE_USERS.
-  '/bulk-import': ['tenant_admin', 'platform_admin', 'user_admin'],
+  // Bulk import posts users and enrollments: needs the institution-level
+  // user-manage permission.
+  '/bulk-import': ['institution_admin', 'platform_admin', 'user_admin'],
   // AI provider registry: needs AI_PROVIDERS_MANAGE.
-  '/ai': ['tenant_admin', 'platform_admin', 'ai_administrator'],
+  '/ai': ['institution_admin', 'platform_admin', 'ai_administrator'],
   '/admin': ADMIN_ROLES,
   '/super-admin': ['platform_admin'],
 };

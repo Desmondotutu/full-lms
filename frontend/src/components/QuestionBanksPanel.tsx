@@ -17,6 +17,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { questionCategoriesApi, questionsApi } from '@/api/assessment';
 import { Modal } from '@/components/Modal';
 import { unpackList, totalCount } from '@/api/pagination';
+import { apiErrorMessage } from '@/lib/apiError';
 
 /** Real question types — Question.QUESTION_TYPES (8), not Blackboard's 9. */
 const QUESTION_TYPES: Array<[string, string]> = [
@@ -143,7 +144,7 @@ function BankList({
             onName={setName}
             onDescription={setDescription}
             onCreate={() => createBank.mutate()}
-            error={createBank.isError ? 'The bank could not be created. Check the name and try again.' : ''}
+            error={createBank.isError ? apiErrorMessage(createBank.error, 'The bank could not be created. Check the name and try again.') : ''}
           />
           <button
             onClick={onClose}

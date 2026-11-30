@@ -5,7 +5,7 @@
  *   1. ?lang= URL param (shareable localized links, tests)
  *   2. localStorage ('aviato-lang') — the switcher persists here
  *   3. The backend's resolved language from GET /api/i18n/
- *      (user preference → tenant default → en), so first paint already
+ *      (user preference → institution default → en), so first paint already
  *      matches what the server will use for emails/API messages.
  *   4. Browser language, then 'en'.
  */

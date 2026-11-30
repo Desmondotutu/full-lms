@@ -4,7 +4,7 @@ import { rolesOf } from '@/hooks/useRoles';
 
 interface RoleGuardProps {
   /**
-   * Roles allowed to view this route (e.g. ['tenant_admin', 'instructor']).
+   * Roles allowed to view this route (e.g. ['institution_admin', 'instructor']).
    * Readonly so a shared constant like ADMIN_ROLES can be passed directly.
    */
   roles: readonly string[];

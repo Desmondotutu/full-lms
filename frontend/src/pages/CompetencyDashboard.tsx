@@ -102,13 +102,13 @@ export default function CompetencyDashboard() {
   const [error, setError] = useState<string | null>(null);
   // Learners land on their own progression; staff type an ID to review
   // someone else's. (The backend re-checks the read rule either way.)
-  const staffView = hasAnyRole(['tenant_admin', 'platform_admin', 'course_admin', 'training_coordinator', 'chief_flight_instructor', 'instructor']);
+  const staffView = hasAnyRole(['institution_admin', 'platform_admin', 'course_admin', 'training_coordinator', 'chief_flight_instructor', 'instructor']);
   const [studentIdInput, setStudentIdInput] = useState('');
   const effectiveStudentId = staffView
     ? (Number(studentIdInput) || null)
     : (user?.id ?? null);
 
-  const canImport = hasAnyRole(['tenant_admin', 'platform_admin', 'course_admin', 'training_coordinator']);
+  const canImport = hasAnyRole(['institution_admin', 'platform_admin', 'course_admin', 'training_coordinator']);
 
   const frameworksQuery = useQuery({
     queryKey: ['competency-frameworks', 'active'],

@@ -20,7 +20,7 @@
  *
  * **The desk is course-scoped, and the page has to be too.** The proxy resolves
  * `offering` from the request body and 404s without one — correctly, because
- * vendor access is granted per course section, not tenant-wide. An earlier
+ * vendor access is granted per course section, not institution-wide. An earlier
  * version of this page sent no offering at all, so *every* Browse button
  * returned "not offered on this course" and the four distinct refusals this
  * page exists to distinguish were all unreachable from the only screen that
@@ -59,7 +59,7 @@ export default function ToolConnectors() {
   const [offeringId, setOfferingId] = useState('');
 
   // Only offerings this user could actually browse a vendor library for. An
-  // instructor gets their own sections; a tenant-wide list would fill the
+  // instructor gets their own sections; an institution-wide list would fill the
   // picker with courses that answer 404, which is the same misleading message
   // the missing offering produced.
   const offerings = useQuery({

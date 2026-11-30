@@ -41,8 +41,8 @@ export function SRSPractice() {
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">SRS Practice</h1>
-          <p className="text-sm text-neutral-500 mt-1">Spaced repetition flashcards</p>
+          <h1 className="text-2xl font-bold text-neutral-900">Flashcard Practice</h1>
+          <p className="text-sm text-neutral-500 mt-1">Spaced-repetition flashcards for vocabulary, grammar and pronunciation</p>
         </div>
         {user?.role !== 'student' && (
           <button

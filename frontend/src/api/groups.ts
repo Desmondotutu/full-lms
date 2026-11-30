@@ -1,9 +1,13 @@
 import apiClient from './client';
+import type { PaginatedResponse } from './pagination';
 import type { GroupSet } from '@/types/models';
 
 export const groupsApi = {
   list(offeringId: number) {
-    return apiClient.get<GroupSet[]>('/group-sets/', {
+    // Paginated by the backend ({count, next, previous, results}) — unpack
+    // with unpackList(); treating the envelope as an array crashed the
+    // Groups panel with "sets.map is not a function".
+    return apiClient.get<GroupSet[] | PaginatedResponse<GroupSet>>('/group-sets/', {
       params: { offering: String(offeringId) },
     });
   },

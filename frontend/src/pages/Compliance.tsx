@@ -106,12 +106,12 @@ export default function Compliance() {
   const [error, setError] = useState<string | null>(null);
 
   const canWrite = hasAnyRole([
-    'tenant_admin', 'platform_admin', 'course_admin', 'training_coordinator',
+    'institution_admin', 'platform_admin', 'course_admin', 'training_coordinator',
     'compliance_officer', 'chief_flight_instructor',
   ]);
   // The readiness matrix is the audit trail, not the QMS: audit.view/export.
   const canReadAudit = hasAnyRole([
-    'tenant_admin', 'platform_admin', 'compliance_officer', 'ai_administrator',
+    'institution_admin', 'platform_admin', 'compliance_officer', 'ai_administrator',
   ]);
   // Taking a package out of the building needs audit.export (platform admin).
   const canExportAudit = hasAnyRole(['platform_admin']);

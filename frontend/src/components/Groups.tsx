@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { groupsApi } from '@/api/groups';
+import { unpackList } from '@/api/pagination';
 import { Avatar } from '@/components/Avatar';
 import type { GroupSet } from '@/types/models';
 
@@ -40,7 +41,9 @@ export function Groups({
     onSuccess: invalidate,
   });
 
-  const sets = data ?? [];
+  // The group-sets endpoint is paginated — unpackList handles both the
+  // bare-array and {results} envelope shapes.
+  const sets = unpackList(data);
 
   return (
     <div>

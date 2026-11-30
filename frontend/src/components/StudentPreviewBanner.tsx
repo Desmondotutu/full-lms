@@ -15,7 +15,7 @@ export function StudentPreviewBanner() {
   const { user } = useAuth();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const isStaff = user?.role === 'tenant_admin' || user?.role === 'instructor';
+  const isStaff = user?.role === 'institution_admin' || user?.role === 'instructor';
 
   const { data: state } = useQuery({
     queryKey: ['student-preview-state'],

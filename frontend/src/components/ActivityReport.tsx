@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { activityApi, calculationsApi } from '@/api/peerReview';
+import { unpackList } from '@/api/pagination';
 
 /**
  * Instructor analytics panel (Blackboard parity rows #51 + #67):
@@ -45,6 +46,10 @@ export function ActivityReport({
 
   if (!canView) return null;
 
+  // The calculation-columns endpoint is paginated — unpacking handles both
+  // the bare-array and {results} shapes. Treating the envelope as an array
+  // crashed this panel with "(columns ?? []).map is not a function".
+  const columnList = unpackList(columns);
   const weeks = report?.weeks ?? [];
   const maxActivity = Math.max(
     1,
@@ -106,12 +111,12 @@ export function ActivityReport({
             <p className="text-xs font-medium text-neutral-600 mb-1">
               Calculation columns
             </p>
-            {(columns ?? []).length === 0 && (
+            {columnList.length === 0 && (
               <p className="text-xs text-neutral-400">
                 None yet — e.g. <code className="text-[10px]">[Midterm] * 0.4 + [Final] * 0.6</code>
               </p>
             )}
-            {(columns ?? []).map((col) => (
+            {columnList.map((col) => (
               <div
                 key={col.id}
                 className="flex items-center justify-between text-xs py-0.5"

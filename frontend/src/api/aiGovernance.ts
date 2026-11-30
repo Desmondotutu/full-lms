@@ -2,7 +2,7 @@
  * AI governance API (Phase 2, Sprint 12 — §3.8 hardening, A16 auditability).
  *
  * Four surfaces:
- * - `policy` — the tenant's data-handling rules (allowed regions,
+ * - `policy` — the institution's data-handling rules (allowed regions,
  *   self-hosted-only, PII redaction, zero retention).
  * - `residency` — the provider matrix an auditor reads: which provider runs
  *   in which region and whether the current policy would permit the call.

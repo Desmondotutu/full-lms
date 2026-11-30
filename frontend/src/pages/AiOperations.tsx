@@ -68,14 +68,14 @@ export default function AiOperations() {
   // The route guard admits a student; this is what decides which half of the
   // page they get.
   const isStudent = roles.includes('student') && !roles.some((r) =>
-    ['tenant_admin', 'platform_admin', 'course_admin', 'instructor',
+    ['institution_admin', 'platform_admin', 'course_admin', 'instructor',
      'chief_flight_instructor', 'coordinator', 'registrar', 'auditor'].includes(r),
   );
   const queryClient = useQueryClient();
 
   const mayOversee = !isStudent;
   const mayAdmin = roles.some((r) =>
-    ['tenant_admin', 'platform_admin', 'course_admin', 'training_coordinator'].includes(r),
+    ['institution_admin', 'platform_admin', 'course_admin', 'training_coordinator'].includes(r),
   );
 
   const [selectedDraft, setSelectedDraft] = useState<Draft | null>(null);
@@ -220,7 +220,7 @@ export default function AiOperations() {
           </h2>
           <p className="text-sm text-neutral-600">
             A ceiling is checked <em>before</em> the call, so a breach stops spend instead of
-            reporting it afterwards. Scopes nest: a course allowance does not release the tenant one.
+            reporting it afterwards. Scopes nest: a course allowance does not release the institution-wide one.
           </p>
           <table className="w-full text-sm">
             <thead>

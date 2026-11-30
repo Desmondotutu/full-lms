@@ -15,8 +15,8 @@ export function Announcements() {
   const [editing, setEditing] = useState<Announcement | null>(null);
   const queryClient = useQueryClient();
 
-  const canCreate = user?.role === 'tenant_admin' || user?.role === 'instructor';
-  const canEdit = user?.role === 'tenant_admin' || user?.role === 'instructor';
+  const canCreate = user?.role === 'institution_admin' || user?.role === 'instructor';
+  const canEdit = user?.role === 'institution_admin' || user?.role === 'instructor';
 
   const { data: announcementsResp, isLoading } = useQuery({
     queryKey: ['announcements', scope],
@@ -72,7 +72,7 @@ export function Announcements() {
                 : 'text-neutral-500 hover:bg-neutral-100'
             }`}
           >
-            {s === 'all' ? 'All' : s}
+            {s === 'all' ? 'All' : s === 'tenant' ? 'Institution' : 'Course'}
           </button>
         ))}
       </div>
@@ -98,7 +98,7 @@ export function Announcements() {
                     )}
                     {ann.tenant_wide ? (
                       <span className="text-xs px-1.5 py-0.5 rounded bg-purple-50 text-purple-700">
-                        Tenant-wide
+                        Institution-wide
                       </span>
                     ) : (
                       <span className="text-xs px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600">
@@ -192,7 +192,7 @@ function AnnouncementForm({
   const isEdit = !!announcement;
   const [title, setTitle] = useState(announcement?.title ?? '');
   const [body, setBody] = useState(announcement?.body ?? '');
-  const [tenantWide, setTenantWide] = useState(announcement?.tenant_wide ?? true);
+  const [institutionWide, setInstitutionWide] = useState(announcement?.tenant_wide ?? true);
   const [offeringId, setOfferingId] = useState(announcement?.course_offering ?? '');
   const [isPinned, setIsPinned] = useState(announcement?.is_pinned ?? false);
   const queryClient = useQueryClient();
@@ -200,7 +200,7 @@ function AnnouncementForm({
   const resetForm = () => {
     setTitle(announcement?.title ?? '');
     setBody(announcement?.body ?? '');
-    setTenantWide(announcement?.tenant_wide ?? true);
+    setInstitutionWide(announcement?.tenant_wide ?? true);
     setOfferingId(announcement?.course_offering ?? '');
     setIsPinned(announcement?.is_pinned ?? false);
   };
@@ -219,8 +219,8 @@ function AnnouncementForm({
       const payload = {
         title,
         body,
-        tenant_wide: tenantWide,
-        course_offering: !tenantWide && offeringId ? Number(offeringId) : null,
+        tenant_wide: institutionWide,
+        course_offering: !institutionWide && offeringId ? Number(offeringId) : null,
         is_pinned: isPinned,
       };
       if (isEdit) {
@@ -260,10 +260,10 @@ function AnnouncementForm({
             <input
               type="checkbox"
               className="rounded border-neutral-300"
-              checked={tenantWide}
-              onChange={(e) => setTenantWide(e.target.checked)}
+              checked={institutionWide}
+              onChange={(e) => setInstitutionWide(e.target.checked)}
             />
-            <span className="text-sm text-neutral-700">Tenant-wide</span>
+            <span className="text-sm text-neutral-700">Institution-wide</span>
           </label>
           <label className="flex items-center gap-2">
             <input
@@ -276,7 +276,7 @@ function AnnouncementForm({
           </label>
         </div>
 
-        {!tenantWide && (
+        {!institutionWide && (
           <label className="block">
             <span className="text-sm font-medium text-neutral-700">Course Offering</span>
             <select className="input mt-1" value={offeringId as string} onChange={(e) => setOfferingId(e.target.value)}>

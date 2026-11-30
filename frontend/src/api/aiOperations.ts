@@ -23,7 +23,13 @@ export type DraftKind =
   | 'assessment'
   | 'course_design'
   | 'tutor_summary'
-  | 'outcome';
+  | 'outcome'
+  // Sprint 30/32 — aviation documents grounded in a pilot's training record.
+  // The review desk below keeps serving them alongside the course kinds;
+  // the flight-specific desk (FlightReviewDesk) filters this union down.
+  | 'flight_briefing'
+  | 'flight_debrief'
+  | 'compliance_check';
 
 export interface FeatureRoute {
   id: number;

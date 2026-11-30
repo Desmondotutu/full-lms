@@ -5,9 +5,14 @@
  * - Filterable event list (action, actor email, severity).
  * - "Verify integrity" runs the tamper-evidence check against the chained
  *   hashes and reports linkage + payload status.
+ * - Per-event detail: the field-level change (from → to) recorded on the
+ *   event, so an attendance-settings save reads "Late 50.00 → 25.00" with
+ *   the actor and offering attached (§5.3 change history).
+ * - A one-click "Attendance settings changes" filter — those saves are
+ *   info-level, so the default warning/critical triage view hides them.
  * - Read-only by design: the API exposes no mutations.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import apiClient from '@/api/client';
 
 interface AuditRow {
@@ -20,6 +25,52 @@ interface AuditRow {
   target_id: string;
   severity: 'info' | 'warning' | 'error' | 'critical';
   event_hash: string;
+  before_state?: Record<string, unknown> | null;
+  after_state?: Record<string, unknown> | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+/** The audit action a §5.3 attendance-settings save writes. */
+const POLICY_ACTION = 'attendance.policy_updated';
+
+/** Attendance settings field → the label the instructor's panel shows. */
+const POLICY_FIELD_LABELS: Record<string, string> = {
+  present_value: 'Present',
+  late_value: 'Late',
+  absent_value: 'Absent',
+  excused_value: 'Excused',
+  include_excused: 'Include Excused',
+  use_as_grade: 'Use attendance as a grade',
+  gradebook_weight: 'Gradebook weight',
+  grading_scale: 'Grading scale',
+};
+
+interface ChangeDelta {
+  from: unknown;
+  to: unknown;
+}
+
+/** The event's field-level diff, when it recorded one. */
+function changesOf(row: AuditRow): [string, ChangeDelta][] | null {
+  const changes = row.metadata?.changes;
+  if (!changes || typeof changes !== 'object') return null;
+  const entries = Object.entries(changes as Record<string, ChangeDelta>);
+  return entries.length > 0 ? entries : null;
+}
+
+function formatValue(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'on' : 'off';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+function hasDetails(row: AuditRow): boolean {
+  return Boolean(
+    changesOf(row) ||
+      Object.keys(row.metadata ?? {}).length > 0 ||
+      Object.keys(row.before_state ?? {}).length > 0,
+  );
 }
 
 interface VerifyResult {
@@ -55,7 +106,16 @@ export function AuditTrailPanel() {
   const [verifying, setVerifying] = useState(false);
   const [verification, setVerification] = useState<VerifyResult | null>(null);
 
+  // Which row's change detail is open (one at a time keeps the table short).
+  const [openRow, setOpenRow] = useState<number | null>(null);
+
+  // Filters change faster than the unfiltered query answers it (a filter is
+  // an indexed match, the triage view is the whole table), so responses can
+  // land out of order. Only the newest request may write to the table.
+  const latestRequest = useRef(0);
+
   const load = useCallback((targetPage: number) => {
+    const seq = ++latestRequest.current;
     setLoading(true);
     setError(null);
     const params: Record<string, string> = { page: String(targetPage) };
@@ -65,11 +125,13 @@ export function AuditTrailPanel() {
     apiClient
       .get<{ results: AuditRow[]; total: number; page: number }>('/audit/events/', { params })
       .then((res) => {
+        if (seq !== latestRequest.current) return;
         setRows(res.data.results);
         setTotal(res.data.total);
         setPage(res.data.page);
       })
       .catch((err) => {
+        if (seq !== latestRequest.current) return;
         const status = err?.response?.status;
         setError(
           status === 403
@@ -77,7 +139,9 @@ export function AuditTrailPanel() {
             : 'Could not load the audit trail.',
         );
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (seq === latestRequest.current) setLoading(false);
+      });
   }, [actionFilter, actorFilter, severityFilter]);
 
   useEffect(() => { load(1); }, [load]);
@@ -135,6 +199,18 @@ export function AuditTrailPanel() {
           </select>
         </label>
         <button
+          type="button"
+          onClick={() => {
+            // Attendance settings saves are info-level: widening severity to
+            // All is what makes the change history visible at all.
+            setActionFilter(POLICY_ACTION);
+            setSeverityFilter('');
+          }}
+          className="px-3 py-2 text-sm border border-neutral-300 rounded-md text-neutral-700 hover:bg-neutral-50 transition-colors"
+        >
+          Attendance settings changes
+        </button>
+        <button
           onClick={verify}
           disabled={verifying}
           className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md transition-colors disabled:opacity-50"
@@ -182,31 +258,58 @@ export function AuditTrailPanel() {
                   <th className="text-left px-3 py-2 text-xs font-medium text-neutral-500 uppercase">Target</th>
                   <th className="text-left px-3 py-2 text-xs font-medium text-neutral-500 uppercase">Severity</th>
                   <th className="text-left px-3 py-2 text-xs font-medium text-neutral-500 uppercase">Hash</th>
+                  <th className="text-left px-3 py-2 text-xs font-medium text-neutral-500 uppercase">Details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
                 {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="px-3 py-2 text-neutral-600 whitespace-nowrap">
-                      {new Date(row.timestamp).toLocaleString()}
-                    </td>
-                    <td className="px-3 py-2 text-neutral-800">
-                      <div className="truncate max-w-[16rem]">{row.actor_email}</div>
-                      <div className="text-xs text-neutral-400">{row.actor_role}</div>
-                    </td>
-                    <td className="px-3 py-2 font-mono text-xs text-neutral-800">{row.action}</td>
-                    <td className="px-3 py-2 text-neutral-600">
-                      {row.target_type}/{row.target_id}
-                    </td>
-                    <td className="px-3 py-2">
-                      <span className={`px-2 py-0.5 rounded-full text-xs ${SEVERITY_STYLES[row.severity] ?? ''}`}>
-                        {row.severity}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 font-mono text-xs text-neutral-400" title={row.event_hash}>
-                      {row.event_hash.slice(0, 10)}…
-                    </td>
-                  </tr>
+                  <Fragment key={row.id}>
+                    <tr>
+                      <td className="px-3 py-2 text-neutral-600 whitespace-nowrap">
+                        {new Date(row.timestamp).toLocaleString()}
+                      </td>
+                      <td className="px-3 py-2 text-neutral-800">
+                        <div className="truncate max-w-[16rem]">{row.actor_email}</div>
+                        <div className="text-xs text-neutral-400">{row.actor_role}</div>
+                      </td>
+                      <td className="px-3 py-2 font-mono text-xs text-neutral-800">{row.action}</td>
+                      <td className="px-3 py-2 text-neutral-600">
+                        <div>
+                          {row.target_type}/{row.target_id}
+                        </div>
+                        {typeof row.metadata?.offering === 'string' && (
+                          <div className="text-xs text-neutral-400">{row.metadata.offering}</div>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className={`px-2 py-0.5 rounded-full text-xs ${SEVERITY_STYLES[row.severity] ?? ''}`}>
+                          {row.severity}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 font-mono text-xs text-neutral-400" title={row.event_hash}>
+                        {row.event_hash.slice(0, 10)}…
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {hasDetails(row) && (
+                          <button
+                            type="button"
+                            onClick={() => setOpenRow(openRow === row.id ? null : row.id)}
+                            aria-expanded={openRow === row.id}
+                            className="text-xs font-medium text-primary-600 hover:text-primary-700"
+                          >
+                            {openRow === row.id ? 'Hide' : 'Details'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                    {openRow === row.id && (
+                      <tr className="bg-neutral-50">
+                        <td colSpan={7} className="px-3 py-3 border-t border-neutral-100">
+                          <ChangeDetails row={row} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -233,6 +336,62 @@ export function AuditTrailPanel() {
             </div>
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The event's change detail: field, previous value, new value — plus the
+ * context an admin needs to place it (which offering, anything else the
+ * event recorded). Attendance saves read as "Late: 50.00 → 25.00".
+ */
+function ChangeDetails({ row }: { row: AuditRow }) {
+  const changes = changesOf(row);
+  const offering =
+    typeof row.metadata?.offering === 'string' ? row.metadata.offering : null;
+  const context = Object.entries(row.metadata ?? {}).filter(
+    ([key]) => key !== 'changes' && key !== 'offering',
+  );
+
+  return (
+    <div className="space-y-2 text-xs">
+      {offering && (
+        <p className="text-neutral-500">
+          Offering: <span className="text-neutral-800">{offering}</span>
+        </p>
+      )}
+      {changes && (
+        <div>
+          <p className="font-medium text-neutral-600 mb-1">Changed values</p>
+          <ul className="space-y-0.5">
+            {changes.map(([field, delta]) => (
+              <li key={field} className="text-neutral-700">
+                <span className="font-medium">
+                  {POLICY_FIELD_LABELS[field] ?? field}
+                </span>
+                {': '}
+                <span className="text-neutral-500">{formatValue(delta.from)}</span>
+                <span className="text-neutral-400">{' → '}</span>
+                <span className="text-neutral-900">{formatValue(delta.to)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {context.length > 0 && (
+        <div>
+          <p className="font-medium text-neutral-600 mb-1">Context</p>
+          <ul className="space-y-0.5 text-neutral-600">
+            {context.map(([key, value]) => (
+              <li key={key}>
+                <span className="font-medium">{key}</span>
+                {': '}
+                {formatValue(value)}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

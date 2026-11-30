@@ -43,6 +43,13 @@ export function TeachingStaff({ offeringId, canManage }: TeachingStaffProps) {
   });
   const assignments = unpackList<TeachingAssignment>(assignmentsResp);
 
+  const formattedAssignments = assignments.map((a) => ({
+    ...a,
+    user_name: a.user_name ?? '',
+    avatar_url: a.avatar_url ?? '',
+    role_display: a.role_display ?? '',
+  }));
+
   const { data: usersResp } = useQuery({
     queryKey: ['user-search', search],
     queryFn: async () => {
@@ -101,14 +108,21 @@ export function TeachingStaff({ offeringId, canManage }: TeachingStaffProps) {
             assignments.map((a) => (
               <div key={a.id} className="flex items-center justify-between">
                 <span className="text-xs text-neutral-700 flex items-center gap-1.5">
-                  <Avatar
-                    src={a.avatar_url}
-                    firstName={a.user_name}
-                    lastName=""
-                    userId={a.user}
-                    size="xs"
-                  />
-                  {a.user_name} — <span className="text-neutral-500">{a.role_display}</span>
+                  {(() => {
+                    const fa = formattedAssignments.find((x) => x.id === a.id);
+                    return (
+                      <>
+                        <Avatar
+                          src={fa?.avatar_url}
+                          firstName={fa?.user_name.split(' ')[0] ?? ''}
+                          lastName=""
+                          userId={a.user}
+                          size="xs"
+                        />
+                        {fa?.user_name} — <span className="text-neutral-500">{fa?.role_display}</span>
+                      </>
+                    );
+                  })()}
                 </span>
                 {canManage && (
                   <button

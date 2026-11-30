@@ -69,10 +69,16 @@ export async function adminListAll<T>(endpoint: string, params: Record<string, a
     }
     all.push(...(data.results || []));
     url = data.next;
-    // Strip base URL for next request
+    // Strip origin for the next request — and the `/api` prefix too, because
+    // apiClient's baseURL already adds it (DRF's `next` is an absolute URL
+    // that includes /api; keeping it produced /api/api/… 404s and silently
+    // empty lists on any endpoint with more than one page).
     if (url && url.startsWith('http')) {
       const u = new URL(url);
       url = u.pathname + u.search;
+    }
+    if (url?.startsWith('/api/')) {
+      url = url.slice('/api'.length);
     }
   }
   return all;
@@ -86,7 +92,6 @@ export const adminEndpoints = {
   users: '/admin/users',
   groups: '/admin/groups',
   permissions: '/admin/permissions',
-  tenants: '/admin/tenants',
   enrollmentAudits: '/admin/enrollment-audits',
   // Academic models (already registered)
   institutions: '/institutions',

@@ -1,5 +1,5 @@
 /**
- * SsoSettings — tenant admin panel for configuring the institution's
+ * SsoSettings — institution admin panel for configuring the institution's
  * OIDC identity provider. The client secret is write-only: the form shows
  * whether one is stored, and saving an empty secret keeps the existing one.
  */
@@ -34,7 +34,7 @@ const ROLE_OPTIONS: [string, string][] = [
   ['instructor', 'Instructor'],
   ['transcript_officer', 'Transcript Officer'],
   ['guest', 'Guest'],
-  ['tenant_admin', 'Tenant Admin'],
+  ['institution_admin', 'Institution Admin'],
 ];
 
 const inputClass =

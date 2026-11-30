@@ -4,7 +4,7 @@
  * Groups, in result order:
  *  - Courses: the shared COURSES_QUERY_KEY list, filtered as you type;
  *    opens the Course Detail overlay (§1 background-location pattern).
- *  - People: student search against /api/admin/users (TENANT_VIEW_USERS),
+ *  - People: student search against /api/admin/users (user-view permission),
  *    jumping to the Users console pre-filtered on the matched email.
  *  - Go to: the Sidebar's own navSectionsFor() sections, so a destination
  *    can never appear for a role the sidebar would hide (single source —
@@ -32,7 +32,7 @@ import { openCourseDetail } from '@/lib/courseNav';
 import type { CourseListEntry } from '@/types/models';
 
 /** Roles whose Users console (and therefore student search) is open. */
-const PEOPLE_SEARCH_ROLES = ['tenant_admin', 'platform_admin', 'user_admin'];
+const PEOPLE_SEARCH_ROLES = ['institution_admin', 'platform_admin', 'user_admin'];
 
 interface PaletteCommand {
   id: string;
@@ -159,7 +159,12 @@ export function CommandPalette() {
     }
 
     if (canReach('/admin', roles)) {
-      for (const m of buildModules(roles)) {
+      // The palette jumps to `/admin/<entry>`, which is the institution
+      // console's deep-link route — so it must search the institution
+      // catalog, not the variant-neutral one. Platform-console-only entries
+      // (Groups, Permissions) have no `/admin/:entry` equivalent and would
+      // land on the shell's "unknown administrator tool" notice.
+      for (const m of buildModules(roles, 'institution')) {
         for (const e of m.entries) {
           if (!matches(q, `${e.label} ${e.hint} ${m.group}`)) continue;
           result.push({

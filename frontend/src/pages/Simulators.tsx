@@ -59,7 +59,7 @@ export default function Simulators() {
   // Mirrors the API: reading the fleet is open (story S8 — a student needs to
   // see what is free before asking), writing needs schedule.manage.
   const canManage = hasAnyRole([
-    'platform_admin', 'tenant_admin', 'course_admin', 'training_coordinator',
+    'platform_admin', 'institution_admin', 'course_admin', 'training_coordinator',
   ]);
 
   const [tab, setTab] = useState<Tab>('fleet');

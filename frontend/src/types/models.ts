@@ -48,6 +48,13 @@ export interface CourseOffering {
   section: string;
   instructor: number | null;
   instructor_name?: string | null;
+  /**
+   * The requesting user's own role in *this section* — `"instructor"`,
+   * `"ta"`, `"student"`, … — or empty when the section is not theirs.
+   * A course view uses it to open the section the viewer teaches or attends
+   * instead of the first row of the list.
+   */
+  viewer_role?: string;
   status: string;
   capacity: number;
   waitlist_capacity: number;
@@ -104,6 +111,12 @@ export interface CourseModule {
   content_count: number;
   created_at: string;
   updated_at: string;
+  /** CON-01..02 — container type (folder | learning_module). */
+  container_type?: 'folder' | 'learning_module';
+  thumbnail?: string | null;
+  forced_sequence?: boolean;
+  /** DA-03 — module-level progress tracking toggle. */
+  progress_tracking_enabled?: boolean;
 }
 
 export interface ContentItem {
@@ -113,6 +126,11 @@ export interface ContentItem {
   content_type: string;
   content_url: string;
   content_text: string;
+  body?: string;
+  video_url?: string;
+  external_url?: string;
+  document?: string | null;
+  blocks?: any[];
   order: number;
   duration_minutes: number | null;
   is_published: boolean;
@@ -129,6 +147,7 @@ export interface Enrollment {
   course_code: string;
   course_title: string;
   status: 'active' | 'dropped' | 'completed' | 'incomplete' | 'waitlisted';
+  role: string;
   enrollment_source: string;
   enrolled_at: string;
   dropped_at: string | null;
@@ -223,7 +242,7 @@ export interface GradePoint {
   sort_order: number;
 }
 
-export interface TenantInfo {
+export interface PlatformInfo {
   organization_name: string;
   logo_url: string | null;
   brand_color: string;
@@ -234,7 +253,7 @@ export interface TenantInfo {
   };
   /**
    * Catalogue authority for the current caller, decided server-side
-   * (accounts.api.views.tenant_info → academic.services.course_access).
+   * (accounts.api.views.platform_info → academic.services.course_access).
    * Optional because an older response omits it; consumers fall back to
    * their own role check rather than assuming false, so a stale API cannot
    * silently hide an admin's button.

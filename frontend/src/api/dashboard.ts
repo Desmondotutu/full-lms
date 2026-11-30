@@ -3,19 +3,22 @@ import apiClient from './client';
 export interface PlatformDashboardData {
   role: 'platform_admin';
   counts: {
-    total_tenants: number;
     total_users: number;
+    total_courses: number;
+    total_offerings: number;
+    total_enrollments: number;
+    active_enrollments: number;
   };
-  recent_tenants: Array<{
+  recent_users: Array<{
     id: number;
-    organization_name: string;
-    subdomain: string;
+    email: string;
+    role: string;
     is_active: boolean;
   }>;
 }
 
 export interface AdminDashboardData {
-  role: 'tenant_admin';
+  role: 'institution_admin';
   counts: {
     total_users: number;
     users_by_role: Record<string, number>;

@@ -37,6 +37,7 @@ import {
 } from '@/api/scheduling';
 import { aircraftTypesApi, stagesApi, type AircraftType, type TrainingStage } from '@/api/aviation';
 import { unpackList } from '@/api/pagination';
+import { campusParts, campusTimezone, rememberCampusTimezone } from '@/lib/campusTime';
 import { useRoles } from '@/hooks/useRoles';
 import { useToast } from '@/hooks/useToast';
 
@@ -53,17 +54,25 @@ const REFUSAL_HEADLINE: Record<string, string> = {
   prerequisite: 'Prerequisites not met',
 };
 
+/**
+ * Wall clocks on this page are the campus's (`settings.TIME_ZONE`), which the
+ * bookings payload names. Formatting them on the reader's laptop showed a
+ * 10:00 slot as 11:00 one zone over, and the form then booked the wrong hour.
+ */
 function localInputValue(iso: string): string {
-  const d = new Date(iso);
+  const { day, hour, minute } = campusParts(iso);
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${day}T${pad(hour)}:${pad(minute)}`;
 }
 
 function formatRange(booking: ResourceBooking): string {
+  const timeZone = campusTimezone();
   const start = new Date(booking.start_at);
   const end = new Date(booking.end_at);
-  const day = start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone })
+    .format(start);
+  const time = (d: Date) =>
+    new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', timeZone }).format(d);
   return `${day} · ${time(start)}–${time(end)} (${booking.duration_minutes}m)`;
 }
 
@@ -113,7 +122,7 @@ export default function Scheduling() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const canSchedule = hasAnyRole([
-    'tenant_admin', 'platform_admin', 'course_admin', 'training_coordinator',
+    'institution_admin', 'platform_admin', 'course_admin', 'training_coordinator',
   ]);
 
   const [operational, setOperational] = useState(false);
@@ -126,9 +135,8 @@ export default function Scheduling() {
 
   const bookingsQuery = useQuery({
     queryKey: ['aviation-bookings', operational],
-    queryFn: async () => unpackList(
+    queryFn: async () =>
       (await bookingsApi.list(operational ? { view: 'all' } : { view: 'mine' })).data,
-    ),
   });
 
   const dutyQuery = useQuery({
@@ -163,7 +171,10 @@ export default function Scheduling() {
     enabled: canSchedule,
   });
 
-  const bookings = bookingsQuery.data ?? [];
+  // The envelope names the zone its instants are read in; the rows are plain
+  // instants, so the zone has to be held before anything formats them.
+  rememberCampusTimezone(bookingsQuery.data?.timezone);
+  const bookings = unpackList(bookingsQuery.data ?? []);
   const duty = dutyQuery.data as DutyReport | undefined;
   const types = (typesQuery.data ?? []) as AircraftType[];
   const stages = (stagesQuery.data ?? []) as TrainingStage[];
@@ -311,11 +322,14 @@ export default function Scheduling() {
                       onClick={() => bookAlternative(alt)}
                       className="rounded border border-amber-400 bg-white px-2 py-1 text-xs hover:bg-amber-100"
                     >
-                      {new Date(alt.start_at).toLocaleString(undefined, {
+                      {new Intl.DateTimeFormat(undefined, {
                         month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-                      })}
+                        timeZone: campusTimezone(),
+                      }).format(new Date(alt.start_at))}
                       {' – '}
-                      {new Date(alt.end_at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                      {new Intl.DateTimeFormat(undefined, {
+                        hour: '2-digit', minute: '2-digit', timeZone: campusTimezone(),
+                      }).format(new Date(alt.end_at))}
                     </button>
                   </li>
                 ))}

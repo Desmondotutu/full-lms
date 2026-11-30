@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { coursesApi } from '@/api/courses';
 import { useTerms } from '@/hooks/useTerms';
 import { useCourses, COURSES_QUERY_KEY } from '@/hooks/useCourses';
-import { tenantApi } from '@/api/tenant';
+import { platformApi } from '@/api/platform';
 import { useAuth } from '@/hooks/useAuth';
 import { CourseForm } from '@/components/CourseForm';
 import { unpackList } from '@/api/pagination';
@@ -47,25 +47,25 @@ export function Courses() {
 
   const { terms } = useTerms();
 
-  const { data: tenantInfo } = useQuery({
-    queryKey: ['tenant-info'],
+  const { data: platformInfo } = useQuery({
+    queryKey: ['platform-info'],
     queryFn: async () => {
-      const res = await tenantApi.info();
+      const res = await platformApi.info();
       return res.data;
     },
     staleTime: 5 * 60_000,
   });
 
   // Server-decided, not role-string-matched: catalogue authority belongs to
-  // any system role that owns the catalogue (tenant_admin, course_admin,
-  // training_coordinator, ...) or to an instructor when the tenant opted in.
+  // any system role that owns the catalogue (institution_admin, course_admin,
+  // training_coordinator, ...) or to an instructor when the deployment opted in.
   // Deriving it here from `user.role` duplicated that rule in the SPA and
   // silently excluded the newer roles. Falling back to the old expression
-  // keeps the button working against an older /tenant-info response.
+  // keeps the button working against an older /platform-info response.
   const canCreateCourse =
-    tenantInfo?.permissions?.can_create_courses ??
-    (user?.role === 'tenant_admin' ||
-      (user?.role === 'instructor' && tenantInfo?.features?.allow_instructor_course_creation === true));
+    platformInfo?.permissions?.can_create_courses ??
+    (user?.role === 'institution_admin' ||
+      (user?.role === 'instructor' && platformInfo?.features?.allow_instructor_course_creation === true));
   // `observer` was retired into `guest` (docs/role_extract_for_reference.txt
   // Part VII), so the learner test has to name the live slug.
   const isLearner = user?.role === 'student' || user?.role === 'guest';

@@ -88,7 +88,7 @@ export function AIDataPolicyTab({ canEdit }: { canEdit: boolean }) {
         <h2 className="text-lg font-semibold text-neutral-900">Data handling</h2>
         <p className="text-sm text-neutral-600">
           {policy?.configured
-            ? 'Applies to every AI call this tenant makes.'
+            ? 'Applies to every AI call this institution makes.'
             : 'No policy saved yet — the platform defaults are shown and apply until you save.'}
         </p>
 

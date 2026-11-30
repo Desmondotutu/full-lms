@@ -3,7 +3,14 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { studentPreviewApi } from '@/api/preview';
-import { coursesApi, modulesApi, contentItemsApi, offeringsApi } from '@/api/courses';
+import {
+  batchEditApi,
+  coursesApi,
+  modulesApi,
+  contentItemsApi,
+  offeringsApi,
+  type BatchEditPayload,
+} from '@/api/courses';
 import { announcementsApi } from '@/api/announcements';
 import { enrollmentsApi } from '@/api/enrollments';
 import { CourseForm } from '@/components/CourseForm';
@@ -21,6 +28,11 @@ import { ExceptionsPanel } from '@/components/ExceptionsPanel';
 import { ScormManager } from '@/components/ScormManager';
 import { DisplaySettingsPanel } from '@/components/DisplaySettingsPanel';
 import { QuestionBanksPanel } from '@/components/QuestionBanksPanel';
+import { CourseGoalsTab } from '@/components/CourseGoalsTab';
+import { CourseCalendarTab } from '@/components/CourseCalendarTab';
+import { CourseDiscussionsTab } from '@/components/CourseDiscussionsTab';
+import { CourseAnalyticsTab } from '@/components/CourseAnalyticsTab';
+import { CourseAchievementsTab } from '@/components/CourseAchievementsTab';
 import { Gradebook } from '@/pages/Gradebook';
 import { Avatar } from '@/components/Avatar';
 import { useAuth } from '@/hooks/useAuth';
@@ -54,7 +66,8 @@ type CourseTab =
   | 'messages'
   | 'analytics'
   | 'groups'
-  | 'achievements';
+  | 'achievements'
+  | 'goals';
 
 /**
  * INSTRUCTOR-COURSE-VIEW-SPEC §1.3 — instructor tab order:
@@ -63,27 +76,37 @@ type CourseTab =
  * Learners get the base-spec tabs without Analytics/Achievements (§1.3 rule:
  * instructor-only, verified by role).
  */
-const BASE_TABS: Array<{ key: CourseTab; label: string }> = [
-  { key: 'content', label: 'Content' },
-  { key: 'calendar', label: 'Calendar' },
-  { key: 'announcements', label: 'Announcements' },
-  { key: 'discussions', label: 'Discussions' },
-  { key: 'gradebook', label: 'Gradebook' },
-  { key: 'messages', label: 'Messages' },
-  { key: 'groups', label: 'Groups' },
+const BASE_TABS: CourseTab[] = [
+  'content',
+  'calendar',
+  'announcements',
+  'discussions',
+  'gradebook',
+  'messages',
+  'groups',
 ];
 
-const INSTRUCTOR_TABS: Array<{ key: CourseTab; label: string }> = [
-  { key: 'content', label: 'Content' },
-  { key: 'calendar', label: 'Calendar' },
-  { key: 'announcements', label: 'Announcements' },
-  { key: 'discussions', label: 'Discussions' },
-  { key: 'gradebook', label: 'Gradebook' },
-  { key: 'messages', label: 'Messages' },
-  { key: 'analytics', label: 'Analytics' },
-  { key: 'groups', label: 'Groups' },
-  { key: 'achievements', label: 'Achievements' },
+const INSTRUCTOR_TABS: CourseTab[] = [
+  'content',
+  'calendar',
+  'announcements',
+  'discussions',
+  'gradebook',
+  'messages',
+  'analytics',
+  'groups',
+  'achievements',
+  'goals',
 ];
+
+/**
+ * A tab's label is `courseDetail.tabs.<key>` in every locale — the set is a
+ * list of keys, not of English words, so the tab bar translates with the rest
+ * of the screen instead of sitting in English above translated panels.
+ */
+function tabLabelKey(tab: CourseTab): string {
+  return `courseDetail.tabs.${tab}`;
+}
 
 /**
  * What the opened course says the viewer may do, straight from
@@ -139,8 +162,19 @@ export function CourseDetail() {
   // itself depends on the viewer's course role, resolved below once the
   // course query has answered; rawTab is all that is needed here.
   const rawTab = searchParams.get('tab');
+  // Only `tab` changes here. The Calendar tab keeps its own month/day/section/
+  // hidden-source params in the URL, and rebuilding the query from scratch
+  // dropped them every time someone looked at another tab and came back.
   const setTab = (next: CourseTab) => {
-    setSearchParams(next === 'content' ? {} : { tab: next }, { replace: true });
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === 'content') params.delete('tab');
+        else params.set('tab', next);
+        return params;
+      },
+      { replace: true },
+    );
   };
 
   // §1.3 — close via ✕ / Esc / browser back.
@@ -193,7 +227,10 @@ export function CourseDetail() {
   const viewer = course?.viewer;
   const canEdit = viewer?.is_staff === true;
   const isMember = viewer?.is_member === true;
-  const tabDefs = canEdit ? INSTRUCTOR_TABS : BASE_TABS;
+  const tabDefs = useMemo(
+    () => (canEdit ? INSTRUCTOR_TABS : BASE_TABS).map((key) => ({ key, label: t(tabLabelKey(key)) })),
+    [canEdit, t],
+  );
   // A tab from the URL that the viewer's tab set does not contain (a
   // student hitting ?tab=analytics) falls back to Content instead of
   // rendering an empty panel.
@@ -325,8 +362,8 @@ export function CourseDetail() {
   if (course && viewer && !isMember) {
     return (
       <LoadError
-        title="You don’t have access to this course"
-        message={`You are not enrolled in ${course.code} and are not on its teaching staff, so its content, grades and messages are not available to you.`}
+        title={t('courseDetail.errors.noAccessTitle')}
+        message={t('courseDetail.errors.noAccessMessage', { code: course.code })}
         onClose={close}
       />
     );
@@ -334,11 +371,11 @@ export function CourseDetail() {
   if (!course) {
     return (
       <LoadError
-        title="Course not found"
+        title={t('courseDetail.errors.notFoundTitle')}
         message={
           courseError
-            ? 'The course could not be loaded. Check your connection and retry.'
-            : `No course exists at this address.`
+            ? t('courseDetail.errors.loadFailed')
+            : t('courseDetail.errors.notFoundMessage')
         }
         onRetry={courseError ? () => refetchCourse() : undefined}
         onClose={close}
@@ -347,7 +384,9 @@ export function CourseDetail() {
   }
 
   const bannerImage = primaryOffering?.banner_image || null;
-  const statusLabel = course.is_active ? 'OPEN' : 'CLOSED';
+  const statusLabel = course.is_active
+    ? t('courseDetail.statusOpen')
+    : t('courseDetail.statusClosed');
 
   return (
     <div
@@ -369,7 +408,7 @@ export function CourseDetail() {
         <button
           type="button"
           onClick={close}
-          aria-label="Close course view"
+          aria-label={t('courseDetail.closeView')}
           className="absolute top-4 left-4 z-30 inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/95 text-neutral-700 shadow-md hover:bg-white hover:text-neutral-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
         >
           <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -396,8 +435,8 @@ export function CourseDetail() {
               {canEdit && (
                 <button
                   onClick={() => setShowDisplaySettings(true)}
-                  aria-label="Edit display settings"
-                  title="Edit display settings"
+                  aria-label={t('courseDetail.editDisplaySettings')}
+                  title={t('courseDetail.editDisplaySettings')}
                   className="absolute top-4 right-14 inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/95 text-neutral-700 shadow-md hover:bg-white hover:text-neutral-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -419,8 +458,10 @@ export function CourseDetail() {
                   {course.code} — {course.title}
                 </h1>
                 <p className="text-xs sm:text-sm text-white/85 mt-0.5">
-                  {course.credits} credits · {course.level}
-                  {primaryOffering ? ` · Section ${primaryOffering.section}` : ''}
+                  {t('courseDetail.metaCredits', { count: course.credits })} · {course.level}
+                  {primaryOffering
+                    ? ` · ${t('courseDetail.metaSection', { section: primaryOffering.section })}`
+                    : ''}
                 </p>
               </div>
             </div>
@@ -439,7 +480,7 @@ export function CourseDetail() {
                   onClick={() => setShowEditForm(true)}
                   className="inline-flex items-center px-3 py-1.5 text-xs font-medium text-neutral-800 bg-white/95 border border-neutral-300 rounded-md hover:bg-white transition-colors"
                 >
-                  Edit Course
+                  {t('courseDetail.editCourse')}
                 </button>
               </div>
             )}
@@ -468,11 +509,23 @@ export function CourseDetail() {
                   onReorder={reorderModules}
                 />
               )}
-              {tab === 'calendar' && <ComingLaterTab label="Calendar" />}
+              {tab === 'calendar' && (
+                <CourseCalendarTab
+                  offeringId={primaryOffering?.id ?? 0}
+                  offerings={offerings}
+                />
+              )}
               {tab === 'announcements' && (
                 <AnnouncementsTab announcements={announcements} isLoading={!announcementsResp} />
               )}
-              {tab === 'discussions' && <ComingLaterTab label="Discussions" />}
+              {tab === 'discussions' && (
+                <CourseDiscussionsTab
+                  offeringIds={(offerings ?? []).map((o) => o.id)}
+                  offerings={offerings}
+                  canPost={!!user}
+                  canModerate={canEdit}
+                />
+              )}
               {tab === 'gradebook' && (
                 <GradebookTab offerings={offerings} canGrade={canEdit} />
               )}
@@ -484,13 +537,28 @@ export function CourseDetail() {
                 />
               )}
               {tab === 'groups' && <GroupsTab offerings={offerings} isStaff={canEdit} />}
-              {/* §1.3 — instructor-only tabs; later-phase content renders a
-                  proper holding state (COURSE-DETAIL-VIEW-SPEC §8). */}
+              {/* §1.3 — instructor-only tabs (COURSE-DETAIL-VIEW-SPEC §8). */}
               {tab === 'analytics' && (
-                <ComingLaterTab label="Analytics" />
+                <CourseAnalyticsTab
+                  offeringId={primaryOffering?.id ?? 0}
+                  offerings={offerings}
+                  canView={canEdit}
+                />
               )}
               {tab === 'achievements' && (
-                <ComingLaterTab label="Achievements" />
+                <CourseAchievementsTab
+                  offeringId={primaryOffering?.id ?? 0}
+                  offerings={offerings}
+                  canManage={canEdit}
+                />
+              )}
+              {tab === 'goals' && (
+                <CourseGoalsTab
+                  courseId={courseId}
+                  offeringId={primaryOffering?.id ?? 0}
+                  canEdit={canEdit}
+                  modules={modules}
+                />
               )}
             </div>
 
@@ -537,6 +605,7 @@ function TabBar({
   tabDefs: Array<{ key: CourseTab; label: string }>;
   counts: { announcements: number; content: number };
 }) {
+  const { t } = useTranslation();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -562,7 +631,7 @@ function TabBar({
   return (
     <div
       role="tablist"
-      aria-label="Course sections"
+      aria-label={t('courseDetail.tabList')}
       onKeyDown={onKeyDown}
       className="flex gap-0 border-b border-neutral-200 overflow-x-auto sticky top-0 bg-white z-10"
     >
@@ -603,7 +672,7 @@ function TabBar({
 // ── §4 Content tab — search + expandable module cards ───────────────
 
 function ContentTab({
-  courseId: _courseId,
+  courseId,
   modules,
   isLoading,
   isError,
@@ -631,6 +700,34 @@ function ContentTab({
 }) {
   const [search, setSearch] = useState('');
   const [showOfferings, setShowOfferings] = useState(false);
+  const [exportScope, setExportScope] = useState<'content' | 'archive'>('content');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  /**
+   * T-BB-12 — the server streams JSON or a ZIP, so the download is driven from
+   * an object URL bought with the session cookie rather than a bare <a href>
+   * (the API is not a public static route).
+   */
+  const downloadExport = async (format: 'json' | 'zip') => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const { data } = await coursesApi.exportCourse(courseId, exportScope, format);
+      const url = URL.createObjectURL(data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `course_${courseId}_${exportScope}.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setExportError('The export could not be produced.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -786,6 +883,49 @@ function ContentTab({
               )}
             </div>
           )}
+
+          {/* T-BB-12 — export/archive beside the other course tools. */}
+          <div className="mt-6 border-t border-neutral-200 pt-4">
+            <h3 className="text-sm font-semibold text-neutral-700 mb-2">Export course</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="course-export-scope" className="sr-only">
+                Export scope
+              </label>
+              <select
+                id="course-export-scope"
+                value={exportScope}
+                onChange={(e) => setExportScope(e.target.value as 'content' | 'archive')}
+                disabled={exporting}
+                className="input h-9 w-44"
+              >
+                <option value="content">Content only</option>
+                <option value="archive">Content + archive</option>
+              </select>
+              <button
+                onClick={() => downloadExport('json')}
+                disabled={exporting}
+                className="text-sm px-3 py-1.5 border border-neutral-300 rounded-md hover:bg-neutral-50 disabled:opacity-60 transition-colors"
+              >
+                Download JSON
+              </button>
+              <button
+                onClick={() => downloadExport('zip')}
+                disabled={exporting}
+                className="text-sm px-3 py-1.5 border border-neutral-300 rounded-md hover:bg-neutral-50 disabled:opacity-60 transition-colors"
+              >
+                Download ZIP
+              </button>
+            </div>
+            <p className="text-xs text-neutral-500 mt-1.5">
+              A machine-readable copy of this course. The archive scope adds the
+              course&apos;s archived history.
+            </p>
+            {exportError && (
+              <p role="alert" className="text-xs text-red-600 mt-1.5">
+                {exportError}
+              </p>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -1013,6 +1153,7 @@ function ModuleCard({
       {expanded && (
         <div className="border-t border-neutral-100 px-4 py-3">
           <ContentItemList
+            courseId={mod.course}
             items={contentItems ?? []}
             canEdit={canEdit}
             onEditRules={(itemId) => setRulesItemId(itemId)}
@@ -1133,17 +1274,21 @@ function AddDivider({ onOpen, label }: { onOpen: () => void; label: string }) {
 }
 
 function ContentItemList({
+  courseId,
   items,
   canEdit,
   onEditRules,
   onCheckAccessibility,
 }: {
+  courseId: number;
   items: any[];
   canEdit: boolean;
   onEditRules: (itemId: number) => void;
   onCheckAccessibility: (itemId: number) => void;
 }) {
   const queryClient = useQueryClient();
+  const [selected, setSelected] = useState<number[]>([]);
+  const [shiftDays, setShiftDays] = useState('7');
 
   const deleteItem = useMutation({
     mutationFn: (itemId: number) => contentItemsApi.delete(itemId),
@@ -1151,15 +1296,132 @@ function ContentItemList({
     meta: { toast: { success: 'Content item deleted.' } },
   });
 
+  // T-BB-01 — one call over many items. The server applies the whole batch in
+  // a single transaction, so a refusal leaves every item untouched.
+  const batchEdit = useMutation({
+    mutationFn: (payload: BatchEditPayload) => batchEditApi.apply(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['content-items'] });
+      queryClient.invalidateQueries({ queryKey: ['modules'] });
+      setSelected([]);
+    },
+    meta: {
+      toast: {
+        success: 'Batch edit applied to the selected items.',
+        error: 'The batch edit was refused — nothing was changed.',
+      },
+    },
+  });
+
   if (items.length === 0) {
     return <p className="text-xs text-neutral-500 py-2">No content items yet.</p>;
   }
 
+  const allSelected = selected.length === items.length;
+  const toggleOne = (itemId: number) =>
+    setSelected((ids) =>
+      ids.includes(itemId) ? ids.filter((id) => id !== itemId) : [...ids, itemId],
+    );
+  const applyUpdate = (changes: BatchEditPayload['changes']) =>
+    batchEdit.mutate({ course_id: courseId, item_ids: selected, action: 'update', changes });
+  const applyShift = () => {
+    const days = Number(shiftDays);
+    if (!Number.isFinite(days) || days === 0) return;
+    batchEdit.mutate({
+      course_id: courseId,
+      item_ids: selected,
+      action: 'update',
+      shift_days: days,
+    });
+  };
+  const applyDelete = () => {
+    if (!confirm(`Delete ${selected.length} content item(s)? This cannot be undone.`)) return;
+    batchEdit.mutate({
+      course_id: courseId,
+      item_ids: selected,
+      action: 'delete',
+      confirm_delete: true,
+    });
+  };
+
   return (
     <div className="space-y-1">
+      {canEdit && (
+        <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-neutral-100">
+          <label className="flex items-center gap-1.5 text-xs text-neutral-600">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={(e) => setSelected(e.target.checked ? items.map((i) => i.id) : [])}
+              aria-label="Select every content item in this module"
+            />
+            All
+          </label>
+          {selected.length > 0 && (
+            <>
+              <span className="text-xs text-neutral-600" aria-live="polite">
+                {selected.length} selected
+              </span>
+              <button
+                onClick={() => applyUpdate({ is_published: true })}
+                disabled={batchEdit.isPending}
+                className="text-xs px-2 py-1 border border-neutral-300 rounded hover:bg-neutral-50 disabled:opacity-60 transition-colors"
+              >
+                Publish
+              </button>
+              <button
+                onClick={() => applyUpdate({ is_published: false })}
+                disabled={batchEdit.isPending}
+                className="text-xs px-2 py-1 border border-neutral-300 rounded hover:bg-neutral-50 disabled:opacity-60 transition-colors"
+              >
+                Hide
+              </button>
+              <label className="flex items-center gap-1 text-xs text-neutral-600">
+                Shift by
+                <input
+                  type="number"
+                  value={shiftDays}
+                  onChange={(e) => setShiftDays(e.target.value)}
+                  aria-label="Days to shift release and hide dates"
+                  className="input h-7 w-16 text-xs"
+                />
+                days
+              </label>
+              <button
+                onClick={applyShift}
+                disabled={batchEdit.isPending}
+                className="text-xs px-2 py-1 border border-neutral-300 rounded hover:bg-neutral-50 disabled:opacity-60 transition-colors"
+              >
+                Shift dates
+              </button>
+              <button
+                onClick={applyDelete}
+                disabled={batchEdit.isPending}
+                className="text-xs px-2 py-1 rounded text-red-600 hover:bg-red-50 disabled:opacity-60 transition-colors"
+              >
+                Delete
+              </button>
+              <button
+                onClick={() => setSelected([])}
+                className="text-xs text-neutral-500 hover:text-neutral-700 transition-colors"
+              >
+                Clear
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {items.map((item) => (
         <div key={item.id} className="flex items-center justify-between py-1.5">
           <div className="flex items-center gap-2 min-w-0">
+            {canEdit && (
+              <input
+                type="checkbox"
+                checked={selected.includes(item.id)}
+                onChange={() => toggleOne(item.id)}
+                aria-label={`Select ${item.title}`}
+              />
+            )}
             <span className="text-xs text-neutral-500 w-6 shrink-0">{item.order}.</span>
             <span className="text-sm text-neutral-700 truncate">{item.title}</span>
             <span className="text-xs px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-500 shrink-0">
@@ -1287,30 +1549,6 @@ function GroupsTab({ offerings, isStaff }: { offerings: CourseOffering[]; isStaf
   );
 }
 
-function ComingLaterTab({ label }: { label: string }) {
-  // §8 — tabs owned by later phases render a proper holding state.
-  return (
-    <div className="p-10 text-center bg-white rounded-lg border border-neutral-200">
-      <svg
-        className="w-10 h-10 mx-auto text-neutral-300 mb-3"
-        fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth={1.5}
-          d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-        />
-      </svg>
-      <h3 className="text-sm font-semibold text-neutral-800 mb-1">{label}</h3>
-      <p className="text-sm text-neutral-500 max-w-sm mx-auto">
-        The {label.toLowerCase()} view for courses arrives in a later phase of the
-        upgrade program. Everything else in this course view is already live.
-      </p>
-    </div>
-  );
-}
-
 // ── §5 Right sidebar ────────────────────────────────────────────────
 
 function RightSidebar({
@@ -1330,6 +1568,7 @@ function RightSidebar({
   onOpenDisplaySettings: () => void;
   onAddOffering: () => void;
 }) {
+  const { t } = useTranslation();
   const [openDetail, setOpenDetail] = useState<
     null | 'roster' | 'description' | 'attendance' | 'tools' | 'questionBanks' | 'exceptions'
   >(null);
@@ -1342,7 +1581,7 @@ function RightSidebar({
       {/* §5.1 Course Faculty */}
       <section className="bg-white border border-neutral-200 rounded-lg p-4" aria-labelledby="faculty-heading">
         <h2 id="faculty-heading" className="text-sm font-semibold text-neutral-900 mb-3">
-          Course Faculty
+          {t('courseDetail.faculty.title')}
         </h2>
         <FacultyList primaryOffering={primaryOffering} onOpenTab={onOpenTab} />
       </section>
@@ -1350,55 +1589,63 @@ function RightSidebar({
       {/* §5.2 Details & Actions */}
       <section className="bg-white border border-neutral-200 rounded-lg p-4" aria-labelledby="details-heading">
         <h2 id="details-heading" className="text-sm font-semibold text-neutral-900 mb-3">
-          Details &amp; Actions
+          {t('courseDetail.details.title')}
         </h2>
         <ul className="divide-y divide-neutral-100">
           <DetailActionRow
             icon={<UsersIcon />}
-            title="Roster"
-            actionText={canEdit ? 'View everyone in your course' : 'View people in your course'}
+            title={t('courseDetail.details.rosterTitle')}
+            actionText={t(
+              canEdit
+                ? 'courseDetail.details.rosterActionStaff'
+                : 'courseDetail.details.rosterActionLearner',
+            )}
             onClick={() => setOpenDetail('roster')}
           />
           <DetailActionRow
             icon={<BookIcon />}
-            title="Course Description"
-            actionText="View the course description"
+            title={t('courseDetail.details.descriptionTitle')}
+            actionText={t('courseDetail.details.descriptionAction')}
             onClick={() => setOpenDetail('description')}
           />
           {/* §3 — instructor-only entries */}
           {canEdit && (
             <DetailActionRow
               icon={<ImageIcon />}
-              title="Course Image"
-              actionText="Edit display settings"
+              title={t('courseDetail.details.imageTitle')}
+              actionText={t('courseDetail.details.imageAction')}
               onClick={onOpenDisplaySettings}
             />
           )}
           <DetailActionRow
             icon={<CheckIcon />}
-            title="Attendance"
-            actionText={canEdit ? 'Mark attendance' : 'View your attendance'}
+            title={t('courseDetail.details.attendanceTitle')}
+            actionText={t(
+              canEdit
+                ? 'courseDetail.details.attendanceActionStaff'
+                : 'courseDetail.details.attendanceActionLearner',
+            )}
             onClick={() => setOpenDetail('attendance')}
           />
           <DetailActionRow
             icon={<ToolsIcon />}
-            title="Books & Tools"
-            actionText="View course & institution tools"
+            title={t('courseDetail.details.toolsTitle')}
+            actionText={t('courseDetail.details.toolsAction')}
             onClick={() => setOpenDetail('tools')}
           />
           {canEdit && (
             <DetailActionRow
               icon={<BankIcon />}
-              title="Question Banks"
-              actionText="Manage banks"
+              title={t('courseDetail.details.banksTitle')}
+              actionText={t('courseDetail.details.banksAction')}
               onClick={() => setOpenDetail('questionBanks')}
             />
           )}
           {canEdit && (
             <DetailActionRow
               icon={<ExceptionIcon />}
-              title="Conversion Exceptions"
-              actionText="Review all course exceptions"
+              title={t('courseDetail.details.exceptionsTitle')}
+              actionText={t('courseDetail.details.exceptionsAction')}
               onClick={() => setOpenDetail('exceptions')}
             />
           )}
@@ -1411,7 +1658,7 @@ function RightSidebar({
             onClick={onEditCourse}
             className="mt-3 text-xs font-medium text-primary-600 hover:text-primary-700 transition-colors"
           >
-            Edit course settings
+            {t('courseDetail.details.editSettings')}
           </button>
         )}
       </section>
@@ -1445,6 +1692,7 @@ function RightSidebar({
 }
 
 function FacultyList({ primaryOffering, onOpenTab }: { primaryOffering?: CourseOffering; onOpenTab: (t: CourseTab) => void }) {
+  const { t } = useTranslation();
   const { data: assignmentsResp, isLoading } = useQuery({
     queryKey: ['teaching-assignments', primaryOffering?.id, 'sidebar'],
     queryFn: async () => {
@@ -1460,7 +1708,7 @@ function FacultyList({ primaryOffering, onOpenTab }: { primaryOffering?: CourseO
   if (!primaryOffering) {
     return (
       <p className="text-xs text-neutral-400">
-        Faculty appear once the course is running in an offering.
+        {t('courseDetail.faculty.emptyOffering')}
       </p>
     );
   }
@@ -1473,14 +1721,14 @@ function FacultyList({ primaryOffering, onOpenTab }: { primaryOffering?: CourseO
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-neutral-900 truncate">{instructorName}</p>
             <span className="inline-flex items-center px-1.5 py-0.5 mt-0.5 rounded text-[10px] font-semibold tracking-wide bg-primary-50 text-primary-700">
-              INSTRUCTOR
+              {t('courseDetail.faculty.instructor')}
             </span>
           </div>
           <button
             onClick={() => onOpenTab('messages')}
             className="p-1.5 rounded-md text-neutral-500 hover:text-primary-700 hover:bg-primary-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-            aria-label={`Message ${instructorName}`}
-            title={`Message ${instructorName}`}
+            aria-label={t('courseDetail.faculty.message', { name: instructorName })}
+            title={t('courseDetail.faculty.message', { name: instructorName })}
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -1493,7 +1741,9 @@ function FacultyList({ primaryOffering, onOpenTab }: { primaryOffering?: CourseO
           </button>
         </li>
       )}
-      {isLoading && <li className="text-xs text-neutral-400">Loading faculty…</li>}
+      {isLoading && (
+        <li className="text-xs text-neutral-400">{t('courseDetail.faculty.loading')}</li>
+      )}
       {assignments
         .filter((a) => a.user_name !== instructorName)
         .map((a) => (
@@ -1508,8 +1758,8 @@ function FacultyList({ primaryOffering, onOpenTab }: { primaryOffering?: CourseO
             <button
               onClick={() => onOpenTab('messages')}
               className="p-1.5 rounded-md text-neutral-500 hover:text-primary-700 hover:bg-primary-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-              aria-label={`Message ${a.user_name}`}
-              title={`Message ${a.user_name}`}
+              aria-label={t('courseDetail.faculty.message', { name: a.user_name })}
+              title={t('courseDetail.faculty.message', { name: a.user_name })}
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -1523,7 +1773,7 @@ function FacultyList({ primaryOffering, onOpenTab }: { primaryOffering?: CourseO
           </li>
         ))}
       {!instructorName && assignments.length === 0 && !isLoading && (
-        <li className="text-xs text-neutral-400">No faculty assigned yet.</li>
+        <li className="text-xs text-neutral-400">{t('courseDetail.faculty.empty')}</li>
       )}
     </ul>
   );
@@ -1631,6 +1881,7 @@ function SetupChecklist({
   offerings: CourseOffering[];
   onAddSchedule: () => void;
 }) {
+  const { t } = useTranslation();
   const primaryOffering = offerings[0];
   const hasSchedule = !!primaryOffering?.schedule_days;
   const [dismissed, setDismissed] = useState(() => {
@@ -1655,23 +1906,23 @@ function SetupChecklist({
 
   return (
     <div className="mt-3 border border-primary-200 bg-primary-50/60 rounded-lg p-3">
-      <p className="text-xs font-semibold text-neutral-900 mb-1">Course setup</p>
-      <p className="text-xs text-neutral-600 mb-2">
-        Add a course schedule so students see meeting times.
+      <p className="text-xs font-semibold text-neutral-900 mb-1">
+        {t('courseDetail.setup.title')}
       </p>
+      <p className="text-xs text-neutral-600 mb-2">{t('courseDetail.setup.body')}</p>
       <div className="flex items-center gap-2">
         <button
           onClick={onAddSchedule}
           className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
         >
           <CalendarPlusIcon />
-          Add course schedule
+          {t('courseDetail.setup.addSchedule')}
         </button>
         <button
           onClick={skip}
           className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-700 transition-colors"
         >
-          Skip
+          {t('courseDetail.setup.skip')}
         </button>
       </div>
     </div>
@@ -1691,6 +1942,7 @@ function RosterDialog({
   offerings: CourseOffering[];
   canEdit: boolean;
 }) {
+  const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const offeringId = offerings[0]?.id;
 
@@ -1709,33 +1961,37 @@ function RosterDialog({
     : enrollments;
 
   return (
-    <Modal open={open} onClose={onClose} title="Roster">
+    <Modal open={open} onClose={onClose} title={t('courseDetail.dialogs.roster.title')}>
       {offerings.length === 0 ? (
-        <p className="text-sm text-neutral-500">No offering exists for this course yet.</p>
+        <p className="text-sm text-neutral-500">{t('courseDetail.dialogs.roster.noOffering')}</p>
       ) : (
         <>
           {canEdit && offerings[0]?.roster_visible_to_students !== undefined && (
             <p className="text-xs text-neutral-500 mb-2">
-              Roster visibility:{' '}
+              {t('courseDetail.dialogs.roster.visibilityLabel')}{' '}
               <span className="font-medium">
-                {offerings[0].roster_visible_to_students ? 'Visible to students' : 'Hidden from students'}
+                {offerings[0].roster_visible_to_students
+                  ? t('courseDetail.dialogs.roster.visibilityVisible')
+                  : t('courseDetail.dialogs.roster.visibilityHidden')}
               </span>
-              {' — '}toggle it in the offering settings.
+              {t('courseDetail.dialogs.roster.visibilityHint')}
             </p>
           )}
-          <label htmlFor="roster-search" className="sr-only">Search roster</label>
+          <label htmlFor="roster-search" className="sr-only">
+            {t('courseDetail.dialogs.roster.searchLabel')}
+          </label>
           <input
             id="roster-search"
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name…"
+            placeholder={t('courseDetail.dialogs.roster.searchPlaceholder')}
             className="input mb-3"
           />
           {isLoading ? (
-            <p className="text-sm text-neutral-500">Loading roster…</p>
+            <p className="text-sm text-neutral-500">{t('courseDetail.dialogs.roster.loading')}</p>
           ) : filtered.length === 0 ? (
-            <p className="text-sm text-neutral-500">No enrolled users match.</p>
+            <p className="text-sm text-neutral-500">{t('courseDetail.dialogs.roster.empty')}</p>
           ) : (
             <ul className="divide-y divide-neutral-100 max-h-80 overflow-y-auto" aria-live="polite">
               {filtered.map((e) => (
@@ -1770,24 +2026,33 @@ function DescriptionDialog({
   onClose: () => void;
   course: any;
 }) {
+  const { t } = useTranslation();
   return (
-    <Modal open={open} onClose={onClose} title="Course Description">
+    <Modal open={open} onClose={onClose} title={t('courseDetail.dialogs.description.title')}>
       <dl className="space-y-4">
         <div>
-          <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">Description</dt>
+          <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">
+            {t('courseDetail.dialogs.description.descriptionLabel')}
+          </dt>
           <dd className="mt-1 text-sm text-neutral-900 whitespace-pre-line">{course.description || '—'}</dd>
         </div>
         <div>
-          <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">Learning Objectives</dt>
+          <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">
+            {t('courseDetail.dialogs.description.objectivesLabel')}
+          </dt>
           <dd className="mt-1 text-sm text-neutral-900 whitespace-pre-line">{course.learning_objectives || '—'}</dd>
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">Credits</dt>
+            <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">
+              {t('courseDetail.dialogs.description.creditsLabel')}
+            </dt>
             <dd className="mt-1 text-sm text-neutral-900">{course.credits}</dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">Level</dt>
+            <dt className="text-xs font-medium text-neutral-500 uppercase tracking-wide">
+              {t('courseDetail.dialogs.description.levelLabel')}
+            </dt>
             <dd className="mt-1 text-sm text-neutral-900">{course.level}</dd>
           </div>
         </div>
@@ -1807,16 +2072,22 @@ function AttendanceDialog({
   offerings: CourseOffering[];
   canEdit: boolean;
 }) {
+  const { t } = useTranslation();
   return (
-    <Modal open={open} onClose={onClose} title="Attendance">
+    <Modal open={open} onClose={onClose} title={t('courseDetail.dialogs.attendance.title')}>
       {offerings.length === 0 ? (
-        <p className="text-sm text-neutral-500">Attendance becomes available once the course has an offering.</p>
+        <p className="text-sm text-neutral-500">
+          {t('courseDetail.dialogs.attendance.noOffering')}
+        </p>
       ) : canEdit ? (
         <div className="space-y-4">
           {offerings.map((off) => (
             <div key={off.id}>
               <p className="text-xs text-neutral-500 mb-1">
-                Section {off.section} · {off.term_name}
+                {t('courseDetail.dialogs.sectionMeta', {
+                  section: off.section,
+                  term: off.term_name ?? '',
+                })}
               </p>
               <Attendance offeringId={off.id} canManage />
             </div>
@@ -1824,8 +2095,7 @@ function AttendanceDialog({
         </div>
       ) : (
         <p className="text-sm text-neutral-500">
-          Your instructor keeps the attendance record for this course. A personal
-          attendance summary arrives with the reporting phase of the upgrade program.
+          {t('courseDetail.dialogs.attendance.learnerNote')}
         </p>
       )}
     </Modal>
@@ -1843,23 +2113,26 @@ function ToolsDialog({
   offerings: CourseOffering[];
   canEdit: boolean;
 }) {
+  const { t } = useTranslation();
   return (
-    <Modal open={open} onClose={onClose} title="Books & Tools">
+    <Modal open={open} onClose={onClose} title={t('courseDetail.dialogs.tools.title')}>
       {offerings.length === 0 ? (
-        <p className="text-sm text-neutral-500">No offering exists for this course yet.</p>
+        <p className="text-sm text-neutral-500">{t('courseDetail.dialogs.tools.noOffering')}</p>
       ) : (
         <div className="space-y-4">
           {offerings.map((off) => (
             <div key={off.id}>
               <p className="text-xs text-neutral-500 mb-1.5">
-                Section {off.section} · {off.term_name}
+                {t('courseDetail.dialogs.sectionMeta', {
+                  section: off.section,
+                  term: off.term_name ?? '',
+                })}
               </p>
               <LtiLaunchButtons offeringId={off.id} canEdit={canEdit} />
             </div>
           ))}
           <p className="text-xs text-neutral-400 border-t border-neutral-100 pt-3">
-            Institution-wide tools are available from the main navigation and are
-            managed by your administrators.
+            {t('courseDetail.dialogs.tools.institutionNote')}
           </p>
         </div>
       )}
@@ -1920,6 +2193,7 @@ function LoadError({
   onRetry?: () => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center pt-[10vh]" role="alertdialog" aria-modal="true" aria-label={title}>
       <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 p-6">
@@ -1927,7 +2201,7 @@ function LoadError({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close course view"
+            aria-label={t('courseDetail.closeView')}
             className="text-neutral-500 hover:text-neutral-700 transition-colors p-1 rounded-md hover:bg-neutral-100"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1943,14 +2217,14 @@ function LoadError({
               onClick={onRetry}
               className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md transition-colors"
             >
-              Retry
+              {t('courseDetail.errors.retry')}
             </button>
           )}
           <button
             onClick={onClose}
             className="px-4 py-2 text-sm font-medium text-neutral-600 hover:bg-neutral-100 rounded-md transition-colors"
           >
-            Go back
+            {t('courseDetail.errors.goBack')}
           </button>
         </div>
       </div>
@@ -2311,8 +2585,14 @@ function QuestionBanksDialog({
   onClose: () => void;
   courseTitle: string;
 }) {
+  const { t } = useTranslation();
   return (
-    <Modal open={open} onClose={onClose} title={`Question Banks — ${courseTitle}`} wide>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t('courseDetail.dialogs.banks.title', { course: courseTitle })}
+      wide
+    >
       <QuestionBanksPanel onClose={onClose} />
     </Modal>
   );
@@ -2328,16 +2608,22 @@ function ExceptionsDialog({
   onClose: () => void;
   offerings: CourseOffering[];
 }) {
+  const { t } = useTranslation();
   return (
-    <Modal open={open} onClose={onClose} title="Conversion Exceptions">
+    <Modal open={open} onClose={onClose} title={t('courseDetail.dialogs.exceptions.title')}>
       {offerings.length === 0 ? (
-        <p className="text-sm text-neutral-500">No offering exists for this course yet.</p>
+        <p className="text-sm text-neutral-500">
+          {t('courseDetail.dialogs.exceptions.noOffering')}
+        </p>
       ) : (
         <div className="space-y-4 max-h-[60vh] overflow-y-auto">
           {offerings.map((off) => (
             <div key={off.id}>
               <p className="text-xs text-neutral-500 mb-1">
-                Section {off.section} · {off.term_name}
+                {t('courseDetail.dialogs.sectionMeta', {
+                  section: off.section,
+                  term: off.term_name ?? '',
+                })}
               </p>
               <ExceptionsPanel offeringId={off.id} />
             </div>
