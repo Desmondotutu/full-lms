@@ -5,7 +5,7 @@ export default defineConfig({
   timeout: 45_000,
   retries: 1,
   use: {
-    baseURL: 'http://tenant.localhost:3000',
+    baseURL: 'http://localhost:3000',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },

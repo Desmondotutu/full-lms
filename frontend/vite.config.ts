@@ -22,7 +22,8 @@ export default defineConfig({
         changeOrigin: true,
         configure: (proxy) => {
           proxy.on('proxyReq', (proxyReq, req) => {
-            // Preserve the tenant subdomain in Host so django-tenants resolves it.
+            // Preserve the Host (port swapped) so host-sensitive handling
+            // and absolute URLs behave as they do in production.
             // e.g. test.localhost:3000 → test.localhost:8000
             const host = req.headers.host;
             if (host) {
