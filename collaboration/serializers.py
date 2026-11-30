@@ -7,6 +7,7 @@ from rest_framework import serializers
 from collaboration.models import (
     CalendarSubscription,
     Conversation,
+    ConversationOfferingShare,
     ConversationParticipant,
     NotificationPreference,
     Post,
@@ -103,6 +104,7 @@ class ConversationSerializer(serializers.ModelSerializer):
     author_id = serializers.IntegerField(read_only=True)
     author_name = serializers.SerializerMethodField()
     course_code = serializers.SerializerMethodField()
+    shared_offering_ids = serializers.SerializerMethodField()
     post_count = serializers.IntegerField(read_only=True, required=False)
     unread_hint = serializers.SerializerMethodField()
     can_post = serializers.SerializerMethodField()
@@ -112,10 +114,11 @@ class ConversationSerializer(serializers.ModelSerializer):
         model = Conversation
         fields = [
             "id", "kind", "title", "description", "course_offering",
-            "tenant_wide", "visibility", "author_id", "author_name",
-            "course_code", "is_pinned", "is_locked", "is_archived",
-            "current_revision", "post_count", "unread_hint", "can_post",
-            "can_moderate", "created_at", "updated_at", "last_activity_at",
+            "tenant_wide", "shared_offering_ids", "visibility", "author_id",
+            "author_name", "course_code", "is_pinned", "is_locked",
+            "is_archived", "current_revision", "post_count", "unread_hint",
+            "can_post", "can_moderate", "created_at", "updated_at",
+            "last_activity_at",
         ]
         read_only_fields = [
             "id", "kind", "author_id", "author_name", "course_code",
@@ -133,6 +136,9 @@ class ConversationSerializer(serializers.ModelSerializer):
         if not obj.course_offering_id:
             return None
         return obj.course_offering.course.code
+
+    def get_shared_offering_ids(self, obj):
+        return sorted(obj.share_rows.values_list("offering_id", flat=True))
 
     def get_unread_hint(self, obj):
         """Newest activity time — the client decides what counts as unread."""
@@ -157,6 +163,12 @@ class ConversationCreateSerializer(serializers.Serializer):
     )
     course_offering = serializers.IntegerField(required=False, allow_null=True)
     tenant_wide = serializers.BooleanField(required=False, default=False)
+    # Cross-course messaging (§15.1 #4): additional offerings the thread is
+    # shared into. Permission (teaching authority in each) is enforced in the
+    # engine, not here — the serializer only checks shape.
+    shared_offering_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False, default=list,
+    )
     visibility = serializers.ChoiceField(
         choices=Conversation.Visibility.choices,
         required=False, default=Conversation.Visibility.COURSE,
@@ -164,6 +176,8 @@ class ConversationCreateSerializer(serializers.Serializer):
     participant_ids = serializers.ListField(
         child=serializers.IntegerField(), required=False, default=list,
     )
+    # Class Conversations: anchor to a content item.
+    content_item_id = serializers.IntegerField(required=False, allow_null=True)
 
 
 class CalendarSubscriptionSerializer(serializers.ModelSerializer):

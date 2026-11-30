@@ -126,8 +126,13 @@ class LiveSessionViewSet(viewsets.ViewSet):
                 Q(course_offering__enrollments__student=user)
                 | Q(course_offering__instructor=user)
             ).distinct()
+        # The rows carry instants; the zone they are read in is the campus's,
+        # reported with them so a client does not format on the reader's laptop.
+        from operations.services.classrooms import campus_timezone
+
         return Response({
             "count": qs.count(),
+            "timezone": campus_timezone(),
             "results": [session_view(s) for s in qs[:100]],
         })
 

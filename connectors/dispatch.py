@@ -44,28 +44,6 @@ from .models import OutboundWebhookDelivery, WebhookSubscription
 
 logger = logging.getLogger(__name__)
 
-_HTTPX_CLIENT = None
-_HTTPX_CLIENT_LIVE = False
-
-
-def _close() -> None:
-    """Best-effort teardown of the shared live client."""
-    global _HTTPX_CLIENT, _HTTPX_CLIENT_LIVE
-    client = _HTTPX_CLIENT
-    _HTTPX_CLIENT = None
-    _HTTPX_CLIENT_LIVE = False
-    if client is not None:
-        try:
-            client.close()
-        except Exception:
-            pass
-
-
-def _close_live_client() -> None:
-    """Best-effort teardown; safe to call even when nothing is live."""
-    _close()
-
-
 class _LiveTransportContext:
     """A context manager that enables the live HTTP transport for one test.
 
@@ -95,7 +73,7 @@ class _LiveTransportContext:
         return self
 
     def __exit__(self, *exc):
-        global _TRANSPORT
+        global _TRANSPORT, _LIVE_CONTEXT_ACTIVE, _LIVE_CONTEXT_SUBSCRIPTION
         _TRANSPORT = self._previous_transport
         _LIVE_CONTEXT_ACTIVE = self._previous_live_active
         _LIVE_CONTEXT_SUBSCRIPTION = self._previous_live_subscription
@@ -311,6 +289,13 @@ def emit(event_key: str, payload: dict, *, event_id: str | None = None) -> dict:
             "status": delivery.status,
             "created": created,
         })
+    # Workflow engine (T-WF-02/03): best-effort, secondary, never load-bearing.
+    # A rule evaluation failure must not affect the webhook deliveries above.
+    try:
+        from workflow_engine.engine import dispatch_safe as _wf_dispatch
+        _wf_dispatch(event_key, payload, event_id=event_id)
+    except Exception:
+        logger.debug("workflow dispatch skipped for %s", event_key, exc_info=True)
     return {
         "event_key": event_key,
         "event_id": event_id,

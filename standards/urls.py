@@ -1,7 +1,7 @@
 """
 URLs for the standards app (Phase 4 Sprint 20).
 
-Mounted at ``/api/standards/`` from ``flexicash/tenant_urls.py``.
+Mounted at ``/api/standards/`` from ``flexicash/urls.py``.
 
 The CalDAV lesson from Sprint 19 applies to the xAPI path: the LRS is mounted
 with **no trailing slash mismatch** and answers POST for a statement *and* a

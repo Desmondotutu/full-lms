@@ -25,6 +25,7 @@ adapter branches on it.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Callable, Optional
@@ -342,27 +343,69 @@ _WEEKDAY_TOKENS = {
 }
 
 
+#: Single-letter forms used by compact timetable codes (``"MWF"``, ``"TR"``).
+#: ``t`` is Tuesday by convention: it only appears as "T" in a run where the
+#: Thursday is written out (``"TTh"``), because a bare "T" cannot say which.
+#: ``s`` and ``u`` are absent — Saturday and Sunday both start with S.
+_COMPACT_CODES = {
+    "mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6,
+    "mo": 0, "tu": 1, "we": 2, "th": 3, "fr": 4, "sa": 5, "su": 6,
+    "m": 0, "t": 1, "w": 2, "r": 3, "f": 4,
+}
+
+
+def _parse_compact_days(token: str):
+    """``"MWF"`` / ``"TTh"`` / ``"TR"`` → day numbers, or ``None``.
+
+    Timetables are typed as codes as often as names — the seed data alone says
+    ``"MWF"`` — and one unreadable token silently emptied a course's whole
+    timetable. Greedy longest-match keeps ``"Th"`` from being read as Tuesday
+    plus a stray letter, while still letting ``"TTh"`` be Tuesday and Thursday.
+    """
+    text = (token or "").strip().lower()
+    if not text:
+        return None
+    days = set()
+    index = 0
+    while index < len(text):
+        for size in (3, 2, 1):
+            code = text[index:index + size]
+            if len(code) == size and code in _COMPACT_CODES:
+                days.add(_COMPACT_CODES[code])
+                index += size
+                break
+        else:
+            return None  # a character no day code covers
+    return days
+
+
 def parse_schedule_days(raw: str) -> set:
     """
-    ``"Mon, Wed, Fri"`` → ``{0, 2, 4}``.
+    ``"Mon, Wed, Fri"`` / ``"MWF"`` / ``"TTh"`` → ``{0, 2, 4}``.
 
-    Unparseable tokens are dropped rather than raising: ``schedule_days`` is
-    free text an instructor typed, and one typo must not take the whole
-    calendar down. The dropped tokens are logged.
+    Separators are commas, semicolons, slashes, ampersands and whitespace, so
+    a list of names, a compact code and the same code split across words all
+    read the same. Unparseable tokens are dropped rather than raising:
+    ``schedule_days`` is free text an instructor typed, and one typo must not
+    take the whole calendar down. The dropped tokens are logged.
     """
     days = set()
-    for token in (raw or "").replace(";", ",").split(","):
-        key = token.strip().lower()[:5]
+    for token in re.split(r"[,;/&|\s]+", raw or ""):
+        key = token.strip().lower()
         if not key:
             continue
         value = _WEEKDAY_TOKENS.get(key)
         if value is None:
-            # try the full token, e.g. "Wednesday"
-            value = _WEEKDAY_TOKENS.get(token.strip().lower())
-        if value is None:
+            # e.g. "Wednesday", or a truncated "Thurs".
+            value = _WEEKDAY_TOKENS.get(key[:5])
+        if value is not None:
+            days.add(value)
+            continue
+        compact = _parse_compact_days(key)
+        if compact is None:
             logger.warning("Unrecognised schedule day %r — ignored", token.strip())
         else:
-            days.add(value)
+            days |= compact
     return days
 
 
@@ -409,6 +452,11 @@ def collect_schedule(*, user, window: Window, offering_ids, course_codes=None, *
                 end = datetime.combine(day, time(23, 59))
             from django.utils import timezone as dj_tz
 
+            # Timetable times are wall clock *on the campus*: ``make_aware``
+            # reads them in ``settings.TIME_ZONE`` — the zone the course
+            # calendar reports as ``timezone`` and every surface renders in.
+            # Resolving them against any other zone is what showed a 10:00
+            # class at 11:00 in a browser that sat somewhere else.
             start = dj_tz.make_aware(start)
             end = dj_tz.make_aware(end)
             if not window.overlaps(start, end):

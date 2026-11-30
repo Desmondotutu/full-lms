@@ -14,9 +14,9 @@ Standards implemented (1EdTech LTI 1.3 core + services):
 - NRPS (Names and Role Provisioning Services): platform exposes the
   membership of the launched offering so tools can roster students.
 
-Placement: external tools are TENANT resources (a tool registered in one
-institution must not launch from another), so the app is registered in
-TENANT_APPS only.
+Placement: external tools are institution-scoped (a tool registered in one
+institution must not launch from another); tool registrations carry the
+institution linkage at the data level.
 """
 import secrets
 import uuid

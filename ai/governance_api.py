@@ -5,7 +5,7 @@ immutable invocation log.
 Authority model:
 
 - Reading the policy / provider matrix needs ``ai.providers.manage``
-  (tenant_admin, platform_admin) — it describes the tenant's own data rules.
+  (institution_admin, platform_admin) — it describes the tenant's own data rules.
 - Changing the policy needs the same permission and is audited; the endpoint
   records the previous values so a tightened rule is visible in the trail.
 - The invocation log is readable by an AI auditor (``ai.audit.view``) or by

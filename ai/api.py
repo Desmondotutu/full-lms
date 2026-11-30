@@ -10,7 +10,7 @@ Admin → feature flags (Sprint 1 task 4):
  - Generic FeatureFlag CRUD driving ai.flags resolution for dark deploys.
 
 Both viewsets are permission-gated through the canonical RBAC engine
-(ai.providers.manage / flags.manage — tenant_admin + platform_admin only)
+(ai.providers.manage / flags.manage — institution_admin + platform_admin only)
 and write audit events for every mutation (non-negotiable #6).
 """
 from rest_framework import serializers, status, viewsets

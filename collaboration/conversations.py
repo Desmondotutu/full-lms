@@ -39,6 +39,7 @@ from academic.services.chat_service import offering_staff_ids
 from collaboration.calendar_sources import MEMBERSHIP_STATUSES
 from collaboration.models import (
     Conversation,
+    ConversationOfferingShare,
     ConversationParticipant,
     Mention,
     Post,
@@ -51,6 +52,11 @@ logger = logging.getLogger(__name__)
 #: A reply may nest this deep. Deeper threads are hard to read in the UI and
 #: pathological in email notifications.
 MAX_REPLY_DEPTH = 2
+
+#: Kinds that may be shared across offerings. A journal is private to its
+#: author plus one offering's staff — sharing it would be a privacy failure —
+#: and a blog is an authored channel of record for one course.
+SHAREABLE_KINDS = (Conversation.Kind.DISCUSSION, Conversation.Kind.WIKI)
 
 #: ``@`` followed by a token that could be an email local part or a name.
 MENTION_RE = re.compile(r"@([A-Za-z0-9][A-Za-z0-9._'\-]{1,63})")
@@ -81,15 +87,40 @@ def is_staff(user, offering) -> bool:
                 user.id in offering_staff_ids(offering))
 
 
-def _is_tenant_admin(user) -> bool:
-    return bool(user and user.is_authenticated and user.role == "tenant_admin")
+def _is_institution_admin(user) -> bool:
+    """Does ``user`` hold the institution admin role?
+
+    Formerly ``_is_institution_admin`` — the role slug was renamed from
+    ``tenant_admin`` to ``institution_admin`` in the single-app naming
+    cleanup; callers are updated accordingly.
+    """
+    return bool(user and user.is_authenticated and user.role == "institution_admin")
+
+
+def shared_offering_ids(conversation) -> set:
+    """Offerings this conversation is additionally shared into."""
+    return set(
+        ConversationOfferingShare.objects.filter(conversation=conversation)
+        .values_list("offering_id", flat=True)
+    )
 
 
 def _participant_ids(conversation) -> set:
+    """Named participants of a ``visibility='participants'`` conversation."""
     return set(
         ConversationParticipant.objects.filter(conversation=conversation)
         .values_list("user_id", flat=True)
     )
+
+
+def _shared_offerings(conversation) -> list:
+    """CourseOffering instances this conversation is shared into."""
+    from academic.models.course import CourseOffering
+
+    ids = shared_offering_ids(conversation)
+    if not ids:
+        return []
+    return list(CourseOffering.objects.filter(pk__in=ids))
 
 
 # ── Access rules ────────────────────────────────────────────────────────────
@@ -108,27 +139,45 @@ def can_read(user, conversation) -> bool:
         return True
     offering = conversation.course_offering
     if offering is None:
-        return _is_tenant_admin(user)
+        return _is_institution_admin(user)
 
     if conversation.kind == Conversation.Kind.JOURNAL:
         # Private to its author plus the teaching staff.
         return user.id == conversation.author_id or is_staff(user, offering)
 
     if conversation.visibility == Conversation.Visibility.PARTICIPANTS:
-        return user.id in _participant_ids(conversation) or is_staff(user, offering)
+        if user.id in _participant_ids(conversation):
+            return True
+        # Staff of the offering that hosts the thread (or the tenant admin)
+        # always reach it — non-participants *students* are who the narrowing
+        # hides. Shared-offering staff may read too, but never post (see
+        # can_post). This agrees with staff_participant_scope in
+        # visible_conversations.
+        return (
+            is_staff(user, offering)
+            or _is_institution_admin(user)
+            or any(is_staff(user, off) for off in _shared_offerings(conversation))
+        )
 
-    if _is_tenant_admin(user):
+    if _is_institution_admin(user):
         return True
-    return user.id in member_ids(offering)
+    if user.id in member_ids(offering):
+        return True    # Cross-course: a member of any *shared* offering reads too.
+    return any(
+        user.id in member_ids(off)
+        for off in _shared_offerings(conversation)
+    )
 
 
 def can_post(user, conversation) -> bool:
     """
     May ``user`` post here?
 
-    Reading implies posting. The one narrowing is a *participants*-scoped
+    Reading implies posting. Two narrowings: a *participants*-scoped
     conversation, where non-participants may read (staff, the author) but not
-    post.
+    post — and that narrowing now also covers cross-course shares, because a
+    named-participants thread stays addressed even when shared into another
+    course.
 
     A teaching staff member **can** write in a student's journal, and should:
     writing feedback back into a flight-log reflection is the point of the
@@ -140,7 +189,9 @@ def can_post(user, conversation) -> bool:
     if conversation.is_locked or conversation.is_archived:
         return False
     if conversation.visibility == Conversation.Visibility.PARTICIPANTS:
-        return user.id in _participant_ids(conversation) or is_staff(user, conversation.course_offering)
+        return user.id in _participant_ids(conversation) or is_staff(
+            user, conversation.course_offering,
+        ) or _is_institution_admin(user)
     return True
 
 
@@ -154,9 +205,13 @@ def can_moderate(user, conversation) -> bool:
     """
     if not user or not user.is_authenticated:
         return False
-    if _is_tenant_admin(user):
+    if _is_institution_admin(user):
         return True
     if is_staff(user, conversation.course_offering):
+        return True
+    # Staff of any course the conversation is shared into may moderate it:
+    # they invited their cohort into the thread, so they own part of it.
+    if any(is_staff(user, off) for off in _shared_offerings(conversation)):
         return True
     return user.id in set(
         ConversationParticipant.objects.filter(
@@ -181,7 +236,8 @@ def can_close(user, conversation) -> bool:
     )
 
 
-def can_create(kind: str, user, offering=None, *, tenant_wide: bool = False) -> bool:
+def can_create(kind: str, user, offering=None, *, tenant_wide: bool = False,
+               shared_offering_ids: Optional[list] = None) -> bool:
     """
     May ``user`` open a conversation of this kind?
 
@@ -189,17 +245,47 @@ def can_create(kind: str, user, offering=None, *, tenant_wide: bool = False) -> 
     - journal: any course member, but the journal is then their own.
     - blog: teaching staff only — a blog is an authored channel of record.
     - tenant-wide: tenant admins only.
+    - cross-course: staff in *every* course included (or a tenant admin) —
+      that is the permission model: you may pull a course into a thread only
+      when you hold teaching authority in it.
     """
     if not user or not user.is_authenticated:
         return False
     if tenant_wide:
-        return _is_tenant_admin(user)
+        return _is_institution_admin(user)
     if offering is None:
-        return _is_tenant_admin(user)
+        return _is_institution_admin(user)
+    if shared_offering_ids:
+        return kind in SHAREABLE_KINDS and _is_cross_course_creator(
+            user, offering, shared_offering_ids,
+        )
     if user.id not in member_ids(offering):
         return False
     if kind == Conversation.Kind.BLOG:
         return is_staff(user, offering)
+    return True
+
+
+def _is_cross_course_creator(user, offering, shared_offering_ids: list) -> bool:
+    """
+    Teaching authority in the home offering *and* every shared one.
+
+    A student can never create a cross-course thread; an instructor of two
+    courses can. A tenant admin may create one anywhere, but still needs a
+    home offering to share from.
+    """
+    extra = set(shared_offering_ids or [])
+    if offering.pk in extra:
+        extra.discard(offering.pk)
+    if not extra:
+        return False
+    if not (_is_institution_admin(user) or is_staff(user, offering)):
+        return False
+    from academic.models.course import CourseOffering
+
+    for shared in CourseOffering.objects.filter(pk__in=extra):
+        if not (_is_institution_admin(user) or is_staff(user, shared)):
+            return False
     return True
 
 
@@ -231,7 +317,7 @@ def visible_conversations(user):
     member_offering_ids = staff_offering_ids | student_offering_ids
 
     scope = Q(tenant_wide=True)
-    if _is_tenant_admin(user):
+    if _is_institution_admin(user):
         return Conversation.objects.filter(is_archived=False).distinct()
 
     # Journals: only the caller's own, plus the ones in offerings they teach.
@@ -245,13 +331,17 @@ def visible_conversations(user):
         visibility=Conversation.Visibility.PARTICIPANTS,
     )
     course_scope = Q(course_offering_id__in=member_offering_ids) & ~narrowed
+    # Cross-course shares: a member of a shared offering reads the thread
+    # there, and the share is only ever a discussion or a wiki (never a
+    # journal, never participants-narrowed), so no extra narrowing applies.
+    shared_scope = Q(share_rows__offering_id__in=member_offering_ids)
     participants_scope = Q(participant_rows__user=user)
     own_scope = Q(author_id=user.id)
     staff_participant_scope = Q(course_offering_id__in=staff_offering_ids)
 
     qs = Conversation.objects.filter(
-        scope | journal_scope | course_scope | participants_scope | own_scope
-        | staff_participant_scope,
+        scope | journal_scope | course_scope | shared_scope | participants_scope
+        | own_scope | staff_participant_scope,
     ).exclude(is_archived=True).distinct()
     return qs
 
@@ -269,14 +359,45 @@ def create_conversation(
     tenant_wide: bool = False,
     visibility: str = Conversation.Visibility.COURSE,
     participant_ids: Optional[list] = None,
+    shared_offering_ids: Optional[list] = None,
+    content_item=None,
 ) -> Conversation:
     """Open a conversation, refusing anything the actor may not create."""
     if kind not in dict(Conversation.Kind.choices):
         raise ValidationError(f"Unknown conversation kind {kind!r}.")
     if tenant_wide and course_offering is not None:
         raise ValidationError("A tenant-wide conversation has no course offering.")
-    if not can_create(kind, actor, course_offering, tenant_wide=tenant_wide):
+    shared_offering_ids = [pk for pk in (shared_offering_ids or []) if pk]
+    if shared_offering_ids and tenant_wide:
+        raise ValidationError(
+            "A tenant-wide conversation is already visible everywhere."
+        )
+    if not can_create(kind, actor, course_offering,
+                      tenant_wide=tenant_wide,
+                      shared_offering_ids=shared_offering_ids):
         raise ValidationError(f"You may not open a {kind} here.")
+    if shared_offering_ids:
+        if course_offering is None:
+            raise ValidationError(
+                "A cross-course conversation needs a home course offering."
+            )
+        if kind not in SHAREABLE_KINDS:
+            raise ValidationError(
+                "Only discussions and wikis may be shared across courses."
+            )
+
+    # Class conversations anchor to a content item in the same course.
+    if kind == Conversation.Kind.CLASS_CONVERSATION:
+        if content_item is None:
+            raise ValidationError(
+                "A class conversation requires a content_item."
+            )
+        if course_offering is not None and (
+            content_item.module.course_id != course_offering.course_id
+        ):
+            raise ValidationError(
+                "The content item must belong to the conversation's course."
+            )
 
     conversation = Conversation.objects.create(
         kind=kind,
@@ -286,11 +407,19 @@ def create_conversation(
         tenant_wide=tenant_wide,
         visibility=visibility,
         author=actor,
+        content_item=content_item,
     )
     for uid in (participant_ids or []):
         ConversationParticipant.objects.create(
             conversation=conversation, user_id=uid, added_by=actor,
         )
+    if shared_offering_ids:
+        ConversationOfferingShare.objects.bulk_create([
+            ConversationOfferingShare(
+                conversation=conversation, offering_id=pk, added_by=actor,
+            )
+            for pk in dict.fromkeys(shared_offering_ids)  # de-duplicated, order kept
+        ])
 
     _audit(
         actor=actor,
@@ -298,7 +427,8 @@ def create_conversation(
         target_type="conversation",
         target_id=conversation.pk,
         metadata={"kind": kind, "offering": getattr(course_offering, "pk", None),
-                  "tenant_wide": tenant_wide},
+                  "tenant_wide": tenant_wide,
+                  "shared_offerings": sorted(shared_offering_ids)},
     )
     return conversation
 
@@ -411,6 +541,10 @@ def audience_ids_for(conversation) -> list:
     """
     offering = conversation.course_offering
     ids = set(offering_staff_ids(offering)) if offering else set()
+    # Staff of every course the conversation is shared into can read it, so a
+    # mention may reach them too.
+    for shared in _shared_offerings(conversation):
+        ids |= offering_staff_ids(shared)
     ids |= _participant_ids(conversation)
     if conversation.author_id:
         ids.add(conversation.author_id)

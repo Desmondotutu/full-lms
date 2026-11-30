@@ -250,7 +250,7 @@ def oidc_state_view(request):
 
 
 def _user_can_deep_link(user) -> bool:
-    return user.role in ("instructor", "tenant_admin", "platform_admin")
+    return user.role in ("instructor", "institution_admin", "platform_admin")
 
 
 # ── Deep Linking return ──────────────────────────────────────────────────────

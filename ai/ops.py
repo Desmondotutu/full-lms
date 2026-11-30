@@ -584,7 +584,7 @@ def _record_success(*, actor, feature: str, route: AIFeatureRoute,
     with transaction.atomic():
         AIUsageLog.objects.create(
             model=route.model,
-            tenant_schema=getattr(actor, "tenant_schema", "") or "",
+            tenant_schema="",
             capability=feature,
             course_offering_id=course_offering_id or None,
             actor=actor if getattr(actor, "pk", None) else None,

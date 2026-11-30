@@ -2,10 +2,12 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from communications.api.views import NotificationViewSet, TenantFileViewSet
 from communications.api import audit_views
+from communications.api.guidance_views import InAppGuidanceViewSet
 
 router = DefaultRouter()
 router.register(r"notifications", NotificationViewSet, basename="notification")
 router.register(r"files", TenantFileViewSet, basename="tenant-file")
+router.register(r"guidance", InAppGuidanceViewSet, basename="guidance")
 
 urlpatterns = [
     path("", include(router.urls)),

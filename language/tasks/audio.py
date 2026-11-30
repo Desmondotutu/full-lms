@@ -22,8 +22,6 @@ from django.conf import settings
 from django.core.files.storage import default_storage
 from django.utils import timezone
 
-from core_platform.tenant_context import tenant_task, tenant_task_payload
-
 logger = logging.getLogger(__name__)
 
 
@@ -103,20 +101,15 @@ def _extract_format_metadata(file_path: str) -> dict:
     soft_time_limit=300,   # 5 min
     time_limit=600,        # 10 min
 )
-@tenant_task
 def transcode_audio(self, task_data: dict):
     """
-    Transcode an assembled audio recording in the correct tenant schema.
+    Transcode an assembled audio recording.
 
     Args:
-        task_data: Dict with 'tenant_schema' and 'recording_pk' keys.
+        task_data: Dict with a 'recording_pk' key.
 
     Usage:
-        payload = tenant_task_payload(
-            schema_name="school_x",
-            recording_pk=recording.pk,
-        )
-        transcode_audio.delay(payload)
+        transcode_audio.delay({"recording_pk": recording.pk})
     """
     recording_pk = task_data.get("recording_pk")
     if not recording_pk:

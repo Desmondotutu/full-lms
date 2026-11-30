@@ -22,14 +22,32 @@ from .models import (ExternalConnector, IncomingWebhook, SyncedExternalItem,
 
 logger = logging.getLogger(__name__)
 
-#: outbound events, registered in code and mirrored to the DB catalog
+#: outbound events, registered in code and mirrored to the DB catalog.
+#: The set below is the webhook event catalog from the Phase 5 roadmap
+#: §4.7 plus the Sprint 22 originals — additive, never removed.
 OUTBOUND_EVENTS = (
     ("enrollment.created", "A student was enrolled in a course offering."),
     ("enrollment.dropped", "A student dropped a course offering."),
     ("certificate.issued", "A certificate was issued to a student."),
     ("grade.published", "A final grade was published for a student."),
     ("session.scheduled", "A classroom or simulator session was booked."),
+    ("booking.created", "A classroom or simulator booking was created."),
+    ("booking.cancelled", "A booking was cancelled."),
+    ("compliance.audit.created", "A compliance audit was created."),
+    ("corrective_action.transitioned", "A corrective action changed status."),
+    ("certificate.released", "A certificate was released to its holder."),
+    ("certificate.revoked", "A certificate was revoked."),
+    ("risk.created", "A safety risk entry was created."),
+    ("risk.closed", "A safety risk entry was closed."),
+    ("maintenance.scheduled", "A maintenance window was scheduled."),
+    ("maintenance.completed", "A maintenance event was completed."),
 )
+
+def emit_event(event_key: str, payload: dict, *, event_id=None, **kw) -> dict:
+    """Thin facade so call sites import one function. Raises-aware callers
+    (e.g. audit paths) pass ``synchronous=True``-style handling via kw."""
+    from .dispatch import emit as _emit
+    return _emit(event_key, payload, event_id=event_id)
 
 
 def sync_outbound_catalog() -> int:

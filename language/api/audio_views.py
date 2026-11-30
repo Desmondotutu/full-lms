@@ -244,14 +244,9 @@ def audio_chunk_finalize(request):
         except OSError:
             pass
 
-    # ── Enqueue transcoding with tenant context ──────────────────────
+    # ── Enqueue transcoding ────────────────────────────────────
     from language.tasks.audio import transcode_audio
-    from core_platform.tenant_context import tenant_task_payload
-    payload = tenant_task_payload(
-        schema_name=request.tenant.schema_name if hasattr(request, 'tenant') else "public",
-        recording_pk=recording.pk,
-    )
-    transcode_audio.delay(payload)
+    transcode_audio.delay({"recording_pk": recording.pk})
 
     return Response({
         "upload_id": upload_id,

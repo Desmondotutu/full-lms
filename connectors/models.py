@@ -155,3 +155,107 @@ class WebhookEventDefinition(models.Model):
 
     def __str__(self):
         return f"{self.event_key} (v{self.schema_version})"
+
+
+class WebhookSubscription(models.Model):
+    """
+    A registered outbound webhook endpoint for one catalogued event.
+
+    The ``secret_key`` signs every delivery with HMAC-SHA256 so the
+    receiver can verify we sent it. Storing it here (rather than in
+    the secret store) is a deliberate, documented tradeoff matching how
+    the outage-reporter and calendar integrations hold their keys — we
+    keep the value only for signing, never display it.
+    """
+
+    event_key = models.CharField(max_length=80, db_index=True)
+    url = models.URLField(max_length=500)
+    secret_key = models.CharField(max_length=128, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+    description = models.CharField(max_length=255, blank=True)
+    #: When True the engine sends deliveries over real HTTP (httpx) instead
+    #: of the deterministic local fake. Off by default so the shared test
+    #: schema and any subscription not yet vetted never leaves the box.
+    live_transport = models.BooleanField(
+        default=False,
+        help_text="Use the live HTTP transport for this subscriber (opt-in).",
+    )
+    #: Optional auth header sent with every delivery. ``Bearer <token>``,
+    #: ``Basic <credentials>``, or any value prefixed with a header name
+    #: (``X-API-Key: …``). Stored verbatim, never displayed.
+    auth_header = models.CharField(
+        max_length=500, blank=True, default="",
+        help_text="Optional auth header line(s), e.g. 'Bearer tok' or 'X-API-Key: k'.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["event_key", "url"],
+                                    name="uniq_webhook_subscription"),
+        ]
+
+    def __str__(self):
+        return f"{self.event_key} → {self.url}"
+
+    def auth_headers(self) -> dict[str, str]:
+        """The extra headers the live transport attaches (empty for local fake)."""
+        if not self.auth_header:
+            return {}
+        headers: dict[str, str] = {}
+        for line in self.auth_header.splitlines():
+            line = line.strip()
+            if not line or ":" not in line:
+                continue
+            name, _, value = line.partition(":")
+            headers[name.strip()] = value.strip()
+        return headers
+
+
+class OutboundWebhookDelivery(models.Model):
+    """
+    One attempted delivery of one event to one subscription.
+
+    The row is the source of truth — status, attempt count, backoff
+    schedule, last error, and the exact signature we sent. A delivery
+    that dead-letters is not deleted; it is parked for inspection and
+    manual replay, which is the whole point of a DLQ.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        DELIVERED = "delivered", "Delivered"
+        FAILED = "failed", "Failed"
+        DEAD_LETTER = "dead_letter", "Dead letter"
+
+    subscription = models.ForeignKey(
+        WebhookSubscription, on_delete=models.CASCADE,
+        related_name="deliveries")
+    event_key = models.CharField(max_length=80, db_index=True)
+    event_id = models.CharField(max_length=128)
+    payload = models.JSONField(default=dict)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.PENDING)
+    attempt = models.PositiveIntegerField(default=0)
+    max_attempts = models.PositiveIntegerField(default=5)
+    next_attempt_at = models.DateTimeField(null=True, blank=True)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    last_status_code = models.IntegerField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+    request_signature = models.CharField(max_length=64, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["subscription", "event_id"],
+                                    name="uniq_outbound_delivery"),
+        ]
+        indexes = [
+            models.Index(fields=["status", "next_attempt_at"],
+                         name="idx_delivery_due"),
+        ]
+
+    def __str__(self):
+        return f"{self.event_key} [{self.status}] attempt {self.attempt}"

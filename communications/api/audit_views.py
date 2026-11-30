@@ -152,7 +152,7 @@ def audit_verify_view(request):
         actor=request.user,
         action="audit.trail_verified",
         target_type="audit_chain",
-        target_id=request.tenant.schema_name if hasattr(request, "tenant") else "-",
+        target_id="public",
         severity=AuditEventSeverity.INFO if valid else AuditEventSeverity.CRITICAL,
         request=request,
         metadata={
@@ -190,7 +190,7 @@ def audit_export_view(request):
         actor=request.user,
         action="audit.trail_exported",
         target_type="audit_chain",
-        target_id=request.tenant.schema_name if hasattr(request, "tenant") else "-",
+        target_id="public",
         severity=AuditEventSeverity.WARNING,
         request=request,
         metadata={"exported": len(rows), "filters": {

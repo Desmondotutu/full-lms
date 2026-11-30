@@ -72,12 +72,15 @@ def platform_issuer(request) -> str:
 
 
 def platform_client_id(request) -> str:
-    """The platform's client_id, auto-seeded from the tenant subdomain when
-    blank so test/dev schemas created before configuration still work."""
+    """The platform's client_id, auto-seeded from the deployment name when
+    blank so instances configured before seeding still work."""
     from .models import LtiPlatformConfig
     config = LtiPlatformConfig.get_solo()
     if not config.client_id:
-        config.client_id = getattr(request.tenant, "subdomain", "") or "platform"
+        from django.conf import settings
+        config.client_id = (getattr(settings, "LTI_CLIENT_ID", "")
+                            or getattr(settings, "PLATFORM_NAME", "").strip().lower()
+                            .replace(" ", "-") or "platform")
         config.save(update_fields=["client_id"])
     return config.client_id
 
@@ -111,12 +114,13 @@ def validate_tool_message(tool, id_token: str) -> dict:
 
     key = get_tool_public_key(tool)
     # Auto-seed the platform client_id if blank (see platform_client_id);
-    # here without a request, fall back to the first tenant's subdomain.
+    # here without a request, fall back to the deployment name.
     config = LtiPlatformConfig.get_solo()
     if not config.client_id:
-        from tenants.models import Tenant
-        config.client_id = (Tenant.objects.first().subdomain
-                            if Tenant.objects.exists() else "platform")
+        from django.conf import settings as django_settings
+        config.client_id = (getattr(django_settings, "LTI_CLIENT_ID", "")
+                            or getattr(django_settings, "PLATFORM_NAME", "").strip().lower()
+                            .replace(" ", "-") or "platform")
         config.save(update_fields=["client_id"])
     platform_audiences = [config.client_id]
 
@@ -145,7 +149,7 @@ def lti_role_for(user) -> list[str]:
         "chief_flight_instructor": [
             "http://purl.imsglobal.org/vocab/lis/v2/institution/person#Instructor",
             "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
-        "tenant_admin": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator",
+        "institution_admin": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator",
                          "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
         "platform_admin": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator",
                            "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
@@ -203,8 +207,8 @@ def build_launch_claims(request, *, user, deployment, nonce: str,
         },
         # Tool consumer / platform info
         "https://purl.imsglobal.org/spec/lti/claim/tool_platform": {
-            "guid": getattr(request.tenant, "subdomain", "platform"),
-            "name": getattr(request.tenant, "organization_name", "AviatoLMS"),
+            "guid": "platform",
+            "name": settings.PLATFORM_NAME,
             "product_family_code": "aviatolms",
             "version": "1.0",
         },

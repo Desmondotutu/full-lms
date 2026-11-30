@@ -101,12 +101,10 @@ def available_tools(user, *, tenant=None) -> list:
     """
     from ai.flags import is_enabled
     from core_platform.rbac import AuthContext, Permission, authorize
-    from core_platform.tenant_context import get_current_tenant_schema
 
     if not is_enabled(AGENT_TOOLS_FLAG, user=user, tenant=tenant):
         return []
 
-    schema = get_current_tenant_schema()
     out = []
     for spec in REGISTRY.values():
         if spec.permission is not None:
@@ -116,9 +114,7 @@ def available_tools(user, *, tenant=None) -> list:
                              spec.permission)
                 continue
             try:
-                allowed = authorize(
-                    perm, AuthContext(user=user, tenant_schema=schema, tenant=tenant),
-                )
+                allowed = authorize(perm, AuthContext(user=user))
             except Exception:  # noqa: BLE001 - fail closed for this tool only
                 logger.exception("Permission check failed for tool %s", spec.name)
                 continue

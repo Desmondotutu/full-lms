@@ -154,8 +154,7 @@ def build_calendar(
     if not include_cancelled:
         events = [e for e in events if e.status != "cancelled"]
 
-    events = _dedupe(events)
-    events = _bookings_win_over_timetable(events)
+    events = assemble_events(events)
     events.sort(key=lambda e: (e.start, e.source, e.uid))
 
     if len(events) > max_events:
@@ -167,6 +166,20 @@ def build_calendar(
 
     result.events = events
     return result
+
+
+def assemble_events(events: list) -> list:
+    """
+    The two relational rules, applied to any collection of events.
+
+    Public because the course-scoped calendar
+    (``academic.api.calendar_views.OfferingCalendarView``) assembles its own
+    subset from the same adapters and must resolve duplicates the same way:
+    a student seeing the same class twice because the two calendars disagree
+    is the failure this pair of rules exists to prevent, and a second copy
+    of them would drift.
+    """
+    return _bookings_win_over_timetable(_dedupe(events))
 
 
 def _with_color(events: list, color: str) -> list:

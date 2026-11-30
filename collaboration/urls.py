@@ -1,6 +1,6 @@
 """URLs for the collaboration surface (Phase 4 Sprint 19).
 
-Mounted at ``/api/collaboration/`` from ``flexicash/tenant_urls.py``. The
+Mounted at ``/api/collaboration/`` from ``flexicash/urls.py``. The
 calendar's ICS and CalDAV endpoints sit under ``calendar/`` alongside the JSON
 one so that "everything about the calendar" is one subtree to read.
 

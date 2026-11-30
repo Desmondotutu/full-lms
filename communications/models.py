@@ -2,6 +2,61 @@ from django.db import models
 from django.conf import settings
 
 
+class InAppGuidance(models.Model):
+    """Admin-authored in-app guidance (T-GD-01 — Adopt replacement).
+
+    Three kinds, all targeting a named screen:
+      - tooltip:  a short hint anchored to a UI element (selector).
+      - walkthrough: an ordered series of steps (a tour).
+      - message:  a one-off in-app message/banner.
+
+    ``roles`` narrows who sees it (empty = all authenticated users). Usage
+    insight dashboards are a later phase, not v1.
+    """
+
+    class Kind(models.TextChoices):
+        TOOLTIP = "tooltip", "Tooltip"
+        WALKTHROUGH = "walkthrough", "Walkthrough"
+        MESSAGE = "message", "Message"
+
+    title = models.CharField(max_length=255)
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.TOOLTIP)
+    content = models.TextField(help_text="Body text / tooltip text.")
+    # Target screen + optional CSS selector / step list (JSON).
+    screen = models.CharField(max_length=200, help_text="e.g. '/gradebook'.")
+    selector = models.CharField(max_length=200, blank=True)
+    steps = models.JSONField(default=list, blank=True, help_text="Walkthrough steps.")
+    roles = models.JSONField(default=list, blank=True, help_text="Role slugs; empty=all.")
+    enabled = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="guidance_authored",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "in_app_guidance"
+        ordering = ["screen", "id"]
+        indexes = [
+            models.Index(fields=["screen", "enabled"]),
+        ]
+
+    def __str__(self):
+        return f"{self.title} ({self.get_kind_display()})"
+
+    def applies_to(self, user) -> bool:
+        """Does this guidance apply to ``user``?"""
+        if not self.enabled:
+            return False
+        if not self.roles:
+            return True
+        return (user.role or "") in self.roles
+
+
 class InAppNotification(models.Model):
     """Persistent in-app notification for a specific user within a tenant.
 

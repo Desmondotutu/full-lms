@@ -112,12 +112,8 @@ class Command(BaseCommand):
         recording.error_message = ""
         recording.save(update_fields=["status", "error_message", "updated_at"])
 
-        # Enqueue with tenant context (DEC-14 fix)
-        from core_platform.tenant_context import tenant_task_payload
-        payload = tenant_task_payload(
-            schema_name="public",  # Will be set via connection.schema_name
-            recording_pk=recording.pk,
-        )
+        # Enqueue
+        payload = {"recording_pk": recording.pk}
         transcode_audio.apply_async(
             args=[payload],
             queue="audio",

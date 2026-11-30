@@ -15,8 +15,10 @@ from __future__ import annotations
 import logging
 
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status, viewsets
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -84,10 +86,65 @@ class ConversationViewSet(viewsets.ModelViewSet):
     required_flag = FLAG_CONVERSATIONS
     http_method_names = ["get", "post", "head", "options"]
 
+    #: Query parameters the list honours.
+    #:
+    #: ``kind`` — the Conversations page has filtered by it since Sprint 19.
+    #: The viewset had no filter backends at all, so the parameter was read by
+    #: the client, sent, and silently ignored: every chip returned every kind.
+    #:
+    #: ``course_offering`` — the course view's Discussions tab asks for one
+    #: course's threads. It matches the conversation's *home* offering and any
+    #: offering it is shared into, because a thread pulled into this course is
+    #: part of this course's discussions.
+    FILTER_PARAMS = ("kind", "course_offering", "visibility", "is_archived")
+
     def get_queryset(self):
-        return visible_conversations(self.request.user).select_related(
+        qs = visible_conversations(self.request.user).select_related(
             "course_offering__course", "author",
         )
+        params = self.request.query_params
+
+        kind = (params.get("kind") or "").strip()
+        if kind:
+            valid = dict(Conversation.Kind.choices)
+            if kind not in valid:
+                # A filter that matches nothing is not the same as a filter
+                # that cannot match; the caller gets told which kinds exist.
+                raise DRFValidationError(
+                    {"detail": f"Unknown kind {kind!r}.",
+                     "valid": sorted(valid)}
+                )
+            qs = qs.filter(kind=kind)
+
+        offering = (params.get("course_offering") or params.get("offering") or "").strip()
+        if offering:
+            try:
+                offering_id = int(offering)
+            except (TypeError, ValueError):
+                raise DRFValidationError(
+                    {"detail": f"course_offering={offering!r} is not an id."}
+                )
+            qs = qs.filter(
+                Q(course_offering_id=offering_id)
+                | Q(share_rows__offering_id=offering_id)
+            ).distinct()
+
+        visibility = (params.get("visibility") or "").strip()
+        if visibility:
+            valid = dict(Conversation.Visibility.choices)
+            if visibility not in valid:
+                raise DRFValidationError(
+                    {"detail": f"Unknown visibility {visibility!r}.",
+                     "valid": sorted(valid)}
+                )
+            qs = qs.filter(visibility=visibility)
+
+        archived = params.get("is_archived")
+        if archived is not None:
+            wanted = archived.lower() not in ("0", "false", "no")
+            qs = qs.filter(is_archived=wanted)
+
+        return qs
 
     def get_serializer_context(self):
         ctx = super().get_serializer_context()
@@ -109,6 +166,16 @@ class ConversationViewSet(viewsets.ModelViewSet):
                 return Response({"detail": "No such course offering."},
                                 status=status.HTTP_404_NOT_FOUND)
 
+        content_item = None
+        if data.get("content_item_id"):
+            from academic.models.course import ContentItem
+
+            content_item = ContentItem.objects.filter(
+                pk=data["content_item_id"]).first()
+            if content_item is None:
+                return Response({"detail": "No such content item."},
+                                status=status.HTTP_404_NOT_FOUND)
+
         try:
             conversation = create_conversation(
                 actor=request.user,
@@ -119,6 +186,8 @@ class ConversationViewSet(viewsets.ModelViewSet):
                 tenant_wide=data.get("tenant_wide", False),
                 visibility=data.get("visibility", Conversation.Visibility.COURSE),
                 participant_ids=data.get("participant_ids") or [],
+                shared_offering_ids=data.get("shared_offering_ids") or [],
+                content_item=content_item,
             )
         except ValidationError as exc:
             return Response({"detail": "; ".join(exc.messages)},

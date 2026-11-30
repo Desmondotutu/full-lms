@@ -26,22 +26,11 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--schema", default=None,
-            help="Tenant schema to re-chain (omit = current/public schema).",
-        )
-        parser.add_argument(
             "--dry-run", action="store_true",
             help="Report what would change without writing.",
         )
 
     def handle(self, *args, **options):
-        from django.db import connection
-
-        schema = options.get("schema")
-        if schema:
-            connection.set_schema(schema)
-            self.stdout.write(f"Set schema to '{schema}'.")
-
         from communications.models import AuditEvent
 
         dry_run = options["dry_run"]

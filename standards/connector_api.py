@@ -66,7 +66,7 @@ def _may_use_vendor(request, offering) -> bool:
     user = request.user
     if not user or not user.is_authenticated:
         return False
-    if user.is_staff or user.role == "tenant_admin":
+    if user.is_staff or user.role == "institution_admin":
         return True
     if offering.instructor_id == user.id:
         return True

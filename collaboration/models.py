@@ -18,10 +18,10 @@ learner and an instructor talk to each other and see each other's time.
   a real, testable channel rather than a preference for something that
   cannot exist yet.
 
-Scoping follows ``academic.models.chat``: no ``institution`` FK, because
-django-tenants puts each tenant in its own schema. Everything reachable
-from a ``CourseOffering`` inherits the offering's membership; a
-``tenant_wide`` conversation is visible to the whole tenant.
+Scoping follows ``academic.models.chat``: no ``institution`` FK.
+Everything reachable from a ``CourseOffering`` inherits the offering's
+membership; a ``tenant_wide`` conversation is visible to the whole
+institution.
 """
 
 from django.conf import settings
@@ -57,6 +57,7 @@ class Conversation(models.Model):
         JOURNAL = "journal", "Journal"
         BLOG = "blog", "Blog"
         WIKI = "wiki", "Wiki"
+        CLASS_CONVERSATION = "class_conversation", "Class conversation (on content)"
 
     class Visibility(models.TextChoices):
         COURSE = "course", "Everyone in the course"
@@ -78,6 +79,16 @@ class Conversation(models.Model):
     description = models.TextField(blank=True)
     visibility = models.CharField(
         max_length=20, choices=Visibility.choices, default=Visibility.COURSE,
+    )
+    # Class Conversations (Blackboard parity): anchor the thread to a specific
+    # content item (Document/Assignment). Null for ordinary course-wide
+    # conversations.
+    content_item = models.ForeignKey(
+        "academic.ContentItem",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="class_conversations",
     )
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -139,6 +150,42 @@ class Conversation(models.Model):
     def __str__(self):
         scope = self.course_offering_id or "tenant"
         return f"[{self.kind}] {self.title} ({scope})"
+
+
+class ConversationOfferingShare(models.Model):
+    """
+    An extra offering a conversation is shared into (cross-course messaging).
+
+    The primary ``course_offering`` stays the conversation's home; share rows
+    are the *permission* mechanism: members of a shared offering gain read
+    access, and the rules in ``collaboration.conversations`` refuse to create
+    a share into a course the creator does not teach. Journals and blogs are
+    never shared — their privacy and authorship are offering-scoped by design.
+    """
+
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.CASCADE, related_name="share_rows",
+    )
+    offering = models.ForeignKey(
+        "academic.CourseOffering",
+        on_delete=models.CASCADE,
+        related_name="shared_conversations",
+    )
+    added_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="conversation_shares_added",
+    )
+    added_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "collaboration_conversation_shares"
+        ordering = ["added_at"]
+        unique_together = [("conversation", "offering")]
+
+    def __str__(self):
+        return f"{self.conversation_id} shared into offering {self.offering_id}"
 
 
 class ConversationParticipant(models.Model):

@@ -96,9 +96,9 @@ def ics_uid(raw_uid: str) -> str:
     """
     Qualify an aggregate uid into a globally unique one.
 
-    The aggregate's uid is tenant-local (``flight:12``), so a user who ever
-    subscribes two tenants into one calendar client would get colliding
-    events and one tenant's flights would overwrite the other's.
+    The aggregate's uid is scoped (``flight:12``), so a user who ever
+    subscribes two calendars into one client would get colliding events and
+    one calendar's flights would overwrite the other's.
     """
     return f"{raw_uid}@aviatolms"
 

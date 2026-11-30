@@ -13,6 +13,15 @@ from rest_framework.routers import DefaultRouter
 
 
 from .api import AIProviderCredentialViewSet, FeatureFlagViewSet
+from .compliance_api import (
+    ComplianceCheckGenerateView,
+    ComplianceDocumentListView,
+)
+from .flight_api import (
+    FlightBriefingGenerateView,
+    FlightDebriefGenerateView,
+    FlightDocumentListView,
+)
 from .governance_api import (
     AIDataPolicyView,
     AIInvocationLogViewSet,
@@ -87,5 +96,43 @@ urlpatterns = [
         "ai/content/",
         StudentVisibleContentView.as_view(),
         name="ai-student-content",
+    ),
+    # Sprint 30 — AI flight briefings and debriefs (Mapping doc #35–36),
+    # grounded in the aviation training record. Generation drafts; the
+    # review desk above owns approval and publication.
+    path(
+        "ai/flight/briefings/generate/",
+        FlightBriefingGenerateView.as_view(),
+        name="ai-flight-briefing-generate",
+    ),
+    path(
+        "ai/flight/briefings/",
+        FlightDocumentListView.as_view(),
+        {"kind": "flight_briefing"},
+        name="ai-flight-briefings",
+    ),
+    path(
+        "ai/flight/debriefs/generate/",
+        FlightDebriefGenerateView.as_view(),
+        name="ai-flight-debrief-generate",
+    ),
+    path(
+        "ai/flight/debriefs/",
+        FlightDocumentListView.as_view(),
+        {"kind": "flight_debrief"},
+        name="ai-flight-debriefs",
+    ),
+    # Sprint 32 — AI regulatory compliance check (roadmap row #37),
+    # grounded in the regulatory engine's computed verdicts. Same draft
+    # lifecycle: the review desk above owns approval and publication.
+    path(
+        "ai/compliance/generate/",
+        ComplianceCheckGenerateView.as_view(),
+        name="ai-compliance-generate",
+    ),
+    path(
+        "ai/compliance/",
+        ComplianceDocumentListView.as_view(),
+        name="ai-compliance-list",
     ),
 ] + router.urls

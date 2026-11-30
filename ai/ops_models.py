@@ -53,6 +53,9 @@ AI_FEATURE_CHOICES = [
     ("assessment_generation", "AI assessment generator — questions and rubrics"),
     ("grading_feedback", "AI-drafted feedback on a graded submission"),
     ("summarisation", "Summarisation of long material"),
+    # Sprint 30 — aviation training features (Mapping doc rows #35–36).
+    ("flight_briefing", "AI pre-flight briefing drafted from a pilot's training record"),
+    ("flight_debrief", "AI post-flight debrief of one logged session"),
 ]
 
 
@@ -319,6 +322,15 @@ class AIContentDraft(models.Model):
         ("course_design", "Course structure, modules or outcomes"),
         ("tutor_summary", "Summary of a tutor conversation"),
         ("outcome", "Programme or course learning outcome"),
+        # Sprint 30 — aviation documents grounded in the flight training
+        # record. Per-pilot: the ``target`` JSON names the pilot, so the
+        # read path can keep one pilot's documents out of another's list.
+        ("flight_briefing", "AI pre-flight briefing for a pilot"),
+        ("flight_debrief", "AI post-flight debrief of one logged session"),
+        # Sprint 32 — AI regulatory compliance check (roadmap row #37),
+        # grounded in the Sprint 8 regulatory engine. Per-pilot like the
+        # flight documents; the ``target`` JSON also names the authority.
+        ("compliance_check", "AI regulatory compliance check for a pilot"),
     ]
 
     kind = models.CharField(max_length=40, choices=KIND_CHOICES)

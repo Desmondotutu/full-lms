@@ -108,6 +108,14 @@ class _BadWindow(Exception):
         super().__init__(self.detail)
 
 
+# Public aliases. The course-scoped calendar
+# (``academic.api.calendar_views.OfferingCalendarView``) reads the same
+# ``?from=&to=`` pair, and both calendars must agree on what a bad bound is
+# (a 400, never a silently different window) and on the default week.
+BadWindow = _BadWindow
+window_from_request = _window_from_request
+
+
 def _requested_sources(params):
     raw = params.get("sources")
     if not raw:
@@ -192,6 +200,13 @@ class UnifiedCalendarView(APIView):
             include_cancelled=include_cancelled,
         )
         payload = result.as_dict()
+        # The zone every ``start``/``end`` is to be read in. A client that
+        # formats these instants in its own zone shows a 10:00 class at 11:00
+        # the moment the two disagree; the course calendar reports the same
+        # answer, from the same helper.
+        from operations.services.classrooms import campus_timezone
+
+        payload["timezone"] = campus_timezone()
         payload["by_day"] = [
             {"date": day, "events": [e.as_dict() for e in events]}
             for day, events in result.by_day()
