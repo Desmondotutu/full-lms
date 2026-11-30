@@ -230,6 +230,7 @@ INSTALLED_APPS = [
     # Custom apps
     'home',
     'accounts',
+    'core_platform.apps.CorePlatformConfig',  # AdminSetting (DB-backed admin rules); the rest of the package is plain modules
     'academic.apps.AcademicConfig',
     'aviation.apps.AviationConfig',        # Phase 2 Sprint 7: training programs (TG-7.1)
     'assessment.apps.AssessmentConfig',
