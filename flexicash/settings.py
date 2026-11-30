@@ -605,11 +605,6 @@ LOGGING = {
             'filters': ['tenant_schema'],
             'propagate': False,
         },
-        'onboarding': {
-            'handlers': ['console'],
-            'level': 'DEBUG' if DEBUG else 'INFO',
-            'propagate': True,
-        },
         # Phase 4 TG-4.4: Audit event logger — all security-relevant events go here
         'core_platform.audit': {
             'handlers': ['console', 'audit_file'],

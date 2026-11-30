@@ -19,7 +19,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["flexicash", "accounts", "communications", "onboarding", "home"]
+known-first-party = ["flexicash", "accounts", "communications", "home"]
 
 [tool.ruff.format]
 quote-style = "double"
