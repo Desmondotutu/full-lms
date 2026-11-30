@@ -1,191 +1,195 @@
-"""
-Extract a .docx (OOXML) document to Markdown.
+#!/usr/bin/env python
+"""Extract readable Markdown text from a .docx file (standard library only).
 
-Handles: headings (Title/Heading1-6) -> #, bullet/numbered lists -> - / 1.,
-tables -> pipe tables, inline images -> ![figure](media/...) placeholders,
-hyperlink display text, and bold/italic run formatting.
+A .docx is a ZIP containing ``word/document.xml``. This walks the body in
+document order and renders paragraphs, headings, lists and tables, so the
+result can be read, searched and diffed like any other document.
 
 Usage:
-    python scripts/extract_docx.py "<input.docx>" "<output.md>" [--media <dir>]
+    python scripts/extract_docx.py docs/final/reference-documents/TOE.docx
+    python scripts/extract_docx.py doc1.docx doc2.docx --out-dir /tmp/x
 """
+
+from __future__ import annotations
+
+import argparse
 import re
-import shutil
 import sys
 import zipfile
 from pathlib import Path
-
-import xml.etree.ElementTree as ET
+from xml.etree import ElementTree as ET
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
-A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
-WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
+DEFAULT_PART = "word/document.xml"
+
+#: Body text lives in document.xml; address blocks, page footers and notes live
+#: in separate parts that a naive reader misses. Order matters for readability.
+_PART_KINDS = {"document": 0, "header": 1, "footer": 2, "footnotes": 3, "endnotes": 4}
+_PART_RE = re.compile(r"word/([a-z]+?)(\d*)\.xml\Z")
 
 
-def load_rels(z: zipfile.ZipFile) -> dict[str, str]:
-    """Map rId -> media target from word/_rels/document.xml.rels."""
-    rels = {}
-    try:
-        root = ET.fromstring(z.read("word/_rels/document.xml.rels"))
-        for rel in root:
-            rid = rel.get("Id")
-            target = rel.get("Target", "")
-            if "media/" in target:
-                rels[rid] = target.split("/")[-1]
-    except KeyError:
-        pass
-    return rels
+def _part_key(name: str) -> tuple[int, int]:
+    match = _PART_RE.match(name)
+    if not match:
+        return (99, 0)
+    return (_PART_KINDS.get(match.group(1), 50), int(match.group(2) or 0))
 
 
-def para_style(p: ET.Element) -> str:
-    pstyle = p.find(f"{W}pPr/{W}pStyle")
-    return pstyle.get(f"{W}val", "") if pstyle is not None else ""
+def _parts_to_read(names: list[str]) -> list[str]:
+    """The XML parts worth rendering, in reading order."""
+    return sorted((n for n in names if _PART_RE.match(n)), key=_part_key)
 
 
-def is_list_para(p: ET.Element) -> tuple[bool, bool]:
-    """Return (in_list, is_numbered)."""
-    numpr = p.find(f"{W}pPr/{W}numPr")
-    if numpr is None:
-        return False, False
-    numid_el = numpr.find(f"{W}numId")
-    numid = numid_el.get(f"{W}val") if numid_el is not None else None
-    # Word uses numId=0 for "no list"; treat anything else as a list.
-    return numid not in (None, "0", "none"), False
-
-
-def runs_to_text(p: ET.Element, rels: dict) -> tuple[str, list[str]]:
-    """Flatten a paragraph's runs to text; collect image refs in order."""
+def _text_of(element: ET.Element) -> str:
+    """Concatenate the runs inside a paragraph/cell, keeping tabs and breaks."""
     parts: list[str] = []
-    images: list[str] = []
+    for node in element.iter():
+        if node.tag == f"{W}t":
+            parts.append(node.text or "")
+        elif node.tag == f"{W}tab":
+            parts.append("\t")
+        elif node.tag in (f"{W}br", f"{W}cr"):
+            parts.append("\n")
+    return "".join(parts)
 
-    def handle_run(r: ET.Element):
-        # Inline images live inside run/drawing
-        for blip in r.iter(f"{A}blip"):
-            rid = blip.get(f"{R}embed")
-            if rid and rid in rels:
-                images.append(rels[rid])
-        t = r.find(f"{W}t")
-        if t is not None and t.text:
-            parts.append(t.text)
-        else:
-            br = r.find(f"{W}br")
-            if br is not None:
-                parts.append("\n")
 
-    for child in p:
+def _paragraph_style(paragraph: ET.Element) -> str:
+    ppr = paragraph.find(f"{W}pPr")
+    if ppr is None:
+        return ""
+    style = ppr.find(f"{W}pStyle")
+    return (style.get(f"{W}val") or "") if style is not None else ""
+
+
+def _is_list_item(paragraph: ET.Element) -> bool:
+    ppr = paragraph.find(f"{W}pPr")
+    return ppr is not None and ppr.find(f"{W}numPr") is not None
+
+
+def _render_paragraph(paragraph: ET.Element) -> str:
+    text = _text_of(paragraph).strip()
+    if not text:
+        return ""
+    style = _paragraph_style(paragraph).lower()
+    heading = re.match(r"heading(\d)", style)
+    if heading:
+        return f"{'#' * min(int(heading.group(1)), 6)} {text}"
+    if style.startswith("title"):
+        return f"# {text}"
+    if _is_list_item(paragraph):
+        return f"- {text}"
+    return text
+
+
+def _render_table(table: ET.Element) -> list[str]:
+    lines: list[str] = []
+    for row in table.findall(f"{W}tr"):
+        cells = [_text_of(cell).strip().replace("\n", " ") for cell in row.findall(f"{W}tc")]
+        if any(cells):
+            lines.append("| " + " | ".join(cells) + " |")
+    return lines
+
+
+def _walk(parent: ET.Element, out: list[str], stats: dict[str, int]) -> None:
+    """Render block-level children in document order.
+
+    Content controls (``w:sdt``), ``w:customXml`` and legacy ``w:smartTag`` wrap
+    real paragraphs and tables — cover pages and address blocks usually live
+    inside one — so they must be descended into rather than skipped.
+    """
+    for child in parent:
         tag = child.tag
-        if tag == f"{W}r":
-            handle_run(child)
-        elif tag == f"{W}hyperlink":
-            for r in child.findall(f"{W}r"):
-                handle_run(r)
-    text = "".join(parts)
-    text = re.sub(r"[ \t]+", " ", text).strip()
-    return text, images
+        if tag == f"{W}p":
+            rendered = _render_paragraph(child)
+            if rendered:
+                out.append(rendered)
+                stats["paragraphs"] += 1
+                if rendered.startswith("#"):
+                    stats["headings"] += 1
+                elif rendered.startswith("- "):
+                    stats["list_items"] += 1
+        elif tag == f"{W}tbl":
+            rows = _render_table(child)
+            if rows:
+                out.append("")
+                out.extend(rows)
+                out.append("")
+                stats["tables"] += 1
+        elif tag == f"{W}sdt":
+            content = child.find(f"{W}sdtContent")
+            if content is not None:
+                _walk(content, out, stats)
+        elif tag in (f"{W}customXml", f"{W}smartTag"):
+            _walk(child, out, stats)
+        elif tag in (
+            f"{W}footnotes", f"{W}endnotes", f"{W}footnote",
+            f"{W}endnote", f"{W}comment",
+        ):
+            # Notes and comments are containers, not block elements.
+            _walk(child, out, stats)
 
 
-def para_depth(p: ET.Element) -> int:
-    ilvl = p.find(f"{W}pPr/{W}numPr/{W}ilvl")
-    if ilvl is not None:
-        try:
-            return min(int(ilvl.get(f"{W}val", "0")), 3)
-        except ValueError:
-            return 0
+def extract(path: Path) -> tuple[str, dict[str, int]]:
+    """Return (markdown, stats) for a .docx file, body plus headers/footers/notes."""
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        parts = _parts_to_read(names)
+        if DEFAULT_PART not in parts:
+            raise SystemExit(f"{path}: no {DEFAULT_PART} inside the archive")
+        bodies = {name: archive.read(name) for name in parts}
+
+    out: list[str] = []
+    stats: dict[str, int] = {
+        "paragraphs": 0, "headings": 0, "tables": 0, "list_items": 0, "parts": len(parts)
+    }
+
+    for name in parts:
+        root = ET.fromstring(bodies[name])
+        # Headers/footers/notes have no w:body — their root is the container.
+        container = root.find(f"{W}body")
+        if container is None:
+            container = root
+        if name != DEFAULT_PART:
+            out.extend(["", f"<!-- {name} -->", ""])
+        _walk(container, out, stats)
+
+    markdown = "\n".join(out).strip() + "\n"
+    stats["words"] = len(markdown.split())
+    stats["characters"] = len(markdown)
+    return markdown, stats
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Extract .docx text to Markdown.")
+    parser.add_argument("paths", nargs="+", type=Path, help="one or more .docx files")
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="where to write <name>.extracted.md (default: beside the source)",
+    )
+    parser.add_argument("--stdout", action="store_true", help="also print the text")
+    args = parser.parse_args(argv)
+
+    for source in args.paths:
+        if not source.is_file():
+            print(f"MISSING {source}", file=sys.stderr)
+            return 1
+        markdown, stats = extract(source)
+        target_dir = args.out_dir or source.parent
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target = target_dir / f"{source.stem}.extracted.md"
+        target.write_text(markdown, encoding="utf-8")
+        print(
+            f"{source.name} -> {target}  "
+            f"({stats['words']} words, {stats['paragraphs']} paragraphs, "
+            f"{stats['headings']} headings, {stats['tables']} tables, "
+            f"{stats['list_items']} list items)"
+        )
+        if args.stdout:
+            print(markdown)
     return 0
 
 
-HEADING_MAP = {
-    "Title": 1, "Heading1": 1, "Heading2": 2, "Heading3": 3,
-    "Heading4": 4, "Heading5": 5, "Heading6": 6,
-}
-
-
-def extract(docx_path: str, out_path: str, media_dir: str | None) -> None:
-    z = zipfile.ZipFile(docx_path)
-    rels = load_rels(z)
-    body = ET.fromstring(z.read("word/document.xml")).find(f"{W}body")
-
-    lines: list[str] = []
-    img_count = 0
-
-    def flush_par(text: str, style: str, images: list[str]):
-        nonlocal img_count
-        # Heading?
-        level = HEADING_MAP.get(style)
-        if level:
-            if text:
-                lines.append("\n" + "#" * level + " " + text + "\n")
-        elif text:
-            in_list, _ = is_list_para(body_iter_current[0])
-            if in_list:
-                indent = "  " * para_depth(body_iter_current[0])
-                lines.append(f"{indent}- {text}")
-            else:
-                lines.append(text + "\n")
-        # Image placeholders after text
-        for img in images:
-            img_count += 1
-            if media_dir:
-                lines.append(f"![figure {img_count}](media/{img})")
-            else:
-                lines.append(f"[figure {img_count}: {img}]")
-
-    # iterate with a one-element list so flush_par can see the current para
-    body_iter_current: list = [None]
-    for child in body:
-        tag = child.tag
-        if tag == f"{W}p":
-            body_iter_current[0] = child
-            text, images = runs_to_text(child, rels)
-            flush_par(text, para_style(child), images)
-        elif tag == f"{W}tbl":
-            rows = []
-            for tr in child.findall(f"{W}tr"):
-                cells = []
-                for tc in tr.findall(f"{W}tc"):
-                    cell_text = " ".join(
-                        runs_to_text(p, rels)[0]
-                        for p in tc.iter(f"{W}p")
-                    )
-                    cells.append(cell_text.replace("|", "\\|"))
-                rows.append(cells)
-            if rows:
-                width = max(len(r) for r in rows)
-                for r in rows:
-                    r += [""] * (width - len(r))
-                lines.append("")
-                lines.append("| " + " | ".join(rows[0]) + " |")
-                lines.append("|" + "---|" * width)
-                for r in rows[1:]:
-                    lines.append("| " + " | ".join(r) + " |")
-                lines.append("")
-
-    md = "\n".join(lines)
-    md = re.sub(r"\n{3,}", "\n\n", md)
-    out = Path(out_path)
-    out.write_text(md, encoding="utf-8")
-    print(f"Wrote {out} ({len(md):,} chars, {img_count} images)")
-
-    if media_dir:
-        mdir = Path(media_dir)
-        mdir.mkdir(parents=True, exist_ok=True)
-        extracted = 0
-        for name in z.namelist():
-            if name.startswith("word/media/"):
-                target = mdir / name.split("/")[-1]
-                if not target.exists():
-                    with z.open(name) as src, open(target, "wb") as dst:
-                        shutil.copyfileobj(src, dst)
-                    extracted += 1
-        print(f"Extracted {extracted} media files to {mdir}/")
-
-
 if __name__ == "__main__":
-    if len(sys.argv) < 3:
-        print(__doc__)
-        sys.exit(1)
-    src, dst = sys.argv[1], sys.argv[2]
-    media = None
-    if "--media" in sys.argv:
-        media = sys.argv[sys.argv.index("--media") + 1]
-    extract(src, dst, media)
+    raise SystemExit(main())

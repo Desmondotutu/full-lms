@@ -1,8 +1,8 @@
 #!/bin/bash
 set -e  # Exit immediately if any command fails
 
-echo "🔧 Running shared schema migrations..."
-python manage.py migrate_schemas --shared
+echo "🔧 Running migrations..."
+python manage.py migrate
 
 echo "🎯 Collecting static files..."
 python manage.py collectstatic --noinput

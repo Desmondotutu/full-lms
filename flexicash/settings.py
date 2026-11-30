@@ -33,7 +33,7 @@ def _validate_required_env() -> None:
         "ALLOWED_HOSTS": "Comma-separated allowed hostnames",
         "CSRF_TRUSTED_ORIGINS": "Comma-separated CSRF trusted origins",
         "SITE_URL": "Public-facing site URL",
-        "BASE_DOMAIN": "Base domain for tenant routing",
+        "BASE_DOMAIN": "Base domain for the platform",
         "EMAIL_HOST_USER": "SMTP username for outgoing email",
         "EMAIL_HOST_PASSWORD": "SMTP password for outgoing email",
         "AWS_ACCESS_KEY_ID": "S3 access key ID (empty = local filesystem storage)",
@@ -101,6 +101,7 @@ else:
     CSRF_TRUSTED_ORIGINS = [
         'http://localhost:3000',
         'http://127.0.0.1:3000',
+        'http://localhost:3001',
         'http://tenant.localhost:3000',
         'http://tenant1.localhost:3000',
         'http://tenant2.localhost:3000',
@@ -185,7 +186,7 @@ AUDIO_CLEANUP_DAYS = 7
 
 DATABASES = {
   'default': {
-    'ENGINE': 'django_tenants.postgresql_backend',
+    'ENGINE': 'django.db.backends.postgresql',
     'NAME': os.getenv('PGDATABASE'),
     'USER': os.getenv('PGUSER'),
     'PASSWORD': os.getenv('PGPASSWORD'),
@@ -202,17 +203,11 @@ DATABASES = {
 }
 
 
-DATABASE_ROUTERS = (
-    'django_tenants.routers.TenantSyncRouter',
-)
 # Ensure proper encoding
 DEFAULT_CHARSET = 'utf-8'
 FILE_CHARSET = 'utf-8'
 
-SHARED_APPS = [
-    'django_tenants',                    # MUST be first
-    'tenants.apps.TenantsConfig',       # Your tenants model/schema app
-
+INSTALLED_APPS = [
     'jazzmin',
     'django.contrib.admin',
     'django.contrib.auth',
@@ -228,29 +223,12 @@ SHARED_APPS = [
     'crispy_forms',
     'colorfield',
     'django_celery_results',
-    'django_otp',                        # MFA (devices live in shared schema)
+    'django_otp',                        # MFA (devices)
     'django_otp.plugins.otp_totp',       # TOTP devices (authenticator apps)
     'django_otp.plugins.otp_static',     # Recovery codes
 
-    # Global custom apps
+    # Custom apps
     'home',
-    'accounts',
-    'communications',
-    'onboarding.apps.OnboardingConfig',
-    'core_platform.apps.CorePlatformConfig',  # Phase 1-4 / DEC-16: observability, RBAC, tenant context, ops commands, metrics
-]
-
-TENANT_APPS = [
-
-    'jazzmin',
-    'django.contrib.contenttypes',
-    'django.contrib.auth',
-    'django.contrib.sessions',
-    'django.contrib.admin',
-    'django.contrib.messages',
-    'django.contrib.staticfiles',
-
-    # Custom apps used across schemas
     'accounts',
     'academic.apps.AcademicConfig',
     'aviation.apps.AviationConfig',        # Phase 2 Sprint 7: training programs (TG-7.1)
@@ -264,18 +242,10 @@ TENANT_APPS = [
     'connectors.apps.ConnectorsConfig',  # Phase 4 Sprint 22: connector framework & Monday.com
     'lti',                                 # LTI 1.3 platform: tools, deep linking, AGS/NRPS
     'communications',
+    'workflow_engine.apps.WorkflowEngineConfig',  # T-WF-01..07: workflow rules engine
 
-    # MFA device tables must be TENANT-scoped: they FK to the tenant's user
-    # table, which is per-schema (a public-schema device can never reference
-    # a user in a tenant schema).
-    'django_otp',
-    'django_otp.plugins.otp_totp',
-    'django_otp.plugins.otp_static',
+    'corsheaders',                       # Phase 4 TG-4.3: CORS (required for React SPA)
 ]
-INSTALLED_APPS = SHARED_APPS + [app for app in TENANT_APPS if app not in SHARED_APPS]
-# Phase 4 TG-4.3: CORS (required for React SPA on a different port/origin)
-if 'corsheaders' not in INSTALLED_APPS:
-    INSTALLED_APPS.append('corsheaders')
 
 CRISPY_TEMPLATE_PACK = 'tailwind'
 LOGIN_URL = '/'
@@ -288,15 +258,14 @@ JAZZMIN_SETTINGS = {
     "site_brand": "AviatoLMS",
     "welcome_sign": "Welcome to AviatoLMS Admin",
     "copyright": "AviatoLMS",
-    "search_model": ["accounts.CustomUser", "tenants.Tenant"],
+    "search_model": ["accounts.CustomUser"],
     "show_sidebar": True,
     "navigation_expanded": True,
     "hide_apps": [],
     "hide_models": [],
-    "order_with_respect_to": ["accounts", "tenants", "academic"],
+    "order_with_respect_to": ["accounts", "academic"],
     "icons": {
         "accounts.CustomUser": "fas fa-user",
-        "tenants.Tenant": "fas fa-building",
         "academic.Course": "fas fa-book",
         "academic.CourseOffering": "fas fa-chalkboard-teacher",
         "academic.CourseModule": "fas fa-cubes",
@@ -358,6 +327,7 @@ else:
     CORS_ALLOWED_ORIGINS = [
         'http://localhost:3000',
         'http://127.0.0.1:3000',
+        'http://localhost:3001',
     ]
 CORS_ALLOW_CREDENTIALS = True
 CORS_EXPOSE_HEADERS = [
@@ -372,25 +342,20 @@ CORRELATION_ID_RESPONSE_HEADER = 'X-Correlation-ID'
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'AviatoLMS API',
-    'DESCRIPTION': 'Multi-tenant Learning Management System — REST API',
+    'DESCRIPTION': 'Learning Management System — REST API',
     # v1.1.0 — Unified Upgrade Sprint 1: /api/ai-providers/, /api/feature-flags/,
     # examiner role + certificate.* permissions (additive only).
     'VERSION': '1.1.0',
     'SERVE_INCLUDE_SCHEMA': False,
-    # Tenant-aware: each tenant schema gets its own OpenAPI spec
+    # Single-tenant: one OpenAPI spec for the platform
     'SCHEMA_PATH_PREFIX': '/api/',
     'COMPONENT_SPLIT_REQUEST': True,
     'SORT_OPERATIONS': True,
 }
 
 
-TENANT_MODEL = 'tenants.Tenant'
-TENANT_DOMAIN_MODEL = 'tenants.Domain'
 PUBLIC_SCHEMA_NAME = 'public'
-ROOT_URLCONF = 'flexicash.tenant_urls'
-PUBLIC_SCHEMA_URLCONF = 'flexicash.public_urls'
-TENANT_SCHEMA_URLCONF = 'flexicash.tenant_urls'
-SHOW_PUBLIC_IF_NO_TENANT_FOUND = True
+ROOT_URLCONF = 'flexicash.urls'
 
 # Middleware configuration
 MIDDLEWARE = [
@@ -401,16 +366,12 @@ MIDDLEWARE = [
     'flexicash.middleware.SecurityHeadersMiddleware',              # Phase 4 TG-4.3: CSP + additional security headers
     'flexicash.middleware.RateLimitHeadersMiddleware',             # Phase 4 TG-4.3: rate-limit headers on all responses
 
-    'django_tenants.middleware.TenantMainMiddleware',              # must be before anything that uses the tenant
-    'flexicash.middleware.TenantNotFoundRedirectMiddleware',       # custom tenant routing
-    'core_platform.tenant_telemetry.TenantTelemetryMiddleware',    # 5.2: tag OTel spans + SQL query logs with tenant.schema_name
-
     'corsheaders.middleware.CorsMiddleware',                       # Phase 4 TG-4.3: CORS (must be high in the stack)
     'django.contrib.sessions.middleware.SessionMiddleware',
-    'flexicash.middleware.TenantLocaleMiddleware',                 # i18n: per-user/per-tenant language
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'flexicash.middleware.PreferredLanguageMiddleware',  # i18n: per-user language
     'django_otp.middleware.OTPMiddleware',               # MFA: exposes request.user.is_verified()
     'accounts.api.mfa_views.MFAEnforcementMiddleware',   # MFA: block API until verify()
     'django.contrib.messages.middleware.MessageMiddleware',
@@ -517,7 +478,6 @@ AWS_S3_SIGNATURE_VERSION = 's3v4'
 AWS_S3_FILE_OVERWRITE = False
 AWS_DEFAULT_ACL = 'private'
 AWS_S3_VERIFY = True
-# Tenant-scoped paths: each schema's files go under {bucket}/media/{schema_name}/
 AWS_LOCATION = 'media'
 
 # Use S3 for media when credentials are configured AND media storage is
@@ -527,8 +487,7 @@ _use_s3 = bool(AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY) and os.getenv('USE_S
 if _use_s3:
     STORAGES = {
         'default': {
-            # Tenant-scoped S3: files go to media/{schema_name}/...
-            'BACKEND': 'core_platform.storage.TenantS3Storage',
+            'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage',
         },
         'staticfiles': {
             'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage' if DEBUG
@@ -575,9 +534,7 @@ if not DEBUG:
 # Logging
 # Structured JSON in production, readable format in development
 _LOGGING_FORMATTER = os.getenv('LOG_FORMAT', 'simple' if DEBUG else 'json')
-# 5.2: opt-in SQL query logging (tagged with the active tenant schema by
-# core_platform.tenant_telemetry.TenantSchemaLogFilter). Off by default so
-# the dev console is not flooded with every statement.
+# Opt-in SQL query logging. Off by default so the dev console is not flooded.
 _SQL_QUERY_LOG = os.getenv('SQL_QUERY_LOG', 'false').lower() in ('true', '1', 'yes')
 LOGGING = {
     'version': 1,
@@ -602,8 +559,7 @@ LOGGING = {
         'require_debug_true': {
             '()': 'django.utils.log.RequireDebugTrue',
         },
-        # 5.2: stamp every record (incl. django.db.backends SQL query logs)
-        # with the active tenant schema — no-op when OTel is absent.
+        # Stamp SQL query logs with platform context when OTel is available.
         'tenant_schema': {
             '()': 'core_platform.tenant_telemetry.TenantSchemaLogFilter',
         },
@@ -640,13 +596,7 @@ LOGGING = {
             'level': 'WARNING',
             'propagate': False,
         },
-        'django_tenants': {
-            'handlers': ['console'],
-            'level': 'DEBUG' if DEBUG else 'INFO',
-            'propagate': True,
-        },
-        # 5.2 — SQL query logs tagged with the active tenant schema so
-        # platform admins can attribute slow/rogue queries to a tenant.
+        # SQL query logs
         # Emitted only when SQL_QUERY_LOG=1 (Django writes them at DEBUG);
         # the filter still stamps records whenever the level is raised.
         'django.db.backends': {
@@ -811,13 +761,21 @@ FLOWER_USERNAME = os.getenv('FLOWER_USERNAME')
 FLOWER_PASSWORD = os.getenv('FLOWER_PASSWORD')
 
 PLATFORM_NAME = os.getenv('PLATFORM_NAME', 'AviatoLMS')
+THEME_LOGO_URL = os.getenv('THEME_LOGO_URL', '')
+BRAND_COLOR = os.getenv('BRAND_COLOR', '')
+INSTRUCTOR_COURSE_CREATION_ENABLED = os.getenv('INSTRUCTOR_COURSE_CREATION_ENABLED', 'false').lower() in ('true', '1', 'yes')
+
+# Ultra Course View feature flags (§2.15) — default to existing behavior.
+ALLOW_LEVEL_4_NESTING = os.getenv('ALLOW_LEVEL_4_NESTING', 'false').lower() in ('true', '1', 'yes')
+PROGRESS_TRACKING_DEFAULT = os.getenv('PROGRESS_TRACKING_DEFAULT', 'false').lower() in ('true', '1', 'yes')
+MOBILE_COLLAPSIBLE_SECTIONS = os.getenv('MOBILE_COLLAPSIBLE_SECTIONS', 'true').lower() in ('true', '1', 'yes')
 
 # Vite dev server — when True, the React SPA is served from localhost:3000
 # (run `cd frontend && npm run dev`). When False, Django serves the built SPA.
 VITE_DEV = os.getenv('VITE_DEV', str(DEBUG)).lower() in ('true', '1', 'yes')
 
-# ── DEC-16: Sentry (Error Monitoring + Observability) ────────────────────────
-# Phase 4 / DEC-16: Sentry integration is moved to core_platform.sentry_setup
+# Sentry (Error Monitoring + Observability)
+# Integration is moved to core_platform.sentry_setup
 # for PII sanitation, tenant tagging, and transaction naming.
 SENTRY_DSN = os.getenv("SENTRY_DSN", "")
 SENTRY_TRACES_SAMPLE_RATE = float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.1"))

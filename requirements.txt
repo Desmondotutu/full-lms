@@ -1,6 +1,5 @@
 # Core
 Django>=4.2,<5.0
-django-tenants>=3.5,<4.0
 djangorestframework>=3.14,<4.0
 celery>=5.3,<6.0
 redis>=5.0,<6.0
@@ -74,4 +73,5 @@ django-stubs>=4.2
 djangorestframework-stubs>=3.14
 django-otp>=1.7
 pyotp>=2.9
+webauthn>=3.0
 qrcode>=7.0

@@ -1,11 +1,8 @@
+"""Middleware for the project."""
 import os
 import uuid
-from django.conf import settings
-from django.shortcuts import redirect
-from django_tenants.utils import get_tenant_domain_model
-import logging
 
-logger = logging.getLogger(__name__)
+from django.conf import settings
 
 
 class CorrelationIdMiddleware:
@@ -107,72 +104,25 @@ class RateLimitHeadersMiddleware:
         return response
 
 
-class TenantLocaleMiddleware:
-    """Per-user/per-tenant language resolution for API responses and emails.
+class PreferredLanguageMiddleware:
+    """Per-user language resolution for API responses and emails.
 
-    Precedence: authenticated user's preferred_language → tenant's
-    default_language → settings.LANGUAGE_CODE. Placed after SessionMiddleware
-    and before CommonMiddleware so django.utils.translation is active for
-    every view.
+    Activates the authenticated user's preferred_language for the request, so
+    django.utils.translation renders errors, notifications and emails in the
+    language the user chose. Placed after AuthenticationMiddleware so
+    request.user is populated.
     """
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
-        language = None
         user = getattr(request, "user", None)
         if user is not None and getattr(user, "is_authenticated", False):
             language = getattr(user, "preferred_language", "")
-        if not language:
-            tenant = getattr(request, "tenant", None)
-            language = getattr(tenant, "default_language", "") or None
-        if language:
-            from django.utils.translation import activate
-            activate(language)
-        return self.get_response(request)
-
-
-class TenantNotFoundRedirectMiddleware:
-    """Redirect unknown hostnames to the base domain.
-
-    Safe by design:
-    - Only fires for safe (GET/HEAD/OPTIONS) requests — never intercepts
-      POST/PUT/PATCH/DELETE, which would otherwise be silently discarded.
-    - Skips API and health endpoints so clients get real HTTP responses.
-    - Redirect target respects the request scheme (http in dev).
-    """
-
-    SKIP_PREFIXES = ("/api/", "/health/", "/metrics/", "/static/", "/media/")
-
-    def __init__(self, get_response):
-        self.get_response = get_response
-
-    def __call__(self, request):
-        hostname = request.get_host().split(':')[0]
-
-        base_domain = settings.BASE_DOMAIN
-        # If user hits the main domain, continue without redirect
-        if hostname == base_domain or hostname in ('localhost', '127.0.0.1') and base_domain in ('localhost', '127.0.0.1', 'test.localhost'):
-            return self.get_response(request)
-
-        # Never intercept non-GET navigations or non-HTML endpoints.
-        if request.method not in ('GET', 'HEAD', 'OPTIONS'):
-            return self.get_response(request)
-        if any(request.path.startswith(p) for p in self.SKIP_PREFIXES):
-            return self.get_response(request)
-
-        domain_model = get_tenant_domain_model()
-        tenant_exists = domain_model.objects.filter(domain=hostname).exists()
-
-        if not tenant_exists:
-            # Redirect to main domain if tenant is not found (same scheme as request)
-            scheme = 'https' if request.is_secure() else 'http'
-            port = request.get_port()
-            netloc = f'{base_domain}:{port}' if port and port not in ('80', '443') else base_domain
-            return redirect(f'{scheme}://{netloc}/')
-
-        # Just return the response — no extra logic needed
+            if language:
+                from django.utils.translation import activate
+                activate(language)
         return self.get_response(request)
 
 

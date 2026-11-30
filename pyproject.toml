@@ -19,7 +19,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["flexicash", "accounts", "tenants", "communications", "onboarding", "home"]
+known-first-party = ["flexicash", "accounts", "communications", "onboarding", "home"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -33,7 +33,10 @@ testpaths = ["tests"]
 addopts = [
     "--strict-markers",
     "--tb=short",
+    "--reuse-db",
+    "--nomigrations",
 ]
+django_debug_mode = false
 
 [tool.mypy]
 python_version = "3.12"
