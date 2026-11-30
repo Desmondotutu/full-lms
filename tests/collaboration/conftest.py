@@ -98,8 +98,8 @@ def other_student():
 
 
 @pytest.fixture
-def tenant_admin():
-    return make_user("tenantadmin", "tenant_admin")
+def institution_admin():
+    return make_user("tenantadmin", "institution_admin")
 
 
 # ── Academic spine ──────────────────────────────────────────────────────────

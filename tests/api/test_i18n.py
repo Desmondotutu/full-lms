@@ -1,9 +1,9 @@
 """
 i18n scaffold tests.
 
-Covers: the public /api/i18n/ resolution chain (user preference → tenant
-default → settings), the language preference API (validation + activation),
-per-user translated reset emails, and the tenant default_language field.
+Covers: the public /api/i18n/ resolution chain (user preference → settings
+default), the language preference API (validation + activation), and
+per-user translated reset emails.
 """
 import uuid
 
@@ -14,7 +14,6 @@ import pytest
 from rest_framework.test import APIClient
 
 from accounts.models.custom_user import CustomUser
-from tenants.models import Tenant
 
 TEST_DOMAIN = "test.localhost"
 TEST_PASSWORD = "TestPass123!"
@@ -62,15 +61,10 @@ class TestI18nEndpoint:
         c.force_authenticate(user)
         assert self._get_json(c)["language"] == "es"
 
-    def test_tenant_default_used_when_no_preference(self, db):
-        tenant = Tenant.objects.first()
-        tenant.default_language = "es"
-        tenant.save(update_fields=["default_language"])
-        try:
-            assert self._get_json(_client())["language"] == "es"
-        finally:
-            tenant.default_language = "en"
-            tenant.save(update_fields=["default_language"])
+    def test_settings_default_when_no_preference(self, db):
+        # Single-app switch: there is no per-tenant default anymore — the
+        # resolution chain ends at settings.LANGUAGE_CODE.
+        assert self._get_json(_client())["language"] == "en"
 
 
 # ── Language preference API ──────────────────────────────────────────────────

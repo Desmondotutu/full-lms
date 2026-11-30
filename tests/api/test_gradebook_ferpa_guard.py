@@ -72,8 +72,8 @@ def instructor(db):
 
 
 @pytest.fixture
-def tenant_admin(db):
-    return _user("gbadmin", "tenant_admin", is_staff=True)
+def institution_admin(db):
+    return _user("gbadmin", "institution_admin", is_staff=True)
 
 
 @pytest.fixture

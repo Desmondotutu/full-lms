@@ -52,7 +52,7 @@ def author(db):
 def reviewer(db):
     return User.objects.create(
         email="reviewer@test.com", first_name="Review", last_name="er",
-        role="tenant_admin", is_active=True,
+        role="institution_admin", is_active=True,
     )
 
 

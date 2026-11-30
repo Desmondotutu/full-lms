@@ -48,7 +48,7 @@ def instructor(db):
 
 @pytest.fixture
 def moderator(db):
-    return _user("moderator", "tenant_admin")
+    return _user("moderator", "institution_admin")
 
 
 @pytest.fixture

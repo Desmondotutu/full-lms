@@ -94,8 +94,8 @@ def other_student(db):
 
 
 @pytest.fixture
-def tenant_admin(db):
-    return _user("rsadmin", "tenant_admin", is_staff=True)
+def institution_admin(db):
+    return _user("rsadmin", "institution_admin", is_staff=True)
 
 
 @pytest.fixture
@@ -885,8 +885,8 @@ class TestStaffEndpoint:
         assert event.target_id == str(student.id)
         assert event.metadata["scope"] == "staff"
 
-    def test_tenant_admin_allowed(self, env, tenant_admin, student):
-        response = _client(tenant_admin).get(self._url(env))
+    def test_institution_admin_allowed(self, env, institution_admin, student):
+        response = _client(institution_admin).get(self._url(env))
 
         assert response.status_code == 200
         assert response.data["scope"] == "staff"

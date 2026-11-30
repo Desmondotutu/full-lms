@@ -10,9 +10,9 @@ Two things this layer adds over the services, and both are tested here:
   CalDAV client have no session cookie, so those three endpoints carry their
   own credential resolution — and a wrong token must be a 401, not a calendar.
 
-Everything uses ``APIClient(SERVER_NAME="test.localhost")``: django-tenants
-404s an unmatched Host before any view runs, which would make each of these
-look like a routing failure.
+Everything uses ``APIClient(SERVER_NAME="test.localhost")``: the suite pins
+one known host so host-sensitive handling cannot turn any of these into a
+routing failure.
 """
 
 import base64

@@ -12,7 +12,7 @@ Membership is one of (academic.services.course_access):
   * the offering's primary instructor,
   * a ``TeachingAssignment`` row on one of the course's offerings,
   * an active ``Enrollment`` on one of the course's offerings,
-  * an institution-wide system role (tenant_admin, platform_admin, ...).
+  * an institution-wide system role (institution_admin, platform_admin, ...).
 
 Each test asserts both directions — a member gets in, a non-member with the
 *same system role* does not — because a test that only checks the denial
@@ -219,12 +219,15 @@ class TestCourseMembership:
         assert can_view_course_content(builder, mine["course"].id) is True
         assert can_view_course_content(builder, theirs["course"].id) is False
 
-    def test_tenant_admin_reaches_every_course(self, db):
-        admin = _user("ca-admin", "tenant_admin")
+    def test_institution_admin_does_not_reach_unassigned_course(self, db):
+        # Per platform role hierarchy: admins can CREATE courses but do NOT
+        # automatically get access to every course's content. Course access
+        # (including admin access) requires a course-level assignment.
+        admin = _user("ca-admin", "institution_admin")
         env = _course()
         access = course_access(admin, env["course"].id)
-        assert access.is_member is True
-        assert access.is_staff is True
+        assert access.is_member is False
+        assert access.is_staff is False
 
     def test_transcript_officer_is_member_but_not_staff(self, db):
         """Records authority opens the course without unlocking editing."""
@@ -271,14 +274,17 @@ class TestCourseMembership:
 
 
 class TestAccessibleCourseIds:
-    def test_admin_is_unrestricted(self, db):
-        """``None`` means "no filter" and is NOT the same as ``[]``.
+    def test_admin_is_restricted_to_assigned_courses(self, db):
+        """Admins are now restricted to courses they are assigned to.
 
+        ``None`` means "no filter" (unrestricted) and is NOT the same as ``[]``.
         Conflating them would either hide everything from an admin or, worse,
-        show everything to a user with no memberships.
+        show everything to a user with no memberships. But admins no longer
+        get unrestricted access — they must be assigned to courses via course
+        roles (TeachingAssignment or primary instructor).
         """
-        admin = _user("caids-admin", "tenant_admin")
-        assert accessible_course_ids(admin) is None
+        admin = _user("caids-admin", "institution_admin")
+        assert accessible_course_ids(admin) == []
 
     def test_user_with_no_memberships_gets_empty_list(self, db):
         outsider = _user("caids-none", "student")
@@ -532,11 +538,12 @@ class TestScoringGridScope:
         r = self._grid(env["outsider"], env["offering"].id)
         assert r.status_code == 403, r.content
 
-    def test_tenant_admin_sees_the_class(self, env):
-        admin = _user("cag-admin", "tenant_admin")
+    def test_institution_admin_does_not_see_unassigned_class(self, env):
+        # Per platform role hierarchy, admins do NOT automatically get
+        # access to course content. They must be assigned via course roles.
+        admin = _user("cag-admin", "institution_admin")
         r = self._grid(admin, env["offering"].id)
-        assert r.status_code == 200, r.content
-        assert len(r.data["students"]) == 2
+        assert r.status_code == 403, r.content
 
 
 # ═════════════════════════════════════════════════════════════
@@ -691,7 +698,7 @@ class TestCatalogueAuthority:
         from academic.services.course_access import can_create_courses
 
         creator_roles = [
-            "platform_admin", "tenant_admin", "course_admin",
+            "platform_admin", "institution_admin", "course_admin",
             "training_coordinator",
         ]
         for role in creator_roles:
@@ -706,7 +713,7 @@ class TestCatalogueAuthority:
     def test_only_catalogue_roles_may_delete_courses(self, db):
         from academic.services.course_access import can_delete_courses
 
-        for role in ["platform_admin", "tenant_admin", "course_admin"]:
+        for role in ["platform_admin", "institution_admin", "course_admin"]:
             assert can_delete_courses(_user(f"cd-{role}", role)) is True
         # training_coordinator creates but is not given delete: the two are
         # separately granted so a role cannot cascade-delete a course it
@@ -749,15 +756,14 @@ class TestCatalogueAuthority:
 
     def test_tenant_flag_reopens_instructor_creation(self, db):
         """allow_instructor_course_creation is an explicit admin opt-in."""
+        from types import SimpleNamespace
+
         from academic.services.course_access import can_create_courses
-        from tenants.models import Tenant
 
         instructor = _user("ci-flag", "instructor")
-        tenant = Tenant.objects.filter(schema_name="test").first()
-        if tenant is None:
-            pytest.skip("no 'test' tenant in this schema set")
-        tenant.allow_instructor_course_creation = True
-        tenant.save(update_fields=["allow_instructor_course_creation"])
+        # Single-app install: there is no Tenant model. The service reads the
+        # flag through ``getattr(tenant, ...)``, so a stand-in carries it.
+        tenant = SimpleNamespace(allow_instructor_course_creation=True)
         try:
             assert can_create_courses(instructor, tenant) is True
             # Deleting is still refused: the flag grants creation only.
@@ -766,5 +772,3 @@ class TestCatalogueAuthority:
             assert can_delete_courses(instructor) is False
         finally:
             tenant.allow_instructor_course_creation = False
-            tenant.save(update_fields=["allow_instructor_course_creation"])
-

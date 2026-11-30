@@ -37,7 +37,7 @@ def pilot_users(db):
     admin = User.objects.create(
         email="pilot_admin@test.com",
         first_name="Admin", last_name="Pilot",
-        role="tenant_admin", is_active=True,
+        role="institution_admin", is_active=True,
     )
     instructor1 = User.objects.create(
         email="prof_smith@test.com",

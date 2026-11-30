@@ -24,8 +24,9 @@ TEST_DOMAIN = "test.localhost"
 @pytest.fixture(autouse=True)
 def _reset_transport():
     yield
-    adapters.set_transport(None, system="monday")
-    adapters.set_transport(None, system="banner")
+    for system in ("monday", "banner", "peoplesoft", "workday_student",
+                   "sap"):
+        adapters.set_transport(None, system=system)
 
 
 @pytest.fixture
@@ -35,7 +36,7 @@ def admin(db):
 
     user = CustomUser.objects.create_user(
         email=f"connadmin_{abs(hash(db)) % 99999:05d}@aviatolms.com",
-        password="ConnTest123!", role="tenant_admin", is_staff=True,
+        password="ConnTest123!", role="institution_admin", is_staff=True,
         is_active=True)
     client = Client(SERVER_NAME=TEST_DOMAIN)
     client.force_login(user)
@@ -76,8 +77,10 @@ class TestFrameworkRefusals:
             "pull_board", "push_update", "ingest_webhook"]
 
     def test_authorised_system_without_adapter_is_adapter_missing(self, db):
+        # ``sap`` has an adapter (Phase 5 §5.3.8); use a system that does
+        # not yet, so the loud-refusal path stays covered.
         row = ExternalConnector.objects.create(
-            system="sap", is_authorised=True)
+            system="oracle_erp", is_authorised=True)
         with pytest.raises(framework.ConnectorError) as caught:
             framework.get_adapter(row)
         assert caught.value.code == "adapter_missing"
@@ -256,21 +259,123 @@ class TestWebhookIngestion:
                                content_type="application/json")
         assert response.status_code == 404
 
+    # ── Sprint 28: inbound signature verification ────────────────────────
+
+    SIGNING_SECRET = "inbound-test-secret"
+
+    @staticmethod
+    def _sign(body: bytes) -> str:
+        import hashlib
+        import hmac
+        return hmac.new(TestWebhookIngestion.SIGNING_SECRET.encode(),
+                        body, hashlib.sha256).hexdigest()
+
+    @staticmethod
+    def _post(client, *, delivery_id="sig-1", signature=None, body=None):
+        import json
+        body = body or json.dumps({
+            "delivery_id": delivery_id,
+            "event_type": "change_column_value",
+        }).encode()
+        kwargs = {"content_type": "application/json"}
+        if signature is not None:
+            kwargs["HTTP_X_AVIATO_SIGNATURE"] = signature
+        return client.post("/api/connectors/monday/webhook/", body, **kwargs), body
+
+    def test_no_secret_configured_keeps_the_endpoint_open(self, monday, admin):
+        """Without CONNECTORS_INBOUND_WEBHOOK_SECRET the Sprint 22
+        behavior is unchanged: no signature required."""
+        client, _ = admin
+        response, _ = self._post(client, delivery_id="no-secret-1")
+        assert response.status_code == 200
+        assert response.json() == {"duplicate": False,
+                                   "event_type": "change_column_value"}
+
+    def test_valid_signature_is_accepted(self, monday, admin, settings):
+        settings.CONNECTORS_INBOUND_WEBHOOK_SECRET = self.SIGNING_SECRET
+        client, _ = admin
+        body = (b'{"delivery_id": "sig-accept-1", '
+                b'"event_type": "change_column_value"}')
+        response, _ = self._post(client, delivery_id="sig-accept-1",
+                                 signature=self._sign(body), body=body)
+        assert response.status_code == 200
+        assert response.json()["duplicate"] is False
+        assert IncomingWebhook.objects.filter(
+            delivery_id="sig-accept-1").count() == 1
+
+    def test_missing_signature_is_rejected_401(self, monday, admin, settings):
+        """With a secret configured, an unsigned delivery is refused."""
+        from communications.models import AuditEvent
+
+        settings.CONNECTORS_INBOUND_WEBHOOK_SECRET = self.SIGNING_SECRET
+        client, _ = admin
+        response, _ = self._post(client, delivery_id="sig-missing-1",
+                                 signature="")
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Invalid webhook signature."}
+        assert not IncomingWebhook.objects.filter(
+            delivery_id="sig-missing-1").exists()
+        assert AuditEvent.objects.filter(
+            action="connector.webhook_signature_rejected",
+            metadata__reason="missing_signature").exists()
+
+    def test_invalid_signature_is_rejected_401_with_audit(self, monday, admin,
+                                                          settings):
+        """A wrong signature is refused and audited — never stored."""
+        from communications.models import AuditEvent
+
+        settings.CONNECTORS_INBOUND_WEBHOOK_SECRET = self.SIGNING_SECRET
+        client, _ = admin
+        response, _ = self._post(
+            client, delivery_id="sig-invalid-1",
+            signature="0" * 64)
+        assert response.status_code == 401
+        assert not IncomingWebhook.objects.filter(
+            delivery_id="sig-invalid-1").exists()
+        row = AuditEvent.objects.filter(
+            action="connector.webhook_signature_rejected",
+            metadata__reason="invalid_signature").first()
+        assert row is not None
+        assert row.actor is None
+        assert row.target_id == "monday"
+
+    def test_replayed_delivery_with_valid_signature_is_duplicate(
+            self, monday, admin, settings):
+        """Replay protection holds under signing: the same delivery id
+        signed twice ingests once, the second response is a duplicate."""
+        settings.CONNECTORS_INBOUND_WEBHOOK_SECRET = self.SIGNING_SECRET
+        client, _ = admin
+        body = (b'{"delivery_id": "sig-replay-1", '
+                b'"event_type": "change_column_value"}')
+        signature = self._sign(body)
+        first, _ = self._post(client, delivery_id="sig-replay-1",
+                              signature=signature, body=body)
+        second, _ = self._post(client, delivery_id="sig-replay-1",
+                               signature=signature, body=body)
+        assert first.status_code == 200
+        assert second.status_code == 200
+        assert second.json() == {"duplicate": True}
+        assert IncomingWebhook.objects.filter(
+            delivery_id="sig-replay-1").count() == 1
+
 
 class TestOutboundCatalog:
     def test_catalog_registers_additive_events(self, db):
         from connectors.services import sync_outbound_catalog
 
         created = sync_outbound_catalog()
-        assert created == 5
+        # Sprint 22's 5 events plus the Phase 5 §4.7 catalog's 10.
+        assert created == 15
         # Re-running adds nothing new but changes nothing either.
         assert sync_outbound_catalog() == 0
         assert WebhookEventDefinition.objects.filter(
             event_key="enrollment.created").exists()
+        assert WebhookEventDefinition.objects.filter(
+            event_key="booking.created").exists()
 
     def test_catalog_has_a_schema_version(self, db):
         from connectors.services import sync_outbound_catalog
 
         sync_outbound_catalog()
         assert WebhookEventDefinition.objects.filter(
-            schema_version=1).count() == 5
+            schema_version=1).count() == 15

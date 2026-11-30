@@ -145,7 +145,7 @@ class TestOfferingFreeze:
         assert "read-only" in r.data["detail"]
 
     def test_complete_offering_rejects_delete(self, setup):
-        admin = _user("pfadmin", "tenant_admin")
+        admin = _user("pfadmin", "institution_admin")
         setup["offering"].status = "complete"
         setup["offering"].save()
         c = _client(admin)

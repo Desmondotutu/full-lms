@@ -71,7 +71,7 @@ class TestSeedCleanPath:
             f"NameError before deleting anything: {missing}"
         )
 
-    def test_clean_path_actually_executes(self):
+    def test_clean_path_actually_executes(self, db):
         """
         The mechanical check above would still pass if a name were imported but
         the loop after it were unreachable. This runs the whole command: a real
@@ -91,7 +91,7 @@ class TestSeedCleanPath:
         planted = make_user("throwaway", "student")
         assert CustomUser.objects.filter(pk=planted.pk).exists()
 
-        call_command("seed_tenant_data", schema="test", clean=True, verbosity=0)
+        call_command("seed_tenant_data", clean=True, verbosity=0)
 
         assert not CustomUser.objects.filter(pk=planted.pk).exists(), (
             "--clean returned without removing a user it was asked to remove")
@@ -99,16 +99,16 @@ class TestSeedCleanPath:
         assert CustomUser.objects.filter(
             email="student1@aviato.test").exists()
 
-    def test_clean_then_seed_is_idempotent(self):
+    def test_clean_then_seed_is_idempotent(self, db):
         """
         The full cycle a reviewer actually performs. If it works once it must
         work twice, or the "reset my dev database" workflow quietly rots.
         """
         from django.core.management import call_command
 
-        call_command("seed_tenant_data", schema="test", verbosity=0)
+        call_command("seed_tenant_data", verbosity=0)
         first = self._counts()
-        call_command("seed_tenant_data", schema="test", verbosity=0)
+        call_command("seed_tenant_data", verbosity=0)
         assert self._counts() == first
 
 

@@ -133,7 +133,7 @@ def prereq_offering(tenant_data, prerequisite_course):
 
 
 @pytest.fixture
-def student():
+def student(db):
     return User.objects.create(
         email="student@test.com",
         first_name="Alice",
@@ -144,18 +144,18 @@ def student():
 
 
 @pytest.fixture
-def admin():
+def admin(db):
     return User.objects.create(
         email="admin@test.com",
         first_name="Admin",
         last_name="User",
-        role="tenant_admin",
+        role="institution_admin",
         is_active=True,
     )
 
 
 @pytest.fixture
-def instructor():
+def instructor(db):
     return User.objects.create(
         email="instructor@test.com",
         first_name="Prof",

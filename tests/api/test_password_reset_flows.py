@@ -69,7 +69,7 @@ def admin_user(db):
         password=TEST_PASSWORD,
         first_name="Ada",
         last_name="Admin",
-        role="tenant_admin",
+        role="institution_admin",
         is_active=True,
     )
     return u

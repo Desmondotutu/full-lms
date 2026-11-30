@@ -38,8 +38,8 @@ def instructor(db):
 
 
 @pytest.fixture
-def tenant_admin(db):
-    return _user("chatadmin", "tenant_admin", is_staff=True)
+def institution_admin(db):
+    return _user("chatadmin", "institution_admin", is_staff=True)
 
 
 @pytest.fixture
@@ -286,7 +286,7 @@ class TestModeration:
         assert c.get(f"{CHANNELS_URL}{channel_id}/").status_code == 404
         # Tenant admin can moderate too. Channels are visible to admins via
         # the offering-scoped filter below.
-        admin = _user("modadmin", "tenant_admin", is_staff=True)
+        admin = _user("modadmin", "institution_admin", is_staff=True)
         r = _client(admin).post(
             f"{CHANNELS_URL}{channel_id}/set_members/",
             {"user_ids": [students[1].id]},

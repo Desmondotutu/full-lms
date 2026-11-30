@@ -35,7 +35,7 @@ User = get_user_model()
 def lang_users(db):
     admin = User.objects.create(
         email="lang_admin@test.com", first_name="Admin", last_name="A",
-        role="tenant_admin", is_active=True,
+        role="institution_admin", is_active=True,
     )
     instructor = User.objects.create(
         email="lang_instructor@test.com", first_name="Instructor", last_name="L",

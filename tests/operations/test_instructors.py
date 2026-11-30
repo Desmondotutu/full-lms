@@ -219,7 +219,9 @@ def _flight(instructor, student, start, end, aircraft_type=None):
 
     if aircraft_type is None:
         aircraft_type, _ = AircraftType.objects.get_or_create(
-            code="C172", defaults={"name": "Cessna 172", "category": "single_engine"},
+            institution=Institution.objects.first(),
+            code="C172",
+            defaults={"manufacturer": "Cessna"},
         )
     return ResourceBooking.objects.create(
         institution=Institution.objects.first(),
@@ -407,6 +409,10 @@ class TestLiveStatus:
                                              coordinator):
         """A board sorted alphabetically makes you read to find the problem."""
         from operations.services.instructors import board
+
+        # A third instructor with no declaration and no absence: they are
+        # the "unavailable" row the sort must push to the bottom.
+        _user("insinstr3", "instructor")
 
         today = timezone.localtime().weekday()
         _declare_all_day(instructor, today)

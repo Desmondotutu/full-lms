@@ -28,8 +28,11 @@ Under test here (each as its own assertion):
 import hashlib
 import hmac
 import json
+import threading
 import uuid
+from contextlib import contextmanager
 from datetime import timedelta
+from unittest import mock
 
 import httpx
 import pytest
@@ -42,7 +45,7 @@ TEST_DOMAIN = "test.localhost"
 
 
 @pytest.fixture(autouse=True)
-def _reset_dispatch_transport():
+def _reset_dispatch_transport(db):
     # Business functions (`create_booking` etc.) now emit through this
     # engine, and other test files' runs leave deliveries in the shared
     # test schema. Wipe the outbound tables each test so the count-based
@@ -62,7 +65,7 @@ def admin(db):
 
     user = CustomUser.objects.create_user(
         email=f"whadmin_{abs(hash(db)) % 99999:05d}@aviatolms.com",
-        password="ConnTest123!", role="tenant_admin", is_staff=True,
+        password="ConnTest123!", role="institution_admin", is_staff=True,
         is_active=True)
     client = Client(SERVER_NAME=TEST_DOMAIN)
     client.force_login(user)
@@ -89,12 +92,35 @@ class TestSigningAndBody:
         assert signature == expected
         assert len(signature) == 64
 
-    def test_body_envelope_is_canonical_and_typed(self):
+    def test_body_envelope_is_canonical_and_typed(self, monkeypatch):
+        """Canonical = one envelope maps to one set of bytes, clock aside.
+
+        The envelope carries its own ``timestamp``, so two live calls a
+        microsecond apart are *supposed* to differ. Asserting byte-equality
+        across two unstamped calls therefore passed only when both landed in
+        the same microsecond — it failed in the 2026-10-14 full-suite run and
+        nowhere else. What the signature actually rests on is absolute: the
+        same envelope always serializes to the same bytes, because the keys are
+        sorted and the separators carry no whitespace. Freezing the clock lets
+        the exact wire bytes be asserted, so dropping ``sort_keys`` or adding an
+        ``indent`` — either of which breaks verification for every consumer —
+        cannot pass. Two frozen builds stay byte-identical, which is the
+        stability the signature needs.
+        """
+        from datetime import datetime, timezone as datetime_timezone
+
+        frozen = datetime(2026, 1, 1, 12, 0, tzinfo=datetime_timezone.utc)
+        monkeypatch.setattr(dispatch.timezone, "now", lambda: frozen)
+
         first = dispatch.build_body("booking.created", "e-1",
                                     {"booking_id": 7})
         second = dispatch.build_body("booking.created", "e-1",
                                      {"booking_id": 7})
         assert first == second  # byte-stable → signature stable
+        assert first == (
+            b'{"data":{"booking_id":7},"event":"booking.created",'
+            b'"event_id":"e-1","timestamp":"2026-01-01T12:00:00+00:00"}'
+        )
 
         import json
         envelope = json.loads(first)
@@ -437,6 +463,54 @@ class TestLiveHttpTransport:
         assert delivery.last_status_code == 200
         assert delivery.last_error == ""
 
+    def test_subscription_flag_opts_a_subscriber_into_live_delivery(self, db):
+        # The production opt-in is the per-subscription flag, no test
+        # context involved. This proves the routing (flag → _http_transport)
+        # without a socket; the wsgiref tests prove the transport itself.
+        sub = WebhookSubscription.objects.create(
+            event_key="booking.created", url="https://hooks.aviato.local/live",
+            secret_key="k", live_transport=True)
+        with mock.patch.object(
+                dispatch, "_http_transport",
+                return_value={"status_code": 200}) as live:
+            dispatch.emit("booking.created", {"booking_id": 1},
+                          event_id="e-flag-live")
+        assert live.call_count == 1, "flagged subscriber must leave the box"
+        called_sub, called_url, body, _signature = live.call_args.args
+        assert called_sub.pk == sub.pk
+        assert called_url == sub.url
+        assert json.loads(body)["event"] == "booking.created"
+        delivery = OutboundWebhookDelivery.objects.get(event_id="e-flag-live")
+        assert delivery.status == "delivered"
+        assert delivery.last_status_code == 200
+
+    def test_flag_off_subscriber_never_routes_live(self, db):
+        sub = WebhookSubscription.objects.create(
+            event_key="booking.created", url="https://hooks.aviato.local/fake",
+            secret_key="k", live_transport=False)
+        with mock.patch.object(
+                dispatch, "_http_transport",
+                return_value={"status_code": 200}) as live:
+            summary = dispatch.emit("booking.created", {"booking_id": 1},
+                                    event_id="e-flag-fake")
+        assert live.call_count == 0
+        delivery = OutboundWebhookDelivery.objects.get(event_id="e-flag-fake")
+        assert delivery.status == "delivered"
+        assert delivery.last_status_code == 200  # the local fake answered
+
+    def test_live_transport_context_restores_state_on_exit(self, db):
+        # Regression: __exit__ once assigned the module globals without a
+        # ``global`` statement, so the live context leaked after the with
+        # block and could silently re-route later deliveries to real HTTP.
+        sub = WebhookSubscription.objects.create(
+            event_key="booking.created", url="https://hooks.aviato.local/x",
+            secret_key="k", live_transport=True)
+        with dispatch._LiveTransportContext(subscription_pk=sub.pk):
+            assert dispatch._LIVE_CONTEXT_ACTIVE is True
+            assert dispatch._LIVE_CONTEXT_SUBSCRIPTION == sub.pk
+        assert dispatch._LIVE_CONTEXT_ACTIVE is False
+        assert dispatch._LIVE_CONTEXT_SUBSCRIPTION is None
+
     @staticmethod
     def _make_wsgi_app(*, status=200):
         """Tiny WSGI app that records the single request it receives.
@@ -448,23 +522,49 @@ class TestLiveHttpTransport:
         received: dict = {"status": status, "body": b"", "headers": {}}
 
         def wsgi_app(environ, start_response):
-            body = environ["wsgi.input"].read()
+            # Read exactly CONTENT_LENGTH bytes: a bare read() waits for
+            # EOF, which a keep-alive client (httpx) never sends, so the
+            # app would block before responding.
+            length = int(environ.get("CONTENT_LENGTH") or 0)
+            body = environ["wsgi.input"].read(length)
             received["body"] = body
             received["headers"] = {
                 k[len("HTTP_"):].replace("_", "-").title().replace(" ", "-").lower(): v
                 for k, v in environ.items() if k.startswith("HTTP_")
             }
+            # WSGI keeps Content-Type out of the HTTP_ namespace.
+            received["headers"]["content-type"] = environ.get("CONTENT_TYPE", "")
             start_response(f"{status} OK", [("Content-Type", "text/plain")])
             return [b"ok"]
 
         return wsgi_app, received
 
-    def test_live_http_transport_signs_and_delivers_on_2xx(self, db):
+    @staticmethod
+    @contextmanager
+    def _serving_wsgi_server(app):
+        """Run a wsgiref server on a free port, served on a daemon thread.
+
+        ``make_server`` only binds the socket — without ``serve_forever``
+        an HTTP client connects into the listen backlog and times out
+        against a server that never answers. The thread is shut down and
+        the socket closed on exit so a failing test cannot leak the port.
+        """
         from wsgiref.simple_server import make_server
 
+        httpd = make_server("127.0.0.1", 0, app)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield httpd
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)
+
+    def test_live_http_transport_signs_and_delivers_on_2xx(self, db):
         secret = "sign-secret-1"
         app, received = self._make_wsgi_app(status=201)
-        with make_server("127.0.0.1", 0, app) as httpd:
+        with self._serving_wsgi_server(app) as httpd:
             port = httpd.server_port
             url = f"http://127.0.0.1:{port}/hooks/live"
             sub = WebhookSubscription.objects.create(
@@ -489,15 +589,13 @@ class TestLiveHttpTransport:
         assert envelope["event_id"] == "e-live2xx"
         assert envelope["data"] == {"booking_id": 7}
         expected_sig = dispatch.sign_payload(secret, body)
-        assert received["headers"]["X-Aviato-Signature"] == expected_sig
-        assert received["headers"]["Content-Type"] == "application/json"
+        assert received["headers"]["x-aviato-signature"] == expected_sig
+        assert received["headers"]["content-type"] == "application/json"
 
     def test_live_http_transport_adds_the_subscriber_auth_header(self, db):
-        from wsgiref.simple_server import make_server
-
         secret = "sig-and-auth"
         app, received = self._make_wsgi_app(status=200)
-        with make_server("127.0.0.1", 0, app) as httpd:
+        with self._serving_wsgi_server(app) as httpd:
             port = httpd.server_port
             url = f"http://127.0.0.1:{port}/hooks/auth"
             sub = WebhookSubscription.objects.create(
@@ -516,11 +614,9 @@ class TestLiveHttpTransport:
                dispatch.sign_payload(secret, received["body"])
 
     def test_live_http_transport_marks_5xx_as_failed(self, db):
-        from wsgiref.simple_server import make_server
-
         secret = "sig-500"
         app, received = self._make_wsgi_app(status=503)
-        with make_server("127.0.0.1", 0, app) as httpd:
+        with self._serving_wsgi_server(app) as httpd:
             port = httpd.server_port
             url = f"http://127.0.0.1:{port}/hooks/500"
             sub = WebhookSubscription.objects.create(
@@ -828,6 +924,160 @@ class TestBusinessEmitPoints:
         assert completed.payload["completed_at"] is not None
         assert completed.payload["duration_minutes"] == 90
         assert completed.payload["performed_by"] == coordinator.email
+
+    def test_enrollment_lifecycle_fires_created_and_dropped(self, db):
+        import datetime
+
+        from accounts.models import CustomUser
+        from academic.models.course import Course, CourseOffering
+        from academic.models.institution import AcademicSession, Institution, Term
+        from academic.services.enrollment_service import EnrollmentService
+
+        today = datetime.date.today()
+        inst = Institution.objects.create(
+            name=f"WH EN {uuid.uuid4().hex[:4].upper()}", short_name="WHE")
+        student = self._cert_student()
+        registrar = CustomUser.objects.create_user(
+            email=f"reg_{uuid.uuid4().hex[:8]}@aviato.test", password="x",
+            role="institution_admin", is_active=True)
+        session = AcademicSession.objects.create(
+            institution=inst, name="2026", start_date=today,
+            end_date=today.replace(year=today.year + 1))
+        term = Term.objects.create(
+            session=session, name="T", code="T1", start_date=today,
+            end_date=today.replace(year=today.year + 1),
+            registration_open=today, registration_close=today,
+            add_deadline=today, drop_deadline=today,
+            grade_submission_deadline=today.replace(year=today.year + 1))
+        course = Course.objects.create(
+            institution=inst, code=f"EN{uuid.uuid4().hex[:4].upper()}",
+            title="Emit Points 101")
+        offering = CourseOffering.objects.create(
+            course=course, term=term, section="A", capacity=30)
+        WebhookSubscription.objects.create(
+            event_key="enrollment.created", url="https://hooks.local/en1",
+            secret_key="k")
+        WebhookSubscription.objects.create(
+            event_key="enrollment.dropped", url="https://hooks.local/en2",
+            secret_key="k")
+        service = EnrollmentService()
+
+        enrollment = service.enroll_student(
+            student=student, course_offering=offering, actor=registrar)
+        created = OutboundWebhookDelivery.objects.get(
+            event_key="enrollment.created",
+            event_id=f"enrollment-{enrollment.pk}")
+        assert created.status == "delivered"
+        assert created.payload["student_email"] == student.email
+        assert created.payload["course_code"] == course.code
+        assert created.payload["offering_id"] == offering.pk
+
+        service.drop_enrollment(enrollment=enrollment, actor=registrar,
+                                reason="test drop")
+        dropped = OutboundWebhookDelivery.objects.get(
+            event_key="enrollment.dropped",
+            event_id=f"enrollment-dropped-{enrollment.pk}")
+        assert dropped.status == "delivered"
+        assert dropped.payload["student_email"] == student.email
+
+    def test_certificate_generation_fires_certificate_issued(self, db, admin):
+        from aviation.services.certificates import generate
+
+        _, actor = admin
+        student = self._cert_student()
+        run = self._run_with_certificate(student)
+        WebhookSubscription.objects.create(
+            event_key="certificate.issued", url="https://hooks.local/ci",
+            secret_key="k")
+
+        stub = generate(run=run, actor=actor)
+        delivery = OutboundWebhookDelivery.objects.get(
+            event_key="certificate.issued",
+            event_id=f"certificate-issued-{stub.pk}")
+        assert delivery.status == "delivered"
+        assert delivery.payload["certificate_number"]
+        assert delivery.payload["verification_code"]
+        assert delivery.payload["student_email"] == student.email
+
+    def test_grade_publication_fires_grade_published(self, db):
+        import datetime
+        from decimal import Decimal
+
+        from academic.models.course import Course, CourseOffering
+        from academic.models.gradebook import GradeRecord
+        from academic.models.institution import AcademicSession, Institution, Term
+
+        today = datetime.date.today()
+        inst = Institution.objects.create(
+            name=f"WH GR {uuid.uuid4().hex[:4].upper()}", short_name="WHG")
+        student = self._cert_student()
+        session = AcademicSession.objects.create(
+            institution=inst, name="2026", start_date=today,
+            end_date=today.replace(year=today.year + 1))
+        term = Term.objects.create(
+            session=session, name="T", code="T1", start_date=today,
+            end_date=today.replace(year=today.year + 1),
+            registration_open=today, registration_close=today,
+            add_deadline=today, drop_deadline=today,
+            grade_submission_deadline=today.replace(year=today.year + 1))
+        course = Course.objects.create(
+            institution=inst, code=f"GR{uuid.uuid4().hex[:4].upper()}",
+            title="Grading 101")
+        offering = CourseOffering.objects.create(
+            course=course, term=term, section="A", capacity=30)
+        WebhookSubscription.objects.create(
+            event_key="grade.published", url="https://hooks.local/gr",
+            secret_key="k")
+        record = GradeRecord.objects.create(
+            student=student, course_offering=offering, version=1,
+            total_score=Decimal("87.40"), letter_grade="B+", state="draft")
+
+        record.publish(published_by=None)
+
+        delivery = OutboundWebhookDelivery.objects.get(
+            event_key="grade.published", event_id=f"grade-{record.pk}")
+        assert delivery.status == "delivered"
+        assert delivery.payload["grade"] == "B+"
+        assert delivery.payload["student_email"] == student.email
+        assert delivery.payload["course_code"] == course.code
+
+    def test_simulator_booking_fires_session_scheduled(self, db):
+        from academic.models.institution import Institution
+        from accounts.models import CustomUser
+        from aviation.models import AircraftType
+        from aviation.services.simulators import book_session
+        from aviation.simulator_models import Simulator
+
+        inst = Institution.objects.create(
+            name=f"WH SS {uuid.uuid4().hex[:4].upper()}", short_name="WHS")
+        aircraft_type = AircraftType.objects.create(
+            institution=inst, code="FNPT-II", manufacturer="CAE",
+            simulator_only=True)
+        unit = Simulator.objects.create(
+            institution=inst, code=f"SIM-{uuid.uuid4().hex[:4].upper()}",
+            name="Bay 1", aircraft_type=aircraft_type, manufacturer="CAE",
+            model="FNPT II", qualification_level="fnpt", location="Hall")
+        actor = CustomUser.objects.create_user(
+            email=f"cs_{uuid.uuid4().hex[:8]}@aviato.test", password="x",
+            role="institution_admin", is_active=True)
+        WebhookSubscription.objects.create(
+            event_key="session.scheduled", url="https://hooks.local/ss",
+            secret_key="k")
+        start = timezone.now() + timedelta(days=1)
+
+        booking, issues = book_session(
+            simulator=unit, student=None, instructor=None,
+            start=start, end=start + timedelta(hours=2),
+            purpose="IR training", actor=actor)
+
+        delivery = OutboundWebhookDelivery.objects.get(
+            event_key="session.scheduled",
+            event_id=f"session-{booking.pk}")
+        assert delivery.status == "delivered"
+        assert delivery.payload["session_kind"] == "simulator"
+        assert delivery.payload["room_or_sim"] == unit.code
+        assert delivery.payload["starts_at"] == booking.start_at.isoformat()
+        assert delivery.payload["ends_at"] == booking.end_at.isoformat()
 
     # helpers ────────────────────────────────────────────────────────────────
 

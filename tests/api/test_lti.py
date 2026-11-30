@@ -119,7 +119,7 @@ def admin_user(db):
     return CustomUser.objects.create_user(
         email=f"ltiadmin_{uuid.uuid4().hex[:8]}@aviatolms.com",
         password=TEST_PASSWORD, first_name="L", last_name="Admin",
-        role="tenant_admin", is_staff=True, is_active=True)
+        role="institution_admin", is_staff=True, is_active=True)
 
 
 @pytest.fixture

@@ -71,7 +71,7 @@ def _client(user):
 
 
 @pytest.fixture(autouse=True)
-def _clean_ai_rows():
+def _clean_ai_rows(db):
     """Own-rows-only cleanup, before **and** after each test.
 
     Both ends matter: the shared test schema carries seeded AI governance
@@ -338,7 +338,7 @@ class TestGovernanceApi:
         ).status_code == 403
 
     def test_admin_sees_defaults_then_saves_a_policy(self, db):
-        admin = _user("admin", "tenant_admin")
+        admin = _user("admin", "institution_admin")
         c = _client(admin)
         defaults = c.get(POLICY_URL).data
         assert defaults["configured"] is False
@@ -359,13 +359,13 @@ class TestGovernanceApi:
         assert AIDataPolicy.resolve().as_hardening_policy().self_hosted_only is True
 
     def test_unknown_region_is_rejected(self, db):
-        c = _client(_user("admin", "tenant_admin"))
+        c = _client(_user("admin", "institution_admin"))
         response = c.put(POLICY_URL, {"allowed_regions": ["mars"]}, format="json")
         assert response.status_code == 400
         assert "mars" in str(response.data)
 
     def test_residency_matrix_marks_allowed_and_refused_providers(self, db):
-        admin = _user("admin", "tenant_admin")
+        admin = _user("admin", "institution_admin")
         c = _client(admin)
         c.put(POLICY_URL, {
             "allowed_regions": ["local"], "self_hosted_only": True,
@@ -379,7 +379,7 @@ class TestGovernanceApi:
         assert body["policy"]["self_hosted_only"] is True
 
     def test_preflight_shows_redaction_without_sending_anything(self, db):
-        c = _client(_user("admin", "tenant_admin"))
+        c = _client(_user("admin", "institution_admin"))
         response = c.post(PREFLIGHT_URL, {
             "provider": "ollama",
             "model": "llama3.1",
@@ -392,7 +392,7 @@ class TestGovernanceApi:
         assert response.data["zero_retention"] is True
 
     def test_preflight_refuses_a_forbidden_region_with_409(self, db):
-        c = _client(_user("admin", "tenant_admin"))
+        c = _client(_user("admin", "institution_admin"))
         c.put(POLICY_URL, {
             "allowed_regions": ["local"], "self_hosted_only": True,
         }, format="json")
@@ -404,11 +404,11 @@ class TestGovernanceApi:
         assert response.data["region"] == "us"
 
     def test_preflight_requires_a_provider(self, db):
-        c = _client(_user("admin", "tenant_admin"))
+        c = _client(_user("admin", "institution_admin"))
         assert c.post(PREFLIGHT_URL, {"prompt": "x"}, format="json").status_code == 400
 
     def test_invocation_log_is_read_only_and_gated(self, db):
-        admin = _user("admin", "tenant_admin")
+        admin = _user("admin", "institution_admin")
         instructor = _user("instructor", "instructor")
         record_invocation(provider="ollama", model="llama3.1", prompt_hash="d" * 64)
 
@@ -422,7 +422,7 @@ class TestGovernanceApi:
 
     def test_report_and_export_need_audit_export(self, db):
         """Reading is a tenant-admin job; handing the history out is not."""
-        admin = _user("admin", "tenant_admin")
+        admin = _user("admin", "institution_admin")
         platform = _user("platform", "platform_admin")
         record_invocation(provider="ollama", model="llama3.1", prompt_hash="e" * 64)
 
@@ -450,7 +450,7 @@ class TestGovernanceApi:
         assert _client(auditor).get(INVOCATIONS_URL).data["count"] == 1
 
     def test_invocation_filters(self, db):
-        c = _client(_user("admin", "tenant_admin"))
+        c = _client(_user("admin", "institution_admin"))
         record_invocation(
             provider="ollama", model="llama3.1", prompt_hash="f" * 64,
             feature="writing_scoring", self_hosted=True,

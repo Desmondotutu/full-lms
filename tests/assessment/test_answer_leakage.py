@@ -49,7 +49,7 @@ def leakage_context(db):
     """Create test data with known answers to verify they don't leak."""
     admin = User.objects.create(
         email="leakage_admin@test.com", first_name="Admin", last_name="A",
-        role="tenant_admin", is_active=True,
+        role="institution_admin", is_active=True,
     )
     instructor = User.objects.create(
         email="leakage_inst@test.com", first_name="Inst", last_name="L",

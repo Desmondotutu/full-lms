@@ -191,7 +191,7 @@ def _make_admin(**extra):
         email=f"admin_{uuid.uuid4().hex[:8]}@aviatolms.com",
         password=TEST_PASSWORD,
         first_name="Tena", last_name="Ntadmin",
-        role="tenant_admin", is_staff=True, is_active=True,
+        role="institution_admin", is_staff=True, is_active=True,
     )
 
 
@@ -240,12 +240,14 @@ class TestSsoBegin:
         assert resp.status_code == 503
         assert "discovery" in resp.data["detail"].lower()
 
-    def test_state_is_tenant_bound(self, sso_config, idp):
+    def test_state_is_session_bound_and_carries_nonce(self, sso_config, idp):
         c = _client()
         _, state, _ = _begin(c)
         entry = _session_for(c)["sso_state"][state]
-        assert entry["schema"] == "test"
+        # Single-app: the state carries the nonce and TTL, not a tenant schema.
+        assert "schema" not in entry
         assert entry["nonce"]
+        assert entry["created_at"]
 
 
 # ── callback ─────────────────────────────────────────────────────────────────
@@ -324,17 +326,6 @@ class TestSsoCallback:
         assert resp.status_code == 400
         assert "expired" in resp.data["detail"].lower()
 
-    def test_callback_on_other_tenant_rejected(self, sso_config, idp):
-        c = _client()
-        _, state, _ = _begin(c)
-        store = _session_for(c)
-        states = store["sso_state"]
-        states[state]["schema"] = "public"  # flow started elsewhere
-        store["sso_state"] = states
-        store.save()
-        resp = c.post(CALLBACK_URL, {"code": "x", "state": state}, format="json")
-        assert resp.status_code == 400
-        assert "institution" in resp.data["detail"].lower()
 
     def test_nonce_mismatch_rejected(self, sso_config, idp, rsa_keypair):
         c = _client()

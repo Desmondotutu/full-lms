@@ -386,18 +386,18 @@ class TestCatalogueParity:
                     f"delete grant should arrive with the create grant"
                 )
 
-        # And the platform admin, documented as a superset of tenant_admin,
+        # And the platform admin, documented as a superset of institution_admin,
         # really is one *on the catalogue*: it must reach every course
         # authority a tenant admin has, or a system administrator operating
         # inside a tenant finds the course they are administering off-limits
         # (authorize()'s blanket only applies in the `public` schema).
         course_perms = {p for p in Permission if p.value.startswith("course.")}
-        assert (ROLE_PERMISSIONS["tenant_admin"] & course_perms) <= (
+        assert (ROLE_PERMISSIONS["institution_admin"] & course_perms) <= (
             ROLE_PERMISSIONS["platform_admin"] & course_perms
         ), (
-            "platform_admin is documented as a superset of tenant_admin on "
-            "courses; a course-* permission tenant_admin holds is a real "
-            "denial for a platform admin working inside that tenant"
+            "platform_admin is documented as a superset of institution_admin on "
+            "courses; a course-* permission institution_admin holds is a real "
+            "denial for a platform admin working inside that institution"
         )
 
     def test_permission_values_are_unique_across_both_maps(self):
@@ -426,18 +426,59 @@ def migration():
     )
 
 
+@pytest.fixture(scope="module")
+def rename_migration():
+    import importlib
+
+    # 0020 renames the ``tenant_admin`` role slug to ``institution_admin``;
+    # the effective catalogue after replaying 0014 + 0020 must match the
+    # live ROLE_PERMISSIONS/RETIRED_ROLE_MAP.
+    return importlib.import_module(
+        "accounts.migrations.0020_rename_tenant_admin_to_institution_admin"
+    )
+
+
+def _apply_rename(slug, name, rename):
+    """Replay 0020's slug+name rewrite onto a 0014 literal."""
+    new_slug, new_name = rename.get(slug, (slug, name))
+    return new_slug, new_name
+
+
+def _effective_catalogue(migration, rename_migration):
+    """0014's ROLE_CATALOGUE after 0020's rename — what a fresh DB actually
+    ends up with after replaying both data migrations in order."""
+    ren = rename_migration.ROLE_CATALOGUE_RENAME
+    return [
+        (*_apply_rename(slug, name, ren), scope)
+        for slug, name, scope in migration.ROLE_CATALOGUE
+    ]
+
+
+def _effective_retired(migration, rename_migration):
+    """0014's RETIRED map after 0020 rewrites its values."""
+    slug_rename = rename_migration.ROLE_SLUG_RENAME
+    return {
+        key: slug_rename.get(value, value)
+        for key, value in migration.RETIRED.items()
+    }
+
+
 class TestMigrationLiterals:
     """0014 duplicates ROLE_PERMISSIONS keys and RETIRED_ROLE_MAP on purpose
     (Django's rule: data migrations must not import app code, so the
     migration replays identically years later). Duplication is only safe
-    if it is checked."""
+    if it is checked.
 
-    def test_retired_literals_match(self, migration):
-        assert migration.RETIRED == RETIRED_ROLE_MAP
+    0020 then renames ``tenant_admin`` → ``institution_admin``; every
+    comparison below uses the *effective* literals (0014 replayed through
+    0020's rename), so both migrations' duplication stays honest."""
 
-    def test_seeded_system_roles_match_live_roles(self, migration):
+    def test_retired_literals_match(self, migration, rename_migration):
+        assert _effective_retired(migration, rename_migration) == RETIRED_ROLE_MAP
+
+    def test_seeded_system_roles_match_live_roles(self, migration, rename_migration):
         seeded_system = {
-            slug for slug, _name, scope in migration.ROLE_CATALOGUE
+            slug for slug, _name, scope in _effective_catalogue(migration, rename_migration)
             if scope == "system"
         }
         assert seeded_system == set(ROLE_PERMISSIONS), (
@@ -447,9 +488,9 @@ class TestMigrationLiterals:
             f"but not seeded is missing from the admin UI."
         )
 
-    def test_seeded_course_roles_match_course_map(self, migration):
+    def test_seeded_course_roles_match_course_map(self, migration, rename_migration):
         seeded_course = {
-            slug for slug, _name, scope in migration.ROLE_CATALOGUE
+            slug for slug, _name, scope in _effective_catalogue(migration, rename_migration)
             if scope == "course"
         }
         # `instructor`, `student`, `examiner` and
@@ -459,25 +500,33 @@ class TestMigrationLiterals:
             ROLE_PERMISSIONS
         )
 
-    def test_no_duplicate_slugs_in_catalogue(self, migration):
-        slugs = [slug for slug, _n, _s in migration.ROLE_CATALOGUE]
+    def test_no_duplicate_slugs_in_catalogue(self, migration, rename_migration):
+        slugs = [slug for slug, _n, _s in _effective_catalogue(migration, rename_migration)]
         assert len(slugs) == len(set(slugs)), f"duplicate catalogue slug: {slugs}"
 
-    def test_every_seeded_slug_resolves_to_grants(self, migration):
+    def test_every_seeded_slug_resolves_to_grants(self, migration, rename_migration):
         """A seeded row whose slug matches nothing is dead weight in the UI."""
-        for slug, _name, scope in migration.ROLE_CATALOGUE:
+        for slug, _name, scope in _effective_catalogue(migration, rename_migration):
             table = (
                 ROLE_PERMISSIONS if scope == "system"
                 else COURSE_ROLE_PERMISSIONS
             )
             assert slug in table, f"seeded '{slug}' (scope={scope}) is undefined"
 
-    def test_scopes_are_valid(self, migration):
+    def test_scopes_are_valid(self, migration, rename_migration):
         from accounts.models.role import Role
 
         valid = {Role.SCOPE_SYSTEM, Role.SCOPE_COURSE}
-        for slug, _n, scope in migration.ROLE_CATALOGUE:
+        for slug, _n, scope in _effective_catalogue(migration, rename_migration):
             assert scope in valid, f"'{slug}' has invalid scope '{scope}'"
+
+    def test_rename_map_targets_exist_in_live_code(self, rename_migration):
+        """Every slug 0020 renames *to* must be a live role, and every slug it
+        renames *from* must be gone from the live matrix (the rename is
+        complete, not a second alias)."""
+        for old, new in rename_migration.ROLE_SLUG_RENAME.items():
+            assert new in ROLE_PERMISSIONS, f"rename target '{new}' is undefined"
+            assert old not in ROLE_PERMISSIONS, f"old slug '{old}' still in ROLE_PERMISSIONS"
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -568,7 +617,7 @@ class TestUnionRule:
     def test_inactive_user_denied_regardless_of_union(self, db):
         from accounts.models.role import Role
 
-        user = _mk_user("tenant_admin", is_active=False)
+        user = _mk_user("institution_admin", is_active=False)
         role, _ = Role.objects.get_or_create(
             slug="platform_admin",
             defaults={"name": "System Administrator", "scope": Role.SCOPE_SYSTEM},

@@ -85,13 +85,10 @@ class TestGradePublication:
     """Verify that published grades are frozen and corrections are audited."""
 
     @pytest.fixture(autouse=True)
-    def setup_schema_and_data(self):
-        """Set tenant schema and create prerequisite FK chain."""
-        previous = connection.schema_name
-        connection.set_schema("test")
+    def setup_data(self):
+        """Create prerequisite FK chain (single-app: one public schema)."""
         self._student, self._institution, self._offering = _create_prerequisites()
         yield
-        connection.set_schema(previous)
 
     def test_cannot_publish_already_published_grade(self):
         record = _make_record(
@@ -191,13 +188,10 @@ class TestGradeModerationWorkflow:
     """The moderation flow: draft → pending_moderation → approved/rejected."""
 
     @pytest.fixture(autouse=True)
-    def setup_schema_and_data(self):
-        """Set tenant schema and create prerequisite FK chain."""
-        previous = connection.schema_name
-        connection.set_schema("test")
+    def setup_data(self):
+        """Create prerequisite FK chain (single-app: one public schema)."""
         self._student, self._institution, self._offering = _create_prerequisites()
         yield
-        connection.set_schema(previous)
 
     def test_moderation_rejection_returns_to_draft(self):
         record = _make_record(

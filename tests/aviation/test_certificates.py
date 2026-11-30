@@ -133,7 +133,7 @@ def examiner(db):
 @pytest.fixture
 def admin(db):
     """Holds certificate.approve."""
-    return _user("certadmin", "tenant_admin", is_staff=True)
+    return _user("certadmin", "institution_admin", is_staff=True)
 
 
 @pytest.fixture
@@ -903,17 +903,17 @@ class TestPublicVerification:
         )
         assert response.status_code == 403, response.content
 
-    def test_the_qr_url_carries_the_tenant_that_issued_it(self, coordinator,
+    def test_the_qr_url_carries_the_host_that_issued_it(self, coordinator,
                                                           instructor, examiner,
                                                           admin, enrolled):
         """
-        The host in the QR must be the tenant's own domain, not the apex.
+        The host in the QR must be the issuing host, not a hardcoded apex.
 
-        django-tenants picks the schema from the ``Host`` header, so a URL
-        built from a global ``SITE_URL`` lands on the public schema, the tenant
-        urlconf never loads, and the code 404s. That was found in the browser:
-        scanning a printed certificate returned "Page not found" because the QR
-        pointed at the apex domain rather than ``test.localhost``.
+        A verification URL built from a global ``SITE_URL`` instead of the
+        request's own host points at the wrong environment. That was found
+        in the browser: scanning a printed certificate returned "Page not
+        found" because the QR pointed at the apex domain rather than
+        ``test.localhost``.
 
         The proof is not a string check but a request: the host is taken *out
         of the generated URL* and used as the server name.
@@ -937,7 +937,7 @@ class TestPublicVerification:
             f"/api/certificates/verify/{certificate.verification_code}",
         )
         assert response.status_code == 200, (
-            f"{host} does not resolve the tenant that issued the certificate "
+            f"{host} does not resolve the deployment that issued the certificate "
             f"(got {response.status_code}); the printed QR is dead"
         )
         assert response.data["valid"] is True
@@ -945,7 +945,7 @@ class TestPublicVerification:
     def test_an_explicit_verify_base_url_wins(self, coordinator, instructor,
                                               examiner, admin, enrolled):
         """
-        The override exists for deployments where the tenant domain is not
+        The override exists for deployments where the public domain is not
         reachable from outside — a dev API on a port, or a private DNS name.
         """
         from django.test import override_settings

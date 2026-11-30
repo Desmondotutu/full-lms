@@ -50,8 +50,8 @@ def instructor(db):
 
 
 @pytest.fixture
-def tenant_admin(db):
-    return _user("cdadmin", "tenant_admin", is_staff=True)
+def institution_admin(db):
+    return _user("cdadmin", "institution_admin", is_staff=True)
 
 
 @pytest.fixture
@@ -311,7 +311,7 @@ class TestConditionalRules:
         }, format="json")
         assert r.status_code == 400
 
-    def test_rule_crud_by_instructor(self, setup, instructor, tenant_admin):
+    def test_rule_crud_by_instructor(self, setup, instructor, institution_admin):
         c = _client(instructor)
         r = c.post(RULES_URL, {
             "content_item": setup["item_a"].id,

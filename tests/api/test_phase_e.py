@@ -124,7 +124,7 @@ class TestICSFeed:
         assert "BEGIN:VCALENDAR" in body
         assert "VERSION:2.0" in body
 
-    def test_invalid_token_404(self):
+    def test_invalid_token_404(self, db):
         anon = APIClient(SERVER_NAME=TEST_DOMAIN)
         r = anon.get("/api/calendar-feed.ics?token=bogus")
         assert r.status_code == 404

@@ -66,8 +66,8 @@ def instructor(db):
 
 
 @pytest.fixture
-def tenant_admin(db):
-    return _user("aradmin", "tenant_admin", is_staff=True)
+def institution_admin(db):
+    return _user("aradmin", "institution_admin", is_staff=True)
 
 
 @pytest.fixture
@@ -619,9 +619,9 @@ class TestOfferingEndpoint:
         response = _client(stranger).get(url)
         assert response.status_code == 403
 
-    def test_tenant_admin_allowed(self, env, tenant_admin):
+    def test_institution_admin_allowed(self, env, institution_admin):
         url = OFFERING_URL.format(offering_id=env["offering"].id)
-        assert _client(tenant_admin).get(url).status_code == 200
+        assert _client(institution_admin).get(url).status_code == 200
 
     def test_unknown_offering_404(self, env, instructor):
         response = _client(instructor).get(
@@ -745,7 +745,7 @@ class TestBurstAlerts:
     directly — the same contract as the gradebook endpoints."""
 
     def test_roster_read_burst_raises_actor_alert(
-            self, env, instructor, monkeypatch):
+            self, env, instructor, monkeypatch, frozen_rate_limit_clock):
         from academic.api import attendance_report_views as views
         # 50 reads exceeds the 30/min render bucket, so the limiter is
         # mocked out — the guard's own threshold is what's under test
@@ -769,7 +769,7 @@ class TestBurstAlerts:
         assert "runbook" in alert.metadata
 
     def test_roster_export_burst_raises_export_alert(
-            self, env, instructor):
+            self, env, instructor, frozen_rate_limit_clock):
         url = OFFERING_URL.format(offering_id=env["offering"].id)
         client = _client(instructor)
         for _ in range(ferpa_guard.EXPORT_BURST_THRESHOLD):
@@ -785,7 +785,8 @@ class TestBurstAlerts:
         # Bulk export blast radius is recorded on the alert.
         assert alert.metadata["students_in_document"] == 2
 
-    def test_self_export_burst_alerts(self, env, student):
+    def test_self_export_burst_alerts(
+            self, env, student, frozen_rate_limit_clock):
         url = STUDENT_URL.format(student_id=student.id)
         client = _client(student)
         for _ in range(ferpa_guard.EXPORT_BURST_THRESHOLD):
@@ -796,7 +797,7 @@ class TestBurstAlerts:
         assert alerts.first().metadata["kind"] == "export"
 
     def test_roster_shares_actor_read_budget_with_gradebook(
-            self, env, instructor):
+            self, env, instructor, frozen_rate_limit_clock):
         """Rotating endpoints cannot dilute a burst — attendance
         reads and grade-record reads draw one actor budget."""
         url = OFFERING_URL.format(offering_id=env["offering"].id)
@@ -823,7 +824,7 @@ class TestBurstAlerts:
         """
         url = OFFERING_URL.format(offering_id=env["offering"].id)
         admins = [
-            _user(f"aradm{i}", "tenant_admin", is_staff=True)
+            _user(f"aradm{i}", "institution_admin", is_staff=True)
             for i in range(5)
         ]
         for admin in admins:
@@ -899,6 +900,202 @@ class TestWiringFailOpen:
             OFFERING_URL.format(offering_id=env["offering"].id),
             {"format": "pdf"})
         assert response.status_code == 200
+
+
+# ── §5.2 overall view (stats bar + session matrix) ──────
+OVERVIEW_URL = "/api/attendance-meetings/overall/"
+SETTINGS_URL = "/api/courses/{offering_id}/attendance/settings/"
+
+
+def _letter_scale(offering, name="Overview Letter"):
+    """A 4.0-style scale, so the overview has bands to convert with."""
+    from academic.models import GradePoint, GradingScale
+
+    scale = GradingScale.objects.create(
+        institution=offering.course.institution, name=name,
+        scale_type="letter",
+    )
+    bands = [
+        ("A", "4.00", "90", "100", True),
+        ("C", "2.00", "60", "89.99", True),
+        ("F", "0.00", "0", "59.99", False),
+    ]
+    for order, (label, points, low, high, passing) in enumerate(bands):
+        GradePoint.objects.create(
+            grading_scale=scale, letter_grade=label,
+            grade_point=Decimal(points), min_percentage=Decimal(low),
+            max_percentage=Decimal(high), is_passing=passing,
+            sort_order=order,
+        )
+    return scale
+
+
+class TestAttendanceOverview:
+    """The instructor's overall view — §5.2.
+
+    In `env` every session is marked: `student` is present, late, absent,
+    present (62.5%) and `other_student` present, present, excused, absent
+    (2 of 3 counted sessions, 66.7%).
+    """
+
+    def test_matrix_shape_and_cells(self, env):
+        from academic.services import attendance_report_service as ars
+
+        view = ars.build_attendance_overview(env["offering"])
+
+        assert view["offering_id"] == env["offering"].id
+        assert view["course_code"] == env["offering"].course.code
+        assert view["section"] == "01"
+        # One column per session, chronologically, keyed by meeting id.
+        assert [m["id"] for m in view["meetings"]] == [
+            m.id for m in env["meetings"]
+        ]
+        assert view["meetings"][0]["date"] == "2026-09-14"
+
+        assert len(view["students"]) == 2
+        rows = {row["enrollment_id"]: row for row in view["students"]}
+        first = rows[env["enrollment"].id]
+        assert [first["cells"][str(m.id)] for m in env["meetings"]] == [
+            "present", "late", "absent", "present",
+        ]
+        other = rows[env["enrollment_other"].id]
+        assert [other["cells"][str(m.id)] for m in env["meetings"]] == [
+            "present", "present", "excused", "absent",
+        ]
+        assert first["attendance_ratio"] == 0.625
+
+    def test_unmarked_sessions_read_as_empty_cells(self, env):
+        """An unmarked cell is "", which is what the grid turns into a link."""
+        from academic.services import attendance_report_service as ars
+
+        later = _meeting(env["offering"], datetime.date(2026, 9, 22))
+        view = ars.build_attendance_overview(env["offering"])
+
+        assert [m["id"] for m in view["meetings"]][-1] == later.id
+        assert all(
+            row["cells"][str(later.id)] == "" for row in view["students"]
+        )
+        # The figure counts the sessions the student has been credited for
+        # (the §5.3 contract is over *marked* meetings), so a session nobody
+        # has marked neither helps nor hurts — it is waiting to be marked,
+        # which is exactly what the cell's Mark link is for.
+        rows = {row["enrollment_id"]: row for row in view["students"]}
+        assert rows[env["enrollment"].id]["total_meetings"] == 4
+        assert rows[env["enrollment"].id]["attendance_ratio"] == 0.625
+
+    def test_stats_bar_buckets_the_class(self, env):
+        from academic.services import attendance_report_service as ars
+
+        stats = ars.build_attendance_overview(env["offering"])["stats"]
+
+        assert stats["students"] == 2
+        assert stats["sessions"] == 4
+        assert stats["has_sessions"] is True
+        # 62.5% and 66.7% — mean 64.6%, so exactly one student is at or above
+        # it and one below. Nobody is perfect.
+        assert 0.625 <= stats["average_ratio"] <= 0.65
+        assert stats["perfect"] == 0
+        assert stats["perfect_share"] == 0
+        assert stats["at_or_above"] == 1
+        assert stats["below"] == 1
+        assert stats["at_or_above_share"] == 50
+        assert stats["below_share"] == 50
+        assert stats["at_or_above"] + stats["below"] == stats["students"]
+
+    def test_no_sessions_reports_no_buckets(self, instructor, student):
+        """An empty term must not report "the whole class is above average"."""
+        from academic.models import Enrollment
+        from academic.services import attendance_report_service as ars
+
+        offering = _make_offering(instructor, uuid.uuid4().hex[:6])
+        Enrollment.objects.create(
+            student=student, course_offering=offering, status="active",
+            enrollment_source="test",
+        )
+        view = ars.build_attendance_overview(offering)
+
+        assert view["meetings"] == []
+        assert view["students"][0]["cells"] == {}
+        assert view["stats"] == {
+            "students": 1, "sessions": 0, "has_sessions": False,
+            "average_ratio": 0.0, "perfect": 0, "at_or_above": 0,
+            "below": 0, "perfect_share": 0, "at_or_above_share": 0,
+            "below_share": 0,
+        }
+
+    def test_figures_come_from_the_attendance_settings(self, env):
+        """Change §5.3 and the §5.2 grid and stats move with it."""
+        from academic.services import attendance_report_service as ars
+
+        client = _client(env["instructor"])
+        response = client.patch(
+            SETTINGS_URL.format(offering_id=env["offering"].id),
+            {"late_value": "0"}, format="json",
+        )
+        assert response.status_code == 200, response.data
+
+        view = ars.build_attendance_overview(env["offering"])
+        rows = {row["enrollment_id"]: row for row in view["students"]}
+        assert rows[env["enrollment"].id]["attendance_ratio"] == 0.5
+        assert view["stats"]["average_ratio"] < 0.62
+
+    def test_rows_carry_the_chosen_scale(self, env):
+        """The overall figures read against the chosen scale, as §5.3.4 says."""
+        from academic.services import attendance_report_service as ars
+
+        scale = _letter_scale(env["offering"])
+        client = _client(env["instructor"])
+        assert client.patch(
+            SETTINGS_URL.format(offering_id=env["offering"].id),
+            {"grading_scale": scale.id}, format="json",
+        ).status_code == 200
+
+        view = ars.build_attendance_overview(env["offering"])
+        grades = {
+            row["enrollment_id"]: row["attendance_grade"]
+            for row in view["students"]
+        }
+        # 62.5% and 66.7% both land in the C band (60–89.99).
+        assert grades[env["enrollment"].id]["display"] == "C"
+        assert grades[env["enrollment_other"].id]["display"] == "C"
+        assert grades[env["enrollment"].id]["percentage"] == 62.5
+
+
+class TestOverallEndpoint:
+    def test_returns_the_view_to_course_staff(self, env, instructor):
+        response = _client(instructor).get(
+            OVERVIEW_URL, {"offering": env["offering"].id},
+        )
+
+        assert response.status_code == 200
+        assert response.data["offering_id"] == env["offering"].id
+        assert len(response.data["students"]) == 2
+        assert len(response.data["meetings"]) == 4
+        assert response.data["stats"]["sessions"] == 4
+
+    def test_offering_is_required(self, instructor):
+        response = _client(instructor).get(OVERVIEW_URL)
+        assert response.status_code == 400
+
+    def test_students_are_denied(self, env, student):
+        response = _client(student).get(
+            OVERVIEW_URL, {"offering": env["offering"].id},
+        )
+        assert response.status_code == 403
+
+    def test_unrelated_instructor_is_denied(self, env):
+        stranger = _user("arover", "instructor")
+        response = _client(stranger).get(
+            OVERVIEW_URL, {"offering": env["offering"].id},
+        )
+        assert response.status_code == 403
+
+    def test_reading_the_grid_is_not_a_record_export(self, env, instructor):
+        """§5.2 is a view: it must not raise the FERPA export alerts."""
+        _client(instructor).get(OVERVIEW_URL, {"offering": env["offering"].id})
+
+        assert not AuditEvent.objects.filter(action=EXPORT_EVENT).exists()
+        assert not AuditEvent.objects.filter(action=BURST_EVENT).exists()
 
 
 class _DeadCache:

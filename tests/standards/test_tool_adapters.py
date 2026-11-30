@@ -18,6 +18,8 @@ import pytest
 
 from standards import tool_adapters
 
+pytestmark = pytest.mark.django_db
+
 
 def _all_adapter_keys():
     return ["gdrive", "microsoft365", "panopto"]
@@ -327,8 +329,8 @@ class TestConnectorApi:
 
         from tests.standards.conftest import TEST_DOMAIN
 
-        # SERVER_NAME is required: django-tenants 404s an unmatched Host, and
-        # the resulting 404 looks exactly like a missing route.
+        # SERVER_NAME keeps the suite's known host: an unexpected Host
+        # makes host-sensitive handling look like a missing route.
         client = APIClient(SERVER_NAME=TEST_DOMAIN)
         client.force_authenticate(user=user)
         return client
@@ -555,7 +557,7 @@ class TestConnectorApi:
         row = connector("gdrive", authorised=False)
         enable_flags(tools=True)
         before = ToolConnector.objects.count()
-        client = self._client(make_user("boss", "tenant_admin"))
+        client = self._client(make_user("boss", "institution_admin"))
 
         # The collection exists but accepts no writes — 405, because the route
         # resolves and the viewset declines the verb.

@@ -424,7 +424,7 @@ class TestSafetyRiskRegister:
         payload.update(overrides)
         return payload
 
-    def test_risk_band_is_derived_not_stored(self, compliance):
+    def test_risk_band_is_derived_not_stored(self, compliance, institution):
         r = _client(compliance).post(
             f"{RISKS}/", self._payload(), format="json"
         )
@@ -434,7 +434,7 @@ class TestSafetyRiskRegister:
         # Residual controls drop it two bands.
         assert r.data["residual_band"] == "critical"  # falls back to initial
 
-    def test_residual_controls_reduce_the_rating(self, compliance):
+    def test_residual_controls_reduce_the_rating(self, compliance, institution):
         r = _client(compliance).post(
             f"{RISKS}/",
             self._payload(residual_likelihood=2, residual_severity=4,
@@ -447,13 +447,13 @@ class TestSafetyRiskRegister:
         assert r.data["residual_band"] == "medium"
 
     def test_scales_outside_one_to_five_are_refused(self, compliance):
-        r = _client(compliance).post(
+        r = _client(compliance).post(  # preflight-skip: 400 from validation before institution resolution
             f"{RISKS}/", self._payload(initial_severity=9), format="json"
         )
         assert r.status_code == 400
         assert "1" in str(r.data)
 
-    def test_risk_acceptance_names_a_person(self, coordinator):
+    def test_risk_acceptance_names_a_person(self, coordinator, institution):
         r = _client(coordinator).post(
             f"{RISKS}/", self._payload(), format="json"
         )
@@ -462,7 +462,7 @@ class TestSafetyRiskRegister:
         assert accepted.status_code == 200, accepted.content
         assert accepted.data["accepted_by"] == coordinator.id
 
-    def test_mitigate_then_close(self, coordinator):
+    def test_mitigate_then_close(self, coordinator, institution):
         entry_id = _client(coordinator).post(
             f"{RISKS}/", self._payload(), format="json"
         ).data["id"]
@@ -472,7 +472,8 @@ class TestSafetyRiskRegister:
         assert closed.data["status"] == "closed"
         assert closed.data["closed_by"] == coordinator.id
 
-    def test_summary_counts_bands_and_unowned(self, coordinator, compliance):
+    def test_summary_counts_bands_and_unowned(
+            self, coordinator, compliance, institution):
         c = _client(compliance)
         c.post(f"{RISKS}/", self._payload(), format="json")
         c.post(f"{RISKS}/", self._payload(
@@ -484,7 +485,8 @@ class TestSafetyRiskRegister:
         assert body["by_band"]["low"] == 1
         assert body["unowned"] == 2
 
-    def test_summary_counts_mitigated_but_not_closed(self, coordinator, compliance):
+    def test_summary_counts_mitigated_but_not_closed(
+            self, coordinator, compliance, institution):
         """Mitigated risks are still live register items; closed ones are not."""
         c = _client(compliance)
         open_id = c.post(f"{RISKS}/", self._payload(), format="json").data["id"]
@@ -503,8 +505,9 @@ class TestSafetyRiskRegister:
         assert body["by_band"].get("low") is None
 
     def test_students_cannot_touch_the_register(self, pilot):
-        assert _client(pilot).post(f"{RISKS}/", self._payload(),
-                                   format="json").status_code == 403
+        assert _client(pilot).post(  # preflight-skip: 403 before institution resolution
+            f"{RISKS}/", self._payload(), format="json"
+        ).status_code == 403
 
 
 # ---------------------------------------------------------------------------

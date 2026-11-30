@@ -2,16 +2,8 @@
 DEC-20: Critical-path smoke tests.
 
 Runs against the real local stack: Postgres localhost:5433 + Redis localhost:6379.
-Uses the existing "test" tenant (created by conftest.py) for API/persistence tests,
-and a fresh smoke_test schema for isolation verification.
-
-Exercises:
-  - Tenant lifecycle (create → provision → verify)
-  - User Lifecycle (create, multi-role, login, profile update)
-  - API auth flow (CSRF → login → session → access protected endpoints)
-  - Academic reference data (institution → session → term → program → course → offering)
-  - Tenant context isolation
-  - Health checks (DB, Redis/Celery ping)
+All tests use the single public schema — there are no tenant schemas in the
+single-app switch.
 """
 import uuid
 
@@ -24,109 +16,32 @@ from rest_framework.test import APIClient
 User = get_user_model()
 
 SMOKE_PASSWORD = "SmokeTest123!"
-TEST_SCHEMA = "test"          # existing tenant from conftest
-TEST_DOMAIN = "test.localhost"  # existing domain from conftest
-SMOKE_SCHEMA_NEW = "smoke_test_new"  # temporary tenant for lifecycle/isolation
+TEST_DOMAIN = "test.localhost"  # used for APIClient SERVER_NAME only
 
 
 def _unique_email(prefix: str = "user") -> str:
     return f"{prefix}_{uuid.uuid4().hex[:8]}@smoke.test"
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# Fixtures
-# ═══════════════════════════════════════════════════════════════════════════════
-
-
-@pytest.fixture(scope="class")
-def extra_schema(django_db_setup, django_db_blocker):
-    """Create and provision a second tenant for isolation/lifecycle tests."""
-    with django_db_blocker.unblock():
-        from tenants.models import Tenant, Domain
-
-        connection.set_schema_to_public()
-
-        # Clean up leftovers
-        Tenant.objects.filter(schema_name=SMOKE_SCHEMA_NEW).delete()
-        with connection.cursor() as c:
-            c.execute(f"DROP SCHEMA IF EXISTS {SMOKE_SCHEMA_NEW} CASCADE")
-            c.execute(f"CREATE SCHEMA {SMOKE_SCHEMA_NEW}")
-
-        tenant = Tenant.objects.create(
-            schema_name=SMOKE_SCHEMA_NEW,
-            subdomain=SMOKE_SCHEMA_NEW,
-            organization_name="Smoke Test Org",
-            organization_email="smoke@test.local",
-            brand_color="#1a56db",
-            is_active=True,
-        )
-        Domain.objects.create(
-            tenant=tenant,
-            domain=f"{SMOKE_SCHEMA_NEW}.localhost",
-            is_primary=True,
-        )
-        call_command("migrate_schemas", schema=SMOKE_SCHEMA_NEW, interactive=False, verbosity=0)
-
-    yield SMOKE_SCHEMA_NEW
-
-    with django_db_blocker.unblock():
-        connection.set_schema_to_public()
-        Tenant.objects.filter(schema_name=SMOKE_SCHEMA_NEW).delete()
-        Domain.objects.filter(tenant__schema_name=SMOKE_SCHEMA_NEW).delete()
-        with connection.cursor() as c:
-            c.execute(f"DROP SCHEMA IF EXISTS {SMOKE_SCHEMA_NEW} CASCADE")
+@pytest.fixture(autouse=True)
+def _db(db):
+    """Every smoke test exercises the real data path — grant DB access."""
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# 1. Tenant Lifecycle
-# ═══════════════════════════════════════════════════════════════════════════════
-
-
-class TestTenantLifecycle:
-    """Create → migrate → verify tenant."""
-
-    @pytest.fixture(autouse=True)
-    def setup_schema(self, extra_schema):
-        connection.set_schema_to_public()
-
-    def test_tenant_exists_and_has_tables(self, extra_schema):
-        """Extra tenant was created and its schema has the expected tables."""
-        from tenants.models import Tenant
-        tenant = Tenant.objects.get(schema_name=extra_schema)
-        assert tenant.organization_name == "Smoke Test Org"
-        assert tenant.is_active is True
-
-        connection.set_schema(extra_schema)
-        with connection.cursor() as c:
-            c.execute(
-                "SELECT table_name FROM information_schema.tables "
-                "WHERE table_schema = %s ORDER BY table_name",
-                [extra_schema],
-            )
-            tables = [row[0] for row in c.fetchall()]
-        assert len(tables) > 10, f"Expected >10 tables, got {len(tables)}: {tables}"
-        for required in ["accounts_customuser", "academic_course", "academic_institution"]:
-            assert required in tables, f"Missing required table: {required}"
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# 2. User Lifecycle (uses existing "test" tenant for API calls)
+# 1. User Lifecycle
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
 class TestUserLifecycle:
     """Create users, assign roles, log in, update profile."""
 
-    @pytest.fixture(autouse=True)
-    def setup_schema(self):
-        connection.set_schema(TEST_SCHEMA)
-
     def test_create_users_all_roles(self):
         """Create one user per LMS role."""
         # `registrar`/`observer` retired into `transcript_officer`/`guest`
         # (docs/role_extract_for_reference.txt Part VII).
         roles = [
-            "tenant_admin", "instructor", "student",
+            "institution_admin", "instructor", "student",
             "transcript_officer", "guest",
         ]
         users = {}
@@ -192,16 +107,12 @@ class TestUserLifecycle:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# 3. Academic Reference Data
+# 2. Academic Reference Data
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
 class TestAcademicData:
     """Create institution → session → term → program → course → offering chain."""
-
-    @pytest.fixture(autouse=True)
-    def setup_schema(self):
-        connection.set_schema(TEST_SCHEMA)
 
     def test_create_institution_session_term_program_course_offering(self):
         from academic.models import (
@@ -277,16 +188,12 @@ class TestAcademicData:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# 4. API Auth Flow (uses existing "test" tenant)
+# 3. API Auth Flow
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
 class TestAPIAuthFlow:
     """End-to-end API auth path with protected endpoints."""
-
-    @pytest.fixture(autouse=True)
-    def setup_schema(self):
-        connection.set_schema(TEST_SCHEMA)
 
     def test_authenticated_can_access_protected_endpoints(self):
         """Student logs in and accesses courses, srs decks — all return 200."""
@@ -319,16 +226,12 @@ class TestAPIAuthFlow:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# 5. Health Checks
+# 4. Health Checks
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
 class TestHealthChecks:
     """System health components respond correctly."""
-
-    @pytest.fixture(autouse=True)
-    def setup_schema(self):
-        connection.set_schema_to_public()
 
     def test_health_endpoint(self):
         """GET /health/ returns 200 via public-schema fallback."""
@@ -350,40 +253,11 @@ class TestHealthChecks:
             pytest.skip("No Celery workers running locally")
         assert len(result) > 0, "Celery ping returned empty"
 
-    def test_tenant_info_endpoint(self):
-        """GET /api/tenant-info/ returns public info."""
+    def test_platform_info_endpoint(self):
+        """GET /api/platform-info/ returns public info."""
         client = APIClient(SERVER_NAME=TEST_DOMAIN)
-        resp = client.get("/api/tenant-info/")
-        assert resp.status_code == 200, f"/api/tenant-info/ returned {resp.status_code}"
+        resp = client.get("/api/platform-info/")
+        assert resp.status_code == 200, f"/api/platform-info/ returned {resp.status_code}"
         data = resp.json()
         assert "organization_name" in data
         assert "brand_color" in data
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# 6. Tenant Isolation
-# ═══════════════════════════════════════════════════════════════════════════════
-
-
-class TestTenantIsolationSmoke:
-    """Verify schema-scoped data isolation basics."""
-
-    def test_test_schema_has_no_extra_users(self, extra_schema):
-        """The new extra tenant starts with zero users (no leakage from test tenant)."""
-        connection.set_schema(extra_schema)
-        assert User.objects.count() == 0, "Extra tenant should have no users initially"
-
-    def test_test_users_not_visible_in_public(self, extra_schema):
-        """Users created in extra tenant are NOT visible from public schema."""
-        connection.set_schema(extra_schema)
-        User.objects.create_user(
-            email=_unique_email("isolated"), password=SMOKE_PASSWORD,
-            first_name="Isolated", last_name="User", role="student", is_active=True,
-        )
-
-        connection.set_schema_to_public()
-        public_users = User.objects.all()
-        smoke_emails = [u.email for u in public_users if "isolated" in u.email]
-        assert len(smoke_emails) == 0, (
-            f"Extra tenant user leaked into public schema! Found: {smoke_emails}"
-        )

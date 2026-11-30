@@ -57,8 +57,8 @@ def instructor(db):
 
 
 @pytest.fixture
-def tenant_admin(db):
-    return _user("eradmin", "tenant_admin", is_staff=True)
+def institution_admin(db):
+    return _user("eradmin", "institution_admin", is_staff=True)
 
 
 @pytest.fixture
@@ -214,6 +214,32 @@ class TestBuildEducationRecord:
         assert doc["receipts"][0]["questions_answered"] == 20
         assert doc["receipts"][0]["time_spent"] == "46m 0s"
 
+    def test_course_never_marked_reports_no_attendance_figure(self, env, student):
+        """An enrolled course with no sessions marked still exports.
+
+        A student who files for their education record before anyone has
+        taken attendance has exactly this shape: enrollments, no attendance
+        rows. The summary must say there is no figure (``None``, both raw and
+        converted) rather than fail the export or reduce "nothing marked" to
+        0% — the crash this test guards against lost the whole record, which
+        is the one artifact a FERPA request asks for.
+        """
+        from academic.models.attendance import AttendanceRecord
+        from academic.services import education_record_service as ers
+
+        AttendanceRecord.objects.all().delete()
+
+        doc = ers.build_education_record(student)
+
+        summary = doc["attendance"]["summary"]
+        assert len(summary) == 1
+        row = summary[0]
+        assert row["meetings"] == 0
+        assert row["attendance_pct"] is None
+        assert row["attendance_grade"]["percentage"] is None
+        assert row["attendance_grade"]["display"] is None
+        assert doc["attendance"]["sessions"] == []
+
     def test_gpa_and_credits(self, env, student):
         from academic.services import education_record_service as ers
 
@@ -336,9 +362,9 @@ class TestStaffScope:
         assert event.actor_id == instructor.id
         assert event.metadata["scope"] == "staff"
 
-    def test_tenant_admin_sees_student_record(self, env, tenant_admin,
+    def test_institution_admin_sees_student_record(self, env, institution_admin,
                                               student):
-        response = _client(tenant_admin).get(
+        response = _client(institution_admin).get(
             STAFF_URL.format(student_id=student.id),
         )
         assert response.status_code == 200
@@ -445,13 +471,13 @@ class TestRateLimiting:
         assert limited.status_code == 429
         assert limited.get("Retry-After")
 
-    def test_staff_bucket_spans_all_students(self, env, tenant_admin,
+    def test_staff_bucket_spans_all_students(self, env, institution_admin,
                                               student, other_student,
                                               frozen_rate_limit_clock):
         # per_endpoint=False: one bucket across the whole
         # endpoint, so rotating students cannot bypass the
         # per-official limit.
-        client = _client(tenant_admin)
+        client = _client(institution_admin)
         statuses = [
             client.get(STAFF_URL.format(
                 student_id=student.id)).status_code
@@ -593,7 +619,7 @@ class TestBurstAlerts:
         # is the classic snooping pattern. Each official has
         # their own rate-limit bucket, so no mocking needed.
         admins = [
-            _user(f"ersnoop{i}", "tenant_admin", is_staff=True)
+            _user(f"ersnoop{i}", "institution_admin", is_staff=True)
             for i in range(ferpa_guard.STUDENT_ACCESS_BURST_THRESHOLD)
         ]
         for admin in admins:

@@ -123,7 +123,7 @@ def outsider(db):
 
 @pytest.fixture
 def admin(db):
-    return _user("liveadmin", "tenant_admin", is_staff=True)
+    return _user("liveadmin", "institution_admin", is_staff=True)
 
 
 @pytest.fixture

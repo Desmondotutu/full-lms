@@ -70,7 +70,7 @@ def _last_audit(action, **filters):
 
 class TestUserLifecycle:
     def test_json_import_creates_users_with_unusable_password(self, db):
-        admin = _user("ua", "tenant_admin")
+        admin = _user("ua", "institution_admin")
         r = _client(admin).post(USERS_URL + "import/", {"rows": [
             {"email": "one@example.edu", "first_name": "One", "last_name": "Row", "role": "student"},
             {"email": "two@example.edu", "first_name": "Two", "last_name": "Row", "role": "examiner"},
@@ -82,7 +82,7 @@ class TestUserLifecycle:
         assert not user.has_usable_password(), "credentials must arrive via invite"
 
     def test_csv_multipart_import(self, db):
-        admin = _user("ua", "tenant_admin")
+        admin = _user("ua", "institution_admin")
         csv_text = (
             "email,first_name,last_name,role\n"
             "csv1@example.edu,Csv,One,student\n"
@@ -97,7 +97,7 @@ class TestUserLifecycle:
         assert CustomUser.objects.filter(email="csv1@example.edu").exists()
 
     def test_import_reports_invalid_rows_individually(self, db):
-        admin = _user("ua", "tenant_admin")
+        admin = _user("ua", "institution_admin")
         _user("existing", "student")  # occupies a random email; dupe check via explicit insert
         CustomUser.objects.create_user(
             email="dup@example.edu", password=TEST_PASSWORD,
@@ -124,7 +124,7 @@ class TestUserLifecycle:
         assert r.status_code in (403, 401)
 
     def test_import_is_audited(self, db):
-        admin = _user("ua", "tenant_admin")
+        admin = _user("ua", "institution_admin")
         _client(admin).post(USERS_URL + "import/", {"rows": [
             {"email": "aud@example.edu", "first_name": "Aud", "last_name": "It", "role": "student"},
         ]}, format="json")
@@ -133,7 +133,7 @@ class TestUserLifecycle:
         assert event.metadata.get("created") == 1
 
     def test_destroy_deactivates_by_default(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         r = _client(admin).delete(USERS_URL + f"{student.id}/")
         assert r.status_code == 204
@@ -143,7 +143,7 @@ class TestUserLifecycle:
         assert _last_audit("user.deactivated", actor_id=admin.id) is not None
 
     def test_deactivated_user_cannot_login(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         _client(admin).delete(USERS_URL + f"{student.id}/")
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
@@ -152,12 +152,12 @@ class TestUserLifecycle:
         assert r.status_code == 401
 
     def test_permanent_delete_is_platform_admin_only(self, db):
-        tenant_admin = _user("adm", "tenant_admin")
+        institution_admin = _user("adm", "institution_admin")
         platform_admin = _user("pa", "platform_admin")
         s1 = _user("s1", "student")
         s2 = _user("s2", "student")
 
-        r = _client(tenant_admin).delete(USERS_URL + f"{s1.id}/?permanent=true")
+        r = _client(institution_admin).delete(USERS_URL + f"{s1.id}/?permanent=true")
         assert r.status_code == 403, "tenant admins must not hard-delete"
         assert CustomUser.objects.filter(id=s1.id).exists()
 
@@ -167,12 +167,12 @@ class TestUserLifecycle:
         assert _last_audit("user.deleted", actor_id=platform_admin.id) is not None
 
     def test_cannot_deactivate_or_delete_yourself(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         r = _client(admin).delete(USERS_URL + f"{admin.id}/")
         assert r.status_code == 400
 
     def test_retrieve_is_ferpa_audited(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         r = _client(admin).get(USERS_URL + f"{student.id}/")
         assert r.status_code == 200
@@ -180,7 +180,7 @@ class TestUserLifecycle:
         assert event is not None and str(event.target_id) == str(student.id)
 
     def test_legal_hold_field_defaults_false_and_is_exposed(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         assert student.legal_hold is False
         r = _client(admin).patch(USERS_URL + f"{student.id}/",
@@ -194,7 +194,7 @@ class TestUserLifecycle:
 
 class TestLoginAs:
     def test_reason_is_mandatory(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         c = _session_client(admin)
         r = c.post(USERS_URL + f"{student.id}/login-as/", {}, format="json")
@@ -210,7 +210,7 @@ class TestLoginAs:
         assert r.status_code in (403, 401)
 
     def test_login_as_switches_session_and_me_reports_it(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         c = _session_client(admin)
         r = c.post(USERS_URL + f"{student.id}/login-as/",
@@ -224,7 +224,7 @@ class TestLoginAs:
         assert me.data["impersonation"]["reason"] == "support ticket #4711"
 
     def test_login_as_is_audited_with_who_whose_when_why(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         c = _session_client(admin)
         r = c.post(USERS_URL + f"{student.id}/login-as/",
@@ -238,7 +238,7 @@ class TestLoginAs:
         assert event.metadata["whose_account"] == student.email
 
     def test_exit_restores_original_session(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         c = _session_client(admin)
         c.post(USERS_URL + f"{student.id}/login-as/",
@@ -252,20 +252,20 @@ class TestLoginAs:
         assert _last_audit("auth.login_as_exit", actor_id=admin.id) is not None
 
     def test_exit_without_active_session_is_400(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         c = _session_client(admin)
         r = c.post(LOGIN_AS_EXIT_URL, format="json")
         assert r.status_code == 400
 
     def test_cannot_target_yourself(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         c = _session_client(admin)
         r = c.post(USERS_URL + f"{admin.id}/login-as/", {"reason": "self loop"},
                    format="json")
         assert r.status_code == 400
 
     def test_cannot_nest_login_as(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         s1 = _user("s1", "student")
         s2 = _user("s2", "student")
         c = _session_client(admin)
@@ -277,16 +277,16 @@ class TestLoginAs:
         # gate (403) fires before the nesting guard (400) — both are safe.
         assert r.status_code in (400, 403)
 
-    def test_tenant_admin_cannot_impersonate_platform_admin(self, db):
-        tenant_admin = _user("adm", "tenant_admin")
+    def test_institution_admin_cannot_impersonate_platform_admin(self, db):
+        institution_admin = _user("adm", "institution_admin")
         platform_admin = _user("pa", "platform_admin")
-        c = _session_client(tenant_admin)
+        c = _session_client(institution_admin)
         r = c.post(USERS_URL + f"{platform_admin.id}/login-as/",
                    {"reason": "escalation attempt"}, format="json")
         assert r.status_code == 403
 
     def test_cannot_impersonate_inactive_user(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         ghost = _user("gh", "student", is_active=False)
         c = _session_client(admin)
         r = c.post(USERS_URL + f"{ghost.id}/login-as/", {"reason": "ghost hop"},
@@ -303,7 +303,7 @@ class TestMcpUserDiscovery:
         assert r.status_code == 403
 
     def test_returns_allowlisted_fields_only(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         r = _client(admin).get(MCP_USERS_URL)
         assert r.status_code == 200, r.data
@@ -312,7 +312,7 @@ class TestMcpUserDiscovery:
         assert "phone" not in str(entry).lower()
 
     def test_query_and_limit(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         needle = _user("needle", "student", first_name="Zebra")
         _user("noise", "instructor", first_name="Horse")
         r = _client(admin).get(MCP_USERS_URL, {"q": "Zebra"})
@@ -322,7 +322,7 @@ class TestMcpUserDiscovery:
         assert r.data["limit"] == 50, "result cap must clamp to 50"
 
     def test_access_is_audited(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         _client(admin).get(MCP_USERS_URL, {"q": "anything"})
         event = _last_audit("directory.accessed", actor_id=admin.id)
         assert event is not None and event.metadata["q"] == "anything"
@@ -334,7 +334,7 @@ class TestGdprSprint2:
     def test_admin_captures_consent_for_student(self, db):
         from accounts.models.privacy import ConsentRecord
 
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         r = _client(admin).post(f"/api/students/{student.id}/consent/",
                                 {"purpose": "third_party_sharing", "granted": True},
@@ -355,7 +355,7 @@ class TestGdprSprint2:
         assert r.status_code == 403
 
     def test_captured_consent_validates_purpose(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         r = _client(admin).post(f"/api/students/{student.id}/consent/",
                                 {"purpose": "brain_upload", "granted": True},
@@ -365,7 +365,7 @@ class TestGdprSprint2:
     def test_legal_hold_blocks_erasure(self, db):
         from accounts.models.privacy import PrivacyRequest
 
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student", legal_hold=True)
         preq = PrivacyRequest.objects.create(user=student, request_type="erasure",
                                              reason="please forget me")
@@ -381,7 +381,7 @@ class TestGdprSprint2:
     def test_erasure_without_legal_hold_still_completes(self, db):
         from accounts.models.privacy import PrivacyRequest
 
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         student = _user("stu", "student")  # no legal hold
         preq = PrivacyRequest.objects.create(user=student, request_type="erasure",
                                              reason="please forget me")

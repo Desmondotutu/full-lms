@@ -2,7 +2,7 @@
 Locust load test suite for AviatoLMS.
 
 Models realistic user behavior across three roles (student, instructor,
-tenant-admin) plus a weighted-traffic mix.  Designed to run against the
+institution-admin) plus a weighted-traffic mix.  Designed to run against the
 Django REST Framework APIs served from ``http://localhost:8000/api/``.
 
 Usage

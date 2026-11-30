@@ -58,9 +58,9 @@ class TestCreationAuthority:
         with pytest.raises(ValidationError):
             _discussion(offering, other_student)
 
-    def test_tenant_wide_is_admin_only(self, tenant_admin, instructor, offering):
+    def test_tenant_wide_is_admin_only(self, institution_admin, instructor, offering):
         assert svc.create_conversation(
-            actor=tenant_admin, kind=Conversation.Kind.DISCUSSION,
+            actor=institution_admin, kind=Conversation.Kind.DISCUSSION,
             title="Welcome", tenant_wide=True,
         ).pk
         with pytest.raises(ValidationError):
@@ -70,11 +70,11 @@ class TestCreationAuthority:
             )
 
     def test_a_tenant_wide_conversation_may_not_also_name_a_course(
-        self, tenant_admin, offering,
+        self, institution_admin, offering,
     ):
         with pytest.raises(ValidationError):
             svc.create_conversation(
-                actor=tenant_admin, kind=Conversation.Kind.DISCUSSION,
+                actor=institution_admin, kind=Conversation.Kind.DISCUSSION,
                 title="Both", tenant_wide=True, course_offering=offering,
             )
 
@@ -397,8 +397,8 @@ class TestVisibleConversations:
         svc.set_archived(conversation=conversation, actor=instructor, archived=True)
         assert not svc.visible_conversations(student).filter(pk=conversation.pk).exists()
 
-    def test_a_tenant_wide_conversation_reaches_everyone(self, other_student, tenant_admin):
-        svc.create_conversation(actor=tenant_admin, kind=Conversation.Kind.DISCUSSION,
+    def test_a_tenant_wide_conversation_reaches_everyone(self, other_student, institution_admin):
+        svc.create_conversation(actor=institution_admin, kind=Conversation.Kind.DISCUSSION,
                                 title="Welcome", tenant_wide=True)
         assert other_student in [u for u in
                                  __import__("accounts.models", fromlist=["CustomUser"])

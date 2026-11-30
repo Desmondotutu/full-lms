@@ -66,7 +66,7 @@ class TestExaminerRole:
     def test_only_admins_hold_certificate_approve(self, db):
         from core_platform.rbac import has_permission, Permission
 
-        admin = _user("certadmin", "tenant_admin")
+        admin = _user("certadmin", "institution_admin")
         instructor = _user("certinstr", "instructor")
         student = _user("certstud", "student")
         examiner = _user("certexam", "examiner")
@@ -100,30 +100,14 @@ class TestExaminerRole:
 
 @pytest.fixture
 def flags_setup(db):
-    """A Tenant row (created in the public schema, like isolation tests do)
-    to exercise tenant-scope flag precedence. Flag rows themselves live in
-    the current (test) tenant schema via the autouse db fixture."""
-    from django.db import connection
-    from tenants.models import Tenant, Domain
+    """A tenant-scope identifier for feature-flag precedence tests.
 
-    connection.set_schema_to_public()
-    with connection.cursor() as cursor:
-        cursor.execute("SET search_path TO public")
-    try:
-        suffix = uuid.uuid4().hex[:6]
-        tenant = Tenant.objects.create(
-            schema_name=f"flag_{suffix}",
-            subdomain=f"flag{suffix}",
-            organization_name=f"Flag Univ {suffix}",
-            status="active",
-            is_active=True,
-        )
-        Domain.objects.create(tenant=tenant, domain=f"flag{suffix}.localhost")
-    finally:
-        connection.set_schema("test")
-        with connection.cursor() as cursor:
-            cursor.execute("SET search_path TO test, public")
-    return {"tenant": tenant}
+    Single-app install: there is no Tenant model. The flag engine treats the
+    tenant scope as an opaque id, so a simple stand-in object with a ``pk``
+    is all these tests need."""
+    from types import SimpleNamespace
+
+    return {"tenant": SimpleNamespace(pk=1001)}
 
 
 class TestFeatureFlagEngine:
@@ -194,8 +178,8 @@ class TestFeatureFlagEngine:
         from ai.flags import flag_decision
 
         student = _user("flagstud", "student")
-        admin = _user("flagadmin", "tenant_admin")
-        self._flag(self.KEY, scope="global", enabled=True, roles=["tenant_admin"])
+        admin = _user("flagadmin", "institution_admin")
+        self._flag(self.KEY, scope="global", enabled=True, roles=["institution_admin"])
 
         assert flag_decision(self.KEY, user=student, tenant=flags_setup["tenant"]).enabled is False
         assert flag_decision(self.KEY, user=admin, tenant=flags_setup["tenant"]).enabled is True
@@ -245,7 +229,7 @@ class TestFeatureFlagAPI:
         assert r.status_code in (403, 401)
 
     def test_admin_can_create_and_toggle_flag(self, db, flags_setup):
-        admin = _user("flagadmin", "tenant_admin")
+        admin = _user("flagadmin", "institution_admin")
         c = _client(admin)
 
         r = c.post(FLAGS_URL, {
@@ -259,7 +243,7 @@ class TestFeatureFlagAPI:
         assert off.status_code == 200 and off.data["enabled"] is False
 
     def test_unknown_role_rejected(self, db, flags_setup):
-        admin = _user("flagadmin", "tenant_admin")
+        admin = _user("flagadmin", "institution_admin")
         r = _client(admin).post(FLAGS_URL, {
             "key": "sprint1.badroles", "scope": "global", "enabled": True,
             "roles": ["ninja"],
@@ -267,7 +251,7 @@ class TestFeatureFlagAPI:
         assert r.status_code == 400 and "roles" in r.data
 
     def test_tenant_flag_requires_scope_id(self, db, flags_setup):
-        admin = _user("flagadmin", "tenant_admin")
+        admin = _user("flagadmin", "institution_admin")
         r = _client(admin).post(FLAGS_URL, {
             "key": "sprint1.noscope", "scope": "tenant", "enabled": True,
         }, format="json")
@@ -309,7 +293,7 @@ class TestAIProviderRegistry:
     def test_api_never_returns_the_key(self, db):
         from ai.models import AIProviderCredential
 
-        admin = _user("aiadmin", "tenant_admin")
+        admin = _user("aiadmin", "institution_admin")
         provider = AIProviderCredential(
             provider_type="anthropic", display_name="Anthropic (test)",
         )
@@ -325,7 +309,7 @@ class TestAIProviderRegistry:
         assert row["api_key_fingerprint"] and row["key_configured"] is True
 
     def test_create_with_key_via_api(self, db):
-        admin = _user("aiadmin", "tenant_admin")
+        admin = _user("aiadmin", "institution_admin")
         r = _client(admin).post(PROVIDERS_URL, {
             "provider_type": "azure_openai",
             "display_name": "Azure (test)",
@@ -352,7 +336,7 @@ class TestAIProviderRegistry:
     def test_check_endpoint_reports_masked_health(self, db):
         from ai.models import AIProviderCredential
 
-        admin = _user("aiadmin", "tenant_admin")
+        admin = _user("aiadmin", "institution_admin")
         provider = AIProviderCredential(
             provider_type="openai", display_name="OpenAI (check)",
         )
@@ -367,7 +351,7 @@ class TestAIProviderRegistry:
     def test_audit_event_written_for_key_set(self, db):
         from communications.models import AuditEvent
 
-        admin = _user("aiadmin", "tenant_admin")
+        admin = _user("aiadmin", "institution_admin")
         _client(admin).post(PROVIDERS_URL, {
             "provider_type": "custom", "display_name": "Local vLLM",
             "api_key": "sk-local-000",

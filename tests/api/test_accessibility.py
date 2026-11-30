@@ -51,8 +51,8 @@ def instructor(db):
 
 
 @pytest.fixture
-def tenant_admin(db):
-    return _user("aladmin", "tenant_admin", is_staff=True)
+def institution_admin(db):
+    return _user("aladmin", "institution_admin", is_staff=True)
 
 
 @pytest.fixture
@@ -430,8 +430,8 @@ class TestAccessibilityCheckAPI:
             content_item=env["rich"]
         ).exists()
 
-    def test_tenant_admin_can_post(self, env, tenant_admin):
-        c = _client(tenant_admin)
+    def test_institution_admin_can_post(self, env, institution_admin):
+        c = _client(institution_admin)
         resp = c.post(CHECK_URL, {"content_item_id": env["rich"].id}, format="json")
         assert resp.status_code == 201
 

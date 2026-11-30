@@ -48,7 +48,7 @@ def phase5_context(db):
     """Shared test data for Phase 5 tests."""
     admin = User.objects.create(
         email=f"p5admin_{uuid.uuid4().hex[:6]}@test.com",
-        first_name="Admin", last_name="P5", role="tenant_admin", is_active=True,
+        first_name="Admin", last_name="P5", role="institution_admin", is_active=True,
     )
     instructor = User.objects.create(
         email=f"p5inst_{uuid.uuid4().hex[:6]}@test.com",

@@ -71,7 +71,7 @@ class TestCourseAPI:
     @pytest.fixture(autouse=True)
     def setup(self, db):
         """Create users of each role type."""
-        self.admin = _make_user("tenant_admin", "admin@test.com")
+        self.admin = _make_user("institution_admin", "admin@test.com")
         self.instructor = _make_user("instructor", "instructor@test.com")
         self.student = _make_user("student", "student@test.com")
         # Reference data needed for course creation
@@ -88,7 +88,7 @@ class TestCourseAPI:
             assert response.status_code == 200, f"Expected 200 for {user.role}, got {response.status_code}"
 
     def test_create_course_requires_admin(self, request_factory):
-        """Only tenant_admin can create courses; instructor + student denied."""
+        """Only institution_admin can create courses; instructor + student denied."""
         payload = {
             "institution": self.institution.id,
             "code": "CS101",
@@ -153,7 +153,7 @@ class TestCourseAPI:
         assert response.status_code in (403, 401), f"Student edit: expected 403, got {response.status_code}"
 
     def test_delete_course_admin_only(self, request_factory):
-        """Only tenant_admin can delete courses."""
+        """Only institution_admin can delete courses."""
         from academic.models import Course
         course = Course.objects.create(
             institution=self.institution, code="CS103", title="Algorithms",
@@ -181,7 +181,7 @@ class TestOfferingAPI:
 
     @pytest.fixture(autouse=True)
     def setup(self, db):
-        self.admin = _make_user("tenant_admin", "admin@test.com")
+        self.admin = _make_user("institution_admin", "admin@test.com")
         self.instructor = _make_user("instructor", "instructor@test.com")
         self.student = _make_user("student", "student@test.com")
         from academic.models import Institution, Course, Term, AcademicSession
@@ -232,7 +232,7 @@ class TestModuleAPI:
 
     @pytest.fixture(autouse=True)
     def setup(self, db):
-        self.admin = _make_user("tenant_admin", "admin@test.com")
+        self.admin = _make_user("institution_admin", "admin@test.com")
         self.instructor = _make_user("instructor", "instructor@test.com")
         self.student = _make_user("student", "student@test.com")
         from academic.models import Institution, Course, AcademicSession
@@ -291,7 +291,7 @@ class TestEnrollmentAPI:
 
     @pytest.fixture(autouse=True)
     def setup(self, db):
-        self.admin = _make_user("tenant_admin", "admin@test.com")
+        self.admin = _make_user("institution_admin", "admin@test.com")
         self.instructor = _make_user("instructor", "instructor@test.com")
         self.student = _make_user("student", "student@test.com")
         self.student2 = _make_user("student", "student2@test.com")
@@ -371,7 +371,7 @@ class TestGradebookAPI:
 
     @pytest.fixture(autouse=True)
     def setup(self, db):
-        self.admin = _make_user("tenant_admin", "admin@test.com")
+        self.admin = _make_user("institution_admin", "admin@test.com")
         self.instructor = _make_user("instructor", "instructor@test.com")
         self.student = _make_user("student", "student@test.com")
         from academic.models import (
@@ -519,7 +519,7 @@ class TestReferenceDataAPI:
 
     @pytest.fixture(autouse=True)
     def setup(self, db):
-        self.admin = _make_user("tenant_admin", "admin@test.com")
+        self.admin = _make_user("institution_admin", "admin@test.com")
         self.instructor = _make_user("instructor", "instructor@test.com")
         self.student = _make_user("student", "student@test.com")
 
@@ -593,33 +593,33 @@ class TestUnauthenticatedAccess:
 class TestDenyByDefault:
     """Verify the core RBAC engine denies unknown roles."""
 
-    def test_unknown_role_has_no_permissions(self):
+    def test_unknown_role_has_no_permissions(self, db):
         """A role not defined in ROLE_PERMISSIONS gets no permissions."""
         unknown_user = _make_user("student", "unknown-role-test@test.com")
         unknown_user.role = "nonexistent_role"
         assert not has_permission(unknown_user, Permission.COURSE_CREATE)
 
-    def test_student_cannot_manage_courses(self):
+    def test_student_cannot_manage_courses(self, db):
         """Student cannot create courses."""
         student = _make_user("student", "student-perm-test@test.com")
         assert not has_permission(student, Permission.COURSE_CREATE)
 
-    def test_student_cannot_manage_enrollments(self):
+    def test_student_cannot_manage_enrollments(self, db):
         """Student cannot manage other students' enrollments."""
         student = _make_user("student", "student-enroll-test@test.com")
         assert not has_permission(student, Permission.ENROLLMENT_MANAGE)
 
-    def test_authorize_raises_on_denial(self):
+    def test_authorize_raises_on_denial(self, db):
         """authorize() raises PolicyViolation when permission is missing."""
         user = _make_user("student", "deny-test@test.com")
-        ctx = AuthContext(user=user, tenant_schema="test")
+        ctx = AuthContext(user=user)
         with pytest.raises(PolicyViolation):
             authorize(Permission.COURSE_CREATE, ctx)
 
-    def test_authorize_passes_for_granted(self):
+    def test_authorize_passes_for_granted(self, db):
         """authorize() succeeds when permission is granted."""
-        user = _make_user("tenant_admin", "grant-test@test.com")
-        ctx = AuthContext(user=user, tenant_schema="test")
+        user = _make_user("institution_admin", "grant-test@test.com")
+        ctx = AuthContext(user=user)
         try:
             authorize(Permission.COURSE_CREATE, ctx)
         except PolicyViolation:

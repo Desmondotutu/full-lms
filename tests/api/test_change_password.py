@@ -4,9 +4,9 @@ Self-service password change endpoint tests.
 POST /api/auth/change-password/ — verifies current password, enforces
 AUTH_PASSWORD_VALIDATORS, keeps the session alive, and audits the change.
 
-Uses SERVER_NAME=test.localhost (the tenant created by the session conftest)
-so django-tenants resolves the same schema for the login session, the user
-row, and every request — mirroring tests/smoke/test_critical_path.py.
+Uses SERVER_NAME=test.localhost so every request carries the same known
+host as the rest of the suite (host-sensitive middleware and absolute-URL
+building) — mirroring tests/smoke/test_critical_path.py.
 """
 import uuid
 

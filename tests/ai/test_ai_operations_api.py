@@ -30,8 +30,8 @@ pytestmark = pytest.mark.django_db
 
 TEST_PASSWORD = "Str0ngPass!2345"
 API = "/api/ai"
-# django-tenants picks the schema from the Host header, and an unmatched host
-# is a 404 before any view runs. The test tenant's Domain row is this one.
+# A stable test host: absolute-URL building and host-sensitive middleware
+# expect a known domain, and an unmatched host is a 404 before any view runs.
 TEST_DOMAIN = "test.localhost"
 
 

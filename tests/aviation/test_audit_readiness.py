@@ -77,8 +77,12 @@ def auditor(db):
 
 
 @pytest.fixture(autouse=True)
-def _clean_aviation_rows():
-    """Own-rows-only cleanup, shared-schema safe (children before parents)."""
+def _clean_aviation_rows(db):
+    """Own-rows-only cleanup, shared-schema safe (children before parents).
+
+    Takes ``db`` so this fixture tears down *before* the DB access it uses is
+    released — without it every teardown raised "Database access not allowed".
+    """
     yield
     from aviation.licensing_models import (
         ComplianceRequirement,
@@ -368,13 +372,13 @@ class TestTrainingRecordExport:
     def test_unknown_format_is_a_400(self, trained_pilot):
         assert self._package(trained_pilot, **{"as": "docx"}).status_code == 400
 
-    def test_tenant_admin_may_read_the_matrix_but_not_export_a_record(
+    def test_institution_admin_may_read_the_matrix_but_not_export_a_record(
         self, other_student, db,
     ):
         """Reading the audit trail is a tenant-admin job; taking a package
         out of the building is an auditor's."""
-        tenant_admin = _user("audittenant", "tenant_admin")
-        c = _client(tenant_admin)
+        institution_admin = _user("audittenant", "institution_admin")
+        c = _client(institution_admin)
         assert c.get(f"{EXPORT}/{other_student.id}/export/").status_code == 403
         assert c.get(READINESS).status_code == 200
 

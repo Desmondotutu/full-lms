@@ -588,7 +588,7 @@ def test_audit_chain_verify_valid_and_tampered():
     from communications.tasks import verify_audit_chain
     from core_platform.audit import AuditLogger
 
-    user = _make_user("tenant_admin")
+    user = _make_user("institution_admin")
     AuditLogger().log(
         actor=user, action="test.a", target_type="x", target_id="1",
     )
@@ -615,7 +615,7 @@ def test_audit_chain_tamper_task_logs_critical():
     from communications.tasks import verify_audit_chain_nightly
     from core_platform.audit import AuditLogger
 
-    user = _make_user("tenant_admin")
+    user = _make_user("institution_admin")
     AuditLogger().log(actor=user, action="test.c", target_type="x", target_id="1")
     row = AuditEvent.objects.order_by("id").first()
     AuditEvent.objects.filter(pk=row.pk).update(action="forged.action")
@@ -679,7 +679,7 @@ def test_audit_events_severity_filter_accepts_list():
     from core_platform.audit import AuditLogger
     from rest_framework.test import APIClient
 
-    user = _make_user("tenant_admin")
+    user = _make_user("institution_admin")
     logger = AuditLogger()
     logger.log(actor=user, action="sev.info.a", target_type="x", target_id="1")
     logger.log(
@@ -706,77 +706,3 @@ def test_audit_events_severity_filter_accepts_list():
     resp2 = client.get("/api/audit/events/?severity=critical")
     assert resp2.status_code == 200
     assert {r["action"] for r in resp2.data["results"]} == {"sev.crit.a"}
-
-
-# ── 5.2 per-tenant telemetry ─────────────────────────────────────────────
-
-def test_telemetry_middleware_sets_contextvar_and_tags_span():
-    from django.http import HttpResponse
-    from core_platform import tenant_telemetry as tt
-
-    span = mock.MagicMock()
-    trace_mod = mock.MagicMock()
-    trace_mod.get_current_span.return_value = span
-    otel_mod = mock.MagicMock()
-    otel_mod.trace = trace_mod
-
-    seen = {}
-
-    def inner(request):
-        # Contextvar is live while the view runs.
-        seen["schema"] = tt.get_active_tenant_schema()
-        return HttpResponse("ok")
-
-    request = mock.MagicMock()
-    request.tenant.schema_name = "test"
-
-    with mock.patch.dict(sys.modules, {"opentelemetry": otel_mod}):
-        resp = tt.TenantTelemetryMiddleware(inner)(request)
-
-    assert resp.status_code == 200
-    assert seen["schema"] == "test"
-    span.set_attribute.assert_called_once_with("tenant.schema_name", "test")
-    # Unbound after the request — threads are reused across tenants.
-    assert tt._active_schema.get() is None
-
-
-def test_telemetry_middleware_without_otel_is_noop():
-    from django.http import HttpResponse
-    from core_platform import tenant_telemetry as tt
-
-    # OpenTelemetry not installed → tag_current_span must swallow ImportError
-    # and the request must still succeed.
-    def inner(request):
-        return HttpResponse("ok")
-
-    request = mock.MagicMock()
-    request.tenant.schema_name = "test"
-    resp = tt.TenantTelemetryMiddleware(inner)(request)
-    assert resp.status_code == 200
-
-
-def test_sql_query_log_filter_stamps_tenant_id():
-    import logging as pylogging
-    from core_platform.tenant_telemetry import TenantSchemaLogFilter, use_tenant_schema, reset_tenant_schema
-
-    record = pylogging.LogRecord(
-        name="django.db.backends", level=pylogging.DEBUG,
-        pathname=__file__, lineno=1, msg="SELECT 1", args=(), exc_info=None,
-    )
-    token = use_tenant_schema("test")
-    try:
-        assert TenantSchemaLogFilter().filter(record) is True
-        assert record.tenant_id == "test"
-        assert record.tenant_schema == "test"
-    finally:
-        reset_tenant_schema(token)
-
-    # Contextvar unbound → falls back to the connection's search path
-    # (django-tenants keeps it accurate outside HTTP too).
-    from django.db import connection
-    record2 = pylogging.LogRecord(
-        name="django.db.backends", level=pylogging.DEBUG,
-        pathname=__file__, lineno=1, msg="SELECT 2", args=(), exc_info=None,
-    )
-    assert TenantSchemaLogFilter().filter(record2) is True
-    assert record2.tenant_id == connection.schema_name

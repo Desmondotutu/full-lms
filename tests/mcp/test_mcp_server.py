@@ -50,7 +50,7 @@ def admin_client(db):
 
     user = CustomUser.objects.create_user(
         email=f"mcpadmin_{json.dumps(id(db))[-6:]}@aviatolms.com",
-        password="McpTest123!", role="tenant_admin", is_staff=True,
+        password="McpTest123!", role="institution_admin", is_staff=True,
         is_active=True)
     client = Client(SERVER_NAME=TEST_DOMAIN)
     client.force_login(user)

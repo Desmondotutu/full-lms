@@ -35,8 +35,8 @@ def instructor(db):
 
 
 @pytest.fixture
-def tenant_admin(db):
-    return _user("copyadmin", "tenant_admin", is_staff=True)
+def institution_admin(db):
+    return _user("copyadmin", "institution_admin", is_staff=True)
 
 
 @pytest.fixture
@@ -254,8 +254,8 @@ class TestCourseCopy:
 # ── Teaching assignments ─────────────────────────────────────────────────────
 
 class TestTeachingAssignments:
-    def test_admin_assigns_ta_to_offering(self, tenant_admin, setup, ta_user):
-        r = _client(tenant_admin).post(
+    def test_admin_assigns_ta_to_offering(self, institution_admin, setup, ta_user):
+        r = _client(institution_admin).post(
             TA_URL,
             {"offering": setup["offering"].id, "user": ta_user.id,
              "role": "ta"},
@@ -264,15 +264,15 @@ class TestTeachingAssignments:
         assert r.status_code == 201, r.content
         assert r.data["role"] == "ta"
 
-    def test_duplicate_assignment_rejected(self, tenant_admin, setup, ta_user):
-        c = _client(tenant_admin)
+    def test_duplicate_assignment_rejected(self, institution_admin, setup, ta_user):
+        c = _client(institution_admin)
         payload = {"offering": setup["offering"].id, "user": ta_user.id,
                    "role": "ta"}
         assert c.post(TA_URL, payload, format="json").status_code == 201
         r2 = c.post(TA_URL, {**payload, "role": "examiner"}, format="json")
         assert r2.status_code == 400  # one role per user per offering
 
-    def test_student_can_hold_a_course_role(self, tenant_admin, setup):
+    def test_student_can_hold_a_course_role(self, institution_admin, setup):
         """A Student system role is not a Student *course* role.
 
         The two layers are deliberately separate: the person who is a student
@@ -281,7 +281,7 @@ class TestTeachingAssignments:
         layer exists for unrepresentable through the API.
         """
         student = _user("tastudent", "student")
-        r = _client(tenant_admin).post(
+        r = _client(institution_admin).post(
             TA_URL,
             {"offering": setup["offering"].id, "user": student.id,
              "role": "ta"},
@@ -301,7 +301,7 @@ class TestTeachingAssignments:
         assert "instructor" not in access.course_roles
 
     def test_one_course_role_per_course_across_sections(
-        self, tenant_admin, setup, ta_user,
+        self, institution_admin, setup, ta_user,
     ):
         """One course role per user per *course*, not per section.
 
@@ -312,7 +312,7 @@ class TestTeachingAssignments:
         """
         from academic.models import CourseOffering
 
-        c = _client(tenant_admin)
+        c = _client(institution_admin)
         section2 = CourseOffering.objects.create(
             course=setup["course"], term=setup["term1"], section="02",
             instructor=setup["instructor"], status="open", capacity=20,
@@ -343,7 +343,7 @@ class TestTeachingAssignments:
         assert r2.status_code == 201, r2.content
 
     def test_a_course_role_does_not_open_other_courses(
-        self, tenant_admin, setup, ta_user,
+        self, institution_admin, setup, ta_user,
     ):
         """Being staff in course A says nothing about course B.
 
@@ -365,7 +365,7 @@ class TestTeachingAssignments:
             course=foreign, term=setup["term1"], section="01",
             instructor=setup["instructor"], status="open", capacity=10,
         )
-        c = _client(tenant_admin)
+        c = _client(institution_admin)
         r = c.post(
             TA_URL,
             {"offering": setup["offering"].id, "user": ta_user.id,
@@ -405,7 +405,7 @@ class TestTeachingAssignments:
         assert r.status_code == 403
 
     def test_ta_can_moderate_chat_via_assignment(
-        self, tenant_admin, setup, ta_user, instructor,
+        self, institution_admin, setup, ta_user, instructor,
     ):
         """TG-6.3 ↔ TG-6.1 integration: assigned TAs moderate chat."""
         from academic.models import ChatChannel

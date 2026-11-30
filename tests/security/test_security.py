@@ -47,7 +47,7 @@ def security_users(db):
     """Create one user per role with a known password."""
     users = {}
     for role in [
-        "platform_admin", "tenant_admin", "instructor", "student",
+        "platform_admin", "institution_admin", "instructor", "student",
         # `registrar`/`observer` were retired into `transcript_officer`/
         # `guest` per docs/role_extract_for_reference.txt Part VII.
         "transcript_officer", "guest",
@@ -67,8 +67,8 @@ def security_users(db):
 
 
 @pytest.fixture
-def tenant_api_client():
-    """DRF APIClient scoped to the test tenant domain."""
+def tenant_api_client(db):
+    """DRF APIClient scoped to the (now single) app domain."""
     return APIClient(SERVER_NAME="test.localhost")
 
 
@@ -90,7 +90,7 @@ class TestAuthenticationEnforcement:
     # needs a swagger-ui.html template that may not be loadable in test env.
     PUBLIC_GET_ENDPOINTS = [
         "/api/auth/csrf/",
-        "/api/tenant-info/",
+        "/api/platform-info/",
     ]
 
     # Protected GET endpoints — sample across all modules
@@ -356,7 +356,7 @@ class TestRBACDenyByDefault:
         Course puts a record in the institution's catalogue, and deleting
         one cascades to every offering, module, enrollment and grade in it.
         Neither is something a single section's teacher should be able to do
-        unasked — that belongs to tenant_admin / course_admin /
+        unasked — that belongs to institution_admin / course_admin /
         training_coordinator, or to an instructor only when the tenant has
         opted in via allow_instructor_course_creation.
         """
@@ -367,9 +367,9 @@ class TestRBACDenyByDefault:
         assert_deny_by_default(instructor, Permission.COURSE_DELETE)
         assert_deny_by_default(instructor, Permission.COURSE_PUBLISH)
 
-    def test_tenant_admin_has_full_tenant_access(self, security_users):
+    def test_institution_admin_has_full_tenant_access(self, security_users):
         """Tenant admin has all tenant-level permissions but not platform-level."""
-        admin = security_users["tenant_admin"]
+        admin = security_users["institution_admin"]
         assert_has_permission(admin, Permission.TENANT_MANAGE)
         assert_has_permission(admin, Permission.TENANT_VIEW_USERS)
         assert_has_permission(admin, Permission.TENANT_MANAGE_USERS)
@@ -426,7 +426,7 @@ class TestRBACDenyByDefault:
         ]:
             assert_deny_by_default(guest, perm)
 
-    def test_inactive_user_has_no_permissions(self):
+    def test_inactive_user_has_no_permissions(self, db):
         """An inactive user resolves to no permissions."""
         email = f"inactive_{uuid.uuid4().hex[:6]}@security.test"
         inactive = User.objects.create_user(
@@ -462,10 +462,7 @@ class TestRBACDenyByDefault:
     def test_authorize_same_user_bypass(self, security_users):
         """allow_same_user bypasses role-based denial for self-access."""
         student = security_users["student"]
-        ctx = AuthContext(
-            user=student,
-            tenant_schema="test",
-        )
+        ctx = AuthContext(user=student)
         result = authorize(
             Permission.COURSE_DELETE, ctx,
             allow_same_user=True,
@@ -476,10 +473,7 @@ class TestRBACDenyByDefault:
     def test_authorize_denies_wrong_role(self, security_users):
         """A student requesting a forbidden permission gets PolicyViolation."""
         student = security_users["student"]
-        ctx = AuthContext(
-            user=student,
-            tenant_schema="test",
-        )
+        ctx = AuthContext(user=student)
         with pytest.raises(PolicyViolation) as exc_info:
             authorize(Permission.COURSE_DELETE, ctx)
         assert "student" in str(exc_info.value)
@@ -487,48 +481,45 @@ class TestRBACDenyByDefault:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# 5. Tenant Isolation
+# 5. Single-Schema Integrity
 # ═══════════════════════════════════════════════════════════════════════════════
 
-class TestTenantIsolation:
-    """Data from one tenant schema is invisible in another."""
+class TestSingleSchemaIntegrity:
+    """The app is a single-schema (public) installation, not multi-tenant."""
 
-    def test_tenant_sync_router_configured(self):
-        """TenantSyncRouter is in DATABASE_ROUTERS to enforce schema isolation."""
-        routers = settings.DATABASE_ROUTERS
-        assert "django_tenants.routers.TenantSyncRouter" in routers, (
-            "TenantSyncRouter is not in DATABASE_ROUTERS"
+    def test_no_tenant_router_or_apps(self):
+        """No django-tenants router/config keys leak into settings."""
+        assert settings.DATABASE_ROUTERS == [], (
+            "DATABASE_ROUTERS must be empty in a single-app install"
         )
-
-    def test_shared_and_tenant_apps_separated(self):
-        """Shared apps (single schema) and tenant apps (per-schema) are distinct."""
-        shared = settings.SHARED_APPS
-        tenant = settings.TENANT_APPS
-        # Accounts is shared (users live in public schema)
-        assert "accounts" in shared, "accounts must be in SHARED_APPS"
-        # Academic data is tenant-scoped (listed as academic.apps.AcademicConfig)
-        academic_in_tenant = any("academic" in app for app in tenant)
-        academic_in_shared = any("academic" in app for app in shared)
-        assert academic_in_tenant or academic_in_shared, (
-            "academic must be in TENANT_APPS or SHARED_APPS"
+        installed = " ".join(settings.INSTALLED_APPS)
+        assert "django_tenants" not in installed and "tenants" not in installed, (
+            "django-tenants or a tenants app must not be installed"
         )
+        assert not hasattr(settings, "SHARED_APPS")
+        assert not hasattr(settings, "TENANT_APPS")
 
-    def test_no_schema_leak_in_search_path(self):
-        """The connection search_path does not include other tenant schemas."""
+    def test_database_router_absent(self):
+        """The 'default' database is used and no router splits switches."""
+        db = settings.DATABASES["default"]
+        assert db["ENGINE"] == "django.db.backends.postgresql"
+        # A single default database with no routing.
+        assert list(settings.DATABASES) == ["default"]
+
+    @pytest.mark.django_db
+    def test_search_path_is_public_only(self):
+        """The connection search_path resolves to exactly the public schema."""
         with connection.cursor() as cursor:
             cursor.execute("SHOW search_path;")
             sp = cursor.fetchone()[0]
-        schemas = [s.strip().strip('"') for s in sp.split(",")]
-        assert "public" in schemas, "search_path missing public schema"
-        assert len(schemas) <= 2, (
-            f"search_path has unexpected extra schemas: {sp}"
-        )
+        schemas = [s.strip().strip('"') for s in sp.split(",") if s.strip()]
+        normalized = [s for s in schemas if s != "$user"]
+        assert normalized == ["public"], f"search_path is not public-only: {sp}"
 
-    def test_connection_schema_is_active_schema(self):
-        """The current connection schema is set and tracked."""
-        schema = connection.schema_name
-        assert schema, "No active schema"
-        assert schema in ("public", "test"), f"Unexpected schema: {schema}"
+    def test_connection_has_no_schema_name_attr(self):
+        """django-tenants' schema extension is gone; the connection is plain."""
+        assert not hasattr(connection, "schema_name"), \
+            "connection.schema_name was a django_tenants extension"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -745,7 +736,7 @@ class TestContentTypeValidation:
         Use an endpoint that the student CAN access (GET), and verify
         that POST with wrong content-type on a list endpoint is rejected.
         """
-        user = security_users["tenant_admin"]
+        user = security_users["institution_admin"]
         client = APIClient(SERVER_NAME="test.localhost")
 
         client.get("/api/auth/csrf/")
@@ -756,7 +747,7 @@ class TestContentTypeValidation:
         )
 
         # POST to /api/courses/ with text/plain content-type.
-        # tenant_admin has COURSE_CREATE so RBAC won't block -- but the
+        # institution_admin has COURSE_CREATE so RBAC won't block -- but the
         # JSON parser should reject text/plain.
         response = client.post(
             "/api/courses/",
@@ -771,7 +762,7 @@ class TestContentTypeValidation:
 
     def test_invalid_json_returns_400(self, db, security_users):
         """POST with application/json but invalid JSON body returns 400."""
-        user = security_users["tenant_admin"]
+        user = security_users["institution_admin"]
         client = APIClient(SERVER_NAME="test.localhost")
 
         client.get("/api/auth/csrf/")

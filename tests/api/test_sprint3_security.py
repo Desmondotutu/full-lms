@@ -70,26 +70,28 @@ def _write_audit(action, actor=None, **meta):
 def _clear_login_rate_limit():
     """Reset the RATE LIMITERS between attempts — but NOT the lockout counter,
     which must persist across attempts. Exact keys (verified against Redis):
-    - fixed-window decorator bucket for login = login + path + user(None for
-      anonymous) + tenant schema + ip, wrapped as rl:<bucket>:<window_start>
+    - fixed-window decorator bucket for login = login + path + user
+      ("anonymous" for anonymous) + ip, wrapped as rl:<bucket>:<window_start>
     - DRF AnonRateThrottle history: throttle_anon_<ip>
-    The lockout counter (login-fail:test:<email>[:locked]) is left alone."""
-    window = 60
+    The lockout counter (login-fail:public:<email>[:locked]) is left alone.
+    Note: the per-test autouse cache.clear() would also reset lockout counters,
+    so this helper only runs *inside* a single test to keep lockout state."""
+    window = 300
     window_start = int(time.time()) // window * window
-    cache.delete(f"rl:login:/api/auth/login/:None:test:127.0.0.1:{window_start}")
+    cache.delete(f"rl:login:/api/auth/login/:anonymous:127.0.0.1:{window_start}")
     cache.delete("throttle_anon_127.0.0.1")
 
 
 def _locked_key(email):
-    return f"login-fail:test:{email}"
+    return f"login-fail:public:{email}"
 
 
 # ── 1. Audit-trail viewer ────────────────────────────────────────────────────
 
 class TestAuditViewer:
-    def test_tenant_admin_can_view_student_cannot(self, db):
+    def test_institution_admin_can_view_student_cannot(self, db):
         student = _user("stu", "student")
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         assert _client(student).get(AUDIT_URL).status_code == 403
         r = _client(admin).get(AUDIT_URL)
         assert r.status_code == 200, r.data
@@ -98,7 +100,7 @@ class TestAuditViewer:
     def test_events_listed_newest_first_and_filterable(self, db):
         from communications.models import AuditEvent
 
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         _write_audit("test.alpha", actor=admin)
         _write_audit("test.beta", actor=admin)
         _write_audit("test.alpha", actor=admin)
@@ -124,7 +126,7 @@ class TestAuditViewer:
 
 class TestAuditChainVerification:
     def test_intact_chain_verifies(self, db):
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         for i in range(3):
             _write_audit(f"test.chain.{i}", actor=admin)
 
@@ -138,7 +140,7 @@ class TestAuditChainVerification:
     def test_tampered_payload_detected(self, db):
         from communications.models import AuditEvent
 
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         _write_audit("test.tamper.me", actor=admin)
         victim = AuditEvent.objects.order_by("-id").first()
 
@@ -152,7 +154,7 @@ class TestAuditChainVerification:
     def test_broken_linkage_detected(self, db):
         from communications.models import AuditEvent
 
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         _write_audit("test.link.one", actor=admin)
         _write_audit("test.link.two", actor=admin)
         later = AuditEvent.objects.order_by("-id").first()
@@ -166,7 +168,7 @@ class TestAuditChainVerification:
     def test_verify_is_itself_audited(self, db):
         from communications.models import AuditEvent
 
-        admin = _user("adm", "tenant_admin")
+        admin = _user("adm", "institution_admin")
         _client(admin).get(VERIFY_URL)
         assert AuditEvent.objects.filter(
             action="audit.trail_verified", actor_id=admin.id
@@ -177,13 +179,13 @@ class TestAuditChainVerification:
 
 class TestSiemExport:
     def test_export_requires_audit_export_permission(self, db):
-        # tenant_admin holds audit.view but NOT audit.export.
-        tenant_admin = _user("adm", "tenant_admin")
+        # institution_admin holds audit.view but NOT audit.export.
+        institution_admin = _user("adm", "institution_admin")
         platform_admin = _user("pa", "platform_admin")
         student = _user("stu", "student")
 
         assert _client(student).get(EXPORT_URL).status_code == 403
-        assert _client(tenant_admin).get(EXPORT_URL).status_code == 403
+        assert _client(institution_admin).get(EXPORT_URL).status_code == 403
         assert _client(platform_admin).get(EXPORT_URL).status_code == 200
 
     def test_export_streams_parseable_ndjson(self, db):
@@ -292,7 +294,7 @@ class TestZeroTrustPipeline:
     def test_public_endpoints_stay_open_anonymously(self, db):
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         assert c.get("/api/auth/csrf/").status_code == 200
-        assert c.get("/api/tenant-info/").status_code == 200
+        assert c.get("/api/platform-info/").status_code == 200
 
     def test_protected_endpoints_deny_anonymous(self, db):
         c = APIClient(SERVER_NAME=TEST_DOMAIN)

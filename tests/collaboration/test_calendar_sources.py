@@ -168,10 +168,31 @@ class TestPublishedTimetable:
             ("mon", {0}),
             ("", set()),
             ("Mon, Funday", {0}),          # one bad token is dropped, not fatal
+            # Compact timetable codes, which is how the seed data writes them.
+            ("MWF", {0, 2, 4}),
+            ("MW", {0, 2}),
+            ("TTh", {1, 3}),              # the Tuesday/Thursday convention
+            ("TuTh", {1, 3}),
+            ("TR", {1, 3}),
+            ("MWF TTh", {0, 1, 2, 3, 4}),
+            ("MWF, Thu", {0, 2, 3, 4}),
+            ("XQZ", set()),               # alphabetic but not days
         ],
     )
     def test_schedule_days_parsing(self, raw, expected):
         assert parse_schedule_days(raw) == expected
+
+    def test_a_compact_code_expands_instead_of_vanishing(self, instructor, offering):
+        """``"MWF"`` used to parse to an empty set, so the course showed no classes."""
+        offering.schedule_days = "MWF"
+        offering.save(update_fields=["schedule_days"])
+
+        events = collect_schedule(
+            user=instructor, window=_window(), offering_ids=_scope(offering),
+        )
+
+        assert events, "a MWF timetable inside the term must produce events"
+        assert {e.start.weekday() for e in events} == {0, 2, 4}
 
     def test_the_timetable_expands_across_the_term(self, instructor, offering):
         events = collect_schedule(user=instructor, window=_window(), offering_ids=_scope(offering))

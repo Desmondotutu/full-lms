@@ -41,7 +41,7 @@ def _user(prefix, role, **extra):
 
 
 @pytest.fixture(autouse=True)
-def _clean():
+def _clean(db):
     """Own-rows-only cleanup: notifications + these fixtures' rows."""
     yield
     from aviation.certificate_models import (
@@ -68,7 +68,7 @@ def student(db):
 
 @pytest.fixture
 def admin(db):
-    return _user("rnadmin", "tenant_admin", is_staff=True)
+    return _user("rnadmin", "institution_admin", is_staff=True)
 
 
 def _cert_world(student):
