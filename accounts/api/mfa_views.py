@@ -55,6 +55,8 @@ class MFAEnforcementMiddleware:
     ALLOWED_PREFIXES = (
         "/api/auth/mfa/verify/",
         "/api/auth/mfa/status/",
+        "/api/auth/passkey/auth/begin/",   # passkey as second factor — same trust level as mfa/verify
+        "/api/auth/passkey/auth/finish/",
         "/api/auth/sso/callback/",  # SSO round trip must finish even when MFA-pending
         "/api/auth/logout/",
         "/api/auth/csrf/",
@@ -131,7 +133,8 @@ def mfa_setup_view(request):
 
     # Provisioning URI for authenticator apps (Google/Microsoft/Authy)
     import urllib.parse
-    tenant_name = getattr(request.tenant, "organization_name", "AviatoLMS")
+    from django.conf import settings as django_settings
+    tenant_name = getattr(django_settings, "PLATFORM_NAME", "AviatoLMS")
     issuer = urllib.parse.quote(f"AviatoLMS:{tenant_name}")
     label = urllib.parse.quote(request.user.email)
     secret = base64.b32encode(device.bin_key).decode()

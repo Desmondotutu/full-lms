@@ -1,17 +1,15 @@
 """
-Tenant-defined custom roles (TG-6.4).
+Custom roles (TG-6.4).
 
 The system keeps a code-defined set of built-in roles (see
-``core_platform.rbac.ROLE_PERMISSIONS`` — platform_admin, tenant_admin,
+``core_platform.rbac.ROLE_PERMISSIONS`` — platform_admin, institution_admin,
 instructor, student, guest, and the rest of the Part VII hierarchy).
-CustomRole lets
-each tenant define additional roles backed by the RBAC permission catalogue
-in core_platform.rbac. The default permission engine is extended in
-core_platform.rbac to consult custom roles at check time.
+CustomRole lets an installation define additional roles backed by the RBAC
+permission catalogue in core_platform.rbac. The default permission engine is
+extended in core_platform.rbac to consult custom roles at check time.
 
-Roles are tenant-scoped (live in each tenant schema); permission strings are
-validated against the canonical Permission enum so typos can't silently grant
-nothing (or worse, escalate).
+Permission strings are validated against the canonical Permission enum so
+typos can't silently grant nothing (or worse, escalate).
 """
 
 from django.db import models
@@ -28,19 +26,9 @@ def validate_permission_string(value: str) -> None:
 
 
 class CustomRole(models.Model):
-    """A tenant-defined role with an explicit permission set."""
+    """A role definition with an explicit permission set."""
 
     name = models.CharField(max_length=100, unique=True)
-    # Tenant scoping: accounts is a shared app, so roles live in the public
-    # schema. A NULL tenant means the role is platform-wide; otherwise it is
-    # only visible/assignable within that tenant.
-    tenant = models.ForeignKey(
-        "tenants.Tenant",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="custom_roles",
-    )
     description = models.TextField(blank=True)
     permissions = models.ManyToManyField(
         "CustomRolePermission",

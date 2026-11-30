@@ -359,3 +359,50 @@ def privacy_request_review_view(request, request_id: int):
     privacy_request.save()
     return Response({**_request_payload(privacy_request, include_user=True),
                      "summary": summary})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def privacy_notice_view(request):
+    """GET /api/privacy/notice/ — the configured privacy notice text.
+
+    The text is legal input (D7): it is read from settings.PRIVACY_NOTICE_TEXT
+    so the ruling plugs in without a code change. A clear default is provided.
+    """
+    from django.conf import settings
+
+    text = getattr(
+        settings, "PRIVACY_NOTICE_TEXT",
+        "We collect only the personal data needed to run your training. "
+        "Your training records are retained for 5 years after course completion; "
+        "audit logs are kept indefinitely. You may request access to or "
+        "erasure of your personal data at any time.",
+    )
+    return Response({"notice": text, "source": "settings"})
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+@rate_limit("default")
+def privacy_breach_view(request):
+    """POST /api/privacy/breaches/ — record a personal-data breach.
+
+    The breach route through the security-incident workflow (T-ISO-02); the
+    notification deadline and authority come from settings so the D7 ruling
+    plugs in without a code change.
+    """
+    title = request.data.get("title") or "Personal data breach"
+    severity = request.data.get("severity", "high")
+    from aviation.services.security_incidents import create_incident
+
+    incident = create_incident(
+        actor=request.user,
+        title=title,
+        description=request.data.get("description", ""),
+        severity=severity,
+        reference=request.data.get("reference", ""),
+    )
+    _log(request, request.user, "privacy.breach_recorded",
+         metadata={"reference": incident.reference, "severity": severity})
+    return Response({"id": incident.id, "reference": incident.reference},
+                    status=status.HTTP_201_CREATED)

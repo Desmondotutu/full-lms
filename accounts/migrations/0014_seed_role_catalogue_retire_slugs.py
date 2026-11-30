@@ -16,9 +16,8 @@ companion test in tests/security/test_role_model.py asserts these
 literals still agree with the live ROLE_PERMISSIONS / RETIRED_ROLE_MAP,
 so the duplication cannot drift silently.
 
-``accounts`` is in both SHARED_APPS and TENANT_APPS, so django-tenants
-runs this once per schema — the public table and every tenant table each
-get their own rows.
+Single-app installation: everything lives in the one 'public' schema, so
+this runs once and seeds the single table.
 """
 
 from django.db import migrations

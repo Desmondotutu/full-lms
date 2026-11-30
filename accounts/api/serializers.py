@@ -172,3 +172,35 @@ class ChangePasswordSerializer(serializers.Serializer):
         user.set_password(self.validated_data["new_password"])
         user.save(update_fields=["password"])
         return user
+
+
+class LanguagePackRequestSerializer(serializers.ModelSerializer):
+    """One instructor language-pack request (§15.1 gap #1)."""
+
+    offering_name = serializers.SerializerMethodField()
+    requested_by_email = serializers.CharField(
+        source="requested_by.email", read_only=True,
+    )
+    decided_by_email = serializers.SerializerMethodField()
+
+    class Meta:
+        from accounts.models.language_pack import LanguagePackRequest
+
+        model = LanguagePackRequest
+        fields = [
+            "id", "offering", "offering_name", "requested_by_email",
+            "language", "note", "status", "decided_by_email",
+            "decision_note", "decided_at", "created_at",
+        ]
+        read_only_fields = [
+            "id", "offering_name", "requested_by_email", "decided_by_email",
+            "status", "decided_by_email", "decision_note", "decided_at",
+            "created_at",
+        ]
+
+    def get_offering_name(self, obj):
+        offering = obj.offering
+        return str(offering) if offering else ""
+
+    def get_decided_by_email(self, obj):
+        return obj.decided_by.email if obj.decided_by_id else ""

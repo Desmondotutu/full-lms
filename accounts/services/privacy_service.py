@@ -238,21 +238,22 @@ def anonymize_user(user) -> dict:
 
 
 def anonymize_inactive_users(dry_run: bool = True) -> dict:
-    """Retention sweep: anonymize users inactive past the tenant's window.
+    """Retention sweep: anonymize users inactive past the retention window.
 
     A user qualifies when their last_login AND date_joined are both older
-    than data_retention_years and they have no activity in the window.
+    than DATA_RETENTION_YEARS and they have no activity in the window.
     Never touches users with pending privacy requests or platform admins.
     """
-    from tenants.models import Tenant
+    from django.conf import settings
+
     from accounts.models.custom_user import CustomUser
     from accounts.models.privacy import PrivacyRequest
 
-    tenant = Tenant.objects.first()  # current schema's tenant
-    if not tenant or not getattr(tenant, "data_retention_enabled", False):
+    if not getattr(settings, "DATA_RETENTION_ENABLED", False):
         return {"enabled": False, "candidates": 0, "anonymized": 0}
 
-    cutoff = timezone.now() - timedelta(days=365 * tenant.data_retention_years)
+    cutoff = timezone.now() - timedelta(
+        days=365 * int(getattr(settings, "DATA_RETENTION_YEARS", 7)))
     qs = CustomUser.objects.filter(
         is_active=True,
         # `observer` was folded into `guest`; include the retired slug so a
@@ -263,7 +264,7 @@ def anonymize_inactive_users(dry_run: bool = True) -> dict:
     ).filter(
         # The Union Rule means a dormant *primary* role no longer proves a
         # dormant user: someone whose primary role is `student` may also
-        # hold `tenant_admin` or `examiner`. Anonymizing them would destroy
+        # hold `institution_admin` or `examiner`. Anonymizing them would destroy
         # an active official's account, so any user carrying additional
         # system roles is out of scope for an automatic sweep — a human
         # decides those.
@@ -281,7 +282,7 @@ def anonymize_inactive_users(dry_run: bool = True) -> dict:
 
     result = {
         "enabled": True,
-        "retention_years": tenant.data_retention_years,
+        "retention_years": int(getattr(settings, "DATA_RETENTION_YEARS", 7)),
         "cutoff": cutoff.isoformat(),
         "candidates": len(candidate_ids),
         "anonymized": 0,

@@ -2,12 +2,9 @@
 Per-tenant OIDC SSO ("Sign in with your institution").
 
 Design:
-- SsoConfig (accounts/models/sso_config.py) is a schema-local singleton: the
-  table exists in BOTH public and every tenant schema (accounts is in
-  SHARED_APPS and TENANT_APPS, like the django-otp device tables), and the
-  row in the current schema IS that tenant's IdP configuration. No FK to
-  tenants.Tenant — the schema is the tenant boundary, and a cross-schema FK
-  would be unresolvable during tenant migrations anyway.
+- SsoConfig (accounts/models/sso_config.py) is a singleton: the whole app
+  lives in the one 'public' schema, and the single row IS the institution's
+  IdP configuration. No FK to a Tenant model — there is none.
 - Hand-rolled OIDC relying party on requests + PyJWT. mozilla-django-oidc is
   built around single-tenant module-level settings; a per-tenant RP needs to
   resolve config per request anyway, so the protocol glue is small enough to
@@ -331,7 +328,6 @@ def sso_begin_view(request):
     states = {t: e for t, e in states.items() if now - e.get("created_at", 0) < SSO_STATE_TTL}
     states[state_token] = {
         "nonce": nonce,
-        "schema": request.tenant.schema_name,
         "created_at": now,
     }
     request.session[SSO_STATE_KEY] = states
@@ -391,9 +387,6 @@ def sso_callback_view(request):
     if time.time() - entry.get("created_at", 0) > SSO_STATE_TTL:
         return _sso_failure(request, "expired_state",
                             "Sign-in session expired. Please try again.")
-    if entry.get("schema") != request.tenant.schema_name:
-        return _sso_failure(request, "tenant_mismatch",
-                            "SSO sign-in must finish on the institution it started for.")
 
     config = SsoConfig.objects.filter(enabled=True).first()
     if not config:
@@ -480,6 +473,10 @@ SSO_EDITABLE_FIELDS = {
     "enabled", "label", "issuer", "client_id", "client_secret", "scopes",
     "default_role", "allow_jit_provisioning", "restrict_email_domain",
     "authorization_endpoint", "token_endpoint", "userinfo_endpoint", "jwks_uri",
+    # SAML 2.0 binding (accounts/api/saml_views.py). The SP private key is
+    # write-only like client_secret; the IdP certificate is public material.
+    "saml_enabled", "saml_sp_entity_id", "saml_idp_entity_id", "saml_sso_url",
+    "saml_idp_certificate", "saml_sp_private_key",
 }
 # Roles an SSO identity may be auto-provisioned into. Deliberately a
 # subset of CustomUser.ROLE_CHOICES rather than the whole set: JIT
@@ -489,8 +486,7 @@ SSO_EDITABLE_FIELDS = {
 # (docs/role_extract_for_reference.txt Part VII); the retired slugs stay
 # accepted so an existing SsoConfig row keeps validating instead of being
 # silently downgraded to "student" on the next unrelated PUT.
-ROLE_VALUES = {
-    "platform_admin", "tenant_admin", "instructor", "student",
+ROLE_VALUES = {        "platform_admin", "institution_admin", "instructor", "student",
     "transcript_officer", "guest",
     "registrar", "observer",
 }
@@ -508,6 +504,12 @@ def _config_payload(config: SsoConfig, *, include_endpoints: bool = True) -> dic
         "default_role": config.default_role,
         "allow_jit_provisioning": config.allow_jit_provisioning,
         "restrict_email_domain": config.restrict_email_domain,
+        "saml_enabled": config.saml_enabled,
+        "saml_sp_entity_id": config.saml_sp_entity_id,
+        "saml_idp_entity_id": config.saml_idp_entity_id,
+        "saml_sso_url": config.saml_sso_url,
+        "saml_idp_certificate": config.saml_idp_certificate,
+        "has_saml_sp_private_key": bool(config.saml_sp_private_key),
         "updated_at": config.updated_at,
     }
     if include_endpoints:
@@ -521,6 +523,8 @@ def _apply_config_payload(config: SsoConfig, data: dict):
         if field in data:
             value = data[field]
             if field == "client_secret" and value in (None, ""):
+                continue  # write-only: empty means "keep existing"
+            if field == "saml_sp_private_key" and value in (None, ""):
                 continue  # write-only: empty means "keep existing"
             if field == "scopes" and isinstance(value, list):
                 value = " ".join(str(s) for s in value)
@@ -566,17 +570,26 @@ def sso_config_view(request):
                             status=status.HTTP_400_BAD_REQUEST)
 
     enabling = bool(data.get("enabled"))
+    enabling_saml = bool(data.get("saml_enabled"))
     if config is None:
         config = SsoConfig()
     _apply_config_payload(config, data)
     if enabling and not (config.issuer and config.client_id and config.client_secret):
         return Response({"detail": "issuer, client_id and client_secret are required to enable SSO."},
                         status=status.HTTP_400_BAD_REQUEST)
+    if enabling_saml and not (config.saml_idp_entity_id and config.saml_sso_url
+                              and config.saml_idp_certificate):
+        return Response({"detail": "saml_idp_entity_id, saml_sso_url and "
+                                   "saml_idp_certificate are required to enable SAML."},
+                        status=status.HTTP_400_BAD_REQUEST)
+    if enabling and enabling_saml:
+        return Response({"detail": "A tenant federates through OIDC or SAML, not both."},
+                        status=status.HTTP_400_BAD_REQUEST)
     config.save()
 
     AuditLogger().log(
         actor=request.user, action=AuditEventAction.SSO_CONFIGURED,
-        target_type="tenant", target_id=request.tenant.id,
+        target_type="settings", target_id="sso",
         severity=AuditEventSeverity.INFO, request=request,
         metadata={"enabled": config.enabled, "issuer": config.issuer},
     )

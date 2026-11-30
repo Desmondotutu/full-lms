@@ -1,10 +1,8 @@
 """
 GDPR/FERPA privacy models.
 
-These tables live in BOTH the public schema and every tenant schema
-(accounts is registered in SHARED_APPS and TENANT_APPS, like the
-django-otp device tables and SsoConfig), so every tenant manages its own
-consent records and subject requests.
+Single-app installation: these tables live in the one 'public' schema.
+Consent records and subject requests are scoped by user, not by schema.
 """
 from django.conf import settings
 from django.db import models

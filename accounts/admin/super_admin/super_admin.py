@@ -1,10 +1,8 @@
 from accounts.models.custom_user import CustomUser
-from tenants.models import Tenant
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import Group, Permission
 from django.contrib.admin import AdminSite
 from django.shortcuts import redirect
-from .tenant_admin import TenantAdmin
 
 class SuperAdminUserAdmin(UserAdmin):
     """Full access: shows all users (including global ones)"""
@@ -45,6 +43,5 @@ class SuperAdminSite(AdminSite):
 
 super_admin_site = SuperAdminSite(name="super_admin_site")
 super_admin_site.register(CustomUser, SuperAdminUserAdmin)
-super_admin_site.register(Tenant, TenantAdmin)
 super_admin_site.register(Group)
 super_admin_site.register(Permission)

@@ -1,8 +1,7 @@
-"""DRF serializers for admin User/Group/Permission/Tenant/EnrollmentAudit management."""
+"""DRF serializers for admin User/Group/Permission/EnrollmentAudit management."""
 from django.contrib.auth.models import Group, Permission
 from rest_framework import serializers
 from accounts.models.custom_user import CustomUser
-from tenants.models import Tenant
 from academic.models import EnrollmentAudit
 
 
@@ -74,29 +73,6 @@ class PermissionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Permission
         fields = ["id", "name", "codename", "content_type", "content_type_display"]
-
-
-class TenantSerializer(serializers.ModelSerializer):
-    domains_count = serializers.SerializerMethodField()
-
-    class Meta:
-        model = Tenant
-        fields = [
-            "id", "schema_name", "subdomain", "organization_name",
-            "account_number", "organization_email",
-            "first_name", "last_name", "phone_number",
-            "edition", "status", "is_active",
-            "allow_instructor_course_creation",
-            "domains_count",
-            "onboarding_completed_at",
-        ]
-        read_only_fields = ["id", "schema_name", "account_number", "onboarding_completed_at"]
-
-    def get_domains_count(self, obj):
-        try:
-            return obj.domains.count()
-        except Exception:
-            return 0
 
 
 class EnrollmentAuditSerializer(serializers.ModelSerializer):

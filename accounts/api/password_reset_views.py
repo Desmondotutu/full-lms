@@ -294,15 +294,17 @@ def invite_user_view(request):
     token = _account_token_generator.make_token(user)
     uid = _encode_uid(user)
     invite_url = f"{_frontend_base_url(request)}/accept-invite?uid={uid}&token={token}"
+    from django.conf import settings as django_settings
+    org_name = getattr(django_settings, "PLATFORM_NAME", "AviatoLMS")
     send_mail(
-        subject=str(_("You've been invited to %(org)s") % {"org": request.tenant.organization_name}),
+        subject=str(_("You've been invited to %(org)s") % {"org": org_name}),
         message=(
             _("Hi %(name)s,\n\n"
               "You've been invited to join %(org)s on AviatoLMS.\n"
               "Set your password to activate your account:\n\n%(link)s\n\n"
               "This link expires in 72 hours.")
             % {"name": user.first_name or user.email,
-               "org": request.tenant.organization_name, "link": invite_url}
+               "org": org_name, "link": invite_url}
         ),
         from_email=DEFAULT_FROM_EMAIL,
         recipient_list=[user.email],

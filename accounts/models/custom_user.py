@@ -32,18 +32,23 @@ class CustomUserManager(BaseUserManager):
 
         return self.create_user(email, password, **extra_fields)
 
-    def create_tenant_admin(self, email, password=None, **extra_fields):
-        """Creates a tenant-level admin (non-superuser, tenant-scoped)."""
+    def create_institution_admin(self, email, password=None, **extra_fields):
+        """Creates an institution-level admin (non-superuser, institution-scoped).
+
+        Formerly ``create_tenant_admin`` — the role slug was renamed from
+        ``tenant_admin`` to ``institution_admin`` as part of the single-app
+        naming cleanup; this method is the named creator for that role.
+        """
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', False)
         extra_fields.setdefault('is_active', True)
-        extra_fields.setdefault('role', 'tenant_admin')
+        extra_fields.setdefault('role', 'institution_admin')
         extra_fields.setdefault('is_global_user', False)
 
         required_fields = ['first_name', 'last_name', 'phone_number', 'staff_id']
         for field in required_fields:
             if not extra_fields.get(field):
-                raise ValueError(f"Tenant admin must have {field} set.")
+                raise ValueError(f"Institution admin must have {field} set.")
 
         return self.create_user(email, password, **extra_fields)
 
@@ -61,12 +66,16 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
 
     ``roles`` holds additional system roles; permissions are the union
     across all of them (the Union Rule, Part I §1.1).
+
+    The former ``tenant_admin`` role slug was renamed to ``institution_admin``
+    during the single-app naming cleanup; ``CustomUserManager`` exposes the
+    named creator as ``create_institution_admin``.
     """
 
     ROLE_CHOICES = (
         # System administration
         ('platform_admin', 'System Administrator'),
-        ('tenant_admin', 'Tenant Administrator'),
+        ('institution_admin', 'Institution Administrator'),
         # Tier 2 — institutional functions
         ('compliance_officer', 'Compliance Officer'),
         ('ai_administrator', 'AI Administrator'),

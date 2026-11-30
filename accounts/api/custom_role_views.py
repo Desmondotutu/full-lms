@@ -25,7 +25,7 @@ from accounts.models.custom_role import (
     CustomUserRoleAssignment,
 )
 from core_platform.audit import AuditLogger
-from core_platform.rbac import Permission, require_perm
+from core_platform.rbac import Permission, ROLE_PERMISSIONS, require_perm
 
 
 class CustomRoleSerializer(serializers.ModelSerializer):
@@ -75,20 +75,136 @@ class AssignUsersSerializer(serializers.Serializer):
     )
 
 
+# ---------------------------------------------------------------------------
+# Permission catalogue (granular, grouped by app) + system role catalogue
+# ---------------------------------------------------------------------------
+
+#: App-group labels for the permission catalogue, keyed on the first dot-
+#: segment of the permission string. Unknown apps fall back to a humanized
+#: label, so adding a permission to the enum never breaks this endpoint.
+PERMISSION_APP_LABELS: dict[str, str] = {
+    "platform": "Platform",
+    "tenant": "Tenant & Users",
+    "course": "Courses & Content",
+    "enrollment": "Enrollments",
+    "assessment": "Assessments",
+    "gradebook": "Gradebook",
+    "file": "Files",
+    "audit": "Audit",
+    "certificate": "Certificates",
+    "ai": "AI Services",
+    "flags": "Feature Flags",
+    "transcript": "Transcripts",
+    "classroom": "Classrooms",
+    "simulator": "Simulators",
+    "instructor": "Instructor Scheduling",
+    "schedule": "Scheduling",
+}
+
+#: Friendly labels for the permission verbs used as the last segment.
+_VERB_LABELS = {
+    "manage": "Manage", "view": "View", "create": "Create", "edit": "Edit",
+    "delete": "Delete", "publish": "Publish", "grade": "Grade",
+    "upload": "Upload", "download": "Download", "export": "Export",
+    "generate": "Generate", "verify": "Verify",
+    "request": "Request", "approve": "Approve", "record": "Record",
+}
+
+#: Curated labels for the handful of permissions whose dotted form does not
+#: decompose cleanly into verb + noun. Anything not listed falls back to the
+#: humanized heuristic, so a new permission never renders as raw code.
+_PERMISSION_LABELS: dict[str, str] = {
+    "platform.view_tenants": "View all organisations",
+    "platform.manage_tenants": "Provision and suspend organisations",
+    "tenant.manage": "Manage tenant settings",
+    "tenant.view_users": "View tenant users",
+    "tenant.manage_users": "Invite and deactivate users",
+    "tenant.view_analytics": "View tenant analytics",
+    "course.content.build": "Edit course modules and content",
+    "course.grade.mark": "Grade submissions",
+    "course.discussion.moderate": "Moderate course discussions",
+    "course.live_session.manage": "Manage live class sessions",
+    "ai.providers.manage": "Manage AI provider keys",
+    "ai.budget.manage": "Manage AI token budgets",
+    "ai.audit.view": "View AI usage audit log",
+    "flags.manage": "Manage feature flags",
+    "instructor.availability.manage": "Manage instructor availability",
+    "certificate.record_results": "Record final exam results",
+}
+
+
+def _humanize(phrase: str) -> str:
+    return phrase.replace("_", " ").strip().capitalize()
+
+
+def _permission_label(value: str) -> str:
+    """Curated label when available; otherwise a humanized fallback."""
+    if value in _PERMISSION_LABELS:
+        return _PERMISSION_LABELS[value]
+    parts = value.split(".")
+    if len(parts) < 2:
+        return _humanize(value)
+    verb = _VERB_LABELS.get(parts[-1], _humanize(parts[-1]))
+    noun = _humanize(" ".join(parts[1:-1]) or parts[0])
+    return f"{verb} {noun}".strip()
+
+
+def _permission_catalogue() -> list[dict]:
+    """Every canonical permission, grouped by app — the granular set an
+    admin can attach to a custom role or check against a user profile."""
+    groups: dict[str, list[dict]] = {}
+    for perm in Permission:
+        app = perm.value.split(".", 1)[0]
+        groups.setdefault(app, []).append(
+            {"value": perm.value, "label": _permission_label(perm.value)}
+        )
+    return [
+        {
+            "app": app,
+            "label": PERMISSION_APP_LABELS.get(app, _humanize(app)),
+            "permissions": sorted(groups[app], key=lambda p: p["value"]),
+        }
+        for app in sorted(groups)
+    ]
+
+
+def _system_roles_catalogue() -> list[dict]:
+    """The built-in system roles with their code-defined permission sets.
+
+    Names/descriptions come from the ``accounts.Role`` catalogue rows when
+    they have been seeded; otherwise the slug is humanized. Permissions are
+    always resolved from ``ROLE_PERMISSIONS`` in code — never the DB — so a
+    tampered row cannot widen a built-in role here either.
+    """
+    from accounts.models.role import Role
+
+    rows: dict[str, "Role"] = {}
+    try:
+        rows = {r.slug: r for r in Role.objects.all()}
+    except Exception:
+        pass  # catalogue table not migrated yet — humanize slugs instead
+    out = []
+    for slug, perms in ROLE_PERMISSIONS.items():
+        row = rows.get(slug)
+        out.append(
+            {
+                "slug": slug,
+                "name": row.name if row else _humanize(slug),
+                "description": row.description if row else "",
+                "permissions": sorted(p.value for p in perms),
+            }
+        )
+    return out
+
+
 class CustomRoleViewSet(viewsets.ModelViewSet):
-    """Tenant-scoped custom role management."""
+    """Custom role management."""
 
     serializer_class = CustomRoleSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        qs = CustomRole.objects.select_related("tenant", "created_by")
-        tenant = getattr(self.request, "tenant", None)
-        if tenant is not None:
-            from django.db.models import Q
-
-            qs = qs.filter(Q(tenant=tenant) | Q(tenant__isnull=True))
-        return qs
+        return CustomRole.objects.select_related("created_by")
 
     @require_perm(Permission.TENANT_MANAGE)
     def list(self, request, *args, **kwargs):
@@ -149,6 +265,36 @@ class CustomRoleViewSet(viewsets.ModelViewSet):
         _audit("role.permissions_updated", role, request.user,
                {"permissions": sorted(p.permission for p in perms)})
         return Response({"permissions": sorted(p.permission for p in perms)})
+
+    @action(detail=False, methods=["get"])
+    @require_perm(Permission.TENANT_MANAGE)
+    def catalogue(self, request, pk=None):
+        """GET /admin/roles/catalogue/ — system roles + permission groups."""
+        return Response(
+            {
+                "system_roles": _system_roles_catalogue(),
+                "permissions": _permission_catalogue(),
+            }
+        )
+
+    @action(detail=True, methods=["get"])
+    @require_perm(Permission.TENANT_MANAGE)
+    def members(self, request, pk=None):
+        """GET /roles/{id}/members/ — users holding this custom role."""
+        role = self.get_object()
+        users = [
+            {
+                "id": a.user_id,
+                "email": a.user.email,
+                "name": a.user.get_full_name() or a.user.email,
+                "primary_role": a.user.role,
+                "assigned_at": a.assigned_at,
+            }
+            for a in role.user_assignments.select_related("user").order_by(
+                "user__email"
+            )
+        ]
+        return Response({"members": users})
 
     @action(detail=True, methods=["post"])
     @require_perm(Permission.TENANT_MANAGE)

@@ -1,4 +1,4 @@
-"""Auth API views — login, logout, current-user, CSRF, tenant-info."""
+"""Auth API views — login, logout, current-user, CSRF, platform-info."""
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.conf import settings
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -36,8 +36,11 @@ def csrf_view(request):
 def i18n_view(request):
     """GET /api/i18n/ — public: available languages + the active language.
 
-    Resolution: user preference → tenant default → settings default. The SPA
-    reads this before mounting so first paint is already localized.
+    Resolution: user preference → course offering's approved language pack
+    (when ``?course_offering=`` names one) → settings default. The pack step
+    is the instructor language-pack control (§15.1 gap #1): an admin-approved
+    pack localises the course UI without touching the learner's personal
+    preference.
     """
     from django.utils.translation import get_language
 
@@ -50,8 +53,14 @@ def i18n_view(request):
     if user is not None and getattr(user, "is_authenticated", False):
         language = getattr(user, "preferred_language", "") or None
     if not language:
-        tenant = getattr(request, "tenant", None)
-        language = getattr(tenant, "default_language", "") or None
+        offering_pk = request.query_params.get("course_offering")
+        if offering_pk:
+            from accounts.language_packs import approved_language_for
+            from academic.models.course import CourseOffering
+
+            offering = CourseOffering.objects.filter(pk=offering_pk).first()
+            if offering is not None:
+                language = approved_language_for(offering) or None
     if not language:
         language = settings.LANGUAGE_CODE
     return Response({"languages": languages, "language": language})
@@ -62,7 +71,7 @@ def i18n_view(request):
 def language_update_view(request):
     """PATCH /api/auth/language/ {language} — set the user's preferred language.
 
-    Empty string resets to the tenant default. The response activates the
+    Empty string resets to the settings default. The response activates the
     language so subsequent API messages on this session follow it too.
     """
     from django.utils.translation import activate, get_language
@@ -83,12 +92,13 @@ def language_update_view(request):
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
-def tenant_info_view(request):
-    """GET /api/tenant-info/ — public tenant branding info."""
-    tenant = request.tenant
-    logo_url = None
-    if tenant.logo:
-        logo_url = tenant.logo.url
+def platform_info_view(request):
+    """GET /api/platform-info/ — public branding info for the SPA.
+
+    The app is single-deployment, so branding comes from deployment settings
+    rather than anything per-organisation.
+    """
+    logo_url = settings.THEME_LOGO_URL or None
 
     # Public SSO availability so the SPA can render the sign-in button
     # without leaking any configuration details.
@@ -96,36 +106,35 @@ def tenant_info_view(request):
     sso = SsoConfig.objects.filter(enabled=True).first()
 
     return Response({
-        "organization_name": tenant.organization_name,
+        "organization_name": settings.PLATFORM_NAME,
         "logo_url": logo_url,
-        "brand_color": tenant.brand_color or "#000000",
+        "brand_color": settings.BRAND_COLOR or "#000000",
         "features": {
-            "allow_instructor_course_creation": tenant.allow_instructor_course_creation,
+            "allow_instructor_course_creation": settings.INSTRUCTOR_COURSE_CREATION_ENABLED,
             "sso_enabled": bool(sso),
             "sso_label": (sso.label if sso and sso.label else "Sign in with SSO") if sso else "",
         },
         # Whether *this caller* may add or remove catalogue courses, decided
-        # server-side from their system roles plus the tenant flag above. The
-        # SPA used to re-derive it as `role === 'tenant_admin' ||
+        # server-side from their system roles plus the deployment flag above.
+        # The SPA used to re-derive it as `role === 'institution_admin' ||
         # (role === 'instructor' && flag)`, duplicating the rule in two
         # languages and getting it wrong for the Part VII roles (a
         # course_admin can create courses and is neither).
-        "permissions": _caller_course_permissions(request.user, tenant),
+        "permissions": _caller_course_permissions(request.user),
     })
 
 
-def _caller_course_permissions(user, tenant) -> dict:
+def _caller_course_permissions(user) -> dict:
     """Catalogue authority for `user`, for the SPA's button gating.
 
-    Imports ``academic.services.course_access`` lazily: ``accounts`` is a
-    shared app and must not gain a module-level dependency on a tenant app.
-    An anonymous caller simply gets False/False, which is why this is called
-    unconditionally from tenant-info (a public endpoint).
+    Imports ``academic.services.course_access`` lazily. An anonymous caller
+    simply gets False/False, which is why this is called unconditionally
+    from platform-info (a public endpoint).
     """
     from academic.services.course_access import can_create_courses, can_delete_courses
 
     return {
-        "can_create_courses": can_create_courses(user, tenant),
+        "can_create_courses": can_create_courses(user),
         "can_delete_courses": can_delete_courses(user),
     }
 
@@ -140,7 +149,7 @@ def login_view(request):
     LOGIN_LOCKOUT_WINDOW seconds) lock the account for LOGIN_LOCKOUT_DURATION
     seconds — even correct credentials are refused while locked, so leaked
     password lists can't be replayed. Counters live in the shared cache and
-    are keyed per tenant + email; successful login clears them.
+    are keyed per email; successful login clears them.
     """
     serializer = LoginSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -150,7 +159,7 @@ def login_view(request):
     from django.core.cache import cache
 
     email = serializer.validated_data["email"].strip().lower()
-    tenant_key = getattr(getattr(request, "tenant", None), "schema_name", "public")
+    tenant_key = "public"
     fail_key = f"login-fail:{tenant_key}:{email}"
     LOCKOUT_THRESHOLD = 5
     LOCKOUT_WINDOW = 15 * 60
@@ -221,11 +230,15 @@ def login_view(request):
     cache.delete(fail_key)
     login(request, user)
 
-    # MFA: if the user has a confirmed TOTP device, mark the session as
-    # pending verification. The SPA shows the code entry step and calls
-    # /api/auth/mfa/verify/ to upgrade the session to fully verified.
+    # MFA: if the user has a confirmed TOTP device or a registered passkey,
+    # mark the session as pending verification. The SPA shows the second-
+    # factor step and calls /api/auth/mfa/verify/ (TOTP or recovery code) or
+    # /api/auth/passkey/auth/{begin,finish}/ (WebAuthn assertion) to upgrade
+    # the session to fully verified.
     from django_otp.plugins.otp_totp.models import TOTPDevice
-    if TOTPDevice.objects.filter(user=user, confirmed=True).exists():
+    from accounts.models import PasskeyCredential
+    if (TOTPDevice.objects.filter(user=user, confirmed=True).exists()
+            or PasskeyCredential.objects.filter(user=user).exists()):
         request.session["mfa_pending"] = True
         request.session.pop("mfa_verified", None)
         return Response(
@@ -487,3 +500,78 @@ def mcp_user_discovery_view(request):
         metadata={"q": query[:100], "role": role, "returned": len(results)},
     )
     return Response({"results": results, "count": len(results), "limit": limit})
+
+
+# ── Instructor language-pack control (§15.1 gap #1) ─────────────────────────
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def language_packs_view(request):
+    """
+    GET  /api/auth/language-packs/ — the caller's requests (admins see all).
+    POST /api/auth/language-packs/ {offering, language, note} — request a
+    language pack for a course offering; a tenant admin's own request is
+    approved immediately (they already hold the authority).
+    """
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    from accounts import language_packs
+    from accounts.api.serializers import LanguagePackRequestSerializer
+    from accounts.models.language_pack import LanguagePackRequest
+    from academic.models.course import CourseOffering
+
+    if request.method == "GET":
+        rows = language_packs.pending_requests(request.user).select_related(
+            "offering", "requested_by", "decided_by",
+        )
+        return Response(LanguagePackRequestSerializer(rows, many=True).data)
+
+    offering = CourseOffering.objects.filter(
+        pk=request.data.get("offering"),
+    ).first()
+    if offering is None:
+        return Response({"offering": ["No such course offering."]},
+                        status=status.HTTP_400_BAD_REQUEST)
+    try:
+        language_packs.request_language_pack(
+            actor=request.user,
+            offering=offering,
+            language=request.data.get("language") or "",
+            note=request.data.get("note") or "",
+        )
+    except DjangoValidationError as exc:
+        return Response({"detail": "; ".join(exc.messages)},
+                        status=status.HTTP_400_BAD_REQUEST)
+    created = LanguagePackRequest.objects.filter(
+        offering=offering,
+        language=(request.data.get("language") or "").strip(),
+    ).order_by("-created_at").first()
+    return Response(LanguagePackRequestSerializer(created).data,
+                    status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def language_pack_decide_view(request, pk, decision):
+    """
+    POST /api/auth/language-packs/<pk>/approve/ or .../reject/ — tenant admin
+    decision on a pending request. Approved, the pack becomes the offering's
+    active language pack; rejected, the note explains why so the instructor
+    can re-request with the admin's reason in hand.
+    """
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    from accounts import language_packs
+    from accounts.api.serializers import LanguagePackRequestSerializer
+
+    if decision not in ("approve", "reject"):
+        return Response({"detail": "Unknown decision."},
+                        status=status.HTTP_404_NOT_FOUND)
+    try:
+        fn = language_packs.approve if decision == "approve" else language_packs.reject
+        row = fn(pk, request.user,
+                 decision_note=request.data.get("note") or "")
+    except DjangoValidationError as exc:
+        return Response({"detail": "; ".join(exc.messages)},
+                        status=status.HTTP_400_BAD_REQUEST)
+    return Response(LanguagePackRequestSerializer(row).data)
