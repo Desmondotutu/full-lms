@@ -10,10 +10,14 @@
 # exercises the whole suite there, deterministically, every night.
 #
 # Pre-flight mirrors the regression procedure in TEST_FINDINGS.md §6v/§6x:
-# browser verification writes into the `test` schema, so audit_events is
-# truncated and Redis flushed for a clean baseline. After the run the demo
-# seed is re-applied so the morning browser session has its state back
-# (the tests/ai fixtures clear the seeded AI operations rows).
+# browser verification writes audit events, so audit_events is truncated and
+# Redis flushed for a clean baseline. After the run the demo seed is re-applied
+# so the morning browser session has its state back (the tests/ai fixtures
+# clear the seeded AI operations rows).
+#
+# Single schema (ADR-002): there is no `test` schema to enter and no tenant to
+# provision, so the pre-flight truncates the one `public.audit_events` table and
+# the post-run seed takes no schema argument.
 #
 # Usage:   ./nightly-tests.sh [HH:MM]      # default 23:30
 #
@@ -36,18 +40,25 @@ export DJANGO_SETTINGS_MODULE=flexicash.settings
 CLOCK="${1:-23:30}"
 export NIGHTLY_CLOCK="$CLOCK"
 
+# Any local listener counts — netstat prints 127.0.0.1/[::1] as often as 0.0.0.0.
 check_port() {
-    netstat -ano 2>/dev/null | grep -q "0.0.0.0:$1 .*LISTENING"
+    netstat -ano 2>/dev/null | grep -q ":$1 .*LISTENING"
 }
 
-if ! check_port 5433; then
-    echo "ERROR: PostgreSQL not listening on 5433." >&2
+# PostgreSQL — port comes from .env, the same value Django reads
+PGPORT_VALUE=$(sed -n 's/^PGPORT=//p' .env 2>/dev/null | tr -d '\r' | head -1)
+PGPORT_VALUE=${PGPORT_VALUE:-5432}
+if ! check_port "$PGPORT_VALUE"; then
+    echo "ERROR: PostgreSQL not listening on $PGPORT_VALUE (PGPORT in .env)." >&2
     echo "Start it in the foreground (pg_ctl is broken on this machine):" >&2
     echo '  cd ~/scoop/apps/postgresql/current/bin && postgres.exe -D "D:\Postgress\data" &' >&2
     exit 2
 fi
-if ! check_port 6379; then
-    echo "ERROR: Redis not listening on 6379. Start redis-server on port 6379." >&2
+# Redis — port comes from REDIS_URL
+REDIS_PORT_VALUE=$(sed -n 's#^REDIS_URL=.*:\([0-9][0-9]*\).*#\1#p' .env 2>/dev/null | tr -d '\r' | head -1)
+REDIS_PORT_VALUE=${REDIS_PORT_VALUE:-6379}
+if ! check_port "$REDIS_PORT_VALUE"; then
+    echo "ERROR: Redis not listening on $REDIS_PORT_VALUE (REDIS_URL in .env)." >&2
     exit 2
 fi
 
@@ -58,19 +69,20 @@ LOG="logs/nightly/${STAMP}_clock-${CLOCK/:/}.log"
 echo "── AviatoLMS nightly run — clock pinned to ${CLOCK} ──"
 echo "log: ${LOG}"
 
-# 1) Clean baseline: browser verification writes into the test schema.
+# 1) Clean baseline: browser verification writes audit events.
+#    The table name comes from the model, so it cannot drift from the ORM.
 .venv/Scripts/python.exe - <<'PY' >>"$LOG" 2>&1
 import os, sys, django
 sys.path.insert(0, os.getcwd())
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "flexicash.settings")
 django.setup()
 from django.db import connection
-connection.set_schema("test")
+from communications.models import AuditEvent
 with connection.cursor() as c:
-    c.execute("TRUNCATE test.audit_events RESTART IDENTITY CASCADE")
+    c.execute(f"TRUNCATE {AuditEvent._meta.db_table} RESTART IDENTITY CASCADE")
 print("pre-flight: audit_events truncated")
 PY
-.venv/Scripts/python.exe -c "import redis; redis.Redis(host='127.0.0.1', port=6379, db=0, socket_connect_timeout=3).flushdb(); print('pre-flight: redis flushed')" >>"$LOG" 2>&1
+.venv/Scripts/python.exe -c "import redis; redis.Redis(host='127.0.0.1', port=$REDIS_PORT_VALUE, db=0, socket_connect_timeout=3).flushdb(); print('pre-flight: redis flushed')" >>"$LOG" 2>&1
 
 # 2) The suite, with the clock pinned for every test.
 START="$(date +%s)"
@@ -80,11 +92,11 @@ END="$(date +%s)"
 cat "$LOG.body" >>"$LOG"
 rm -f "$LOG.body"
 
-# 3) Restore the demo tenant for the morning (best effort).
-if .venv/Scripts/python.exe manage.py seed_tenant_data --schema=test >>"$LOG" 2>&1; then
+# 3) Restore the demo data for the morning (best effort).
+if .venv/Scripts/python.exe manage.py seed_tenant_data >>"$LOG" 2>&1; then
     echo "post-run: demo seed re-applied" >>"$LOG"
 else
-    echo "post-run: WARNING - seed failed; re-run seed_tenant_data --schema=test" >>"$LOG"
+    echo "post-run: WARNING - seed failed; re-run seed_tenant_data" >>"$LOG"
 fi
 
 MINUTES=$(( (END - START) / 60 ))
