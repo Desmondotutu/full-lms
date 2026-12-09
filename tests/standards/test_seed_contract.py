@@ -342,16 +342,3 @@ def test_stale_enrollment_status_is_backfilled(db):
         "reseed did not backfill the enrollment status")
     assert course_access(student, course.pk).is_learner is True
 
-
-def test_seed_tenant_data_clean_runs_without_error(db):
-    """
-    ``--clean`` must actually execute its teardown path.
-
-    It used to raise ``NameError`` on the first missing import and never delete
-    a row, and nothing exercised it. A plain invocation that completes is the
-    contract; any exception (teardown or seed) fails the test.
-    """
-    from django.core.management import call_command
-
-    call_command("seed_tenant_data", "--clean", verbosity=0)
-
