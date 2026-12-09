@@ -631,6 +631,22 @@ class Command(BaseCommand):
             offering.save(update_fields=["instructor", "updated_at"])
         return offering
 
+    def _make_enrollment(self, student, offering, status="active"):
+        enrollment, _ = Enrollment.objects.get_or_create(
+            student=student,
+            course_offering=offering,
+            defaults={"status": status, "enrollment_source": "seed"},
+        )
+        # `status` is a create-only default, so an existing enrollment keeps
+        # whatever status the last run — or a demo of drop/completion — left on
+        # it. Learner access is resolved from `status="active"`
+        # (academic.services.course_access), so a dropped row silently closes
+        # the course to its student. Backfill it, as `_make_offering` does.
+        if enrollment.status != status:
+            enrollment.status = status
+            enrollment.save(update_fields=["status", "updated_at"])
+        return enrollment
+
     def _seed_enrollments(self):
         self.stdout.write("Creating enrollments...")
 
@@ -641,11 +657,7 @@ class Command(BaseCommand):
             (self.student2, self.offering_cs101),
             (self.student2, self.offering_math101),
         ]:
-            Enrollment.objects.get_or_create(
-                student=student,
-                course_offering=offering,
-                defaults={"status": "active", "enrollment_source": "seed"},
-            )
+            self._make_enrollment(student, offering)
 
     def _seed_teaching_assignments(self):
         """Course-level roles (docs/role_extract_for_reference.txt Part III).
@@ -664,15 +676,39 @@ class Command(BaseCommand):
         # (user, offering, role). `instructor` rows are skipped for a
         # user who is already that offering's primary instructor — the
         # model's clean() rejects the duplicate.
-        for user, offering, role in [
+        wanted = [
             (self.instructor2, self.offering_cs201, "course_builder"),
             (self.instructor2, self.offering_math101, "grader"),
             (self.student1, self.offering_cs201, "ta"),
             (self.uicheck_instructor, self.offering_cs3, "course_builder"),
-        ]:
-            TeachingAssignment.objects.get_or_create(
+        ]
+        kept = []
+        for user, offering, role in wanted:
+            assignment, created = TeachingAssignment.objects.get_or_create(
                 offering=offering, user=user, defaults={"role": role},
             )
+            # `role` is a create-only default, so an existing row keeps the role
+            # it was given first. Course access is resolved from that role
+            # (academic.services.course_access), so a role left over from an
+            # earlier seed — or changed in a demo of the picker — grants rights
+            # this seed never gives: backfill it, as `_make_offering` does.
+            if not created and assignment.role != role:
+                assignment.role = role
+                assignment.save(update_fields=["role"])
+            kept.append(assignment.pk)
+
+        # The seed is the authority for the offerings it creates. A row it no
+        # longer lists would keep granting a course role (a TA row left behind,
+        # say) that the demo is supposed to have dropped. Deleting is scoped to
+        # those offerings — CS101 included, since it is seeded with no extra role
+        # and a row left on it is just as stale — so an assignment on any other
+        # offering is left alone.
+        TeachingAssignment.objects.filter(
+            offering__in=[
+                self.offering_cs101, self.offering_cs201,
+                self.offering_math101, self.offering_cs3,
+            ],
+        ).exclude(pk__in=kept).delete()
 
     def _seed_assessments_and_scores(self):
         self.stdout.write("Creating assessments & scores...")
@@ -1992,17 +2028,9 @@ class Command(BaseCommand):
             return f"{certificate.certificate_number} released, then revoked"
         return f"released as {certificate.certificate_number}"
 
-    @staticmethod
-    def _seed_enrollment(student, offering):
+    def _seed_enrollment(self, student, offering):
         """A completed enrollment, for the certificate walk."""
-        enrollment, _ = Enrollment.objects.get_or_create(
-            student=student, course_offering=offering,
-            defaults={"status": "completed", "enrollment_source": "seed"},
-        )
-        if enrollment.status != "completed":
-            enrollment.status = "completed"
-            enrollment.save(update_fields=["status"])
-        return enrollment
+        return self._make_enrollment(student, offering, status="completed")
 
     def _seed_live_sessions(self):
         """Phase 3 Sprint 17 — live classes in every state a demo can show.

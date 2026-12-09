@@ -216,3 +216,142 @@ def test_stale_offering_instructor_is_backfilled(db):
 
     assert can_post(instructor, _seeded_journal(offering)) is True
 
+
+def test_stale_teaching_assignment_role_is_backfilled(db):
+    """
+    A reseed must put a seeded teaching assignment back on its listed role.
+
+    ``role`` is a create-only default, so an existing ``(offering, user)`` row
+    keeps the first role it was given. Course access is resolved from that role
+    (``academic.services.course_access``), so a row left on a wider role keeps
+    granting permissions the seed never intended.
+
+    The test moves instructor2 on CS201 from course builder to grader, shows the
+    extra grading permission, reseeds, and proves both are gone.
+    """
+    from django.core.management import call_command
+
+    from accounts.models import CustomUser
+    from academic.models.course import Course
+    from academic.models.teaching import TeachingAssignment
+    from academic.services.course_access import course_access
+    from core_platform.rbac import Permission
+
+    call_command("seed_tenant_data", verbosity=0)
+
+    instructor = CustomUser.objects.get(email="instructor2@aviato.test")
+    course = Course.objects.get(code="CS201")
+    row = TeachingAssignment.objects.get(user=instructor, offering__course=course)
+
+    assert row.role == "course_builder"
+    assert Permission.GRADE_MARK not in course_access(instructor, course.pk).permissions
+
+    # A stale role, as a demo of the role picker would leave it.
+    row.role = "grader"
+    row.save(update_fields=["role"])
+    assert Permission.GRADE_MARK in course_access(instructor, course.pk).permissions
+
+    call_command("seed_tenant_data", verbosity=0)
+
+    row.refresh_from_db()
+    assert row.role == "course_builder", (
+        "reseed did not backfill the teaching assignment role")
+    assert Permission.GRADE_MARK not in course_access(instructor, course.pk).permissions
+
+
+def test_teaching_assignment_dropped_from_the_seed_is_removed(db):
+    """
+    A reseed removes a teaching row on a seeded offering that the seed no longer
+    lists, and leaves rows on other offerings alone.
+
+    A row the seed has dropped would otherwise keep granting its course role
+    forever, because nothing else ever deletes it.
+    """
+    from django.core.management import call_command
+
+    from accounts.models import CustomUser
+    from academic.models.course import Course, CourseOffering
+    from academic.models.teaching import TeachingAssignment
+
+    call_command("seed_tenant_data", verbosity=0)
+
+    student = CustomUser.objects.get(email="student2@aviato.test")
+    instructor = CustomUser.objects.get(email="instructor@aviato.test")
+    cs101 = Course.objects.get(code="CS101")
+    seeded = CourseOffering.objects.get(course=cs101, section="01")
+
+    # On a seeded offering: not in the seed list, so a reseed must remove it.
+    leftover = TeachingAssignment.objects.create(
+        offering=seeded, user=student, role="facilitator")
+
+    # On an offering the seed does not own: the reseed must not touch it.
+    elsewhere = CourseOffering.objects.create(
+        course=cs101, term=seeded.term, section="99",
+        instructor=instructor, status="open", capacity=30,
+    )
+    untouched = TeachingAssignment.objects.create(
+        offering=elsewhere, user=student, role="facilitator")
+
+    call_command("seed_tenant_data", verbosity=0)
+
+    assert not TeachingAssignment.objects.filter(pk=leftover.pk).exists(), (
+        "reseed kept a teaching row the seed no longer lists")
+    assert TeachingAssignment.objects.filter(pk=untouched.pk).exists(), (
+        "reseed deleted a teaching row on an offering it does not seed")
+
+
+def test_stale_enrollment_status_is_backfilled(db):
+    """
+    A reseed must put a seeded enrollment back to ``active`` at the roster step.
+
+    ``_seed_enrollments`` passes ``status`` as a create-only default, so a
+    reseed without ``--clean`` leaves whatever status sits on the row. That is
+    not cosmetic: ``course_access`` counts a learner only when the enrollment is
+    ``active``, so a row left ``dropped`` (by a demo of the drop flow) closes
+    CS101 to student1 even though the seed says they are enrolled.
+
+    The backfill is asserted through ``_make_enrollment``, the helper the seed's
+    roster step calls, because the certificate walk later in the same run marks
+    these enrollments ``completed`` on purpose (a certificate hangs off a
+    finished course). The seed's final state for these six rows is therefore
+    ``completed`` even with a clean database, so a full reseed would not show
+    the backfill: the walk would overwrite the status either way.
+    """
+    from django.core.management import call_command
+
+    from accounts.models import CustomUser
+    from academic.management.commands.seed_tenant_data import Command
+    from academic.models.course import Course
+    from academic.models.enrollment import Enrollment
+    from academic.services.course_access import course_access
+
+    call_command("seed_tenant_data", verbosity=0)
+
+    student = CustomUser.objects.get(email="student1@aviato.test")
+    course = Course.objects.get(code="CS101")
+    enrollment = Enrollment.objects.get(
+        student=student,
+        course_offering__course=course,
+        course_offering__section="01",
+    )
+
+    # The drop flow would leave exactly this behind.
+    enrollment.status = "dropped"
+    enrollment.save(update_fields=["status", "updated_at"])
+    assert course_access(student, course.pk).is_learner is False
+
+    # The roster step's own helper — not a second implementation of it.
+    Command()._make_enrollment(student, enrollment.course_offering)
+
+    enrollment.refresh_from_db()
+    assert enrollment.status == "active", (
+        "the seed did not backfill the enrollment status")
+    assert course_access(student, course.pk).is_learner is True
+
+    # Signature guard: the helper is what the roster step really calls.
+    source = (pathlib.Path(__file__).resolve().parents[2]
+              / "academic" / "management" / "commands"
+              / "seed_tenant_data.py").read_text(encoding="utf-8")
+    roster = source.split("def _seed_enrollments", 1)[1].split("def ", 1)[0]
+    assert "self._make_enrollment(" in roster
+
