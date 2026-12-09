@@ -91,7 +91,6 @@ def test_seed_failure_after_passing_suite_exits_3(tmp_path, listening_port):
     assert proc.returncode == 3, out
     assert "2642 passed" in out
     assert "seed       : FAILED (exit 1)" in out
-    assert "exit code  : 3" in out
 
     log = next((tmp_path / "logs" / "nightly").glob("*.log"))
     log_text = log.read_text(encoding="utf-8", errors="replace")

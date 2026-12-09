@@ -623,12 +623,9 @@ class Command(BaseCommand):
                 "location": f"Room {course.code}-{section}",
             },
         )
-        # `instructor` is a create-only default, so an offering that already
-        # exists keeps whichever instructor it was first created with. That is
-        # not cosmetic: `offering_staff_ids` resolves who may read and post in
-        # the offering's conversations from this field, so a stale pointer
-        # leaves the seeded instructor unable to post in the discussions this
-        # command creates for them. Backfill it on every run.
+        # `instructor` is a create-only default, so an existing offering keeps
+        # its first instructor. Offering staff, and therefore who may post in
+        # the offering's conversations, is resolved from this field: backfill it.
         if instructor and offering.instructor_id != instructor.pk:
             offering.instructor = instructor
             offering.save(update_fields=["instructor", "updated_at"])

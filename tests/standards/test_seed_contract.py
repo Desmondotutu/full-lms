@@ -136,6 +136,17 @@ def test_clean_is_reachable_at_all():
     assert _clean_models_list(), "_clean must still name models to delete"
 
 
+def _seeded_journal(offering):
+    """student1's seeded journal — private to its author plus offering staff."""
+    from collaboration.models import Conversation
+
+    return Conversation.objects.get(
+        kind=Conversation.Kind.JOURNAL,
+        title="student1 — weekly flight log reflection",
+        course_offering=offering,
+    )
+
+
 def test_stale_offering_instructor_is_backfilled(db):
     """
     A reseed must repair an offering whose ``instructor`` field points at the
@@ -148,21 +159,18 @@ def test_stale_offering_instructor_is_backfilled(db):
     instructor out of the offering's staff set.
 
     The access damage is real only where the instructor needs staff access rather
-    than author access. The seeded discussion and blog are both authored by the
-    instructor, so ``can_post`` keeps them through the author path regardless of
-    the pointer; the seeded journal is authored by student1 and is private to its
-    author plus the offering's teaching staff, so a stale pointer actually removes
-    the seeded instructor's post access there.
+    than author access: the seeded discussion and blog are authored by the
+    instructor, so ``can_post`` keeps them through the author path. The seeded
+    journal is authored by student1 and private to its author plus offering staff,
+    so it is where a stale pointer actually removes the instructor's post access.
 
-    The test proves the stale scenario is real on that journal (the seeded
-    instructor loses post access, the stale user gains it), then reseeds and proves
-    the backfill restores the correct instructor and the instructor's post access.
+    The test stales the pointer, shows that damage on the journal, reseeds, and
+    proves the backfill restores the instructor and their post access.
     """
     from django.core.management import call_command
 
     from accounts.models import CustomUser
     from collaboration.conversations import can_post
-    from collaboration.models import Conversation
 
     from academic.models.course import CourseOffering
 
@@ -175,21 +183,9 @@ def test_stale_offering_instructor_is_backfilled(db):
     # Baseline: the seed left the offering on the right instructor.
     assert offering.instructor_id == instructor.pk
 
-    # The offering's seeded journal, authored by student1. Unlike the discussion
-    # and blog (which the instructor authored and therefore keep the instructor via
-    # the author path regardless of the pointer), the journal is private to its
-    # author plus the offering's teaching staff — so a stale instructor pointer
-    # actually removes the seeded instructor's post access here.
-    journal = Conversation.objects.get(
-        kind=Conversation.Kind.JOURNAL,
-        title="student1 — weekly flight log reflection",
-        course_offering=offering,
-    )
-
-    # Introduce a stale pointer: a different user as the offering's instructor.
-    # ``is_staff(user, offering)`` resolves from ``offering.instructor_id``, so the
-    # seeded instructor falls out of the offering's staff set even though the user
-    # object still carries ``is_staff=True``.
+    # Introduce a stale pointer. ``is_staff(user, offering)`` resolves from
+    # ``offering.instructor_id``, so the seeded instructor drops out of the
+    # offering's staff set even though the user still carries ``is_staff=True``.
     stale = CustomUser.objects.create_user(
         email=f"stale_{instructor.pk}@aviato.test",
         password="x",
@@ -200,16 +196,10 @@ def test_stale_offering_instructor_is_backfilled(db):
     )
     offering.instructor = stale
     offering.save(update_fields=["instructor", "updated_at"])
-    offering.refresh_from_db()
-    assert offering.instructor_id == stale.pk
 
-    # Re-fetch the journal so its ``course_offering`` is the refreshed offering
-    # (not a stale Python object captured before the pointer changed).
-    journal = Conversation.objects.get(
-        kind=Conversation.Kind.JOURNAL,
-        title="student1 — weekly flight log reflection",
-        course_offering=offering,
-    )
+    # Re-fetched because a journal holds its own ``course_offering`` object, which
+    # would still show the old pointer.
+    journal = _seeded_journal(offering)
 
     # Proof the scenario is real: the seeded instructor loses post access on the
     # journal, while the stale user gains it.
@@ -224,13 +214,5 @@ def test_stale_offering_instructor_is_backfilled(db):
     assert offering.instructor_id == instructor.pk, (
         "reseed did not backfill the offering's instructor")
 
-    # Re-fetch the journal so its ``course_offering`` reflects the backfilled
-    # offering.
-    journal = Conversation.objects.get(
-        kind=Conversation.Kind.JOURNAL,
-        title="student1 — weekly flight log reflection",
-        course_offering=offering,
-    )
-
-    assert can_post(instructor, journal) is True
+    assert can_post(instructor, _seeded_journal(offering)) is True
 

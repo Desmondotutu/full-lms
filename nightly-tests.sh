@@ -104,8 +104,7 @@ if [ "$SEED_RC" -eq 0 ]; then
 else
     SEED_STATUS="FAILED (exit $SEED_RC)"
     echo "post-run: ERROR - seed failed (exit $SEED_RC); re-run seed_tenant_data" >>"$LOG"
-    # 3 = the suite passed but the seed did not, so it is never confused with
-    # 1 (test failures) or 2 (pre-flight).
+    # 3 = the suite passed but the seed did not (see the header).
     if [ "$RC" -eq 0 ]; then
         RC=3
     fi
