@@ -596,6 +596,14 @@ class Command(BaseCommand):
         )
         self.offering_cs3 = self._make_offering(self.cs3, "01", self.uicheck_instructor)
 
+        # One list of every offering this seed creates. `_seed_teaching_assignments`
+        # uses it to scope the stale-row cleanup, so adding a seeded offering
+        # here is enough to extend the cleanup to it.
+        self.seeded_offerings = [
+            self.offering_cs101, self.offering_cs201,
+            self.offering_math101, self.offering_cs3,
+        ]
+
         # A module per course
         for course, title in [
             (self.cs101, "Python Basics"),
@@ -656,6 +664,7 @@ class Command(BaseCommand):
             (self.student1, self.offering_math101),
             (self.student2, self.offering_cs101),
             (self.student2, self.offering_math101),
+            (self.student2, self.offering_cs201),
         ]:
             self._make_enrollment(student, offering)
 
@@ -704,10 +713,7 @@ class Command(BaseCommand):
         # and a row left on it is just as stale — so an assignment on any other
         # offering is left alone.
         TeachingAssignment.objects.filter(
-            offering__in=[
-                self.offering_cs101, self.offering_cs201,
-                self.offering_math101, self.offering_cs3,
-            ],
+            offering__in=self.seeded_offerings,
         ).exclude(pk__in=kept).delete()
 
     def _seed_assessments_and_scores(self):

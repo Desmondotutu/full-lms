@@ -302,37 +302,32 @@ def test_teaching_assignment_dropped_from_the_seed_is_removed(db):
 
 def test_stale_enrollment_status_is_backfilled(db):
     """
-    A reseed must put a seeded enrollment back to ``active`` at the roster step.
+    A reseed must put a seeded enrollment back to ``active``.
 
     ``_seed_enrollments`` passes ``status`` as a create-only default, so a
     reseed without ``--clean`` leaves whatever status sits on the row. That is
     not cosmetic: ``course_access`` counts a learner only when the enrollment is
     ``active``, so a row left ``dropped`` (by a demo of the drop flow) closes
-    CS101 to student1 even though the seed says they are enrolled.
+    the course to its student even though the seed says they are enrolled.
 
-    The backfill is asserted through ``_make_enrollment``, the helper the seed's
-    roster step calls, because the certificate walk later in the same run marks
-    these enrollments ``completed`` on purpose (a certificate hangs off a
-    finished course). The seed's final state for these six rows is therefore
-    ``completed`` even with a clean database, so a full reseed would not show
-    the backfill: the walk would overwrite the status either way.
+    CS201's student2 seat is in the roster but is not re-stamped ``completed``
+    by the certificate walk, so its status survives the full reseed and the
+    backfill is observable there.
     """
     from django.core.management import call_command
 
     from accounts.models import CustomUser
-    from academic.management.commands.seed_tenant_data import Command
     from academic.models.course import Course
     from academic.models.enrollment import Enrollment
     from academic.services.course_access import course_access
 
     call_command("seed_tenant_data", verbosity=0)
 
-    student = CustomUser.objects.get(email="student1@aviato.test")
-    course = Course.objects.get(code="CS101")
+    student = CustomUser.objects.get(email="student2@aviato.test")
+    course = Course.objects.get(code="CS201")
     enrollment = Enrollment.objects.get(
         student=student,
         course_offering__course=course,
-        course_offering__section="01",
     )
 
     # The drop flow would leave exactly this behind.
@@ -340,18 +335,23 @@ def test_stale_enrollment_status_is_backfilled(db):
     enrollment.save(update_fields=["status", "updated_at"])
     assert course_access(student, course.pk).is_learner is False
 
-    # The roster step's own helper — not a second implementation of it.
-    Command()._make_enrollment(student, enrollment.course_offering)
+    call_command("seed_tenant_data", verbosity=0)
 
     enrollment.refresh_from_db()
     assert enrollment.status == "active", (
-        "the seed did not backfill the enrollment status")
+        "reseed did not backfill the enrollment status")
     assert course_access(student, course.pk).is_learner is True
 
-    # Signature guard: the helper is what the roster step really calls.
-    source = (pathlib.Path(__file__).resolve().parents[2]
-              / "academic" / "management" / "commands"
-              / "seed_tenant_data.py").read_text(encoding="utf-8")
-    roster = source.split("def _seed_enrollments", 1)[1].split("def ", 1)[0]
-    assert "self._make_enrollment(" in roster
+
+def test_seed_tenant_data_clean_runs_without_error(db):
+    """
+    ``--clean`` must actually execute its teardown path.
+
+    It used to raise ``NameError`` on the first missing import and never delete
+    a row, and nothing exercised it. A plain invocation that completes is the
+    contract; any exception (teardown or seed) fails the test.
+    """
+    from django.core.management import call_command
+
+    call_command("seed_tenant_data", "--clean", verbosity=0)
 
