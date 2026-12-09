@@ -3081,47 +3081,6 @@ class Command(BaseCommand):
         self.uicheck_instructor.set_password("UiCheck123!")
         self.uicheck_instructor.save()
 
-    def _seed_aviatolms_accounts(self):
-        """Seed the aviatolms.com accounts the Playwright suites assert on."""
-        self.superadmin, _ = CustomUser.objects.update_or_create(
-            email="superadmin@aviatolms.com",
-            defaults={
-                "first_name": "Platform",
-                "last_name": "Superuser",
-                "is_staff": True,
-                "is_active": True,
-                "role": "platform_admin",
-            },
-        )
-        self.superadmin.set_password("admin123")
-        self.superadmin.save()
-
-        self.uicheck_admin, _ = CustomUser.objects.update_or_create(
-            email="uicheck_admin@aviatolms.com",
-            defaults={
-                "first_name": "UI",
-                "last_name": "Check Admin",
-                "is_staff": True,
-                "is_active": True,
-                "role": "institution_admin",
-            },
-        )
-        self.uicheck_admin.set_password("UiCheck123!")
-        self.uicheck_admin.save()
-
-        self.uicheck_instructor, _ = CustomUser.objects.update_or_create(
-            email="uicheck_instructor@aviatolms.com",
-            defaults={
-                "first_name": "UI",
-                "last_name": "Check Instructor",
-                "is_staff": True,
-                "is_active": True,
-                "role": "instructor",
-            },
-        )
-        self.uicheck_instructor.set_password("UiCheck123!")
-        self.uicheck_instructor.save()
-
     def _print_summary(self):
         from operations.classroom_models import Classroom, ClassroomBooking
         from operations.instructor_models import (
