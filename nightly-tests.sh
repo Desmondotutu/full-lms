@@ -27,8 +27,9 @@
 #   schtasks /Create /SC DAILY /ST 01:00 /TN "AviatoLMS nightly tests" /TR
 #     "\"C:\Program Files\Git\bin\bash.exe\" -lc \"cd /d/full-lms/full-lms/flexicash-saas && ./nightly-tests.sh\""
 #
-# Logs land in logs/nightly/; the script exits non-zero when the suite fails,
-# which is what the scheduler's Last Run Result shows.
+# Logs land in logs/nightly/; the script exits non-zero when the suite fails or
+# the post-run seed does (exit 1 = tests, 2 = pre-flight, 3 = seed), which is
+# what the scheduler's Last Run Result shows.
 # ─────────────────────────────────────────────────────────────────────────────
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -92,11 +93,22 @@ END="$(date +%s)"
 cat "$LOG.body" >>"$LOG"
 rm -f "$LOG.body"
 
-# 3) Restore the demo data for the morning (best effort).
-if .venv/Scripts/python.exe manage.py seed_tenant_data >>"$LOG" 2>&1; then
+# 3) Restore the demo data for the morning. A failed reseed is not best
+#    effort: the morning browser session opens on this data, so a suite that
+#    passed is not a green night if the seed that follows it did not.
+.venv/Scripts/python.exe manage.py seed_tenant_data >>"$LOG" 2>&1
+SEED_RC=$?
+if [ "$SEED_RC" -eq 0 ]; then
+    SEED_STATUS="ok"
     echo "post-run: demo seed re-applied" >>"$LOG"
 else
-    echo "post-run: WARNING - seed failed; re-run seed_tenant_data" >>"$LOG"
+    SEED_STATUS="FAILED (exit $SEED_RC)"
+    echo "post-run: ERROR - seed failed (exit $SEED_RC); re-run seed_tenant_data" >>"$LOG"
+    # 3 = the suite passed but the seed did not, so it is never confused with
+    # 1 (test failures) or 2 (pre-flight).
+    if [ "$RC" -eq 0 ]; then
+        RC=3
+    fi
 fi
 
 MINUTES=$(( (END - START) / 60 ))
@@ -105,6 +117,7 @@ echo "────────────────────────�
 echo "clock      : ${CLOCK} (pinned for every test)"
 echo "duration   : ~${MINUTES} min"
 echo "result     : ${SUMMARY:-<no summary line>}"
+echo "seed       : ${SEED_STATUS}"
 echo "exit code  : ${RC}"
 echo "log        : ${LOG}"
 echo "──────────────────────────────────────────────"
