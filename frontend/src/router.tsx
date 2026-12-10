@@ -103,7 +103,7 @@ function AppRoutes() {
     <>
       {/* Previous screen — dimmed + inert while an overlay is open. */}
       <div
-        aria-hidden={hasBackground}
+        inert={hasBackground ? true : undefined}
         className={hasBackground ? 'pointer-events-none select-none' : undefined}
       >
         <Routes

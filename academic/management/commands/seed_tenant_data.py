@@ -1385,7 +1385,7 @@ class Command(BaseCommand):
             {
                 "code": "C-301", "name": "Accessible Teaching Room", "room_type": "physical",
                 "location": "Building C · ground floor", "capacity": 30,
-                "equipment": ["projector", "induction_loop", "accessible_desk"],
+                "equipment": ["projector", "accessible_desk"],
                 "accessibility_features": ["wheelchair_ramp", "accessible_toilet",
                                            "induction_loop"],
             },

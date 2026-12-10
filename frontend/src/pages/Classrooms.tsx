@@ -466,7 +466,7 @@ export default function Classrooms() {
                 </p>
                 {(room.equipment.length > 0 || room.accessibility_features.length > 0) && (
                   <p className="mt-2 flex flex-wrap gap-1">
-                    {[...room.equipment, ...room.accessibility_features].map((item) => (
+                    {[...new Set([...room.equipment, ...room.accessibility_features])].map((item) => (
                       <span
                         key={item}
                         className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600"
