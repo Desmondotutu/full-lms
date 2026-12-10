@@ -310,9 +310,9 @@ def test_stale_enrollment_status_is_backfilled(db):
     ``active``, so a row left ``dropped`` (by a demo of the drop flow) closes
     the course to its student even though the seed says they are enrolled.
 
-    CS201's student2 seat is in the roster but is not re-stamped ``completed``
-    by the certificate walk, so its status survives the full reseed and the
-    backfill is observable there.
+    CS301's student2 seat is in the roster but the certificate walk never
+    references it, so its status survives the full reseed and the backfill is
+    observable without relying on what the walk does to a row it touches.
     """
     from django.core.management import call_command
 
@@ -320,15 +320,19 @@ def test_stale_enrollment_status_is_backfilled(db):
     from academic.models.course import Course
     from academic.models.enrollment import Enrollment
     from academic.services.course_access import course_access
+    from aviation.certificate_models import CertificateRun
 
     call_command("seed_tenant_data", verbosity=0)
 
     student = CustomUser.objects.get(email="student2@aviato.test")
-    course = Course.objects.get(code="CS201")
+    course = Course.objects.get(code="CS301")
     enrollment = Enrollment.objects.get(
         student=student,
         course_offering__course=course,
     )
+    assert not CertificateRun.objects.filter(enrollment=enrollment).exists(), (
+        "the certificate walk references this enrollment, so it can no longer "
+        "show what the reseed backfill does to an untouched row")
 
     # The drop flow would leave exactly this behind.
     enrollment.status = "dropped"

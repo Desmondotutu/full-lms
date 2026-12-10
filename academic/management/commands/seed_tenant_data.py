@@ -665,6 +665,9 @@ class Command(BaseCommand):
             (self.student2, self.offering_cs101),
             (self.student2, self.offering_math101),
             (self.student2, self.offering_cs201),
+            # Not used by the certificate walk, so its status is exactly what
+            # `_make_enrollment` leaves: a reseed backfill is observable here.
+            (self.student2, self.offering_cs3),
         ]:
             self._make_enrollment(student, offering)
 
