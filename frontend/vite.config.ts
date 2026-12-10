@@ -69,6 +69,11 @@ export default defineConfig({
           if (id.includes('node_modules/dompurify')) {
             return 'vendor-dompurify';
           }
+          // Split each page into its own chunk so the initial bundle stays small.
+          const pageMatch = id.match(/\/src\/pages\/([^/]+)\.tsx?$/);
+          if (pageMatch) {
+            return `page-${pageMatch[1]}`;
+          }
         },
         // Deterministic chunk names for better CDN caching
         chunkFileNames: 'assets/[name]-[hash].js',
