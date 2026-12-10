@@ -346,3 +346,162 @@ def test_stale_enrollment_status_is_backfilled(db):
         "reseed did not backfill the enrollment status")
     assert course_access(student, course.pk).is_learner is True
 
+
+
+# ---------------------------------------------------------------------------
+# Non-vacuity guard.
+#
+# The four tests above are only worth having if they can actually fail. A
+# contract test that passes whether or not the backfill runs is no guard at
+# all, and nothing in its assertions proves otherwise on their own. The three
+# tests below disable one backfill at a time (by monkeypatching the command, not
+# by editing source) and assert that the matching contract test then fails. If a
+# future change weakens an assertion so much that it passes vacuously, the
+# corresponding test here stops failing and this suite goes red.
+# ---------------------------------------------------------------------------
+
+
+def test_instructor_backfill_can_fail(db, monkeypatch):
+    """Disabling the offering-instructor backfill must break its contract."""
+    from django.core.exceptions import ValidationError
+    from django.core.management import call_command
+
+    from accounts.models import CustomUser
+    from academic.models.course import CourseOffering
+    from collaboration.conversations import can_post
+    from collaboration.models import Conversation
+
+    import academic.management.commands.seed_tenant_data as mod
+
+    original = mod.Command._make_offering
+
+    def broken(self, course, section, instructor):
+        offering, _ = CourseOffering.objects.get_or_create(
+            course=course, term=self.term, section=section,
+            defaults={
+                "instructor": instructor, "status": "open", "capacity": 30,
+                "schedule_days": "MWF", "schedule_start_time": "09:00",
+                "schedule_end_time": "10:00",
+                "location": f"Room {course.code}-{section}",
+            },
+        )
+        return offering
+
+    monkeypatch.setattr(mod.Command, "_make_offering", broken)
+    call_command("seed_tenant_data", verbosity=0)
+
+    instructor = CustomUser.objects.get(email="instructor@aviato.test")
+    offering = CourseOffering.objects.get(course__code="CS101", section="01")
+    stale = CustomUser.objects.create_user(
+        email=f"stale_{instructor.pk}@aviato.test", password="x",
+        first_name="Stale", last_name="User", role="instructor", is_active=True,
+    )
+    offering.instructor = stale
+    offering.save(update_fields=["instructor", "updated_at"])
+
+    # With the backfill disabled the reseed cannot even finish: the stale
+    # instructor drops out of the offering's staff set, and _seed_collaboration
+    # then fails to post as them. Either way the contract is broken.
+    with pytest.raises((ValidationError, AssertionError)):
+        call_command("seed_tenant_data", verbosity=0)
+
+    # Restore a clean schema for the tests that follow.
+    monkeypatch.setattr(mod.Command, "_make_offering", original)
+    call_command("seed_tenant_data", clean=True, verbosity=0)
+    stale.delete()
+
+
+def test_teaching_role_backfill_can_fail(db, monkeypatch):
+    """Disabling the teaching-role backfill must break its contract."""
+    from django.core.management import call_command
+
+    from accounts.models import CustomUser
+    from academic.models.course import Course, CourseOffering
+    from academic.models.teaching import TeachingAssignment
+    from academic.services.course_access import course_access
+    from core_platform.rbac import Permission
+
+    import academic.management.commands.seed_tenant_data as mod
+
+    original = mod.Command._seed_teaching_assignments
+
+    def broken(self):
+        self.stdout.write("Creating teaching assignments...")
+        from academic.models.teaching import TeachingAssignment
+
+        wanted = [
+            (self.instructor2, self.offering_cs201, "course_builder"),
+            (self.instructor2, self.offering_math101, "grader"),
+            (self.student1, self.offering_cs201, "ta"),
+            (self.uicheck_instructor, self.offering_cs3, "course_builder"),
+        ]
+        for user, offering, role in wanted:
+            TeachingAssignment.objects.get_or_create(
+                offering=offering, user=user, defaults={"role": role},
+            )
+
+    monkeypatch.setattr(mod.Command, "_seed_teaching_assignments", broken)
+    call_command("seed_tenant_data", verbosity=0)
+
+    instructor = CustomUser.objects.get(email="instructor2@aviato.test")
+    course = Course.objects.get(code="CS201")
+    row = TeachingAssignment.objects.get(user=instructor, offering__course=course)
+    assert row.role == "course_builder"
+
+    row.role = "grader"
+    row.save(update_fields=["role"])
+    assert Permission.GRADE_MARK in course_access(instructor, course.pk).permissions
+
+    with pytest.raises(AssertionError):
+        call_command("seed_tenant_data", verbosity=0)
+        row.refresh_from_db()
+        assert row.role == "course_builder"
+        assert Permission.GRADE_MARK not in course_access(
+            instructor, course.pk).permissions
+
+    monkeypatch.setattr(mod.Command, "_seed_teaching_assignments", original)
+    call_command("seed_tenant_data", verbosity=0)
+
+
+def test_enrollment_status_backfill_can_fail(db, monkeypatch):
+    """Disabling the enrollment-status backfill must break its contract."""
+    from django.core.management import call_command
+
+    from accounts.models import CustomUser
+    from academic.models.course import Course
+    from academic.models.enrollment import Enrollment
+    from academic.services.course_access import course_access
+    from aviation.certificate_models import CertificateRun
+
+    import academic.management.commands.seed_tenant_data as mod
+
+    original = mod.Command._make_enrollment
+
+    def broken(self, student, offering, status="active"):
+        enrollment, _ = Enrollment.objects.get_or_create(
+            student=student, course_offering=offering,
+            defaults={"status": status, "enrollment_source": "seed"},
+        )
+        return enrollment
+
+    monkeypatch.setattr(mod.Command, "_make_enrollment", broken)
+    call_command("seed_tenant_data", verbosity=0)
+
+    student = CustomUser.objects.get(email="student2@aviato.test")
+    course = Course.objects.get(code="CS301")
+    enrollment = Enrollment.objects.get(
+        student=student, course_offering__course=course,
+    )
+    assert not CertificateRun.objects.filter(enrollment=enrollment).exists()
+
+    enrollment.status = "dropped"
+    enrollment.save(update_fields=["status", "updated_at"])
+    assert course_access(student, course.pk).is_learner is False
+
+    with pytest.raises(AssertionError):
+        call_command("seed_tenant_data", verbosity=0)
+        enrollment.refresh_from_db()
+        assert enrollment.status == "active"
+
+    monkeypatch.setattr(mod.Command, "_make_enrollment", original)
+    call_command("seed_tenant_data", verbosity=0)

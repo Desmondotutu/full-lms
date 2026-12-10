@@ -2728,7 +2728,13 @@ class Command(BaseCommand):
             PushDevice,
         )
 
-        FeatureFlag.objects.get_or_create(
+        # `enabled` decides access, not presentation: with the flag off every
+        # collaboration endpoint answers 403 (`FlagEnabled`), for every user.
+        # As a create-only default a get_or_create left a flag switched off in
+        # a demo of the flag-off path off for good, so a reseed restored none of
+        # the pages this method exists to make findable. Backfill it, as
+        # `_seed_standards` and `_seed_mcp` already do with update_or_create.
+        FeatureFlag.objects.update_or_create(
             key="calendar.unified", scope="global",
             defaults={
                 "enabled": True, "rollout_percentage": 100, "roles": [],
@@ -2736,21 +2742,21 @@ class Command(BaseCommand):
                                "booking system (calendar.unified).",
             },
         )
-        FeatureFlag.objects.get_or_create(
+        FeatureFlag.objects.update_or_create(
             key="communications.suite", scope="global",
             defaults={
                 "enabled": True, "rollout_percentage": 100, "roles": [],
                 "description": "Sprint 19: discussions, journals, blogs, wikis.",
             },
         )
-        FeatureFlag.objects.get_or_create(
+        FeatureFlag.objects.update_or_create(
             key="notifications.push", scope="global",
             defaults={
                 "enabled": True, "rollout_percentage": 100, "roles": [],
                 "description": "Sprint 19: push channel and delivery queue.",
             },
         )
-        FeatureFlag.objects.get_or_create(
+        FeatureFlag.objects.update_or_create(
             key="agent.conversational_tools", scope="global",
             defaults={
                 "enabled": True, "rollout_percentage": 100, "roles": [],
