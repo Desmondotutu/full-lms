@@ -1,0 +1,55 @@
+name: Nightly Slow Tests
+
+on:
+  schedule:
+    - cron: "0 2 * * *"   # 02:00 UTC daily
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-slow-tests
+  cancel-in-progress: true
+
+jobs:
+  slow-tests:
+    name: Slow tests (non-vacuity guards)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aviatolms
+          POSTGRES_PASSWORD: aviatolms_test
+          POSTGRES_DB: aviatolms_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pip install pytest pytest-django factory-boy
+      - name: Run slow tests
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: aviatolms
+          PGPASSWORD: aviatolms_test
+          PGDATABASE: aviatolms_test
+          REDIS_URL: redis://localhost:6379
+          DJANGO_SECRET_KEY: ci-test-secret-key-at-least-32-chars-long
+        run: pytest -m slow -q

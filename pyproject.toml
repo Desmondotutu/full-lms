@@ -30,11 +30,16 @@ skip-magic-trailing-comma = false
 DJANGO_SETTINGS_MODULE = "flexicash.settings"
 python_files = ["test_*.py", "*_test.py", "tests.py"]
 testpaths = ["tests"]
+markers = [
+    "slow: tests that take a long time to run (non-vacuity guards, nightly)",
+]
 addopts = [
     "--strict-markers",
     "--tb=short",
     "--reuse-db",
     "--nomigrations",
+    "-m",
+    "not slow",
 ]
 django_debug_mode = false
 

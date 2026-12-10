@@ -87,7 +87,7 @@ PY
 
 # 2) The suite, with the clock pinned for every test.
 START="$(date +%s)"
-.venv/Scripts/python.exe -m pytest tests/ -q -p no:randomly --tb=line >"$LOG.body" 2>&1
+.venv/Scripts/python.exe -m pytest tests/ -q -p no:randomly --tb=line -m "slow or not slow" >"$LOG.body" 2>&1
 RC=$?
 END="$(date +%s)"
 cat "$LOG.body" >>"$LOG"

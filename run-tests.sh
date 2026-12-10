@@ -55,4 +55,10 @@ if ! check_port "$REDIS_PORT_VALUE"; then
 fi
 
 echo "PostgreSQL :$PGPORT_VALUE OK, Redis :$REDIS_PORT_VALUE OK — running pytest..."
-exec .venv/Scripts/python -m pytest tests/ "$@"
+# Slow tests (non-vacuity guards) are skipped by default via addopts.
+# Set RUN_SLOW=1 (or pass -m "slow or not slow") to include them.
+if [ "${RUN_SLOW:-0}" = "1" ]; then
+    exec .venv/Scripts/python -m pytest tests/ -m "slow or not slow" "$@"
+else
+    exec .venv/Scripts/python -m pytest tests/ "$@"
+fi

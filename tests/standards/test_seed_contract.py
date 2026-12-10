@@ -361,6 +361,7 @@ def test_stale_enrollment_status_is_backfilled(db):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.slow
 def test_instructor_backfill_can_fail(db, monkeypatch):
     """Disabling the offering-instructor backfill must break its contract."""
     from django.core.exceptions import ValidationError
@@ -411,6 +412,7 @@ def test_instructor_backfill_can_fail(db, monkeypatch):
     stale.delete()
 
 
+@pytest.mark.slow
 def test_teaching_role_backfill_can_fail(db, monkeypatch):
     """Disabling the teaching-role backfill must break its contract."""
     from django.core.management import call_command
@@ -463,6 +465,7 @@ def test_teaching_role_backfill_can_fail(db, monkeypatch):
     call_command("seed_tenant_data", verbosity=0)
 
 
+@pytest.mark.slow
 def test_enrollment_status_backfill_can_fail(db, monkeypatch):
     """Disabling the enrollment-status backfill must break its contract."""
     from django.core.management import call_command
