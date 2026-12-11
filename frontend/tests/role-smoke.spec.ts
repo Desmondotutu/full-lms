@@ -6,28 +6,15 @@
  *   - any 403 response from /api/ after login
  *   - any console error or warning
  *   - an error boundary or empty main content
+ *
+ * An institution admin is not a course member without a teaching assignment,
+ * so the admin's course page must show the no-access panel instead.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { BASE, ROLES, login } from './support';
 
-const BASE = 'http://test.localhost:3000';
 const CRASH = 'Something went wrong';
 const MAIN = '#main-content';
-
-type Role = { email: string; password: string; coursePath: string };
-
-const ROLES: Record<string, Role> = {
-  admin: { email: 'admin@aviato.test', password: 'admin123', coursePath: '/courses/4' },
-  instructor: { email: 'instructor@aviato.test', password: 'instructor123', coursePath: '/courses/4' },
-  student: { email: 'student1@aviato.test', password: 'student123', coursePath: '/courses/8' },
-};
-
-async function login(page: Page, role: Role) {
-  await page.goto(`${BASE}/login`);
-  await page.fill('input[type="email"]', role.email);
-  await page.fill('input[type="password"]', role.password);
-  await page.click('button[type="submit"]');
-  await page.waitForURL((u) => !u.pathname.includes('/login'), { timeout: 20_000 });
-}
 
 function watchPage(page: Page) {
   const forbidden: string[] = [];
@@ -60,6 +47,9 @@ for (const [name, role] of Object.entries(ROLES)) {
     await expect(page.getByText(CRASH)).toHaveCount(0);
     const mainText = await page.locator(MAIN).innerText().catch(() => '');
     expect(mainText.trim().length, `${name} course page empty`).toBeGreaterThan(0);
+
+    const noAccess = page.getByText(/don’t have access to this course/);
+    await expect(noAccess).toHaveCount(role.noAccess ? 1 : 0);
 
     expect(forbidden, `${name} 403: ${forbidden.join(' | ')}`).toHaveLength(0);
     expect(consoleIssues, `${name} console issues: ${consoleIssues.join(' | ')}`).toHaveLength(0);

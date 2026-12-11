@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Avatar } from '@/components/Avatar';
+import { getInitials } from '@/lib/avatar';
 import { platformApi } from '@/api/platform';
 import { notificationsApi, type InAppNotification } from '@/api/notifications';
 import type { User } from '@/types/models';
@@ -78,7 +79,7 @@ function CommandPaletteButton() {
     <button
       onClick={() => window.dispatchEvent(new CustomEvent('app:open-command-palette'))}
       className="hidden sm:flex items-center gap-2 px-2.5 py-1.5 text-xs text-neutral-500 bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 rounded-lg transition-colors"
-      aria-label={t('palette.open', { defaultValue: 'Open command palette' })}
+      aria-label={`${isMac ? '⌘K' : 'Ctrl+K'} — ${t('palette.open', { defaultValue: 'Open command palette' })}`}
       title={`${t('palette.open', { defaultValue: 'Open command palette' })} (${isMac ? '⌘' : 'Ctrl+'}K)`}
     >
       <svg aria-hidden="true" className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -120,7 +121,7 @@ function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promi
     <div className="relative" ref={menuRef}>
       <button
         onClick={() => setOpen(!open)}
-        aria-label={`${user.first_name} ${user.last_name}`.trim()}
+        aria-label={`${getInitials(user.first_name || '', user.last_name || '')} ${user.first_name} ${user.last_name}`.trim()}
         aria-expanded={open}
         aria-haspopup="menu"
         className="flex items-center gap-2 hover:bg-neutral-100 rounded-lg px-2 py-1.5 transition-colors"
@@ -271,7 +272,11 @@ function NotificationBell() {
       <button
         onClick={() => setOpen(!open)}
         className="relative p-2 rounded-lg hover:bg-neutral-100 transition-colors"
-        aria-label={t('nav.notifications')}
+        aria-label={
+          unreadCount > 0
+            ? `${t('nav.notifications')}, ${unreadCount > 99 ? '99+' : unreadCount}`
+            : t('nav.notifications')
+        }
         aria-expanded={open}
       >
         <svg className="w-5 h-5 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">

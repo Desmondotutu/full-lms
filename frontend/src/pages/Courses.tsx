@@ -376,56 +376,70 @@ function CourseCard({
   const open = courseIsOpen(course);
   const clickable = open || !isLearner;
 
+  // The card is a container, not a button: its star and quick-facts buttons
+  // live inside it, and nested interactive controls are an axe violation.
+  // The title button is the only control that opens the course, and its
+  // ::after layer covers the card (stretched link), so a click anywhere on
+  // the card body opens the course. The small buttons sit above that layer.
   return (
     <div
-      role={clickable ? 'button' : undefined}
-      tabIndex={clickable ? 0 : undefined}
-      onClick={() => clickable && onOpen(course)}
-      onKeyDown={(e) => {
-        if (clickable && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(course); }
-      }}
-      className={`bg-white border border-neutral-200 rounded-lg overflow-hidden flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
+      className={`relative bg-white border border-neutral-200 rounded-lg overflow-hidden flex flex-col ${
         clickable ? 'cursor-pointer hover:border-primary-300 hover:shadow-sm transition-all' : 'cursor-not-allowed'
       }`}
-      aria-disabled={!clickable}
     >
       {/* §4.5 — banner or grey lock overlay for closed courses */}
-      <div
-        role="img"
-        aria-label={course.banner_is_decorative ? undefined : (course.banner_alt_text || course.title)}
-        aria-hidden={course.banner_is_decorative || undefined}
-        className="relative h-28 bg-gradient-to-br from-primary-800 via-primary-600 to-indigo-500"
-        style={
-          course.banner_image
-            ? {
-                backgroundImage: `linear-gradient(to right, rgba(0,0,0,0.35), rgba(0,0,0,0.1)), url(${course.banner_image})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-              }
-            : undefined
-        }
-      >
-        <div className="absolute top-2 end-2">
+      {/* The star button sits beside the banner, not inside it: a role="img"
+          makes its children presentational, and a button inside one is an
+          axe nested-interactive violation. */}
+      <div className="relative">
+        <div
+          role="img"
+          aria-label={course.banner_is_decorative ? undefined : (course.banner_alt_text || course.title)}
+          aria-hidden={course.banner_is_decorative || undefined}
+          className="h-28 bg-gradient-to-br from-primary-800 via-primary-600 to-indigo-500"
+          style={
+            course.banner_image
+              ? {
+                  backgroundImage: `linear-gradient(to right, rgba(0,0,0,0.35), rgba(0,0,0,0.1)), url(${course.banner_image})`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                }
+              : undefined
+          }
+        >
+          {!open && (
+            <div className="absolute inset-0 bg-neutral-500/70 flex flex-col items-center justify-center text-white">
+              <svg className="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+              </svg>
+              <span className="text-xs font-semibold uppercase tracking-wide">{t('catalogue.closed')}</span>
+            </div>
+          )}
+          {open && (
+            <span className="absolute bottom-2 start-3 text-[10px] font-semibold uppercase tracking-wide text-white/90">
+              {t('catalogue.open')}
+            </span>
+          )}
+        </div>
+        <div className="absolute top-2 end-2 z-10">
           <StarButton favorited={course.favorited} onClick={() => onToggleFavorite(course)} busy={busy} />
         </div>
-        {!open && (
-          <div className="absolute inset-0 bg-neutral-500/70 flex flex-col items-center justify-center text-white">
-            <svg className="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-            </svg>
-            <span className="text-xs font-semibold uppercase tracking-wide">{t('catalogue.closed')}</span>
-          </div>
-        )}
-        {open && (
-          <span className="absolute bottom-2 start-3 text-[10px] font-semibold uppercase tracking-wide text-white/90">
-            {t('catalogue.open')}
-          </span>
-        )}
       </div>
 
       <div className="p-3 flex-1 flex flex-col">
         <span className="text-xs font-medium text-primary-700">{course.code}</span>
-        <h3 className="text-sm font-semibold text-neutral-900 mt-0.5 line-clamp-2">{course.title}</h3>
+        <h3 className="text-sm font-semibold text-neutral-900 mt-0.5">
+          <button
+            type="button"
+            onClick={() => onOpen(course)}
+            disabled={!clickable}
+            className={`block w-full text-start line-clamp-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded disabled:cursor-not-allowed ${
+              clickable ? "after:content-[''] after:absolute after:inset-0" : ''
+            }`}
+          >
+            {course.title}
+          </button>
+        </h3>
         <p className="text-xs text-neutral-500 mt-1">
           {course.department_name || course.institution_name} · {course.credits} {t('common.credits')}
         </p>
@@ -433,7 +447,7 @@ function CourseCard({
           <span className="text-xs text-neutral-400">#{course.id}</span>
           <button
             onClick={(e) => { e.stopPropagation(); onToggleFavorite(course); }}
-            className="p-1 rounded text-neutral-300 hover:text-neutral-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            className="relative z-10 p-1 rounded text-neutral-300 hover:text-neutral-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
             aria-label={t('catalogue.quickFacts')}
             title={t('catalogue.quickFacts')}
           >

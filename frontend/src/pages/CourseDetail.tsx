@@ -249,7 +249,9 @@ export function CourseDetail() {
       const res = await modulesApi.list({ course_id: String(courseId) });
       return res.data;
     },
-    enabled: !!courseId,
+    // Wait for the course's viewer field: a non-member gets a 403 from the
+    // content endpoints, and the page already renders the no-access panel.
+    enabled: !!courseId && isMember,
   });
   const modules = unpackList(modulesResp);
 
@@ -262,7 +264,7 @@ export function CourseDetail() {
       const res = await offeringsApi.list({ course_id: String(courseId) });
       return res.data;
     },
-    enabled: !!courseId,
+    enabled: !!courseId && isMember,
   });
   const offerings = unpackList(offeringsResp);
 
@@ -336,7 +338,7 @@ export function CourseDetail() {
       const res = await announcementsApi.list({ course_id: String(courseId) });
       return res.data;
     },
-    enabled: !!courseId && offeringIds.length > 0,
+    enabled: !!courseId && isMember && offeringIds.length > 0,
     staleTime: 30_000,
   });
   // Belt to the server's braces: drop anything not from this course, so a

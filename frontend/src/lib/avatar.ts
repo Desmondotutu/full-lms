@@ -1,6 +1,8 @@
+// White initials on these shades meet WCAG AA (4.5:1); the 500 shades of
+// green, amber, teal, rose and pink do not.
 const AVATAR_COLORS = [
-  'bg-blue-500', 'bg-green-500', 'bg-purple-500', 'bg-amber-500',
-  'bg-rose-500', 'bg-teal-500', 'bg-indigo-500', 'bg-pink-500',
+  'bg-blue-600', 'bg-green-700', 'bg-purple-600', 'bg-amber-700',
+  'bg-rose-600', 'bg-teal-700', 'bg-indigo-600', 'bg-pink-600',
 ];
 
 export function getAvatarColor(id: number): string {
