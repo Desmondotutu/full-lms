@@ -376,8 +376,8 @@ function CourseCard({
   const open = courseIsOpen(course);
   const clickable = open || !isLearner;
 
-  // The card is a container, not a button: its star and quick-facts buttons
-  // live inside it, and nested interactive controls are an axe violation.
+  // The card is a container, not a button: its star button lives inside it,
+  // and nested interactive controls are an axe violation.
   // The title button is the only control that opens the course, and its
   // ::after layer covers the card (stretched link), so a click anywhere on
   // the card body opens the course. The small buttons sit above that layer.
@@ -433,7 +433,7 @@ function CourseCard({
             type="button"
             onClick={() => onOpen(course)}
             disabled={!clickable}
-            className={`block w-full text-start line-clamp-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded disabled:cursor-not-allowed ${
+            className={`w-full text-start line-clamp-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded disabled:cursor-not-allowed ${
               clickable ? "after:content-[''] after:absolute after:inset-0" : ''
             }`}
           >

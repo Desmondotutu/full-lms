@@ -5,6 +5,13 @@ import { type Page } from '@playwright/test';
 
 export const BASE = 'http://test.localhost:3000';
 
+/**
+ * The origin a spec must use when it saves something. test.localhost is in
+ * CSRF_TRUSTED_ORIGINS (see flexicash/settings.py and .env), so writes work
+ * there too — but the smoke tests still run on this host by convention.
+ */
+export const WRITE_BASE = 'http://test.localhost:3000';
+
 export type Role = {
   email: string;
   password: string;
@@ -25,8 +32,8 @@ export const ROLES: Record<string, Role> = {
 };
 
 /** Sign in, then dismiss the first-run tour so it cannot cover the page. */
-export async function login(page: Page, role: Role) {
-  await page.goto(`${BASE}/login`);
+export async function login(page: Page, role: Role, base = BASE) {
+  await page.goto(`${base}/login`);
   await page.fill('input[type="email"]', role.email);
   await page.fill('input[type="password"]', role.password);
   await page.click('button[type="submit"]');

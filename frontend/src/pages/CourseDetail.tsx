@@ -1,4 +1,20 @@
 import { useMemo, useRef, useState } from 'react';
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -254,6 +270,11 @@ export function CourseDetail() {
     enabled: !!courseId && isMember,
   });
   const modules = unpackList(modulesResp);
+  /** The one order the page shows: drag indices, the menu and the API agree on it. */
+  const sortedModules = useMemo(
+    () => [...modules].sort((a, b) => a.order - b.order),
+    [modules],
+  );
 
   const {
     data: offeringsResp,
@@ -275,31 +296,21 @@ export function CourseDetail() {
   });
 
   /**
-   * §2.2 — reorder persists: swap `moduleId` with its neighbor in the
-   * given direction and PATCH both modules' `order` (spec: "order persists").
-   *
-   * 2.2 — runs as a real TanStack mutation: `onMutate` cancels in-flight
-   * refetches, snapshots the cache and swaps the two orders so the cards
-   * move instantly; `onError` rolls back to the snapshot (rather than just
-   * refetching, which could serve another stale write); `onSettled`
-   * re-syncs with the server either way.
+   * §2.2 — every move (drag, menu, Alt+Arrow) renumbers the list 1..n and
+   * PATCHes only the rows whose `order` changed. Two swapped rows could not
+   * express a drag across several rows. The cache shows the new order at once
+   * and rolls back to the snapshot if a save fails.
    */
   const reorderMutation = useMutation({
-    mutationFn: ({ a, b }: { a: any; b: any }) =>
-      Promise.all([
-        modulesApi.update(a.id, { order: b.order }),
-        modulesApi.update(b.id, { order: a.order }),
-      ]),
-    onMutate: async ({ a, b }: { a: any; b: any }) => {
+    mutationFn: ({ updates }: { ordered: any[]; updates: { id: number; order: number }[] }) =>
+      Promise.all(updates.map((u) => modulesApi.update(u.id, { order: u.order }))),
+    onMutate: async ({ ordered }: { ordered: any[]; updates: { id: number; order: number }[] }) => {
       await queryClient.cancelQueries({ queryKey: ['modules', courseId] });
       const previous = queryClient.getQueryData(['modules', courseId]);
       queryClient.setQueryData(['modules', courseId], (old: any) => {
         if (!old) return old;
-        const results = (old.results ?? old).map((m: any) => {
-          if (m.id === a.id) return { ...m, order: b.order };
-          if (m.id === b.id) return { ...m, order: a.order };
-          return m;
-        });
+        const byId = new Map(ordered.map((m) => [m.id, m]));
+        const results = (old.results ?? old).map((m: any) => byId.get(m.id) ?? m);
         return Array.isArray(old) ? results : { ...old, results };
       });
       return { previous };
@@ -313,14 +324,22 @@ export function CourseDetail() {
     meta: { toast: { error: 'Reorder failed — modules restored.' } },
   });
 
-  const reorderModules = (moduleId: number, direction: -1 | 1) => {
-    const sorted = [...modules].sort((a, b) => a.order - b.order);
-    const idx = sorted.findIndex((m) => m.id === moduleId);
-    const swapIdx = idx + direction;
-    if (idx < 0 || swapIdx < 0 || swapIdx >= sorted.length) return;
-    const a = sorted[idx];
-    const b = sorted[swapIdx];
-    reorderMutation.mutate({ a, b });
+  /** Put module `moduleId` into slot `targetIndex` of the shown order. */
+  const moveModule = (moduleId: number, targetIndex: number) => {
+    const from = sortedModules.findIndex((m) => m.id === moduleId);
+    if (from < 0 || targetIndex < 0 || targetIndex >= sortedModules.length || from === targetIndex) return;
+    const ordered = arrayMove(sortedModules, from, targetIndex).map((m, i) => ({ ...m, order: i + 1 }));
+    const before = new Map(sortedModules.map((m) => [m.id, m.order]));
+    const updates = ordered
+      .filter((m) => before.get(m.id) !== m.order)
+      .map((m) => ({ id: m.id, order: m.order }));
+    if (updates.length > 0) reorderMutation.mutate({ ordered, updates });
+  };
+
+  /** `-1` is up, `1` is down: both the menu items and Alt+Arrow call this. */
+  const stepModule = (moduleId: number, direction: -1 | 1) => {
+    const idx = sortedModules.findIndex((m) => m.id === moduleId);
+    if (idx >= 0) moveModule(moduleId, idx + direction);
   };
 
   // §3.3 — announcements and the tab count badge. Scoped to *this course*
@@ -498,7 +517,7 @@ export function CourseDetail() {
               {tab === 'content' && (
                 <ContentTab
                   courseId={courseId}
-                  modules={modules}
+                  modules={sortedModules}
                   isLoading={modulesLoading}
                   isError={modulesError}
                   onRetry={() => refetchModules()}
@@ -508,7 +527,8 @@ export function CourseDetail() {
                   onAddModule={() => setShowModuleForm(true)}
                   onAddOffering={() => setShowOfferingForm(true)}
                   onDeleteModule={(mid) => deleteModule.mutate(mid)}
-                  onReorder={reorderModules}
+                  onReorder={stepModule}
+                  onMove={moveModule}
                 />
               )}
               {tab === 'calendar' && (
@@ -686,6 +706,7 @@ function ContentTab({
   onAddOffering,
   onDeleteModule,
   onReorder,
+  onMove,
 }: {
   courseId: number;
   modules: any[];
@@ -699,6 +720,7 @@ function ContentTab({
   onAddOffering: () => void;
   onDeleteModule: (moduleId: number) => void;
   onReorder: (moduleId: number, direction: -1 | 1) => void;
+  onMove: (moduleId: number, targetIndex: number) => void;
 }) {
   const [search, setSearch] = useState('');
   const [showOfferings, setShowOfferings] = useState(false);
@@ -740,6 +762,23 @@ function ContentTab({
         (m.description ?? '').toLowerCase().includes(q),
     );
   }, [modules, search]);
+
+  /**
+   * Drag reorders the whole list, so it is off while a search narrows that
+   * list: dropping inside a filtered view would rewrite the order of modules
+   * the instructor cannot see. The menu and Alt+Arrow still work there.
+   */
+  const canDrag = canEdit && filtered.length > 1 && search.trim() === '';
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const target = filtered.findIndex((m) => m.id === Number(over.id));
+    if (target >= 0) onMove(Number(active.id), target);
+  };
 
   if (isLoading) {
     return (
@@ -828,19 +867,26 @@ function ContentTab({
           {/* §2.1 — "+" add-divider above the first module and between every
               module; opens the Create menu (instructor only). */}
           {canEdit && <AddDivider onOpen={onAddModule} label="first" />}
-          <div className="space-y-2">
-            {filtered.map((mod) => (
-              <div key={mod.id}>
-                <ModuleCard
-                  mod={mod}
-                  canEdit={canEdit}
-                  onDelete={onDeleteModule}
-                  onReorder={onReorder}
-                />
-                {canEdit && <AddDivider onOpen={onAddModule} label={mod.title} />}
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <SortableContext
+              items={filtered.map((m) => m.id)}
+              strategy={verticalListSortingStrategy}
+            >
+              <div className="space-y-2">
+                {filtered.map((mod) => (
+                  <SortableModule
+                    key={mod.id}
+                    mod={mod}
+                    canEdit={canEdit}
+                    sortable={canDrag}
+                    onDelete={onDeleteModule}
+                    onReorder={onReorder}
+                    onAddModule={onAddModule}
+                  />
+                ))}
               </div>
-            ))}
-          </div>
+            </SortableContext>
+          </DndContext>
         </div>
       )}
 
@@ -934,16 +980,61 @@ function ContentTab({
   );
 }
 
+/**
+ * One draggable module row. `useSortable` supplies the transform that follows
+ * the pointer; only the grip is the drag handle, so the card body still
+ * expands and its own buttons still take clicks.
+ */
+function SortableModule({
+  mod,
+  canEdit,
+  sortable,
+  onDelete,
+  onReorder,
+  onAddModule,
+}: {
+  mod: any;
+  canEdit: boolean;
+  sortable: boolean;
+  onDelete: (id: number) => void;
+  onReorder: (id: number, direction: -1 | 1) => void;
+  onAddModule: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({ id: mod.id, disabled: !sortable });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
+        transition,
+      }}
+      className={isDragging ? 'relative z-10 opacity-90' : undefined}
+    >
+      <ModuleCard
+        mod={mod}
+        canEdit={canEdit}
+        onDelete={onDelete}
+        onReorder={onReorder}
+        dragHandle={sortable ? { ref: setActivatorNodeRef, attributes, listeners } : undefined}
+      />
+      {canEdit && <AddDivider onOpen={onAddModule} label={mod.title} />}
+    </div>
+  );
+}
+
 function ModuleCard({
   mod,
   canEdit,
   onDelete,
   onReorder,
+  dragHandle,
 }: {
   mod: any;
   canEdit: boolean;
   onDelete: (id: number) => void;
   onReorder?: (id: number, direction: -1 | 1) => void;
+  dragHandle?: { ref: (node: HTMLElement | null) => void; attributes: any; listeners?: any };
 }) {
   const [expanded, setExpanded] = useState(false);
   const [showContentForm, setShowContentForm] = useState(false);
@@ -1003,17 +1094,28 @@ function ModuleCard({
     >
       <div className="w-full flex items-center justify-between px-4 py-3 text-left">
         <div className="flex items-center gap-2 min-w-0">
-          {/* §2.2.1 — drag handle (visual affordance; keyboard reorder via alt+arrows) */}
-          {canEdit && (
+          {/* §2.2.1 — drag handle: grab and move the row, or focus it and
+              press Space then the arrow keys; Alt+Arrow works on the card.
+              Without a drag (search active) it is decoration, not a control. */}
+          {canEdit && (dragHandle ? (
             <span
-              aria-hidden="true"
-              draggable
-              title="Reorder with Alt+Arrow Up/Down"
-              className="cursor-grab text-neutral-300 hover:text-neutral-500 select-none"
+              {...dragHandle.attributes}
+              ref={dragHandle.ref}
+              {...dragHandle.listeners}
+              aria-label={`Reorder module ${mod.title}`}
+              title="Drag to reorder, or press Alt+Arrow Up/Down"
+              className="cursor-grab active:cursor-grabbing touch-none text-neutral-300 hover:text-neutral-500 select-none rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
             >
               ⋮⋮
             </span>
-          )}
+          ) : (
+            <span
+              aria-hidden="true"
+              className="text-neutral-300 select-none"
+            >
+              ⋮⋮
+            </span>
+          ))}
           <div
             role="button"
             tabIndex={0}
