@@ -443,18 +443,10 @@ function CourseCard({
         <p className="text-xs text-neutral-500 mt-1">
           {course.department_name || course.institution_name} · {course.credits} {t('common.credits')}
         </p>
-        <div className="mt-auto pt-2 flex items-center justify-between">
+        {/* The facts are on the card already, and the star above is the only
+            favorite control, so the card needs no icon button here. */}
+        <div className="mt-auto pt-2">
           <span className="text-xs text-neutral-400">#{course.id}</span>
-          <button
-            onClick={(e) => { e.stopPropagation(); onToggleFavorite(course); }}
-            className="relative z-10 p-1 rounded text-neutral-300 hover:text-neutral-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
-            aria-label={t('catalogue.quickFacts')}
-            title={t('catalogue.quickFacts')}
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
-            </svg>
-          </button>
         </div>
       </div>
     </div>
