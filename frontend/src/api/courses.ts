@@ -105,9 +105,6 @@ export const contentItemsApi = {
   update(id: number, data: Partial<ContentItem>) {
     return apiClient.patch<ContentItem>(`/content-items/${id}/`, data);
   },
-  delete(id: number) {
-    return apiClient.delete(`/content-items/${id}/`);
-  },
 };
 
 /**

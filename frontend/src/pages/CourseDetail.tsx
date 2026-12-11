@@ -883,9 +883,10 @@ function ContentTab({
                     onReorder={onReorder}
                     onAddModule={onAddModule}
                   />
-                ))}
-              </div>
-            </SortableContext>
+                        ))}
+    </div>
+
+</SortableContext>
           </DndContext>
         </div>
       )}
@@ -1040,7 +1041,7 @@ function ModuleCard({
   const [showContentForm, setShowContentForm] = useState(false);
   const [rulesItemId, setRulesItemId] = useState<number | null>(null);
   const [a11yItemId, setA11yItemId] = useState<number | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+    const [menuOpen, setMenuOpen] = useState(false);
   const queryClient = useQueryClient();
 
   const { data: contentItemsResp } = useQuery({
@@ -1256,7 +1257,7 @@ function ModuleCard({
 
       {expanded && (
         <div className="border-t border-neutral-100 px-4 py-3">
-          <ContentItemList
+                      <ContentItemList
             courseId={mod.course}
             items={contentItems ?? []}
             canEdit={canEdit}
@@ -1289,7 +1290,7 @@ function ModuleCard({
             (contentItems ?? []).find((i) => i.id === a11yItemId)?.title ?? `Item #${a11yItemId}`
           }
           onClose={() => setA11yItemId(null)}
-          canRunCheck={canEdit}
+                    canRunCheck={canEdit}
         />
       )}
     </div>
@@ -1390,16 +1391,19 @@ function ContentItemList({
   onEditRules: (itemId: number) => void;
   onCheckAccessibility: (itemId: number) => void;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
+
   const [selected, setSelected] = useState<number[]>([]);
   const [shiftDays, setShiftDays] = useState('7');
-
-  const deleteItem = useMutation({
-    mutationFn: (itemId: number) => contentItemsApi.delete(itemId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['content-items'] }),
-    meta: { toast: { success: 'Content item deleted.' } },
-  });
-
+    const [openDeleteTargetId, setOpenDeleteTargetId] = useState<number | null>(null); // eslint-disable-line react-hooks/exhaustive-deps
+  const openItemDeleteDialog = (itemId: number) => {
+    if (!canEdit) return;
+    setOpenDeleteTargetId(itemId);
+  };
+  const cancelItemDelete = () => {
+    setOpenDeleteTargetId(null);
+  };
   // T-BB-01 — one call over many items. The server applies the whole batch in
   // a single transaction, so a refusal leaves every item untouched.
   const batchEdit = useMutation({
@@ -1438,7 +1442,7 @@ function ContentItemList({
       shift_days: days,
     });
   };
-  const applyDelete = () => {
+    const applyDelete = () => {
     if (!confirm(`Delete ${selected.length} content item(s)? This cannot be undone.`)) return;
     batchEdit.mutate({
       course_id: courseId,
@@ -1550,7 +1554,7 @@ function ContentItemList({
                   Rules
                 </button>
                 <button
-                  onClick={() => deleteItem.mutate(item.id)}
+                  onClick={() => openItemDeleteDialog(item.id)}
                   className="text-xs text-red-500 hover:text-red-700 transition-colors"
                   aria-label={`Delete ${item.title}`}
                 >
@@ -1561,6 +1565,41 @@ function ContentItemList({
           </div>
         </div>
       ))}
+      <Modal
+        open={!!openDeleteTargetId && canEdit}
+        onClose={cancelItemDelete}
+        title={t('contentItem.deleteConfirmTitle')}
+      >
+        <p className="text-sm text-neutral-700 mb-4">
+          Are you sure you want to delete this content item? This cannot be undone.
+        </p>
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={cancelItemDelete}
+            disabled={batchEdit.isPending}
+            className="text-sm px-3 py-1.5 border border-neutral-300 rounded hover:bg-neutral-50 disabled:opacity-60 transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={() => {
+              if (openDeleteTargetId !== null) {
+                batchEdit.mutate({
+                  course_id: courseId,
+                  item_ids: [openDeleteTargetId],
+                  action: 'delete',
+                  confirm_delete: true,
+                });
+                setOpenDeleteTargetId(null);
+              }
+            }}
+            disabled={batchEdit.isPending || openDeleteTargetId === null}
+            className="text-sm px-3 py-1.5 bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+          >
+            Delete item
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }
