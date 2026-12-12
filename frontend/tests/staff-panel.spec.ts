@@ -1,23 +1,19 @@
 /**
  * Focused check — the course-detail Staff panel.
  *
- * The panel renders `/api/teaching-assignments/` rows and reads three keys off
- * each assignment: `user_name`, `avatar_url` and `role_display`. This asserts
- * that those keys line up with what the serializer actually sends, because the
- * failure mode is silent — a renamed or omitted key shows a literal `undefined`
- * in the UI rather than throwing:
+ * The panel reads `user_name`, `avatar_url` and `role_display` off each
+ * `/api/teaching-assignments/` row. A renamed or missing key does not throw:
+ * it shows a literal `undefined`, and an empty name falls back to the Avatar's
+ * `?`. So this spec holds the render against the payload:
  *
  *   1. No rendered row may leak `undefined` or `null`.
- *   2. Every row must show the exact `user_name` and `role_display` the
- *      serializer sent, cross-checked against the payload rather than merely
- *      "non-empty" — the Avatar's `?` fallback masks an empty name.
- *   3. Assign → render → remove round-trips, so the keys line up on the write
- *      path too.
+ *   2. Every payload row must render as "{user_name} — {role_display}".
+ *   3. Assign → render → remove round-trips, so the write path is checked too.
  *
- * The round-trip adds a role to an instructor who holds no role in this
- * course, then removes it. The dev seed's own assignment (uicheck_instructor
- * as course builder) is never touched: the test reads it, checks it renders,
- * and leaves it exactly as it found it. The spec owns only the row it creates.
+ * The dev seed's own row (uicheck_instructor as course builder) is only read,
+ * never deleted: a course allows one role per user, so the round-trip runs on
+ * an instructor who holds no role here. The test ends by proving the
+ * assignment list matches the seed again.
  */
 
 import { expect, test, type Page } from '@playwright/test';
@@ -25,13 +21,11 @@ import { expect, test, type Page } from '@playwright/test';
 const INSTRUCTOR = { email: 'uicheck_instructor@aviatolms.com', password: 'UiCheck123!' };
 
 // The seed creates CS301, but its database id differs between databases, so
-// the course and its offering are resolved from the API instead of pinned.
+// the course and offering are looked up instead of pinned.
 const COURSE_CODE = 'CS301';
 const ROLE = 'ta';
-const ROLE_DISPLAY = 'Teaching Assistant';
 
 interface Assignment {
-  id: number;
   user: number;
   user_name: string;
   role: string;
@@ -46,202 +40,132 @@ interface Offering {
 interface UserHit {
   id: number;
   email: string;
-  first_name: string;
-  last_name: string;
 }
 
-async function unpack(page: Page, url: string): Promise<any> {
+async function getList<T>(page: Page, url: string): Promise<T[]> {
   const res = await page.request.get(url);
   expect(res.ok(), `GET ${url} must be allowed`).toBeTruthy();
   const payload = await res.json();
   return payload?.results ?? payload;
 }
 
-/** Close the first-run tour if it is on screen; it covers the page. */
-async function dismissTour(page: Page) {
-  const skip = page.getByRole('button', { name: 'Skip' });
+const fetchAssignments = (page: Page, offeringId: number) =>
+  getList<Assignment>(page, `/api/teaching-assignments/?offering=${offeringId}`);
+
+/** A payload's rows as "user:role", for "did the seed come back unchanged". */
+const signature = (rows: Assignment[]) => rows.map((r) => `${r.user}:${r.role}`).sort();
+
+/** Close the first-run tour, which covers the page until its Skip is pressed. */
+async function skipTour(page: Page) {
   try {
-    await skip.waitFor({ state: 'visible', timeout: 4000 });
-    await skip.click({ force: true, timeout: 3000 });
-    await page.waitForTimeout(400);
+    await page.getByRole('button', { name: 'Skip' }).click({ timeout: 5000 });
   } catch {
-    // No tour this run.
+    // Already seen on this account.
   }
 }
 
-async function signIn(page: Page) {
-  // This account's saved language is French. Pin English so the English
-  // labels below match.
+test('the staff panel renders assignment rows without undefined or null', async ({ page }) => {
+  test.setTimeout(90_000);
+
+  // This account's saved language is French; every label below is English.
   await page.addInitScript(() => window.localStorage.setItem('aviato-lang', 'en'));
   await page.goto('/login');
   await page.fill('input[type="email"]', INSTRUCTOR.email);
   await page.fill('input[type="password"]', INSTRUCTOR.password);
   await page.click('button[type="submit"]');
-  await page.waitForURL((url) => !url.pathname.includes('/login'), {
-    timeout: 20_000,
-  });
-  await dismissTour(page);
-}
+  await page.waitForURL((url) => !url.pathname.includes('/login'), { timeout: 20_000 });
+  await skipTour(page); // Skip sets the per-user "seen" flag, so once is enough.
 
-/** The seeded CS301 course, its offerings, and this offering's assignments. */
-async function resolveCourse(page: Page) {
-  const courses: Array<{ id: number; code: string }> = await unpack(
+  const courses = await getList<{ id: number; code: string }>(
     page,
     `/api/courses/?search=${COURSE_CODE}`,
   );
   const course = courses.find((c) => c.code === COURSE_CODE);
   expect(course, `this instructor teaches no ${COURSE_CODE} course`).toBeTruthy();
 
-  const offerings: Offering[] = await unpack(page, `/api/offerings/?course_id=${course!.id}`);
+  const offerings = await getList<Offering>(page, `/api/offerings/?course_id=${course!.id}`);
   expect(offerings.length, `${COURSE_CODE} has no offering to run the panel on`).toBeGreaterThan(0);
-
-  return { courseId: course!.id, offerings };
-}
-
-async function fetchAssignments(page: Page, offeringId: number): Promise<Assignment[]> {
-  return unpack(page, `/api/teaching-assignments/?offering=${offeringId}`);
-}
-
-/** A stable shape of a payload row, for "did the seed come back unchanged". */
-const signature = (rows: Assignment[]) =>
-  rows.map((r) => `${r.user}:${r.role}`).sort();
-
-test('the staff panel renders assignment rows without undefined or null', async ({ page }) => {
-  test.setTimeout(180_000);
-
-  await signIn(page);
-  const { courseId, offerings } = await resolveCourse(page);
   const offering = offerings[0];
 
-  // The seed carries this instructor's course-builder role. Record it before
-  // anything else so the test can prove it put the row back untouched.
-  const seedAssignments = await fetchAssignments(page, offering.id);
-  const seedSignature = signature(seedAssignments);
+  const seed = await fetchAssignments(page, offering.id);
+  const seedSig = signature(seed);
 
-  await page.goto(`/courses/${courseId}`);
-  await dismissTour(page);
+  await page.goto(`/courses/${course!.id}`);
+  await skipTour(page);
 
-  // The teaching-assignments panel is inside the per-offering staff card,
-  // which is only rendered when the course-authoring affordance is expanded
-  // (the "Offerings & course tools (N)" panel) — the card itself is gated on
-  // is_staff. N is the offering count, read from the same API the page reads.
-  const offeringsPanel = page.getByRole('button', {
-    name: `Offerings & course tools (${offerings.length})`,
-  });
-  await expect(offeringsPanel).toBeVisible({ timeout: 20_000 });
-  await offeringsPanel.click();
+  // The staff card sits in the "Offerings & course tools (N)" disclosure, and
+  // N is the offering count the page got from the same API.
+  await page
+    .getByRole('button', { name: `Offerings & course tools (${offerings.length})` })
+    .click();
 
-  // One staff card per offering, drawn in the API's order, so the first card
-  // belongs to the first offering.
+  // One card per offering, drawn in the API's order.
   const staffToggle = page.getByRole('button', { name: /^Staff\s*[▾▸]$/ }).first();
-  await expect(staffToggle).toBeVisible({ timeout: 20_000 });
   await staffToggle.click();
   await expect(staffToggle).toHaveAttribute('aria-expanded', 'true');
 
-  // Scope every assertion to the staff card itself: the sidebar and header
-  // also show people's names and must not mask a broken row.
+  // The card body is the toggle's next sibling. The sidebar and header repeat
+  // people's names, so assertions must stay inside it.
   const panel = staffToggle.locator('xpath=following-sibling::div[1]');
-  await expect(panel).toBeVisible();
 
-  const rows = panel.locator('div.flex.items-center.justify-between');
+  // Assignment rows are the ones with a "Remove {role} role from {name}"
+  // button. The list is fetched only after the card expands, so this count
+  // also waits for it to arrive.
+  const removeButtons = panel.getByRole('button', { name: /^Remove .+ role from .+$/ });
+  await expect(removeButtons).toHaveCount(seed.length, { timeout: 15_000 });
 
-  // The assignments query is enabled only once the panel is expanded, so the
-  // list is still in flight right after the click. Counting before it settles
-  // silently reports 0 rows and makes every later count assertion wrong.
-  await expect(rows.first().or(panel.getByText('No additional teaching roles assigned.'))).toBeVisible({
-    timeout: 15_000,
-  });
-
-  // 1. Nothing rendered may leak a raw nullish value.
+  // 1. No raw nullish value anywhere in the card.
   await expect(panel).not.toContainText('undefined');
   await expect(panel).not.toContainText('null');
 
-  // 2. Cross-check every rendered row against the payload itself: the row must
-  //    carry the exact `user_name` and `role_display` the serializer sent.
-  //    This is the regression this spec exists for. A plain "is it non-empty"
-  //    check is not enough — when `user_name` is missing the Avatar falls back
-  //    to `getInitials('', '')`, which renders a literal `?` and happily masks
-  //    the hole.
-  const texts = await rows.allInnerTexts();
-  expect(texts.length, 'row count must match the payload').toBe(seedAssignments.length);
-  for (const a of seedAssignments) {
-    expect(
-      texts.some((t) => t.includes(a.user_name) && t.includes(a.role_display)),
-      `no rendered row carried "${a.user_name}" with role "${a.role_display}"`,
-    ).toBe(true);
+  // 2. Each payload row renders its two strings, in order and adjacent.
+  const panelText = async () => (await panel.innerText()).replace(/\s+/g, ' ');
+  for (const a of seed) {
+    expect(await panelText(), `${a.user_name} is not shown with ${a.role_display}`).toContain(
+      `${a.user_name} — ${a.role_display}`,
+    );
   }
 
-  // 3. Round-trip: an instructor with no role in this course gets one, the row
-  //    must show the payload's user_name + role_display verbatim, then the row
-  //    is removed again. The seed's own row stays out of it — a course allows
-  //    one role per user, so the round-trip needs a free user.
-  const taken = new Set(seedAssignments.map((a) => a.user));
+  // 3. Round-trip on an instructor who holds no role in this course.
+  const taken = new Set(seed.map((a) => a.user));
   const primary = new Set(offerings.map((o) => o.instructor));
-  const candidates: UserHit[] = await unpack(page, '/api/users/search/?role=instructor');
-  const learner = candidates.find((u) => !taken.has(u.id) && !primary.has(u.id));
-  expect(
-    learner,
-    'the seed offers no instructor without a role in this course to try the write path on',
-  ).toBeTruthy();
+  const free = (await getList<UserHit>(page, '/api/users/search/?role=instructor')).find(
+    (u) => !taken.has(u.id) && !primary.has(u.id),
+  );
+  expect(free, 'no instructor without a role in this course to try the write path on').toBeTruthy();
 
-  const removeRowFor = async (userId: number) => {
-    for (const a of (await fetchAssignments(page, offering.id)).filter((r) => r.user === userId)) {
-      const btn = panel.getByRole('button', {
-        name: `Remove ${a.role_display} role from ${a.user_name}`,
-        exact: true,
-      });
-      if ((await btn.count()) > 0) await btn.first().click({ timeout: 10_000 });
-    }
-    await page.waitForTimeout(600);
-  };
+  const rowFor = async (userId: number) =>
+    (await fetchAssignments(page, offering.id)).find((a) => a.user === userId);
+  const removeButtonFor = (a: Assignment) =>
+    panel.getByRole('button', {
+      name: `Remove ${a.role_display} role from ${a.user_name}`,
+      exact: true,
+    });
 
   try {
-    const search = panel.getByLabel('Search instructor by name or email');
-    await search.fill(learner!.email);
-    const hit = panel.getByRole('button', { name: learner!.email });
-    await expect(hit).toBeVisible({ timeout: 15_000 });
-    await hit.click();
-
-    // The seeded row's remove button is labelled "Remove … role from …", so a
-    // loose "Role" label match finds two elements; target the select itself.
+    await panel.getByLabel('Search instructor by name or email').fill(free!.email);
+    await panel.getByRole('button', { name: free!.email }).click();
+    // A loose "Role" label also matches the seeded row's "Remove … role"
+    // button, so target the select itself.
     await panel.locator('select[aria-label="Role"]').selectOption(ROLE);
     await panel.getByRole('button', { name: 'Assign', exact: true }).click();
 
-    // The write path is the point: wait for the new row to reach the payload,
-    // then check the render against that payload rather than a guess.
-    await expect
-      .poll(async () => (await fetchAssignments(page, offering.id)).length, { timeout: 15_000 })
-      .toBe(seedAssignments.length + 1);
-    const created = (await fetchAssignments(page, offering.id)).find((r) => r.user === learner!.id);
-    expect(created, 'the assigned row never reached the payload').toBeTruthy();
-
-    // The assigned row must show the payload's user_name + role_display
-    // verbatim (the search-hit name duplicates the first name once in the
-    // Avatar; the assertion is against the payload string).
-    await expect(panel).toContainText(`${created!.user_name} — ${created!.role_display}`);
-
-    const remove = panel.getByRole('button', {
-      name: `Remove ${created!.role_display} role from ${created!.user_name}`,
-      exact: true,
-    });
-    await expect(remove).toBeVisible({ timeout: 15_000 });
-    expect(await remove.getAttribute('aria-label')).toBe(
-      `Remove ${created!.role_display} role from ${created!.user_name}`,
+    // The write path is the point: read the new row back from the payload and
+    // hold the render against that, not against a guessed string.
+    await expect.poll(async () => Boolean(await rowFor(free!.id)), { timeout: 15_000 }).toBe(true);
+    const created = (await rowFor(free!.id))!;
+    expect(await panelText(), 'the new row does not show the payload strings').toContain(
+      `${created.user_name} — ${created.role_display}`,
     );
-    await remove.click();
-    await expect(remove).toHaveCount(0, { timeout: 15_000 });
-
-    // Still clean after the write path ran.
-    await expect(panel).not.toContainText('undefined');
-    await expect(panel).not.toContainText('null');
+    await removeButtonFor(created).click();
   } finally {
-    // A failed assertion above must not leave the row we assigned behind:
-    // remove it, then let the original failure surface.
-    await removeRowFor(learner!.id).catch(() => {});
+    // A failed assertion must not leave the row we assigned behind.
+    const mine = await rowFor(free!.id).catch(() => undefined);
+    if (mine) await removeButtonFor(mine).click({ timeout: 10_000 }).catch(() => {});
   }
 
-  // Net-zero on the dev database: the seed's own assignment, and nothing else.
+  // Net-zero: the seed's own rows, and nothing else.
   await expect
     .poll(async () => signature(await fetchAssignments(page, offering.id)), { timeout: 15_000 })
-    .toEqual(seedSignature);
+    .toEqual(seedSig);
 });
