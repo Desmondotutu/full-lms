@@ -34,6 +34,17 @@ async function login(page: Page, who: { email: string; password: string }) {
   });
 }
 
+async function dismissTour(page: Page) {
+  const skip = page.getByRole('button', { name: 'Skip' });
+  try {
+    await skip.waitFor({ state: 'visible', timeout: 4000 });
+    await skip.click({ force: true, timeout: 3000 });
+    await page.waitForTimeout(500);
+  } catch {
+    // No tour this run.
+  }
+}
+
 const searchBox = (page: Page) => page.locator('input[placeholder^="Search "]');
 const sortableHeaders = (page: Page) => page.locator('th.cursor-pointer');
 
@@ -51,7 +62,9 @@ test('platform console: Groups and Permissions offer neither filter nor sort', a
   page.on('pageerror', (e) => pageErrors.push(String(e)));
 
   await login(page, PLATFORM_ADMIN);
+  await dismissTour(page);
   await page.goto('/super-admin');
+  await dismissTour(page);
 
   await page.getByRole('button', { name: /^Groups\b/ }).first().click();
   await expect(page.locator('h2')).toContainText('Groups', { timeout: 20_000 });
@@ -92,7 +105,9 @@ test('institution console: Courses keeps filter+sort, Enrollments keeps sort onl
 
   // ── Courses: search works (SearchFilter + search_fields) ──────────────
   await login(page, INSTITUTION_ADMIN);
+  await dismissTour(page);
   await page.goto('/admin/courses');
+  await dismissTour(page);
   await expect(page.locator('h2')).toContainText('Courses', { timeout: 20_000 });
   await waitForTable(page);
 

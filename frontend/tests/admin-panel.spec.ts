@@ -48,6 +48,17 @@ async function login(page: Page, who: { email: string; password: string }) {
   });
 }
 
+async function dismissTour(page: Page) {
+  const skip = page.getByRole('button', { name: 'Skip' });
+  try {
+    await skip.waitFor({ state: 'visible', timeout: 4000 });
+    await skip.click({ force: true, timeout: 3000 });
+    await page.waitForTimeout(500);
+  } catch {
+    // No tour this run.
+  }
+}
+
 /** Every card the landing page offers, in the order it draws them. */
 const cards = (page: Page) => page.locator(`${MAIN} section ul li button`);
 
@@ -104,6 +115,7 @@ async function sweepEveryTool(
 test.describe('Super Admin Panel', () => {
   test.beforeEach(async ({ page }) => {
     await login(page, PLATFORM_ADMIN);
+    await dismissTour(page);
   });
 
   test('opens every platform tool without a dead end', async ({ page }) => {
@@ -194,6 +206,7 @@ test.describe('Super Admin Panel', () => {
 test.describe('Institution Admin Panel', () => {
   test.beforeEach(async ({ page }) => {
     await login(page, INSTITUTION_ADMIN);
+    await dismissTour(page);
   });
 
   test('opens every institution tool without a dead end', async ({ page }) => {

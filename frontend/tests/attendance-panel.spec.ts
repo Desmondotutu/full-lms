@@ -61,6 +61,9 @@ test('attendance settings panel opens from the gear and renders its preview', as
     timeout: 20_000,
   });
 
+  const skip = page.getByRole('button', { name: 'Skip' });
+  if (await skip.isVisible().catch(() => false)) await skip.click();
+
   await page.goto(COURSE_URL);
   await expect(page.getByRole('tab', { name: /Content/ })).toBeVisible({
     timeout: 15_000,

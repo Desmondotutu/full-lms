@@ -309,9 +309,11 @@ REST_FRAMEWORK = {
         'rest_framework.throttling.ScopedRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
-        'anon': '60/hour',
+        # Dev stacks run the full Playwright suite, which exhausts the
+        # production anon/login budgets within minutes; raise them under DEBUG.
+        'anon': ('10000/hour' if DEBUG else '60/hour'),
         'user': '3000/hour',
-        'login': '15/minute',
+        'login': ('1000/minute' if DEBUG else '15/minute'),
         'assessment_start': '30/minute',
         'autosave': '120/minute',
         'file_upload': '60/hour',
