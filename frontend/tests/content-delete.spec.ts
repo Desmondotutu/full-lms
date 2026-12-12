@@ -2,16 +2,17 @@ import { expect, test, type Page } from '@playwright/test'
 import { ROLES, WRITE_BASE, login } from './support'
 
 const COURSE_PATH = ROLES.instructor.coursePath
+const COURSE_ID = Number(COURSE_PATH.split('/').pop())
 
 // Remove any temp items a previous (possibly failed) run left behind, so the
 // dev database stays clean even when an assertion aborts mid-test. Runs in the
 // browser so the session cookie (and CSRF token) travel with the request.
 async function cleanupTempItems(page: Page) {
-  await page.evaluate(async () => {
+  await page.evaluate(async (courseId) => {
     await fetch('/api/auth/csrf/', { credentials: 'include' })
     const token = document.cookie.match(/csrftoken=([^;]+)/)?.[1] ?? ''
     const headers: Record<string, string> = token ? { 'X-CSRFToken': token } : {}
-    const modsRes = await fetch('/api/modules/?course_id=4', { credentials: 'include' })
+    const modsRes = await fetch(`/api/modules/?course_id=${courseId}`, { credentials: 'include' })
     if (!modsRes.ok) return
     const modsPayload = await modsRes.json()
     const modules = modsPayload?.results ?? modsPayload
@@ -33,7 +34,7 @@ async function cleanupTempItems(page: Page) {
         }
       }
     }
-  })
+  }, COURSE_ID)
 }
 
 async function dismissTour(page: Page) {

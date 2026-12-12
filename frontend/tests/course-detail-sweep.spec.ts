@@ -67,9 +67,9 @@ async function assertNoCrash(page: Page, where: string) {
   expect(await page.getByText('Something went wrong').count(), `ErrorBoundary after: ${where}`).toBe(0);
 }
 
-// Remove temp modules (and their items) a previous or failed run left behind,
-// so the dev database keeps its seed state. Runs in the browser so the session
-// cookie (and CSRF token) travel with the request.
+// Delete any temp module a previous or failed run left behind. Deleting a module
+// cascades to its content items, so item-level cleanup is not needed.
+// Runs in the browser so the session cookie and CSRF token travel with it.
 async function cleanupTempModules(page: Page, courseId: number) {
   await page.evaluate(async (cid) => {
     await fetch('/api/auth/csrf/', { credentials: 'include' })
@@ -80,25 +80,8 @@ async function cleanupTempModules(page: Page, courseId: number) {
     const payload = await res.json()
     const modules = payload?.results ?? payload
     for (const m of modules ?? []) {
-      const itemsRes = await fetch(
-        `/api/content-items/?module_id=${m.id}&search=Sweep Temp`,
-        { credentials: 'include' },
-      )
-      if (itemsRes.ok) {
-        const ip = await itemsRes.json()
-        const items = ip?.results ?? ip
-        for (const it of items ?? []) {
-          if (typeof it?.title === 'string' && it.title.startsWith('Sweep Temp')) {
-            await fetch(`/api/content-items/${it.id}/`, {
-              method: 'DELETE', credentials: 'include', headers,
-            })
-          }
-        }
-      }
       if (typeof m?.title === 'string' && m.title.startsWith('Sweep Temp')) {
-        await fetch(`/api/modules/${m.id}/`, {
-          method: 'DELETE', credentials: 'include', headers,
-        })
+        await fetch(`/api/modules/${m.id}/`, { method: 'DELETE', credentials: 'include', headers })
       }
     }
   }, courseId)
