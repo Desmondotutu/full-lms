@@ -22,6 +22,27 @@ const PLATFORM_ADMIN = { email: 'superadmin@aviatolms.com', password: 'admin123'
 const TEMP_GROUP = 'Sweep Temp Group';
 const TICKED = 2;
 
+// Remove any leftover temp group a previous (possibly failed) run left behind.
+// Runs in the browser so the session cookie (and CSRF token) travel with it.
+async function cleanupTempGroups(page: Page) {
+  await page.evaluate(async (name) => {
+    await fetch('/api/auth/csrf/', { credentials: 'include' })
+    const token = document.cookie.match(/csrftoken=([^;]+)/)?.[1] ?? ''
+    const headers: Record<string, string> = token ? { 'X-CSRFToken': token } : {}
+    const res = await fetch('/api/admin/groups/?page_size=100', { credentials: 'include' })
+    if (!res.ok) return
+    const payload = await res.json()
+    const groups = payload?.results ?? payload
+    for (const g of groups ?? []) {
+      if (g?.name === name) {
+        await fetch(`/api/admin/groups/${g.id}/`, {
+          method: 'DELETE', credentials: 'include', headers,
+        })
+      }
+    }
+  }, TEMP_GROUP)
+}
+
 async function login(page: Page) {
   await page.goto('/login');
   await page.fill('input[type="email"]', PLATFORM_ADMIN.email);
@@ -32,13 +53,26 @@ async function login(page: Page) {
   });
 }
 
+async function dismissTour(page: Page) {
+  const skip = page.getByRole('button', { name: 'Skip' });
+  try {
+    await skip.waitFor({ state: 'visible', timeout: 4000 });
+    await skip.click({ force: true, timeout: 3000 });
+    await page.waitForTimeout(500);
+  } catch {
+    // No tour this run.
+  }
+}
+
 test('group permissions multiselect round-trips through the API', async ({ page }) => {
   test.setTimeout(180_000);
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(String(e)));
 
   await login(page);
+  await dismissTour(page);
   await page.goto('/super-admin');
+  await dismissTour(page);
   // The sidebar entry's accessible name is the title plus its description
   // ("Groups Role groups with granular permission assignment"), so match the
   // title as a prefix rather than the whole name.
@@ -57,7 +91,9 @@ test('group permissions multiselect round-trips through the API', async ({ page 
     leftover = await rows.filter({ hasText: TEMP_GROUP }).count();
   }
   const before = await rows.count();
+  await cleanupTempGroups(page);
 
+  try {
   // ── Create a temp group with permissions ticked ──────────────────────
   await page.getByRole('button', { name: '+ Add Group' }).click();
   const modal = page.getByRole('dialog').last();
@@ -95,6 +131,9 @@ test('group permissions multiselect round-trips through the API', async ({ page 
   await rows.filter({ hasText: TEMP_GROUP }).getByRole('button', { name: 'Delete' }).click();
   await expect(rows.filter({ hasText: TEMP_GROUP })).toHaveCount(0, { timeout: 20_000 });
   expect(await rows.count(), 'row count not restored').toBe(before);
+  } finally {
+    await cleanupTempGroups(page);
+  }
 
   expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toHaveLength(0);
 });
@@ -112,7 +151,9 @@ test('prompt template variables render as a validating JSON field', async ({ pag
   });
 
   await login(page);
+  await dismissTour(page);
   await page.goto('/admin/aiPrompts');
+  await dismissTour(page);
   await expect(page.locator('h2')).toContainText('Prompt Templates', { timeout: 20_000 });
 
   await page.getByRole('button', { name: '+ Add Prompt Template' }).click();
