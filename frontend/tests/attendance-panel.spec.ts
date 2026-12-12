@@ -20,9 +20,7 @@ import { expect, test } from '@playwright/test';
 
 const INSTRUCTOR = 'uicheck_instructor@aviatolms.com';
 const PASSWORD = 'UiCheck123!';
-// Course 20 (CS301) is the instructor's course in the dev seed; attendance
-// settings are read off its Content tab.
-const COURSE_URL = '/courses/20';
+const COURSE_CODE = 'CS301';
 const SETTINGS = 'Attendance settings';
 
 test('attendance settings panel opens from the gear and renders its preview', async ({
@@ -53,6 +51,7 @@ test('attendance settings panel opens from the gear and renders its preview', as
   page.on('response', (r) => {    if (r.url().includes('/attendance-meetings/overall/')) {      overviewStatuses.push(r.status());    }
   });
 
+  await page.addInitScript(() => window.localStorage.setItem('aviato-lang', 'en'));
   await page.goto('/login');
   await page.fill('input[type="email"]', INSTRUCTOR);
   await page.fill('input[type="password"]', PASSWORD);
@@ -62,9 +61,16 @@ test('attendance settings panel opens from the gear and renders its preview', as
   });
 
   const skip = page.getByRole('button', { name: 'Skip' });
-  if (await skip.isVisible().catch(() => false)) await skip.click();
+  try { await skip.waitFor({ state: 'visible', timeout: 4000 }); await skip.click({ force: true, timeout: 3000 }); await page.waitForTimeout(500); } catch { /* no tour */ }
 
-  await page.goto(COURSE_URL);
+  // Resolve CS301 by code; its id is not stable across databases.
+  const courseId = await page.evaluate(async (code) => {
+    const r = await fetch(`/api/courses/?search=${code}`, { credentials: 'include' });
+    const payload = await r.json();
+    const rows = payload?.results ?? payload;
+    return (rows ?? []).find((c: { code: string }) => c.code === code)?.id;
+  }, COURSE_CODE);
+  await page.goto(`/courses/${courseId}`);
   await expect(page.getByRole('tab', { name: /Content/ })).toBeVisible({
     timeout: 15_000,
   });
