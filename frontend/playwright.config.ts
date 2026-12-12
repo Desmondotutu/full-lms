@@ -6,6 +6,7 @@ export default defineConfig({
   retries: 1,
   // Clears the dev stack's anonymous request budget so logins do not lock out.
   globalSetup: './tests/global-setup.ts',
+  globalTeardown: './tests/global-teardown.ts',
   use: {
     baseURL: 'http://localhost:3000',
     trace: 'on-first-retry',
