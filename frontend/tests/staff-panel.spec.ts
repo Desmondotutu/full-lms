@@ -154,9 +154,12 @@ test('the staff panel renders assignment rows without undefined or null', async 
     // hold the render against that, not against a guessed string.
     await expect.poll(async () => Boolean(await rowFor(free!.id)), { timeout: 15_000 }).toBe(true);
     const created = (await rowFor(free!.id))!;
-    expect(await panelText(), 'the new row does not show the payload strings').toContain(
-      `${created.user_name} — ${created.role_display}`,
-    );
+    // The mutation invalidates the query; wait for the refetch to render the
+    // new row before checking or removing it.
+    await expect(
+      panel,
+      'the new row does not show the payload strings',
+    ).toContainText(`${created.user_name} — ${created.role_display}`, { timeout: 15_000 });
     await removeButtonFor(created).click();
   } finally {
     // A failed assertion must not leave the row we assigned behind.
