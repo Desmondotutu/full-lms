@@ -33,10 +33,9 @@ be a second, weaker claim about the same fact.
 from __future__ import annotations
 
 from django.conf import settings
+from core.constants import DEFAULT_PASS_MARK
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
-
-from core.constants import DEFAULT_PASS_MARK
 from django.utils import timezone
 
 

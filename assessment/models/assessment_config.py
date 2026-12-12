@@ -4,12 +4,11 @@ TG-3.2: Assessment Configuration
 Assessment definitions with sections, question assignments, timing, navigation rules,
 attempt rules, and accessibility accommodations.
 """
-from django.db import models
+from core.constants import DEFAULT_PASS_MARK
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator, MaxValueValidator
+from django.db import models
 from django.utils import timezone
-
-from core.constants import DEFAULT_PASS_MARK
 
 
 # ---------------------------------------------------------------------------
