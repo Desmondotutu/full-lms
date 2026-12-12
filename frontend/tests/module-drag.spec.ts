@@ -7,9 +7,7 @@
  * so it can run again and again against the same dev database.
  */
 import { expect, test, type Page } from './fixtures';
-import { ROLES, WRITE_BASE, login } from './support';
-
-const COURSE_PATH = ROLES.instructor.coursePath;
+import { ROLES, WRITE_BASE, login, resolveCoursePath } from './support';
 
 /**
  * The module titles, in the order the page shows them. Read from the grip's
@@ -55,7 +53,8 @@ async function dragFirstBelowSecond(page: Page) {
 /** Open the course content tab as an instructor. */
 async function openCourseContent(page: Page) {
   await login(page, ROLES.instructor, WRITE_BASE);
-  await page.goto(`${WRITE_BASE}${COURSE_PATH}`);
+  const coursePath = await resolveCoursePath(page, ROLES.instructor, WRITE_BASE);
+  await page.goto(`${WRITE_BASE}${coursePath}`);
   await page.waitForSelector('[aria-label^="Reorder module"]', { timeout: 20_000 });
 }
 

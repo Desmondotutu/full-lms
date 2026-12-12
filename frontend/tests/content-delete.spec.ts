@@ -1,8 +1,8 @@
 import { expect, test, type Page } from './fixtures'
-import { ROLES, WRITE_BASE, login } from './support'
+import { ROLES, WRITE_BASE, login, resolveCoursePath } from './support'
 
-const COURSE_PATH = ROLES.instructor.coursePath
-const COURSE_ID = Number(COURSE_PATH.split('/').pop())
+let COURSE_PATH = ''
+let COURSE_ID = 0
 
 // Remove any temp items a previous (possibly failed) run left behind, so the
 // dev database stays clean even when an assertion aborts mid-test. Runs in the
@@ -40,6 +40,8 @@ async function cleanupTempItems(page: Page) {
 
 async function openCourseContent(page: Page) {
   await login(page, ROLES.instructor, WRITE_BASE)
+  COURSE_PATH = await resolveCoursePath(page, ROLES.instructor, WRITE_BASE)
+  COURSE_ID = Number(COURSE_PATH.split('/').pop())
   await page.goto(`${WRITE_BASE}${COURSE_PATH}`)
   await page.waitForSelector('[aria-label^="Reorder module"]', { timeout: 20_000 })
 }

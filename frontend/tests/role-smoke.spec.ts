@@ -11,7 +11,7 @@
  * so the admin's course page must show the no-access panel instead.
  */
 import { expect, test, type Page } from './fixtures';
-import { BASE, ROLES, login } from './support';
+import { BASE, ROLES, login, resolveCoursePath } from './support';
 
 const CRASH = 'Something went wrong';
 const MAIN = '#main-content';
@@ -35,6 +35,7 @@ function watchPage(page: Page) {
 for (const [name, role] of Object.entries(ROLES)) {
   test(`${name} dashboard and course page render without errors`, async ({ page }) => {
     await login(page, role);
+    const coursePath = await resolveCoursePath(page, role, BASE);
     const { forbidden, consoleIssues } = watchPage(page);
 
     await expect(page).not.toHaveURL(/\/login/);
@@ -42,7 +43,7 @@ for (const [name, role] of Object.entries(ROLES)) {
     await expect(page.getByText(CRASH)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Sign Out' }).first()).toBeVisible();
 
-    await page.goto(`${BASE}${role.coursePath}`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE}${coursePath}`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(1200);
     await expect(page.getByText(CRASH)).toHaveCount(0);
     const mainText = await page.locator(MAIN).innerText().catch(() => '');

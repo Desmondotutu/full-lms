@@ -8,7 +8,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from './fixtures';
 import { writeFileSync } from 'node:fs';
-import { BASE, ROLES, login } from './support';
+import { BASE, ROLES, login, resolveCoursePath } from './support';
 
 type Finding = {
   page: string;
@@ -58,11 +58,12 @@ test('login page has no serious or critical axe violations', async ({ page }) =>
 for (const [name, role] of Object.entries(ROLES)) {
   test(`${name} pages have no serious or critical axe violations`, async ({ page }) => {
     await login(page, role);
+    const coursePath = await resolveCoursePath(page, role, BASE);
 
     const pages = [
       { label: 'dashboard', path: '/' },
       { label: 'courses', path: '/courses' },
-      { label: 'course', path: role.coursePath },
+      { label: 'course', path: coursePath },
     ];
     const problems: string[] = [];
     for (const entry of pages) {
