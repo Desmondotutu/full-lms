@@ -67,6 +67,43 @@ async function assertNoCrash(page: Page, where: string) {
   expect(await page.getByText('Something went wrong').count(), `ErrorBoundary after: ${where}`).toBe(0);
 }
 
+// Remove temp modules (and their items) a previous or failed run left behind,
+// so the dev database keeps its seed state. Runs in the browser so the session
+// cookie (and CSRF token) travel with the request.
+async function cleanupTempModules(page: Page, courseId: number) {
+  await page.evaluate(async (cid) => {
+    await fetch('/api/auth/csrf/', { credentials: 'include' })
+    const token = document.cookie.match(/csrftoken=([^;]+)/)?.[1] ?? ''
+    const headers: Record<string, string> = token ? { 'X-CSRFToken': token } : {}
+    const res = await fetch(`/api/modules/?course_id=${cid}`, { credentials: 'include' })
+    if (!res.ok) return
+    const payload = await res.json()
+    const modules = payload?.results ?? payload
+    for (const m of modules ?? []) {
+      const itemsRes = await fetch(
+        `/api/content-items/?module_id=${m.id}&search=Sweep Temp`,
+        { credentials: 'include' },
+      )
+      if (itemsRes.ok) {
+        const ip = await itemsRes.json()
+        const items = ip?.results ?? ip
+        for (const it of items ?? []) {
+          if (typeof it?.title === 'string' && it.title.startsWith('Sweep Temp')) {
+            await fetch(`/api/content-items/${it.id}/`, {
+              method: 'DELETE', credentials: 'include', headers,
+            })
+          }
+        }
+      }
+      if (typeof m?.title === 'string' && m.title.startsWith('Sweep Temp')) {
+        await fetch(`/api/modules/${m.id}/`, {
+          method: 'DELETE', credentials: 'include', headers,
+        })
+      }
+    }
+  }, courseId)
+}
+
 /** The seeded CS301 course path for the signed-in instructor. */
 async function findCoursePath(page: Page): Promise<string> {
   const res = await page.request.get(`/api/courses/?search=${COURSE_CODE}`);
@@ -201,6 +238,8 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
   await useSession(page);
   const coursePath = await findCoursePath(page);
   const baseline = await openCourse(page, coursePath);
+  const courseId = Number(coursePath.split('/').pop());
+  await cleanupTempModules(page, courseId);
 
   const card = () =>
     page.locator('[role="button"][aria-expanded]').filter({ hasText: TEMP_MODULE }).first();
@@ -357,6 +396,7 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
         .catch(() => {});
       await page.waitForTimeout(1200);
     }
+    await cleanupTempModules(page, courseId);
     await expect(
       page.getByText(TEMP_MODULE),
       'temp module was not cleaned up',
