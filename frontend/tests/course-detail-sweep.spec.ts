@@ -277,6 +277,12 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
         const delItem = page.getByRole('button', { name: `Delete ${TEMP_ITEM}` });
         if ((await delItem.count()) > 0) {
           await delItem.click();
+          // The row Delete opens the inline confirm dialog now, so the delete
+          // only happens once its button is pressed. Without this the item
+          // stayed behind and the test hung on an open dialog.
+          const confirmDelete = page.getByRole('dialog', { name: 'Delete content item' });
+          await confirmDelete.waitFor({ state: 'visible', timeout: 5000 });
+          await confirmDelete.getByRole('button', { name: 'Delete item' }).click();
           await assertNoCrash(page, 'deleting content item');
           // Retry rather than sleep: the delete is a mutation and the list
           // refetches, so a single count after a fixed 900ms is a race — it
