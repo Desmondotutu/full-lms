@@ -10,7 +10,7 @@
  * An institution admin is not a course member without a teaching assignment,
  * so the admin's course page must show the no-access panel instead.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { BASE, ROLES, login } from './support';
 
 const CRASH = 'Something went wrong';

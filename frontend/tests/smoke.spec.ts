@@ -5,7 +5,7 @@
  * walks the admin's main pages, asserting each renders without tripping the
  * error boundary or returning 5xx.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 const BASE = 'http://test.localhost:3000';
 const ADMIN = { email: 'admin@aviato.test', password: 'admin123' };

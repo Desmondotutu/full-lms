@@ -6,7 +6,7 @@
  * It puts the original order back at the end, even when an assertion fails,
  * so it can run again and again against the same dev database.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { ROLES, WRITE_BASE, login } from './support';
 
 const COURSE_PATH = ROLES.instructor.coursePath;
@@ -25,16 +25,6 @@ function moduleOrder(page: Page) {
 }
 
 /** Close the first-run tour if it is on screen. */
-async function dismissTour(page: Page) {
-  const skip = page.getByRole('button', { name: 'Skip' });
-  try {
-    await skip.waitFor({ state: 'visible', timeout: 4000 });
-    await skip.click();
-    await page.getByRole('dialog').waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
-  } catch {
-    // No tour this run.
-  }
-}
 
 /**
  * Drag the first module below the second one, then wait for the save. The card
@@ -65,10 +55,8 @@ async function dragFirstBelowSecond(page: Page) {
 /** Open the course content tab as an instructor. */
 async function openCourseContent(page: Page) {
   await login(page, ROLES.instructor, WRITE_BASE);
-  await dismissTour(page);
   await page.goto(`${WRITE_BASE}${COURSE_PATH}`);
   await page.waitForSelector('[aria-label^="Reorder module"]', { timeout: 20_000 });
-  await dismissTour(page);
 }
 
 test.describe('module drag and drop', () => {

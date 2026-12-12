@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './fixtures'
 import { ROLES, WRITE_BASE, login } from './support'
 
 const COURSE_PATH = ROLES.instructor.coursePath
@@ -37,23 +37,11 @@ async function cleanupTempItems(page: Page) {
   }, COURSE_ID)
 }
 
-async function dismissTour(page: Page) {
-  const skip = page.getByRole('button', { name: 'Skip' })
-  try {
-    await skip.waitFor({ state: 'visible', timeout: 4000 })
-    await skip.click({ force: true, timeout: 3000 })
-    await page.waitForTimeout(500)
-  } catch {
-    // No tour this run.
-  }
-}
 
 async function openCourseContent(page: Page) {
   await login(page, ROLES.instructor, WRITE_BASE)
-  await dismissTour(page)
   await page.goto(`${WRITE_BASE}${COURSE_PATH}`)
   await page.waitForSelector('[aria-label^="Reorder module"]', { timeout: 20_000 })
-  await dismissTour(page)
 }
 
 test.describe('content item delete', () => {

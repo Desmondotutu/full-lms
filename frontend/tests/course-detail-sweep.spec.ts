@@ -23,7 +23,7 @@
  * Module + content item are created and deleted within the test (net-zero DB
  * footprint), so the sweep stays correct across Playwright's retries.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 // uicheck_instructor@aviatolms.com — teaches CS301 in the dev seed; the sweep
 // exercises this course's full UI surface (Content, Attendance, Discussions,
@@ -37,30 +37,18 @@ const TEMP_MODULE = 'Sweep Temp Module';
 const TEMP_ITEM = 'Sweep Temp Item';
 
 /** Close the first-run tour if it is on screen; it covers the page. */
-async function dismissTour(page: Page) {
-  const skip = page.getByRole('button', { name: 'Skip' });
-  try {
-    await skip.waitFor({ state: 'visible', timeout: 4000 });
-    await skip.click({ force: true, timeout: 3000 });
-    await page.waitForTimeout(400);
-  } catch {
-    // No tour this run.
-  }
-}
 
 async function useSession(page: Page) {
   // This account's saved language is French, and the app reads the saved
   // language before the server's. Pin English so the English labels below
   // match on every page this test opens.
-  await page.addInitScript(() => window.localStorage.setItem('aviato-lang', 'en'));
-  await page.goto('/login');
+      await page.goto('/login');
   await page.fill('input[type="email"]', INSTRUCTOR.email);
   await page.fill('input[type="password"]', INSTRUCTOR.password);
   await page.click('button[type="submit"]');
   await page.waitForURL((url) => !url.pathname.includes('/login'), {
     timeout: 20_000,
   });
-  await dismissTour(page);
 }
 
 async function assertNoCrash(page: Page, where: string) {
@@ -100,7 +88,6 @@ async function findCoursePath(page: Page): Promise<string> {
 
 async function openCourse(page: Page, coursePath: string) {
   await page.goto(coursePath);
-  await dismissTour(page);
   await expect(page.getByRole('tab', { name: /Content/ })).toBeVisible({ timeout: 15_000 });
   await assertNoCrash(page, 'initial mount');
   return page.getByRole('dialog').count(); // baseline (course overlay)

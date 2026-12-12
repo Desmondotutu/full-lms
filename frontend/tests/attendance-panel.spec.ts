@@ -16,7 +16,7 @@
  *
  * Nothing is saved: the panel must not write unless a save is asked for.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 const INSTRUCTOR = 'uicheck_instructor@aviatolms.com';
 const PASSWORD = 'UiCheck123!';
@@ -51,7 +51,6 @@ test('attendance settings panel opens from the gear and renders its preview', as
   page.on('response', (r) => {    if (r.url().includes('/attendance-meetings/overall/')) {      overviewStatuses.push(r.status());    }
   });
 
-  await page.addInitScript(() => window.localStorage.setItem('aviato-lang', 'en'));
   await page.goto('/login');
   await page.fill('input[type="email"]', INSTRUCTOR);
   await page.fill('input[type="password"]', PASSWORD);
@@ -59,9 +58,6 @@ test('attendance settings panel opens from the gear and renders its preview', as
   await page.waitForURL((url) => !url.pathname.includes('/login'), {
     timeout: 20_000,
   });
-
-  const skip = page.getByRole('button', { name: 'Skip' });
-  try { await skip.waitFor({ state: 'visible', timeout: 4000 }); await skip.click({ force: true, timeout: 3000 }); await page.waitForTimeout(500); } catch { /* no tour */ }
 
   // Resolve CS301 by code; its id is not stable across databases.
   const courseId = await page.evaluate(async (code) => {

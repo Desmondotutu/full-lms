@@ -6,7 +6,7 @@
  * list, including minor findings, is written to `a11y-report.json`.
  */
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { writeFileSync } from 'node:fs';
 import { BASE, ROLES, login } from './support';
 

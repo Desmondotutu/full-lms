@@ -16,7 +16,7 @@
  *      list, and Cancel leaves the server untouched — the field exists because
  *      PromptTemplate.render() substitutes exactly the names listed there.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 const PLATFORM_ADMIN = { email: 'superadmin@aviatolms.com', password: 'admin123' };
 const TEMP_GROUP = 'Sweep Temp Group';
@@ -53,16 +53,6 @@ async function login(page: Page) {
   });
 }
 
-async function dismissTour(page: Page) {
-  const skip = page.getByRole('button', { name: 'Skip' });
-  try {
-    await skip.waitFor({ state: 'visible', timeout: 4000 });
-    await skip.click({ force: true, timeout: 3000 });
-    await page.waitForTimeout(500);
-  } catch {
-    // No tour this run.
-  }
-}
 
 test('group permissions multiselect round-trips through the API', async ({ page }) => {
   test.setTimeout(180_000);
@@ -70,9 +60,7 @@ test('group permissions multiselect round-trips through the API', async ({ page 
   page.on('pageerror', (e) => pageErrors.push(String(e)));
 
   await login(page);
-  await dismissTour(page);
   await page.goto('/super-admin');
-  await dismissTour(page);
   // The sidebar entry's accessible name is the title plus its description
   // ("Groups Role groups with granular permission assignment"), so match the
   // title as a prefix rather than the whole name.
@@ -151,9 +139,7 @@ test('prompt template variables render as a validating JSON field', async ({ pag
   });
 
   await login(page);
-  await dismissTour(page);
   await page.goto('/admin/aiPrompts');
-  await dismissTour(page);
   await expect(page.locator('h2')).toContainText('Prompt Templates', { timeout: 20_000 });
 
   await page.getByRole('button', { name: '+ Add Prompt Template' }).click();

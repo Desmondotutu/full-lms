@@ -16,7 +16,7 @@
  * assignment list matches the seed again.
  */
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 const INSTRUCTOR = { email: 'uicheck_instructor@aviatolms.com', password: 'UiCheck123!' };
 
@@ -68,7 +68,6 @@ test('the staff panel renders assignment rows without undefined or null', async 
   test.setTimeout(90_000);
 
   // This account's saved language is French; every label below is English.
-  await page.addInitScript(() => window.localStorage.setItem('aviato-lang', 'en'));
   await page.goto('/login');
   await page.fill('input[type="email"]', INSTRUCTOR.email);
   await page.fill('input[type="password"]', INSTRUCTOR.password);
