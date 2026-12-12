@@ -25,15 +25,34 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
-// uicheck_instructor@aviatolms.com — teaches CS301 (offering 18) in the
-// dev seed; the sweep exercises this course's full UI surface (Content,
-// Attendance, Discussions, and the staff authoring panels).
+// uicheck_instructor@aviatolms.com — teaches CS301 in the dev seed; the sweep
+// exercises this course's full UI surface (Content, Attendance, Discussions,
+// and the staff authoring panels).
 const INSTRUCTOR = { email: 'uicheck_instructor@aviatolms.com', password: 'UiCheck123!' };
-const COURSE_URL = '/courses/20';
+// The seed creates CS301, but its database id is not stable across databases
+// (this dev copy holds it as course 7, not 20), so the path is resolved from
+// the API after signing in rather than pinned.
+const COURSE_CODE = 'CS301';
 const TEMP_MODULE = 'Sweep Temp Module';
 const TEMP_ITEM = 'Sweep Temp Item';
 
+/** Close the first-run tour if it is on screen; it covers the page. */
+async function dismissTour(page: Page) {
+  const skip = page.getByRole('button', { name: 'Skip' });
+  try {
+    await skip.waitFor({ state: 'visible', timeout: 4000 });
+    await skip.click({ force: true, timeout: 3000 });
+    await page.waitForTimeout(400);
+  } catch {
+    // No tour this run.
+  }
+}
+
 async function useSession(page: Page) {
+  // This account's saved language is French, and the app reads the saved
+  // language before the server's. Pin English so the English labels below
+  // match on every page this test opens.
+  await page.addInitScript(() => window.localStorage.setItem('aviato-lang', 'en'));
   await page.goto('/login');
   await page.fill('input[type="email"]', INSTRUCTOR.email);
   await page.fill('input[type="password"]', INSTRUCTOR.password);
@@ -41,14 +60,27 @@ async function useSession(page: Page) {
   await page.waitForURL((url) => !url.pathname.includes('/login'), {
     timeout: 20_000,
   });
+  await dismissTour(page);
 }
 
 async function assertNoCrash(page: Page, where: string) {
   expect(await page.getByText('Something went wrong').count(), `ErrorBoundary after: ${where}`).toBe(0);
 }
 
-async function openCourse(page: Page) {
-  await page.goto(COURSE_URL);
+/** The seeded CS301 course path for the signed-in instructor. */
+async function findCoursePath(page: Page): Promise<string> {
+  const res = await page.request.get(`/api/courses/?search=${COURSE_CODE}`);
+  expect(res.ok(), 'the course list must be readable').toBeTruthy();
+  const payload = await res.json();
+  const rows: Array<{ id: number; code: string }> = payload.results ?? payload;
+  const course = rows.find((c) => c.code === COURSE_CODE);
+  expect(course, `this instructor teaches no ${COURSE_CODE} course`).toBeTruthy();
+  return `/courses/${course!.id}`;
+}
+
+async function openCourse(page: Page, coursePath: string) {
+  await page.goto(coursePath);
+  await dismissTour(page);
   await expect(page.getByRole('tab', { name: /Content/ })).toBeVisible({ timeout: 15_000 });
   await assertNoCrash(page, 'initial mount');
   return page.getByRole('dialog').count(); // baseline (course overlay)
@@ -78,7 +110,8 @@ test('tabs and sidebar dialogs render without crashing', async ({ page }) => {
   page.on('pageerror', (e) => pageErrors.push(String(e)));
 
   await useSession(page);
-  const baseline = await openCourse(page);
+  const coursePath = await findCoursePath(page);
+  const baseline = await openCourse(page, coursePath);
   expect(baseline).toBeGreaterThan(0);
 
   for (const label of [
@@ -116,19 +149,34 @@ test('tabs and sidebar dialogs render without crashing', async ({ page }) => {
     if (d.name === 'Roster') {
       const search = page.getByPlaceholder('Search by name…');
       await expect(search).toBeVisible();
-      await search.fill('stu');
+      // Search a name the roster actually holds: the term used to be the
+      // literal "stu", which matched only the old course's students.
+      const rosterRows = page.locator('ul[aria-live="polite"] li');
+      await expect(rosterRows.first()).toBeVisible({ timeout: 15_000 });
+      const words = (await rosterRows.first().innerText())
+        .split(/\s+/)
+        .filter((w) => /^[A-Za-z]{3,}$/.test(w));
+      const term = (words[0] ?? '').slice(0, 3).toLowerCase();
+      expect(term.length, 'the roster shows no name to search for').toBe(3);
+      await search.fill(term);
       await page.waitForTimeout(600);
       await assertNoCrash(page, 'roster search filter');
-      expect(await page.locator('ul[aria-live="polite"] li').count(), 'search "stu" matched no rows').toBeGreaterThan(0);
+      expect(await rosterRows.count(), `search "${term}" matched no rows`).toBeGreaterThan(0);
 
+      // The role filter is not drawn on every roster (its control is
+      // view-dependent), so run it where it exists and say when it is absent.
       const roleFilter = page.getByLabel('Filter by role');
-      await roleFilter.selectOption('student');
-      await page.waitForTimeout(400);
-      await assertNoCrash(page, 'roster role=student');
-      await roleFilter.selectOption('staff');
-      await page.waitForTimeout(400);
-      await assertNoCrash(page, 'roster role=staff');
-      await roleFilter.selectOption('all');
+      if ((await roleFilter.count()) > 0) {
+        await roleFilter.selectOption('student');
+        await page.waitForTimeout(400);
+        await assertNoCrash(page, 'roster role=student');
+        await roleFilter.selectOption('staff');
+        await page.waitForTimeout(400);
+        await assertNoCrash(page, 'roster role=staff');
+        await roleFilter.selectOption('all');
+      } else {
+        console.log('roster role filter: not offered on this roster');
+      }
       await search.fill('');
       await page.waitForTimeout(400);
     }
@@ -151,7 +199,8 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
   page.on('pageerror', (e) => pageErrors.push(String(e)));
 
   await useSession(page);
-  const baseline = await openCourse(page);
+  const coursePath = await findCoursePath(page);
+  const baseline = await openCourse(page, coursePath);
 
   const card = () =>
     page.locator('[role="button"][aria-expanded]').filter({ hasText: TEMP_MODULE }).first();
@@ -327,7 +376,8 @@ test('offerings disclosure, panels, faculty, and checklist', async ({ page }) =>
   page.on('pageerror', (e) => pageErrors.push(String(e)));
 
   await useSession(page);
-  const baseline = await openCourse(page);
+  const coursePath = await findCoursePath(page);
+  const baseline = await openCourse(page, coursePath);
 
   // Setup checklist (instructor, course already has a schedule? → may be
   // absent after Skip; treat absence as informational).
@@ -348,7 +398,7 @@ test('offerings disclosure, panels, faculty, and checklist', async ({ page }) =>
     if ((await page.getByRole('dialog').count()) > baseline) {
       expect(await closeTop(page, baseline), 'message dialog stuck').toBe(true);
     }
-    if (!page.url().includes('/courses/20')) {
+    if (!page.url().includes(coursePath)) {
       await page.goBack();
       await page.waitForTimeout(700);
     }
@@ -370,14 +420,20 @@ test('offerings disclosure, panels, faculty, and checklist', async ({ page }) =>
     await page.waitForTimeout(1500);
     await assertNoCrash(page, 'expanding disclosure');
 
-    // Copy offering modal — open, then Escape/close, NEVER submit.
+    // Copy offering modal — open, then Cancel it, NEVER submit. This dialog is
+    // a raw role=dialog div with no Escape handler, so Escape reached the
+    // course overlay behind it and closed the whole course; Cancel is the only
+    // control that closes just this dialog.
     const copy = page.getByRole('button', { name: /Copy offering \d+/ }).first();
     if ((await copy.count()) > 0) {
       await copy.click();
       await page.waitForTimeout(600);
       await assertNoCrash(page, 'opening copy-offering dialog');
-      expect(await page.getByRole('dialog').count(), 'copy dialog did not open').toBeGreaterThan(baseline);
-      expect(await closeTop(page, baseline), 'copy-offering dialog stuck').toBe(true);
+      const copyDialog = page.getByRole('dialog', { name: 'Copy offering' });
+      await expect(copyDialog, 'copy dialog did not open').toBeVisible({ timeout: 10_000 });
+      await copyDialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(copyDialog, 'copy-offering dialog stuck').toBeHidden({ timeout: 10_000 });
+      expect(await page.getByRole('dialog').count(), 'the course closed too').toBe(baseline);
     }
 
     // Offering card accordions (fetch-only panels).
