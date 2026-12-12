@@ -63,5 +63,13 @@ test.describe('content item delete', () => {
 
     // Cancel must keep the item on the page.
     await expect(deleteButton).toBeVisible()
+
+    // Delete it for real, through the same dialog, so runs leave no rows behind.
+    await deleteButton.click()
+    await dialog.waitFor({ state: 'visible', timeout: 5000 })
+    await dialog.getByRole('button', { name: 'Delete item' }).click()
+    await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
+
+    await expect(deleteButton).toHaveCount(0, { timeout: 15_000 })
   })
 })
