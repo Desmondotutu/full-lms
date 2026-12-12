@@ -6,7 +6,10 @@ attempt rules, and accessibility accommodations.
 """
 from django.db import models
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator, MaxValueValidator
 from django.utils import timezone
+
+from core.constants import DEFAULT_PASS_MARK
 
 
 # ---------------------------------------------------------------------------
@@ -91,7 +94,8 @@ class Assessment(models.Model):
     # Scoring
     total_points = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     passing_score_pct = models.DecimalField(
-        max_digits=5, decimal_places=2, default=60,
+        max_digits=5, decimal_places=2, default=DEFAULT_PASS_MARK,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
         help_text="Minimum percentage to pass.",
     )
     show_results_after = models.BooleanField(

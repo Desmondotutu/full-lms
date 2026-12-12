@@ -33,8 +33,10 @@ be a second, weaker claim about the same fact.
 from __future__ import annotations
 
 from django.conf import settings
-from django.core.validators import MinValueValidator
+from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
+
+from core.constants import DEFAULT_PASS_MARK
 from django.utils import timezone
 
 
@@ -179,8 +181,8 @@ class CertificateRun(models.Model):
     attempt = models.PositiveIntegerField(default=1)
 
     pass_threshold = models.DecimalField(
-        max_digits=5, decimal_places=2, default=70,
-        validators=[MinValueValidator(0)],
+        max_digits=5, decimal_places=2, default=DEFAULT_PASS_MARK,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
     )
     final_score = models.DecimalField(
         max_digits=5, decimal_places=2, null=True, blank=True,
