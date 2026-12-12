@@ -1391,18 +1391,23 @@ function ContentItemList({
   onEditRules: (itemId: number) => void;
   onCheckAccessibility: (itemId: number) => void;
 }) {
-  const { t } = useTranslation();
   const queryClient = useQueryClient();
 
   const [selected, setSelected] = useState<number[]>([]);
   const [shiftDays, setShiftDays] = useState('7');
-    const [openDeleteTargetId, setOpenDeleteTargetId] = useState<number | null>(null); // eslint-disable-line react-hooks/exhaustive-deps
+  // One inline confirm dialog serves both the row Delete and the batch Delete.
+  // The confirm calls batchEdit, so there is a single delete path.
+  const [deleteTargets, setDeleteTargets] = useState<number[] | null>(null);
   const openItemDeleteDialog = (itemId: number) => {
     if (!canEdit) return;
-    setOpenDeleteTargetId(itemId);
+    setDeleteTargets([itemId]);
+  };
+  const openBatchDeleteDialog = () => {
+    if (selected.length === 0) return;
+    setDeleteTargets(selected);
   };
   const cancelItemDelete = () => {
-    setOpenDeleteTargetId(null);
+    setDeleteTargets(null);
   };
   // T-BB-01 — one call over many items. The server applies the whole batch in
   // a single transaction, so a refusal leaves every item untouched.
@@ -1440,15 +1445,6 @@ function ContentItemList({
       item_ids: selected,
       action: 'update',
       shift_days: days,
-    });
-  };
-    const applyDelete = () => {
-    if (!confirm(`Delete ${selected.length} content item(s)? This cannot be undone.`)) return;
-    batchEdit.mutate({
-      course_id: courseId,
-      item_ids: selected,
-      action: 'delete',
-      confirm_delete: true,
     });
   };
 
@@ -1503,7 +1499,7 @@ function ContentItemList({
                 Shift dates
               </button>
               <button
-                onClick={applyDelete}
+                onClick={openBatchDeleteDialog}
                 disabled={batchEdit.isPending}
                 className="text-xs px-2 py-1 rounded text-red-600 hover:bg-red-50 disabled:opacity-60 transition-colors"
               >
@@ -1566,12 +1562,16 @@ function ContentItemList({
         </div>
       ))}
       <Modal
-        open={!!openDeleteTargetId && canEdit}
+        open={deleteTargets !== null && canEdit}
         onClose={cancelItemDelete}
-        title={t('contentItem.deleteConfirmTitle')}
+        title={
+          deleteTargets && deleteTargets.length > 1 ? 'Delete content items' : 'Delete content item'
+        }
       >
         <p className="text-sm text-neutral-700 mb-4">
-          Are you sure you want to delete this content item? This cannot be undone.
+          {deleteTargets && deleteTargets.length > 1
+            ? `Delete ${deleteTargets.length} content items? This cannot be undone.`
+            : 'Are you sure you want to delete this content item? This cannot be undone.'}
         </p>
         <div className="flex justify-end gap-2">
           <button
@@ -1583,17 +1583,17 @@ function ContentItemList({
           </button>
           <button
             onClick={() => {
-              if (openDeleteTargetId !== null) {
+              if (deleteTargets !== null) {
                 batchEdit.mutate({
                   course_id: courseId,
-                  item_ids: [openDeleteTargetId],
+                  item_ids: deleteTargets,
                   action: 'delete',
                   confirm_delete: true,
                 });
-                setOpenDeleteTargetId(null);
+                setDeleteTargets(null);
               }
             }}
-            disabled={batchEdit.isPending || openDeleteTargetId === null}
+            disabled={batchEdit.isPending || deleteTargets === null}
             className="text-sm px-3 py-1.5 bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
           >
             Delete item
