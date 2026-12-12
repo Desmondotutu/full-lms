@@ -139,36 +139,46 @@ test('the staff panel renders assignment rows without undefined or null', async 
   //    verbatim.
   // 3. Round-trip: assign a clean TA row, see the payload's user_name +
   //    role_display render, then remove it and return to the baseline.
-  const search = panel.getByLabel('Search instructor by name or email');
-  await search.fill('check');
-  await page.waitForTimeout(1500);
-  const hit = panel.getByRole('button', {
-    name: new RegExp(`${ASSIGNED_NAME.replace(/ ·.*/, '')} ·`),
-  });
-  await expect(hit).toBeVisible({ timeout: 15_000 });
-  await hit.click();
-
-  await panel.getByRole('button', { name: 'Assign', exact: true }).click();
-
-  // The assigned row must show the payload's user_name + role_display
-  // verbatim (the search-hit name duplicates the first name once in the
-  // Avatar; the assertion is against the payload string).
-  await expect(panel).toContainText(`${ASSIGNED_NAME} — ${ASSIGNED_ROLE}`);
-
   const remove = panel.getByRole('button', {
     name: `Remove ${ASSIGNED_ROLE} role from ${ASSIGNED_NAME}`,
     exact: true,
   });
-  await expect(remove).toBeVisible({ timeout: 15_000 });
-  expect(await remove.getAttribute('aria-label')).toBe(
-    `Remove ${ASSIGNED_ROLE} role from ${ASSIGNED_NAME}`,
-  );
-  await remove.click();
 
-  // Once removed, the panel goes back to the empty-state / no-row state.
-  await expect(panel.getByText('No additional teaching roles assigned.')).toBeVisible({ timeout: 15_000 });
+  try {
+    const search = panel.getByLabel('Search instructor by name or email');
+    await search.fill('check');
+    await page.waitForTimeout(1500);
+    const hit = panel.getByRole('button', {
+      name: new RegExp(`${ASSIGNED_NAME.replace(/ ·.*/, '')} ·`),
+    });
+    await expect(hit).toBeVisible({ timeout: 15_000 });
+    await hit.click();
 
-  // Still clean after the write path ran.
-  await expect(panel).not.toContainText('undefined');
-  await expect(panel).not.toContainText('null');
+    await panel.getByRole('button', { name: 'Assign', exact: true }).click();
+
+    // The assigned row must show the payload's user_name + role_display
+    // verbatim (the search-hit name duplicates the first name once in the
+    // Avatar; the assertion is against the payload string).
+    await expect(panel).toContainText(`${ASSIGNED_NAME} — ${ASSIGNED_ROLE}`);
+
+    await expect(remove).toBeVisible({ timeout: 15_000 });
+    expect(await remove.getAttribute('aria-label')).toBe(
+      `Remove ${ASSIGNED_ROLE} role from ${ASSIGNED_NAME}`,
+    );
+    await remove.click();
+
+    // Once removed, the panel goes back to the empty-state / no-row state.
+    await expect(panel.getByText('No additional teaching roles assigned.')).toBeVisible({ timeout: 15_000 });
+
+    // Still clean after the write path ran.
+    await expect(panel).not.toContainText('undefined');
+    await expect(panel).not.toContainText('null');
+  } finally {
+    // A failed assertion above must not leave the role we assigned behind:
+    // remove the row, then let the original failure surface.
+    if ((await remove.count().catch(() => 0)) > 0) {
+      await remove.first().click({ timeout: 10_000 }).catch(() => {});
+      await expect(remove).toHaveCount(0, { timeout: 15_000 }).catch(() => {});
+    }
+  }
 });
