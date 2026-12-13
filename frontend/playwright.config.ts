@@ -4,7 +4,7 @@ export default defineConfig({
   testDir: './tests',
   timeout: 45_000,
   retries: 1,
-  workers: 2,
+  workers: 1,
   // Clears the dev stack's anonymous request budget so logins do not lock out.
   globalSetup: './tests/global-setup.ts',
   globalTeardown: './tests/global-teardown.ts',
