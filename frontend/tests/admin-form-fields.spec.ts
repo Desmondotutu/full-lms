@@ -40,7 +40,7 @@ async function cleanupTempGroups(page: Page, name: string) {
         })
       }
     }
-  }, TEMP_GROUP)
+  }, name)
 }
 
 async function login(page: Page) {
