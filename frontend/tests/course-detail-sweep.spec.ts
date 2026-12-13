@@ -385,10 +385,15 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
       await page.waitForTimeout(1200);
     }
     await cleanupTempModules(page, courseId, TEMP_MODULE);
+    // The API delete does not refresh the page, so reload before checking.
+    await page.reload();
+    await page.waitForSelector('[role="button"][aria-expanded]', { timeout: 20_000 }).catch(() => {});
     // Retry cleanup once more if the module survived the first pass.
     if ((await page.getByText(TEMP_MODULE).count()) > 0) {
       await page.waitForTimeout(1000);
       await cleanupTempModules(page, courseId, TEMP_MODULE);
+      await page.reload();
+      await page.waitForSelector('[role="button"][aria-expanded]', { timeout: 20_000 }).catch(() => {});
     }
     await expect(
       page.getByText(TEMP_MODULE),
