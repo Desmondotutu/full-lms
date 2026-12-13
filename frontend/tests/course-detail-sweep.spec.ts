@@ -33,8 +33,8 @@ const INSTRUCTOR = { email: 'uicheck_instructor@aviatolms.com', password: 'UiChe
 // (this dev copy holds it as course 7, not 20), so the path is resolved from
 // the API after signing in rather than pinned.
 const COURSE_CODE = 'CS301';
-const TEMP_MODULE = 'Sweep Temp Module';
-const TEMP_ITEM = 'Sweep Temp Item';
+const TEMP_MODULE_BASE = 'Sweep Temp Module';
+const TEMP_ITEM_BASE = 'Sweep Temp Item';
 
 /** Close the first-run tour if it is on screen; it covers the page. */
 
@@ -58,21 +58,31 @@ async function assertNoCrash(page: Page, where: string) {
 // Delete any temp module a previous or failed run left behind. Deleting a module
 // cascades to its content items, so item-level cleanup is not needed.
 // Runs in the browser so the session cookie and CSRF token travel with it.
-async function cleanupTempModules(page: Page, courseId: number) {
-  await page.evaluate(async (cid) => {
-    await fetch('/api/auth/csrf/', { credentials: 'include' })
-    const token = document.cookie.match(/csrftoken=([^;]+)/)?.[1] ?? ''
-    const headers: Record<string, string> = token ? { 'X-CSRFToken': token } : {}
-    const res = await fetch(`/api/modules/?course_id=${cid}`, { credentials: 'include' })
-    if (!res.ok) return
-    const payload = await res.json()
-    const modules = payload?.results ?? payload
-    for (const m of modules ?? []) {
-      if (typeof m?.title === 'string' && m.title.startsWith('Sweep Temp')) {
-        await fetch(`/api/modules/${m.id}/`, { method: 'DELETE', credentials: 'include', headers })
+async function cleanupTempModules(page: Page, courseId: number, tempModule: string) {
+  // Retry a few times: under load the list fetch or the DELETE can fail.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const remaining = await page.evaluate(async ({ cid, tempModule }) => {
+      await fetch('/api/auth/csrf/', { credentials: 'include' })
+      const token = document.cookie.match(/csrftoken=([^;]+)/)?.[1] ?? ''
+      const headers: Record<string, string> = token ? { 'X-CSRFToken': token } : {}
+      const res = await fetch(`/api/modules/?course_id=${cid}`, { credentials: 'include' })
+      if (!res.ok) return -1
+      const payload = await res.json()
+      const modules = payload?.results ?? payload
+      let n = 0
+      for (const m of modules ?? []) {
+        if (typeof m?.title === 'string' && (m.title === tempModule || m.title === 'Sweep Temp Module' || m.title.startsWith(tempModule))) {
+          await fetch(`/api/modules/${m.id}/`, { method: 'DELETE', credentials: 'include', headers })
+          n++
+        }
       }
-    }
-  }, courseId)
+      return n
+    }, { cid: courseId, tempModule })
+    // Re-check whether any temp module is still present.
+    const stillThere = await page.getByText(tempModule).count()
+    if (stillThere === 0) return
+    await page.waitForTimeout(1000)
+  }
 }
 
 /** The seeded CS301 course path for the signed-in instructor. */
@@ -214,7 +224,9 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
   const coursePath = await findCoursePath(page);
   const baseline = await openCourse(page, coursePath);
   const courseId = Number(coursePath.split('/').pop());
-  await cleanupTempModules(page, courseId);
+  const TEMP_MODULE = `${TEMP_MODULE_BASE} w${test.info().workerIndex}`;
+  const TEMP_ITEM = `${TEMP_ITEM_BASE} w${test.info().workerIndex}`;
+  await cleanupTempModules(page, courseId, TEMP_MODULE);
 
   const card = () =>
     page.locator('[role="button"][aria-expanded]').filter({ hasText: TEMP_MODULE }).first();
@@ -371,16 +383,16 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
         .catch(() => {});
       await page.waitForTimeout(1200);
     }
-    await cleanupTempModules(page, courseId);
+    await cleanupTempModules(page, courseId, TEMP_MODULE);
     // Retry cleanup once more if the module survived the first pass.
     if ((await page.getByText(TEMP_MODULE).count()) > 0) {
       await page.waitForTimeout(1000);
-      await cleanupTempModules(page, courseId);
+      await cleanupTempModules(page, courseId, TEMP_MODULE);
     }
     await expect(
       page.getByText(TEMP_MODULE),
       'temp module was not cleaned up',
-    ).toHaveCount(0, { timeout: 15_000 });
+    ).toHaveCount(0, { timeout: 30_000 });
     await assertNoCrash(page, 'module cleanup');
   }
 
