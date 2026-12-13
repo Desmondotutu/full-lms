@@ -14,6 +14,7 @@ from core_platform.plugins import (
     PluginManifestError,
     PluginRegistry,
     get_registry,
+    preflight,
     reset_registry,
 )
 
@@ -167,6 +168,18 @@ def test_a_manifest_that_is_not_yaml_fails_loudly(manifest_app, monkeypatch):
 
     with pytest.raises(PluginManifestError, match="cannot be read"):
         PluginRegistry()
+
+
+def test_preflight_stops_startup_on_a_broken_manifest(manifest_app, monkeypatch):
+    manifest, app_config = manifest_app
+    manifest.write_text("slug: demo\nname: Demo\n", encoding="utf-8")
+    monkeypatch.setattr("core_platform.plugins.apps.get_app_configs", app_config)
+    reset_registry()
+    try:
+        with pytest.raises(PluginManifestError, match="missing: version"):
+            preflight()
+    finally:
+        reset_registry()
 
 
 def test_an_add_on_manifest_must_name_a_module_of_its_own_app(manifest_app, monkeypatch):

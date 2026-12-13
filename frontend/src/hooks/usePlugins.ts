@@ -30,6 +30,15 @@ export function useDisabledPluginNavPaths(): Set<string> {
   );
 }
 
+/**
+ * True unless the plugin is known to be disabled. A failed registry request
+ * keeps the surface visible: the API answers 404, but the app stays whole.
+ */
+export function usePluginEnabled(slug: string): boolean {
+  const disabled = useDisabledPluginSlugs();
+  return !disabled.has(slug);
+}
+
 /** Slugs of disabled plugins, for panel-level navigation. */
 export function useDisabledPluginSlugs(): Set<string> {
   const { data } = usePlugins();

@@ -58,6 +58,7 @@ import { DetailSkeleton } from '@/components/Skeletons';
 import { teachingApi } from '@/api/teaching';
 import type { CourseOffering, TeachingAssignment } from '@/types/models';
 import { useTerms } from '@/hooks/useTerms';
+import { usePluginEnabled } from '@/hooks/usePlugins';
 
 /**
  * Course Detail View — implements docs/COURSE-DETAIL-VIEW-SPEC.md.
@@ -165,6 +166,8 @@ export function CourseDetail() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { t } = useTranslation();
+  // A disabled add-on removes its tab (ADR-004).
+  const analyticsEnabled = usePluginEnabled('analytics');
 
   const [showEditForm, setShowEditForm] = useState(false);
   const [showModuleForm, setShowModuleForm] = useState(false);
@@ -244,8 +247,11 @@ export function CourseDetail() {
   const canEdit = viewer?.is_staff === true;
   const isMember = viewer?.is_member === true;
   const tabDefs = useMemo(
-    () => (canEdit ? INSTRUCTOR_TABS : BASE_TABS).map((key) => ({ key, label: t(tabLabelKey(key)) })),
-    [canEdit, t],
+    () =>
+      (canEdit ? INSTRUCTOR_TABS : BASE_TABS)
+        .filter((key) => key !== 'analytics' || analyticsEnabled)
+        .map((key) => ({ key, label: t(tabLabelKey(key)) })),
+    [analyticsEnabled, canEdit, t],
   );
   // A tab from the URL that the viewer's tab set does not contain (a
   // student hitting ?tab=analytics) falls back to Content instead of
@@ -1041,6 +1047,8 @@ function ModuleCard({
   const [showContentForm, setShowContentForm] = useState(false);
   const [rulesItemId, setRulesItemId] = useState<number | null>(null);
   const [a11yItemId, setA11yItemId] = useState<number | null>(null);
+  // A disabled add-on removes its button and dialog (ADR-004).
+  const accessibilityEnabled = usePluginEnabled('accessibility');
     const [menuOpen, setMenuOpen] = useState(false);
   const queryClient = useQueryClient();
 
@@ -1262,7 +1270,9 @@ function ModuleCard({
             items={contentItems ?? []}
             canEdit={canEdit}
             onEditRules={(itemId) => setRulesItemId(itemId)}
-            onCheckAccessibility={(itemId) => setA11yItemId(itemId)}
+            onCheckAccessibility={
+              accessibilityEnabled ? (itemId: number) => setA11yItemId(itemId) : undefined
+            }
           />
         </div>
       )}
@@ -1282,7 +1292,7 @@ function ModuleCard({
           onClose={() => setRulesItemId(null)}
         />
       )}
-      {a11yItemId !== null && (
+      {accessibilityEnabled && a11yItemId !== null && (
         <AccessibilityChecker
           open
           itemId={a11yItemId}
@@ -1389,7 +1399,7 @@ function ContentItemList({
   items: any[];
   canEdit: boolean;
   onEditRules: (itemId: number) => void;
-  onCheckAccessibility: (itemId: number) => void;
+  onCheckAccessibility?: (itemId: number) => void;
 }) {
   const queryClient = useQueryClient();
 
@@ -1533,13 +1543,15 @@ function ContentItemList({
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => onCheckAccessibility(item.id)}
-              className="text-xs text-primary-600 hover:text-primary-700 transition-colors"
-              aria-label={`Accessibility check for ${item.title}`}
-            >
-              Accessibility
-            </button>
+            {onCheckAccessibility && (
+              <button
+                onClick={() => onCheckAccessibility(item.id)}
+                className="text-xs text-primary-600 hover:text-primary-700 transition-colors"
+                aria-label={`Accessibility check for ${item.title}`}
+              >
+                Accessibility
+              </button>
+            )}
             {canEdit && (
               <>
                 <button

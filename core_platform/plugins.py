@@ -268,6 +268,16 @@ def get_registry() -> PluginRegistry:
     return _registry
 
 
+def preflight() -> None:
+    """Load the registry at boot so a broken manifest stops the server.
+
+    Called from ``flexicash/wsgi.py`` and ``flexicash/asgi.py``. ``manage.py
+    check`` does not import those, so it still reports the defect as one error
+    instead of a traceback.
+    """
+    get_registry()
+
+
 def reset_registry() -> None:
     """Drop the cache so the next caller re-reads settings and manifests."""
     global _registry
