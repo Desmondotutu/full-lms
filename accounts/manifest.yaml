@@ -1,0 +1,7 @@
+slug: accounts
+name: Identity and Access
+version: 1.0.0
+description: Users, roles, permissions, MFA, passkeys and single sign-on.
+core: true
+url_prefixes: []
+nav: []

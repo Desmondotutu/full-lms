@@ -1,0 +1,8 @@
+slug: lti
+name: LTI 1.3
+version: 1.0.0
+description: LTI tools, deep linking, assignment and grade services.
+core: false
+url_prefixes:
+  - /api/lti/
+nav: []

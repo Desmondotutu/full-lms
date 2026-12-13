@@ -248,6 +248,15 @@ INSTALLED_APPS = [
     'corsheaders',                       # Phase 4 TG-4.3: CORS (required for React SPA)
 ]
 
+# Plugin framework (ADR-004, gap-closure Phase 2.1). Slugs listed here stay
+# installed but their routes answer 404 and their nav links are hidden.
+# Core plugins cannot be disabled. Example: PLUGINS_DISABLED=workflow_engine
+PLUGINS_DISABLED = [
+    slug.strip()
+    for slug in os.environ.get('PLUGINS_DISABLED', '').split(',')
+    if slug.strip()
+]
+
 CRISPY_TEMPLATE_PACK = 'tailwind'
 LOGIN_URL = '/'
 LOGIN_REDIRECT_URL = '/dashboard/'
@@ -363,6 +372,7 @@ ROOT_URLCONF = 'flexicash.urls'
 # Middleware configuration
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',               # must be early
+    'core_platform.plugins.PluginGateMiddleware',                  # ADR-004: 404 for disabled plugins
     'whitenoise.middleware.WhiteNoiseMiddleware',                  # serve static files in production (after SecurityMiddleware)
     'core_platform.metrics.MetricsMiddleware',                     # DEC-16: HTTP request metrics (count, duration)
     'flexicash.middleware.CorrelationIdMiddleware',                # correlation IDs for distributed tracing

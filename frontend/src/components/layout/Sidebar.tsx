@@ -1,8 +1,10 @@
 import { NavLink, useNavigate } from 'react-router-dom';
+import { useMemo } from 'react';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
 import { ADMIN_ROLES, canReach } from '@/hooks/useRoles';
+import { useDisabledPluginNavPaths } from '@/hooks/usePlugins';
 import { Avatar } from '@/components/Avatar';
 
 interface NavItem {
@@ -254,7 +256,7 @@ const ROLE_PRIORITY = [
  * a route the sidebar would hide for that role.
  */
 // oxlint-disable-next-line react/only-export-components -- shared with CommandPalette; fast-refresh still works (pure function)
-export function navSectionsFor(roles: string[]): NavSection[] {
+export function navSectionsFor(roles: string[], hiddenPaths?: ReadonlySet<string>): NavSection[] {
   const ordered = ROLE_PRIORITY.filter((r) => roles.includes(r));
   // Roles not in ROLE_PRIORITY (an institution custom role, a future slug) still
   // contribute their nav rather than being dropped.
@@ -265,6 +267,8 @@ export function navSectionsFor(roles: string[]): NavSection[] {
   for (const role of [...ordered, ...extras]) {
     for (const item of TOOL_NAV_BY_ROLE[role] ?? []) {
       if (seen.has(item.to)) continue;
+      // A disabled plugin hides the links it owns (ADR-004).
+      if (hiddenPaths?.has(item.to)) continue;
       // Omit, do not fake: a link whose route would redirect is worse than
       // no link. canReach consults the same table router.tsx guards with.
       if (!canReach(item.to, roles)) continue;
@@ -273,9 +277,12 @@ export function navSectionsFor(roles: string[]): NavSection[] {
     }
   }
 
-  const sections: NavSection[] = [{ items: PRIMARY_NAV }];
+  const visible = (items: NavItem[]) =>
+    hiddenPaths?.size ? items.filter((item) => !hiddenPaths.has(item.to)) : items;
+
+  const sections: NavSection[] = [{ items: visible(PRIMARY_NAV) }];
   if (tools.length) {
-    sections.push({ headingKey: 'Tools', items: tools });
+    sections.push({ headingKey: 'Tools', items: visible(tools) });
   }
   return sections;
 }
@@ -290,7 +297,11 @@ export function Sidebar({ role = 'student' }: SidebarProps) {
   const navigate = useNavigate();
   // all_roles when the API supplied it, else the single primary role.
   const roles = user?.all_roles?.length ? user.all_roles : [role];
-  const sections = navSectionsFor(roles);
+  const disabledPluginPaths = useDisabledPluginNavPaths();
+  const sections = useMemo(
+    () => navSectionsFor(roles, disabledPluginPaths),
+    [roles, disabledPluginPaths],
+  );
   const isAdminRole = roles.some((r) => ADMIN_ROLES.includes(r));
   // Super-admin is the platform console, so it wins whenever held.
   const adminTo = roles.includes('platform_admin') ? '/super-admin' : '/admin';

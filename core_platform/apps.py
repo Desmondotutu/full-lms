@@ -24,3 +24,7 @@ class CorePlatformConfig(AppConfig):
             import core_platform.metrics  # noqa: F401 — side-effect import
         except ImportError:
             pass
+
+        # Import the plugin registry so its system checks run under
+        # ``manage.py check`` (ADR-004, gap-closure Phase 2.1).
+        import core_platform.plugins  # noqa: F401 — side-effect import

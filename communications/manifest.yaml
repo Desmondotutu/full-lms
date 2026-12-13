@@ -1,0 +1,7 @@
+slug: communications
+name: Communications
+version: 1.0.0
+description: Announcements, messages, notifications and in-app guidance.
+core: false
+url_prefixes: []
+nav: []

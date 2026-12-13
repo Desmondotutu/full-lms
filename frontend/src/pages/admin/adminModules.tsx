@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
 import { rolesOf } from '@/hooks/useRoles';
+import { useDisabledPluginSlugs } from '@/hooks/usePlugins';
 import apiClient from '@/api/client';
 import { AdminDashboard, type AdminPanel } from './AdminDashboard';
 import { SsoSettings } from './SsoSettings';
@@ -308,23 +309,26 @@ export function buildModules(
 
 // ── Panels wired to real capabilities ─────────────────────────────────
 
-export function buildPanels(roles: readonly string[] | undefined): AdminPanel[] {
+export function buildPanels(
+  roles: readonly string[] | undefined,
+  disabledPlugins?: ReadonlySet<string>,
+): AdminPanel[] {
   const panels: AdminPanel[] = [
     { key: 'privacy', label: 'Privacy Requests', group: 'Users & Access', render: () => <PrivacyRequestsPanel /> },
     { key: 'roles', label: 'Roles & Permissions', group: 'Users & Access', render: () => <RolesPanel /> },
     { key: 'audit', label: 'Audit Logs', group: 'Users & Access', render: () => <AuditTrailPanel /> },
     { key: 'sso', label: 'Authentication (SSO)', group: 'Integrations', render: () => <SsoSettings /> },
-    { key: 'lti', label: 'LTI Tool Providers', group: 'Integrations', render: () => <LtiToolsPanel /> },
+    { key: 'lti', label: 'LTI Tool Providers', group: 'Integrations', plugin: 'lti', render: () => <LtiToolsPanel /> },
     { key: 'branding', label: 'Branding', group: 'Branding', render: () => <BrandingPanel /> },
     { key: 'featureFlags', label: 'Feature Flags', group: 'AI Services', render: () => <FeatureFlagsPanel /> },
-    { key: 'aiProviders', label: 'AI Providers', group: 'AI Services', render: () => <AiProvidersPanel /> },
+    { key: 'aiProviders', label: 'AI Providers', group: 'AI Services', plugin: 'ai', render: () => <AiProvidersPanel /> },
     { key: 'systemSettings', label: 'System Settings (D3/D5)', group: 'System', render: () => <SystemSettings /> },
     { key: 'version', label: 'Version & Health', group: 'System', render: () => <HealthPanel /> },
     { key: 'passwordPolicy', label: 'Password & Lock Settings', group: 'System', render: () => <PasswordPolicyPanel /> },
     { key: 'sessionPolicy', label: 'Session Settings', group: 'System', render: () => <SessionSettingsPanel /> },
     { key: 'notifications', label: 'Notification Settings', group: 'System', render: () => <NotificationSettingsPanel /> },
     { key: 'announcements', label: 'Announcements', group: 'Tools & Utilities', render: () => <AnnouncementsAdminPanel /> },
-    { key: 'workflows', label: 'Workflows', group: 'Tools & Utilities', render: () => <WorkflowAuthoringPanel /> },
+    { key: 'workflows', label: 'Workflows', group: 'Tools & Utilities', plugin: 'workflow_engine', render: () => <WorkflowAuthoringPanel /> },
     { key: 'courseMap', label: 'Course Map Dashboard', group: 'Tools & Utilities', render: () => <AdminCourseMapPanel /> },
   ];
   const holds = (r: string) => (roles ?? []).includes(r);
@@ -332,11 +336,18 @@ export function buildPanels(roles: readonly string[] | undefined): AdminPanel[] 
   // narrower roles are filtered down to what their permission set supports.
   // `transcript_officer` replaces the retired `registrar`.
   const privileged = holds('platform_admin') || holds('institution_admin');
-  if (privileged) return panels;
-  const limited = ['version'];
-  if (holds('compliance_officer')) limited.push('audit');
-  if (holds('ai_administrator')) limited.push('aiProviders', 'featureFlags');
-  return panels.filter((p) => limited.includes(p.key));
+  const allowed = privileged
+    ? panels
+    : (() => {
+        const limited = ['version'];
+        if (holds('compliance_officer')) limited.push('audit');
+        if (holds('ai_administrator')) limited.push('aiProviders', 'featureFlags');
+        return panels.filter((p) => limited.includes(p.key));
+      })();
+  // A disabled plugin hides the panels it owns (ADR-004).
+  return disabledPlugins?.size
+    ? allowed.filter((p) => !p.plugin || !disabledPlugins.has(p.plugin))
+    : allowed;
 }
 
 /**
@@ -574,8 +585,9 @@ export function AdminToolsPage({ variant, startKey }: { variant: 'institution' |
   // institution console therefore gets the institution catalog, and the
   // platform tables on the platform console; the console decides the model
   // set, the role decides which entries within it are permitted.
+  const disabledPlugins = useDisabledPluginSlugs();
   const models = useMemo(() => buildModels(roles, variant), [roles, variant]);
-  const panels = useMemo(() => buildPanels(roles), [roles]);
+  const panels = useMemo(() => buildPanels(roles, disabledPlugins), [roles, disabledPlugins]);
   const modules = useMemo(() => buildModules(roles, variant), [roles, variant]);
   const validStart = useMemo(
     () =>

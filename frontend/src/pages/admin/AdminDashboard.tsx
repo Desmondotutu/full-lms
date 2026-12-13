@@ -18,6 +18,8 @@ export interface AdminPanel {
   key: string;
   label: string;
   group: string;
+  /** Plugin that owns this panel (ADR-004); hidden when the plugin is off. */
+  plugin?: string;
   render: () => ReactNode;
 }
 

@@ -1,0 +1,7 @@
+slug: assessment
+name: Assessment Engine
+version: 1.0.0
+description: Question banks, timed tests, attempts, grading and accommodations.
+core: false
+url_prefixes: []
+nav: []

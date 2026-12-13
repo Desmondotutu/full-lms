@@ -1,0 +1,13 @@
+slug: aviation
+name: Aviation Compliance
+version: 1.0.0
+description: Training programmes, simulator sessions, certificates, QMS and licensing.
+core: false
+url_prefixes: []
+nav:
+  - key: trainingPrograms
+    label: Training Programs
+    path: /training-programs
+  - key: certificates
+    label: Certificates
+    path: /certificates

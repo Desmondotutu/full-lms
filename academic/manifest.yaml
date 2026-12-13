@@ -1,0 +1,7 @@
+slug: academic
+name: Academic Core
+version: 1.0.0
+description: Courses, modules, enrolments, gradebook, content delivery and dashboards.
+core: true
+url_prefixes: []
+nav: []

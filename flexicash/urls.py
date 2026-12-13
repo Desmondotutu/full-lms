@@ -29,6 +29,7 @@ from academic.api.phase_f_views import (
 from assessment.api.page_break_views import section_pages
 from aviation.certificate_views import public_verify
 from core_platform.metrics import metrics_view
+from core_platform.plugins import plugin_registry_view
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
 
@@ -58,6 +59,9 @@ urlpatterns = [
     path("health/", health_check_view),
     # DEC-16: Prometheus metrics endpoint
     path("metrics/", metrics_view, name="prometheus-metrics"),
+
+    # ── Plugin registry (ADR-004): state + navigation for the frontend ─
+    path("api/plugins/", plugin_registry_view, name="plugin-registry"),
 
     # ── API ───────────────────────────────────────────────────────────
     path('api/', include('academic.api.urls')),

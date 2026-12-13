@@ -23,6 +23,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { rolesOf, canReach } from '@/hooks/useRoles';
 import { useModalBehavior } from '@/components/Modal';
 import { navSectionsFor } from '@/components/layout/Sidebar';
+import { useDisabledPluginNavPaths } from '@/hooks/usePlugins';
 import { buildModules } from '@/pages/admin/adminModules';
 import { coursesApi } from '@/api/courses';
 import { adminList } from '@/api/admin';
@@ -88,6 +89,7 @@ export function CommandPalette() {
 
   const roles = rolesOf(user);
   const canSearchPeople = roles.some((r) => PEOPLE_SEARCH_ROLES.includes(r));
+  const disabledPluginPaths = useDisabledPluginNavPaths();
 
   const { data: coursesResp } = useQuery({
     queryKey: COURSES_QUERY_KEY,
@@ -141,7 +143,7 @@ export function CommandPalette() {
       }
     }
 
-    for (const section of navSectionsFor(roles)) {
+    for (const section of navSectionsFor(roles, disabledPluginPaths)) {
       const group = section.headingKey
         ? t(`nav.section${section.headingKey}`, { defaultValue: section.headingKey })
         : 'Go to';
@@ -179,7 +181,7 @@ export function CommandPalette() {
     }
 
     return result.slice(0, 30);
-  }, [q, roles, coursesResp, peopleResp, canSearchPeople, navigate, t]);
+  }, [q, roles, coursesResp, peopleResp, canSearchPeople, navigate, t, disabledPluginPaths]);
 
   useEffect(() => {
     setActiveIndex(0);

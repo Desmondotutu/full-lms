@@ -1,0 +1,7 @@
+slug: ai
+name: AI Services
+version: 1.0.0
+description: AI provider registry, budgets, authoring and evaluation.
+core: false
+url_prefixes: []
+nav: []
