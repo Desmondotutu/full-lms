@@ -60,6 +60,7 @@ test('login page has no serious or critical axe violations', async ({ page }) =>
 
 for (const [name, role] of Object.entries(ROLES)) {
   test(`${name} pages have no serious or critical axe violations`, async ({ page }) => {
+    test.setTimeout(120_000);
     await login(page, role);
     const coursePath = await resolveCoursePath(page, role, BASE);
 

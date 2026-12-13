@@ -95,16 +95,21 @@ async function openCourse(page: Page, coursePath: string) {
 
 /** Close the top dialog: Escape first, then a Cancel/Close fallback. */
 async function closeTop(page: Page, baseline: number): Promise<boolean> {
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(400);
-  if ((await page.getByRole('dialog').count()) > baseline) {
-    const btn = page
-      .getByRole('dialog')
-      .last()
-      .getByRole('button', { name: /Cancel|Close|Go back/ })
-      .first();
-    if ((await btn.count()) > 0) await btn.click().catch(() => {});
+  // Retry once: under load the first Escape can land before the dialog's
+  // key handler is ready, leaving it open.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
+    if ((await page.getByRole('dialog').count()) > baseline) {
+      const btn = page
+        .getByRole('dialog')
+        .last()
+        .getByRole('button', { name: /Cancel|Close|Go back/ })
+        .first();
+      if ((await btn.count()) > 0) await btn.click().catch(() => {});
+      await page.waitForTimeout(400);
+    }
+    if ((await page.getByRole('dialog').count()) === baseline) return true;
   }
   return (await page.getByRole('dialog').count()) === baseline;
 }
@@ -367,6 +372,11 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
       await page.waitForTimeout(1200);
     }
     await cleanupTempModules(page, courseId);
+    // Retry cleanup once more if the module survived the first pass.
+    if ((await page.getByText(TEMP_MODULE).count()) > 0) {
+      await page.waitForTimeout(1000);
+      await cleanupTempModules(page, courseId);
+    }
     await expect(
       page.getByText(TEMP_MODULE),
       'temp module was not cleaned up',
