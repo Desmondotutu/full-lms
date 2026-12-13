@@ -73,16 +73,20 @@ test('a disabled add-on hides the analytics tab and the accessibility button', a
 
   // ── Disabled: the tab and the button are gone ──────────────────────
   await page.route('**/api/plugins/', (route) => route.fulfill({ json: BOTH_ADD_ONS_OFF }));
-  await page.reload();
+
+  // The page draws before the registry query returns, so wait for that
+  // response instead of sleeping. Both surfaces read the same `enabled` state.
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/api/plugins/') && r.request().method() === 'GET'),
+    page.reload(),
+  ]);
 
   await expect(page.getByRole('tab', { name: /^Content/ })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('tab', { name: /^Analytics/ })).toHaveCount(0);
 
-  // The registry query resolves after the first paint; give it the same
-  // budget as the visible assertion above before expanding the module.
-  await page.waitForTimeout(1_500);
+  // Wait on the expansion itself: the card reports aria-expanded.
   await moduleCard().click();
-  await page.waitForTimeout(1_500);
+  await expect(moduleCard()).toHaveAttribute('aria-expanded', 'true', { timeout: 20_000 });
   await expect(
     page.getByRole('button', { name: `Accessibility check for ${itemTitle}` }),
   ).toHaveCount(0);
