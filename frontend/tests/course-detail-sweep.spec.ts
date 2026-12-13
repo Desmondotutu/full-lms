@@ -243,9 +243,8 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
       const dlg = page.getByRole('dialog').last();
       await dlg.getByPlaceholder('Module title').fill(TEMP_MODULE);
       await dlg.getByRole('button', { name: 'Create' }).click();
-      await page.waitForTimeout(1500);
       await assertNoCrash(page, 'creating temp module');
-      expect(await page.getByText(TEMP_MODULE).count(), 'temp module did not appear').toBeGreaterThan(0);
+      await expect(page.getByText(TEMP_MODULE), 'temp module did not appear').toBeVisible({ timeout: 15_000 });
     }
 
     // ── The "+" divider Create menu (one enabled entry + 6 disabled) ──
@@ -327,9 +326,8 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
         await dlg.getByPlaceholder('e.g. Introduction Video').fill(TEMP_ITEM);
         const save = dlg.getByRole('button', { name: /^(Create|Save|Add)/ }).first();
         await save.click();
-        await page.waitForTimeout(1500);
         await assertNoCrash(page, 'creating content item');
-        expect(await page.getByText(TEMP_ITEM).count(), 'temp item did not appear').toBeGreaterThan(0);
+        await expect(page.getByText(TEMP_ITEM), 'temp item did not appear').toBeVisible({ timeout: 15_000 });
 
         // Accessibility checker dialog — open and close, do NOT run a check.
         const a11y = page.getByRole('button', { name: `Accessibility check for ${TEMP_ITEM}` });
