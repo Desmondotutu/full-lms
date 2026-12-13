@@ -43,6 +43,7 @@ async function useSession(page: Page) {
   // language before the server's. Pin English so the English labels below
   // match on every page this test opens.
       await page.goto('/login');
+  await page.waitForSelector('input[type="email"]', { timeout: 20_000 });
   await page.fill('input[type="email"]', INSTRUCTOR.email);
   await page.fill('input[type="password"]', INSTRUCTOR.password);
   await page.click('button[type="submit"]');

@@ -30,6 +30,7 @@ export const ROLES: Record<string, Role> = {
 /** Sign in, then dismiss the first-run tour so it cannot cover the page. */
 export async function login(page: Page, role: Role, base = BASE) {
   await page.goto(`${base}/login`);
+  await page.waitForSelector('input[type="email"]', { timeout: 20_000 });
   await page.fill('input[type="email"]', role.email);
   await page.fill('input[type="password"]', role.password);
   await page.click('button[type="submit"]');

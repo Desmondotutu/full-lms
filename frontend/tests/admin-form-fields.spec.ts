@@ -19,12 +19,12 @@
 import { expect, test, type Page } from './fixtures';
 
 const PLATFORM_ADMIN = { email: 'superadmin@aviatolms.com', password: 'admin123' };
-const TEMP_GROUP = 'Sweep Temp Group';
+const TEMP_GROUP_BASE = 'Sweep Temp Group';
 const TICKED = 2;
 
 // Remove any leftover temp group a previous (possibly failed) run left behind.
 // Runs in the browser so the session cookie (and CSRF token) travel with it.
-async function cleanupTempGroups(page: Page) {
+async function cleanupTempGroups(page: Page, name: string) {
   await page.evaluate(async (name) => {
     await fetch('/api/auth/csrf/', { credentials: 'include' })
     const token = document.cookie.match(/csrftoken=([^;]+)/)?.[1] ?? ''
@@ -34,7 +34,7 @@ async function cleanupTempGroups(page: Page) {
     const payload = await res.json()
     const groups = payload?.results ?? payload
     for (const g of groups ?? []) {
-      if (g?.name === name) {
+      if (g?.name === name || g?.name === TEMP_GROUP_BASE) {
         await fetch(`/api/admin/groups/${g.id}/`, {
           method: 'DELETE', credentials: 'include', headers,
         })
@@ -45,6 +45,7 @@ async function cleanupTempGroups(page: Page) {
 
 async function login(page: Page) {
   await page.goto('/login');
+  await page.waitForSelector('input[type="email"]', { timeout: 20_000 });
   await page.fill('input[type="email"]', PLATFORM_ADMIN.email);
   await page.fill('input[type="password"]', PLATFORM_ADMIN.password);
   await page.click('button[type="submit"]');
@@ -56,6 +57,7 @@ async function login(page: Page) {
 
 test('group permissions multiselect round-trips through the API', async ({ page }) => {
   test.setTimeout(180_000);
+  const TEMP_GROUP = `${TEMP_GROUP_BASE} w${test.info().workerIndex}`;
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(String(e)));
 
@@ -79,7 +81,7 @@ test('group permissions multiselect round-trips through the API', async ({ page 
     leftover = await rows.filter({ hasText: TEMP_GROUP }).count();
   }
   const before = await rows.count();
-  await cleanupTempGroups(page);
+  await cleanupTempGroups(page, TEMP_GROUP);
 
   try {
   // ── Create a temp group with permissions ticked ──────────────────────
@@ -120,7 +122,7 @@ test('group permissions multiselect round-trips through the API', async ({ page 
   await expect(rows.filter({ hasText: TEMP_GROUP })).toHaveCount(0, { timeout: 20_000 });
   expect(await rows.count(), 'row count not restored').toBe(before);
   } finally {
-    await cleanupTempGroups(page);
+    await cleanupTempGroups(page, TEMP_GROUP);
   }
 
   expect(pageErrors, `Uncaught page errors: ${pageErrors.join(' | ')}`).toHaveLength(0);

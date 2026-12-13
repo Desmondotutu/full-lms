@@ -26,6 +26,7 @@ const INSTITUTION_ADMIN = {
 
 async function login(page: Page, who: { email: string; password: string }) {
   await page.goto('/login');
+  await page.waitForSelector('input[type="email"]', { timeout: 20_000 });
   await page.fill('input[type="email"]', who.email);
   await page.fill('input[type="password"]', who.password);
   await page.click('button[type="submit"]');

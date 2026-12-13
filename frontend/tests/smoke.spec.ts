@@ -15,6 +15,7 @@ const MAIN = '#main-content';
 
 async function login(page: Page) {
   await page.goto(`${BASE}/login`);
+  await page.waitForSelector('input[type="email"]', { timeout: 20_000 });
   await page.fill('input[type="email"]', ADMIN.email);
   await page.fill('input[type="password"]', ADMIN.password);
   await page.click('button[type="submit"]');
