@@ -1,0 +1,6 @@
+slug: analytics
+name: Course Analytics
+version: 1.0.0
+description: Per-offering analytics for instructors and administrators.
+views:
+  - academic.api.analytics_views

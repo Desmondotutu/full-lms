@@ -1,17 +1,27 @@
-"""Plugin registry and route gate (ADR-004, gap-closure Phase 2.1).
+"""Plugin registry and route gate (ADR-004, gap-closure Phase 2.1/2.2).
 
-A domain app declares itself with a ``manifest.yaml`` at its app root. The
-registry reads every installed app's manifest, reports which plugins are on,
-and the gate answers 404 for a disabled plugin's routes. Navigation is served
-from the same data at ``/api/plugins/`` so the frontend can hide links.
+A manifest is a YAML file that describes one plugin:
 
-Disabling is configuration only: set ``PLUGINS_DISABLED`` (comma-separated
-slugs in the environment, or a list in settings). Core plugins cannot be
-disabled; the registry keeps them on and ``manage.py check`` warns.
+* ``<app>/manifest.yaml`` — the whole Django app is the plugin.
+* ``<app>/manifests/<slug>.yaml`` — one feature of the app is the plugin.
+
+A plugin owns routes in one of two ways:
+
+* no ``views`` key — it owns every route whose view lives in its app;
+* a ``views`` list of dotted modules — it owns only routes whose view is
+  defined in one of those modules.
+
+The registry reads every manifest at startup. A broken manifest raises
+``ImproperlyConfigured``: the process does not start on a half-read registry,
+and ``manage.py check`` shows the same text as one error.
+
+``PLUGINS_DISABLED`` (comma-separated slugs in the environment, or a list in
+settings) turns a plugin off. Its routes then answer 404 and ``/api/plugins/``
+marks it as disabled so the frontend can hide its links. Core plugins cannot
+be disabled; the registry keeps them on and ``manage.py check`` warns.
 """
 from __future__ import annotations
 
-import logging
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,15 +31,20 @@ import yaml
 from django.apps import apps
 from django.conf import settings
 from django.core.checks import Error, Warning, register
+from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpResponseNotFound, JsonResponse
 from django.test.signals import setting_changed
 from django.urls import Resolver404, resolve
 
-logger = logging.getLogger(__name__)
-
 MANIFEST_NAME = "manifest.yaml"
+ADDON_DIR = "manifests"
 REQUIRED_KEYS = ("slug", "name", "version")
+ALLOWED_KEYS = REQUIRED_KEYS + ("description", "core", "nav", "views")
 DISABLED_SETTING = "PLUGINS_DISABLED"
+
+
+class PluginManifestError(ImproperlyConfigured):
+    """Raised when one or more manifests cannot be used."""
 
 
 @dataclass(frozen=True)
@@ -46,7 +61,7 @@ class PluginNav:
 
 @dataclass
 class Plugin:
-    """A domain app described by its manifest."""
+    """A plugin described by its manifest."""
 
     slug: str
     name: str
@@ -56,7 +71,7 @@ class Plugin:
     description: str = ""
     core: bool = False
     nav: tuple[PluginNav, ...] = field(default_factory=tuple)
-    url_prefixes: tuple[str, ...] = field(default_factory=tuple)
+    views: tuple[str, ...] = field(default_factory=tuple)
     enabled: bool = True
 
     def as_dict(self) -> dict:
@@ -70,15 +85,25 @@ class Plugin:
             "nav": [entry.as_dict() for entry in self.nav],
         }
 
+    def owns_module(self, module: str) -> bool:
+        """True when ``module`` holds a view this plugin owns."""
+        if self.views:
+            return any(module == view or module.startswith(view + ".") for view in self.views)
+        return module.split(".", 1)[0] == self.app_label
+
 
 class PluginRegistry:
-    """Reads manifests once, then answers enable/disable questions."""
+    """Reads every manifest once, then answers enable/disable questions."""
 
     def __init__(self):
         self.plugins: dict[str, Plugin] = {}
-        self.errors: list[tuple[str, str, str]] = []
-        self.warnings: list[tuple[str, str, str]] = []
+        self.errors: list[str] = []
+        self.warnings: list[str] = []
         self._load()
+        if self.errors:
+            raise PluginManifestError(
+                "Broken plugin manifest(s):\n" + "\n".join(f"  {line}" for line in self.errors)
+            )
 
     # -- loading -------------------------------------------------------
     def _load(self) -> None:
@@ -87,125 +112,99 @@ class PluginRegistry:
             for slug in (getattr(settings, DISABLED_SETTING, None) or [])
             if str(slug).strip()
         }
-        seen_manifests: dict[str, Path] = {}
 
         for config in apps.get_app_configs():
-            manifest = Path(config.path) / MANIFEST_NAME
-            if not manifest.is_file():
-                continue
+            for manifest in _manifest_paths(config):
+                self._add(config, manifest)
 
-            data = self._read_manifest(manifest)
-            if data is None:
+        for plugin in self.plugins.values():
+            if plugin.slug not in disabled:
                 continue
-
-            slug = str(data.get("slug") or config.label)
-            if slug in seen_manifests:
-                self.errors.append(
-                    (
-                        "E003",
-                        f"Plugin manifest {manifest} repeats slug '{slug}' "
-                        f"already defined by {seen_manifests[slug]}.",
-                        "Give each plugin a unique slug.",
-                    )
+            if plugin.core:
+                self.warnings.append(
+                    f"W001 core plugin '{plugin.slug}' is listed in {DISABLED_SETTING} "
+                    "but cannot be disabled; it stays enabled. Remove it from the list."
                 )
-                continue
-            seen_manifests[slug] = manifest
+            else:
+                plugin.enabled = False
 
-            plugin = Plugin(
-                slug=slug,
-                name=str(data.get("name") or config.name),
-                version=str(data.get("version") or ""),
-                app_label=config.label,
-                path=str(manifest.parent),
-                description=str(data.get("description") or ""),
-                core=bool(data.get("core", False)),
-                nav=self._parse_nav(slug, data.get("nav")),
-                url_prefixes=self._parse_prefixes(slug, data.get("url_prefixes")),
-                enabled=True,
-            )
-            self._validate(slug, data, plugin, manifest)
+    def _add(self, config, manifest: Path) -> None:
+        data = self._read(manifest)
+        if data is None:
+            return
 
-            if slug in disabled:
-                if plugin.core:
-                    self.warnings.append(
-                        (
-                            "W001",
-                            f"Core plugin '{slug}' is listed in {DISABLED_SETTING} "
-                            "but cannot be disabled; it stays enabled.",
-                            "Remove the core plugin from the disabled list.",
-                        )
-                    )
-                else:
-                    plugin.enabled = False
+        slug = str(data.get("slug") or config.label)
+        if slug in self.plugins:
+            self._error("E003", f"{manifest} repeats slug '{slug}'.")
+            return
 
-            self.plugins[slug] = plugin
+        missing = [key for key in REQUIRED_KEYS if not data.get(key)]
+        if missing:
+            self._error("E001", f"{manifest} is missing: {', '.join(missing)}.")
+        unknown = sorted(set(data) - set(ALLOWED_KEYS))
+        if unknown:
+            self._error("E007", f"{manifest} has unknown key(s): {', '.join(unknown)}.")
 
-    def _read_manifest(self, manifest: Path) -> dict | None:
+        core = data.get("core", False)
+        if not isinstance(core, bool):
+            self._error("E004", f"{manifest}: core must be true or false.")
+            core = False
+
+        self.plugins[slug] = Plugin(
+            slug=slug,
+            name=str(data.get("name") or config.name),
+            version=str(data.get("version") or ""),
+            app_label=config.label,
+            path=str(manifest.parent),
+            description=str(data.get("description") or ""),
+            core=core,
+            nav=self._nav(manifest, data.get("nav")),
+            views=self._views(manifest, config.label, data.get("views")),
+        )
+
+    def _read(self, manifest: Path) -> dict | None:
         try:
             data = yaml.safe_load(manifest.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError) as exc:
-            self.errors.append(
-                (
-                    "E002",
-                    f"Plugin manifest {manifest} cannot be read: {exc}",
-                    "Fix the file so it parses as YAML.",
-                )
-            )
+            self._error("E002", f"{manifest} cannot be read: {exc}")
             return None
         if not isinstance(data, dict):
-            self.errors.append(
-                (
-                    "E002",
-                    f"Plugin manifest {manifest} must contain a YAML mapping.",
-                    "Start the file with key: value pairs.",
-                )
-            )
+            self._error("E002", f"{manifest} must contain a YAML mapping.")
             return None
         return data
 
-    def _parse_nav(self, slug: str, raw) -> tuple[PluginNav, ...]:
+    def _nav(self, manifest: Path, raw) -> tuple[PluginNav, ...]:
         if raw in (None, ""):
             return ()
         if not isinstance(raw, list):
-            self.errors.append(
-                ("E005", f"Plugin '{slug}': nav must be a list.", "Use a YAML list of key/label/path entries.")
-            )
+            self._error("E005", f"{manifest}: nav must be a list.")
             return ()
         entries = []
         for item in raw:
-            if not isinstance(item, dict) or not all(item.get(k) for k in ("key", "label", "path")):
-                self.errors.append(
-                    ("E005", f"Plugin '{slug}': each nav entry needs key, label and path.", "Fix the nav entry.")
-                )
+            if not isinstance(item, dict) or not all(item.get(key) for key in ("key", "label", "path")):
+                self._error("E005", f"{manifest}: each nav entry needs key, label and path.")
                 continue
-            entries.append(PluginNav(key=str(item["key"]), label=str(item["label"]), path=str(item["path"])))
+            entries.append(
+                PluginNav(key=str(item["key"]), label=str(item["label"]), path=str(item["path"]))
+            )
         return tuple(entries)
 
-    def _parse_prefixes(self, slug: str, raw) -> tuple[str, ...]:
+    def _views(self, manifest: Path, app_label: str, raw) -> tuple[str, ...]:
         if raw in (None, ""):
             return ()
-        if not isinstance(raw, list) or not all(isinstance(p, str) for p in raw):
-            self.errors.append(
-                ("E006", f"Plugin '{slug}': url_prefixes must be a list of strings.", "Fix the url_prefixes entry.")
-            )
+        if not isinstance(raw, list) or not all(isinstance(item, str) and item for item in raw):
+            self._error("E006", f"{manifest}: views must be a list of dotted module paths.")
             return ()
-        # "/" would gate the whole site; refuse it.
-        return tuple(p for p in raw if p.startswith("/") and p != "/")
-
-    def _validate(self, slug: str, data: dict, plugin: Plugin, manifest: Path) -> None:
-        missing = [key for key in REQUIRED_KEYS if not data.get(key)]
-        if missing:
-            self.errors.append(
-                (
-                    "E001",
-                    f"Plugin manifest {manifest} is missing: {', '.join(missing)}.",
-                    "Add the required key(s) to the manifest.",
+        for module in raw:
+            if module.split(".", 1)[0] != app_label:
+                self._error(
+                    "E006",
+                    f"{manifest}: view module '{module}' is not part of app '{app_label}'.",
                 )
-            )
-        if not isinstance(data.get("core", False), bool):
-            self.errors.append(
-                ("E004", f"Plugin '{slug}': core must be true or false.", "Use a boolean value.")
-            )
+        return tuple(raw)
+
+    def _error(self, code: str, message: str) -> None:
+        self.errors.append(f"{code} {message}")
 
     # -- queries -------------------------------------------------------
     @property
@@ -225,30 +224,34 @@ class PluginRegistry:
 
     def blocked_slug(self, path: str) -> str | None:
         """Return the disabled plugin that owns ``path``, if any."""
-        disabled = self.disabled_slugs
-        if not disabled:
+        if not self.disabled_slugs:
             return None
-
-        app_label = self._app_label_for_path(path)
-        if app_label in disabled:
-            return app_label
-
-        for slug in disabled:
-            for prefix in self.plugins[slug].url_prefixes:
-                if path.startswith(prefix):
-                    return slug
+        module = _view_module(path)
+        if not module:
+            return None
+        for slug in sorted(self.disabled_slugs):
+            if self.plugins[slug].owns_module(module):
+                return slug
         return None
 
-    @staticmethod
-    def _app_label_for_path(path: str) -> str:
-        try:
-            match = resolve(path)
-        except Exception:  # any resolver failure means "no owner"
-            return ""
-        view = match.func
-        target = getattr(view, "cls", None) or view
-        module = getattr(target, "__module__", "") or ""
-        return module.split(".", 1)[0]
+
+def _manifest_paths(config) -> list[Path]:
+    root = Path(config.path)
+    paths = [root / MANIFEST_NAME] if (root / MANIFEST_NAME).is_file() else []
+    addon_dir = root / ADDON_DIR
+    if addon_dir.is_dir():
+        paths.extend(sorted(addon_dir.glob("*.yaml")))
+    return paths
+
+
+def _view_module(path: str) -> str:
+    """Dotted module that defines the view for ``path``; '' if it does not resolve."""
+    try:
+        match = resolve(path)
+    except Resolver404:
+        return ""
+    view = getattr(match.func, "cls", None) or match.func
+    return getattr(view, "__module__", "") or ""
 
 
 _registry: PluginRegistry | None = None
@@ -304,7 +307,8 @@ def plugin_registry_view(request) -> JsonResponse:
 @register()
 def check_plugin_manifests(app_configs=None, **kwargs) -> Iterable:
     """Report manifest defects to ``manage.py check``."""
-    registry = get_registry()
-    messages = [Error(message, id=f"plugins.{code}", hint=hint) for code, message, hint in registry.errors]
-    messages += [Warning(message, id=f"plugins.{code}", hint=hint) for code, message, hint in registry.warnings]
-    return messages
+    try:
+        registry = get_registry()
+    except PluginManifestError as exc:
+        return [Error(str(exc), id="plugins.E000")]
+    return [Warning(message, id="plugins.W001") for message in registry.warnings]

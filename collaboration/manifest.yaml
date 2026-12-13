@@ -2,7 +2,3 @@ slug: collaboration
 name: Collaboration
 version: 1.0.0
 description: Unified calendar, conversations and cross-course messaging.
-core: false
-url_prefixes:
-  - /api/collaboration/
-nav: []

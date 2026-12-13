@@ -2,6 +2,3 @@ slug: connectors
 name: Connectors
 version: 1.0.0
 description: Connector framework and Monday.com migration adapter.
-core: false
-url_prefixes: []
-nav: []

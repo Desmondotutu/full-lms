@@ -1,0 +1,6 @@
+slug: originality
+name: Originality Check
+version: 1.0.0
+description: Similarity reports for assessment attempts (SafeAssign replacement).
+views:
+  - academic.api.originality_views

@@ -1,0 +1,6 @@
+slug: accessibility
+name: Accessibility
+version: 1.0.0
+description: Content accessibility checks and alternative-format requests (Ally parity).
+views:
+  - academic.api.accessibility_views

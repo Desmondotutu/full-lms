@@ -13,11 +13,11 @@ from django.shortcuts import redirect
 from accounts.admin.institution_admin.institution_admin import institution_admin_site
 from accounts.admin.super_admin.super_admin import super_admin_site
 from academic.views import spa
+from academic.api.originality_views import OriginalityViewSet
 from academic.api.phase_e_views import (
     ActivityStreamView,
     CalendarFeedICS,
     CalendarFeedTokenView,
-    OriginalityViewSet,
     ReceiptPdfView,
     SCORMPackageViewSet,
 )

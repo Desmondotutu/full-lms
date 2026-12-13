@@ -2,7 +2,3 @@ slug: workflow_engine
 name: Workflow Engine
 version: 1.0.0
 description: Workflow templates, rules, event bus and execution audit trail.
-core: false
-url_prefixes:
-  - /api/workflows/
-nav: []

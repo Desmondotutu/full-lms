@@ -2,9 +2,6 @@ slug: operations
 name: Training Operations
 version: 1.0.0
 description: Classrooms, instructors, scheduling and simulator resources.
-core: false
-url_prefixes:
-  - /api/operations/
 nav:
   - key: scheduling
     label: Scheduling

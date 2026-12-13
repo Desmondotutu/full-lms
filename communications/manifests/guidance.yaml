@@ -1,0 +1,6 @@
+slug: guidance
+name: In-App Guidance
+version: 1.0.0
+description: Contextual guidance cards shown inside the app.
+views:
+  - communications.api.guidance_views

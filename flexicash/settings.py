@@ -248,9 +248,11 @@ INSTALLED_APPS = [
     'corsheaders',                       # Phase 4 TG-4.3: CORS (required for React SPA)
 ]
 
-# Plugin framework (ADR-004, gap-closure Phase 2.1). Slugs listed here stay
-# installed but their routes answer 404 and their nav links are hidden.
-# Core plugins cannot be disabled. Example: PLUGINS_DISABLED=workflow_engine
+# Plugin framework (ADR-004, gap-closure Phase 2.1/2.2). Slugs listed here stay
+# installed but their routes answer 404 and their nav links are hidden. This
+# covers whole apps and add-ons (accessibility, analytics, guidance,
+# originality). Core plugins cannot be disabled.
+# Example: PLUGINS_DISABLED=workflow_engine,guidance
 PLUGINS_DISABLED = [
     slug.strip()
     for slug in os.environ.get('PLUGINS_DISABLED', '').split(',')

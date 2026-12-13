@@ -2,7 +2,3 @@ slug: standards
 name: Content Standards
 version: 1.0.0
 description: SCORM 1.2/2004, cmi5, AICC and xAPI package handling.
-core: false
-url_prefixes:
-  - /api/standards/
-nav: []
