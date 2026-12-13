@@ -199,6 +199,9 @@ DATABASES = {
       'channel_binding': os.getenv('PGCHANNELBINDING', 'require'),
     },
     'DISABLE_SERVER_SIDE_CURSORS': True,
+    # Close connections after each request. Persistent connections (CONN_MAX_AGE > 0)
+    # held by runserver threads exhaust Postgres' max_connections under load.
+    'CONN_MAX_AGE': 0,
   }
 }
 
