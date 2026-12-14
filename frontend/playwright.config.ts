@@ -1,21 +1,15 @@
 import { defineConfig } from '@playwright/test';
 
 // The E2E stack is a production build served by `vite preview` plus a
-// multi-worker ASGI backend. The dev server's per-module transform and a
-// single process were the reasons higher worker counts were unreliable.
+// single-worker ASGI backend. Concurrency is checked by targeted
+// integration tests, not by the E2E suite.
 // Build first: `npm run build:e2e`.
-//
-// Worker count: 4 by default. A smaller machine (or a CI runner with fewer
-// cores) sets E2E_WORKERS to lower it, for example `E2E_WORKERS=2`. The
-// backend gets the same count, so both sides scale together.
-const parsedWorkers = Number.parseInt(process.env.E2E_WORKERS ?? '', 10);
-const workers = Number.isFinite(parsedWorkers) && parsedWorkers > 0 ? parsedWorkers : 4;
 
 export default defineConfig({
   testDir: './tests',
   timeout: 45_000,
   retries: 1,
-  workers,
+  workers: 1,
   // Clears the dev stack's anonymous request budget so logins do not lock out.
   globalSetup: './tests/global-setup.ts',
   globalTeardown: './tests/global-teardown.ts',
@@ -38,7 +32,7 @@ export default defineConfig({
       // The suite runs the app the way a developer does (DEBUG=true). The
       // production security settings are exercised by the `django-checks`
       // job, which boots the app with DEBUG=false instead.
-      command: `python -m uvicorn flexicash.asgi:application --host 127.0.0.1 --port 8000 --workers ${workers}`,
+      command: 'python -m uvicorn flexicash.asgi:application --host 127.0.0.1 --port 8000',
       cwd: '..',
       env: { DEBUG: 'true' },
       url: 'http://127.0.0.1:8000/healthz/',

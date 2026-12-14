@@ -347,8 +347,6 @@ jobs:
       DJANGO_SECRET_KEY: ci-e2e-key-at-least-32-characters-long
       # DEBUG keeps cookies and CSRF usable over plain http.
       DEBUG: "true"
-      # A runner has fewer cores than a laptop. Lower the worker count here.
-      E2E_WORKERS: "2"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

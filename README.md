@@ -54,23 +54,18 @@ npm run test:e2e
 ```
 
 That builds the app (`vite build --mode e2e`) into `frontend/dist-e2e`, then
-Playwright starts `vite preview` on :3000 and a multi-worker `uvicorn` backend
+Playwright starts `vite preview` on :3000 and a single-worker `uvicorn` backend
 on :8000. Both servers take the ports themselves, so stop `npm run dev` and
 `runserver` first. `npm run test:e2e` checks both ports first and stops with a
 message if one is busy. To iterate, build once and run `npx playwright test`
 (this skips the port check).
 
-The suite uses 4 workers by default. On a smaller machine, set `E2E_WORKERS`.
-The backend gets the same count:
+Concurrency is not part of this suite. It is checked by targeted integration
+tests instead.
 
-```bash
-E2E_WORKERS=2 npm run test:e2e
-```
-
-The local PostgreSQL allows 30 connections, so 27 are usable. A 4-worker run
-peaks at 8 connections. When you raise `E2E_WORKERS`, watch the limit of 30,
-not 100.
+The local PostgreSQL allows 30 connections, so 27 are usable. Even the old
+4-worker run peaked at 8 connections.
 
 CI runs the same suite in the `e2e` job of `.github/workflows/ci.yml`. That job
 starts Postgres and Redis, runs the migrations and `seed_tenant_data`, then runs
-the specs with `E2E_WORKERS=2`.
+the specs.
