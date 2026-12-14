@@ -1,17 +1,4 @@
 import { defineConfig } from '@playwright/test';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-
-// Fail before the webServer probe or timeout, with the busy port named.
-// Playwright reloads this config in every test worker, and by then the servers
-// own the ports, so only the main process checks. `--list` also skips it, so a
-// listing works while the dev stack runs.
-const inWorker = process.env.TEST_WORKER_INDEX !== undefined;
-if (!inWorker && !process.argv.includes('--list')) {
-  const checker = fileURLToPath(new URL('scripts/check-ports.mjs', import.meta.url));
-  const check = spawnSync(process.execPath, [checker], { stdio: 'inherit' });
-  if (check.status !== 0) process.exit(1);
-}
 
 // The E2E stack is a production build served by `vite preview` plus a
 // multi-worker ASGI backend. The dev server's per-module transform and a
@@ -37,8 +24,9 @@ export default defineConfig({
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
-  // Both servers must already hold the port, so a leftover dev stack fails the
-  // run loudly instead of quietly testing the wrong build.
+  // Both servers must hold the port, so a leftover dev stack fails the run
+  // loudly instead of quietly testing the wrong build. `npm run test:e2e`
+  // checks the ports first and names the busy one.
   webServer: [
     {
       command: 'npm run preview:e2e',
