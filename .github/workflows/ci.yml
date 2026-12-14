@@ -154,6 +154,38 @@ jobs:
           DJANGO_SECRET_KEY: ci-deploy-check-key-at-least-32-chars
         run: |
           python manage.py check --deploy 2>&1 || python manage.py check
+      # `check` never builds the middleware stack, so a settings value that only
+      # breaks when DEBUG is false can pass every job and still kill the app at
+      # startup: WHITENOISE_IMMUTABLE_FILE_TEST took one argument, whitenoise
+      # passes two, and every worker died before it answered a request.
+      - name: Boot the app with DEBUG=false
+        env:
+          DEBUG: "false"
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: aviatolms
+          PGPASSWORD: aviatolms_test
+          PGDATABASE: aviatolms_test
+          REDIS_URL: redis://localhost:6379
+          DJANGO_SECRET_KEY: ci-deploy-check-key-at-least-32-chars
+        run: |
+          python manage.py runserver 127.0.0.1:8000 --noreload &
+          pid=$!
+          for i in $(seq 1 60); do
+            code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' \
+              -H 'X-Forwarded-Proto: https' http://127.0.0.1:8000/api/plugins/ || true)
+            if [ -n "$code" ] && [ "$code" != "000" ]; then
+              echo "app answered $code with DEBUG=false"
+              exit 0
+            fi
+            if ! kill -0 $pid 2>/dev/null; then
+              echo "app exited before it answered a request"
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "app did not answer within 60 s"
+          exit 1
 
   # ── Migration Safety ──────────────────────────────────────────────────────
   # Phase 4 TG-4.4: Runs makemigrations --check --dry-run to catch missing migrations
