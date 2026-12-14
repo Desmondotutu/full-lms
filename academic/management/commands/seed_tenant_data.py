@@ -605,16 +605,17 @@ class Command(BaseCommand):
         ]
 
         # A module per course
-        for course, title in [
-            (self.cs101, "Python Basics"),
-            (self.cs201, "Linked Lists"),
-            (self.math101, "Limits and Continuity"),
-            (self.cs3, "Plugin Surfaces Module"),
+        for course, title, order in [
+            (self.cs101, "Python Basics", 1),
+            (self.cs101, "Advanced Topics", 2),
+            (self.cs201, "Linked Lists", 1),
+            (self.math101, "Limits and Continuity", 1),
+            (self.cs3, "Plugin Surfaces Module", 1),
         ]:
             CourseModule.objects.get_or_create(
                 course=course,
                 title=title,
-                defaults={"order": 1, "is_published": True},
+                defaults={"order": order, "is_published": True},
             )
 
         # Content item for the plugin-surfaces spec (uicheck_instructor teaches cs3).
