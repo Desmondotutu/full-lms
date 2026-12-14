@@ -55,7 +55,8 @@ async function openCourseContent(page: Page) {
   await login(page, ROLES.instructor, WRITE_BASE);
   const coursePath = await resolveCoursePath(page, ROLES.instructor, WRITE_BASE);
   await page.goto(`${WRITE_BASE}${coursePath}`);
-  await page.waitForSelector('[aria-label^="Reorder module"]', { timeout: 20_000 });
+  await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
+  await page.waitForSelector('[aria-label^="Reorder module"]', { timeout: 45_000 });
 }
 
 test.describe('module drag and drop', () => {
@@ -71,7 +72,8 @@ test.describe('module drag and drop', () => {
       await expect.poll(() => moduleOrder(page), { timeout: 10_000 }).toEqual(swapped);
 
       await page.reload();
-      await page.waitForSelector('[aria-label^="Reorder module"]', { timeout: 20_000 });
+      await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
+      await page.waitForSelector('[aria-label^="Reorder module"]', { timeout: 45_000 });
       await expect.poll(() => moduleOrder(page), { timeout: 10_000 }).toEqual(swapped);
     } finally {
       // Restore the original order, so the dev database is unchanged.

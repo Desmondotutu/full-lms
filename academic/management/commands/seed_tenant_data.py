@@ -609,12 +609,26 @@ class Command(BaseCommand):
             (self.cs101, "Python Basics"),
             (self.cs201, "Linked Lists"),
             (self.math101, "Limits and Continuity"),
+            (self.cs3, "Plugin Surfaces Module"),
         ]:
             CourseModule.objects.get_or_create(
                 course=course,
                 title=title,
                 defaults={"order": 1, "is_published": True},
             )
+
+        # Content item for the plugin-surfaces spec (uicheck_instructor teaches cs3).
+        cs3_module = CourseModule.objects.get(course=self.cs3, title="Plugin Surfaces Module")
+        ContentItem.objects.get_or_create(
+            module=cs3_module,
+            title="Plugin Surfaces Item",
+            defaults={
+                "content_type": "rich_text",
+                "order": 1,
+                "body": "Content for the plugin-surfaces spec.",
+                "is_published": True,
+            },
+        )
 
     def _make_offering(self, course, section, instructor):
         offering, _ = CourseOffering.objects.get_or_create(

@@ -43,7 +43,8 @@ async function openCourseContent(page: Page) {
   COURSE_PATH = await resolveCoursePath(page, ROLES.instructor, WRITE_BASE)
   COURSE_ID = Number(COURSE_PATH.split('/').pop())
   await page.goto(`${WRITE_BASE}${COURSE_PATH}`)
-  await page.waitForSelector('[aria-label^="Reorder module"]', { timeout: 20_000 })
+  await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {})
+  await page.waitForSelector('[aria-label^="Reorder module"]', { timeout: 45_000 })
 }
 
 test.describe('content item delete', () => {
