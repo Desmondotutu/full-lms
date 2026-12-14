@@ -2,15 +2,14 @@ import { defineConfig } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-
-// Fail before the webServer timeout, with the port names in the message.
-// `--list` must keep working while the dev stack runs, so it is exempt.
-if (!process.argv.includes('--list')) {
+// Fail before the webServer probe or timeout, with the busy port named.
+// Playwright reloads this config in every test worker, and by then the servers
+// own the ports, so only the main process checks. `--list` also skips it, so a
+// listing works while the dev stack runs.
+const inWorker = process.env.TEST_WORKER_INDEX !== undefined;
+if (!inWorker && !process.argv.includes('--list')) {
   const checker = fileURLToPath(new URL('scripts/check-ports.mjs', import.meta.url));
-  const check = spawnSync(process.execPath, [checker], {
-    stdio: 'inherit',
-  });
+  const check = spawnSync(process.execPath, [checker], { stdio: 'inherit' });
   if (check.status !== 0) process.exit(1);
 }
 
