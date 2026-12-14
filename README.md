@@ -67,6 +67,10 @@ The backend gets the same count:
 E2E_WORKERS=2 npm run test:e2e
 ```
 
+The local PostgreSQL allows 30 connections, so 27 are usable. A 4-worker run
+peaks at 8 connections. When you raise `E2E_WORKERS`, watch the limit of 30,
+not 100.
+
 CI runs the same suite in the `e2e` job of `.github/workflows/ci.yml`. That job
 starts Postgres and Redis, runs the migrations and `seed_tenant_data`, then runs
 the specs with `E2E_WORKERS=2`.
