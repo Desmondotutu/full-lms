@@ -22,6 +22,19 @@ print(json.dumps({
 }))
 `;
 
+/** Database table behind each counted baseline key. */
+const TABLES: Record<string, string> = {
+  courses: 'academic_course',
+  offerings: 'academic_courseoffering',
+  enrollments: 'academic_enrollment',
+  modules: 'academic_coursemodule',
+  items: 'academic_contentitem',
+  assignments: 'academic_teachingassignment',
+  sweep_modules: 'academic_coursemodule',
+  temp_items: 'academic_contentitem',
+  sweep_groups: 'auth_group',
+};
+
 export default function globalTeardown() {
   const baselinePath = resolve(__dirname, '.baseline.json');
   if (!existsSync(baselinePath)) {
@@ -48,7 +61,9 @@ export default function globalTeardown() {
   const mismatches: string[] = [];
   for (const key of Object.keys(baseline)) {
     if (baseline[key] !== current[key]) {
-      mismatches.push(`${key}: baseline ${baseline[key]}, now ${current[key]}`);
+      mismatches.push(
+        `${TABLES[key] ?? key} (${key}): expected ${baseline[key]}, real ${current[key]}`,
+      );
     }
   }
   if (mismatches.length > 0) {
