@@ -173,7 +173,7 @@ jobs:
           pid=$!
           for i in $(seq 1 60); do
             code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' \
-              -H 'X-Forwarded-Proto: https' http://127.0.0.1:8000/api/plugins/ || true)
+              http://127.0.0.1:8000/healthz/ || true)
             if [ -n "$code" ] && [ "$code" != "000" ]; then
               echo "app answered $code with DEBUG=false"
               exit 0

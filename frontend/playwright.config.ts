@@ -35,9 +35,13 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
+      // The suite runs the app the way a developer does (DEBUG=true). The
+      // production security settings are exercised by the `django-checks`
+      // job, which boots the app with DEBUG=false instead.
       command: `python -m uvicorn flexicash.asgi:application --host 127.0.0.1 --port 8000 --workers ${workers}`,
       cwd: '..',
-      url: 'http://127.0.0.1:8000/api/plugins/',
+      env: { DEBUG: 'true' },
+      url: 'http://127.0.0.1:8000/healthz/',
       reuseExistingServer: false,
       timeout: 120_000,
     },

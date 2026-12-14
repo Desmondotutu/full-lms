@@ -125,6 +125,10 @@ DEBUG = os.getenv('DEBUG', 'False').lower() in ('true', '1', 'yes')
 
 # HTTPS enforcement (off in dev — managed by reverse proxy in production)
 SECURE_SSL_REDIRECT = not DEBUG
+# The proxy liveness probe reaches /healthz/ over plain http, so it must not
+# get a redirect to https. Every other path still redirects. Django matches the
+# path with its leading slash removed.
+SECURE_REDIRECT_EXEMPT = [r'^healthz/$']
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 # HSTS — only enabled when the env var confirms we're behind HTTPS

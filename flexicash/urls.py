@@ -49,6 +49,12 @@ def health_check_view(request):
     return JsonResponse(health_check())
 
 
+def liveness_view(request):
+    # No database, cache or broker call: a liveness probe only asks whether the
+    # process answers. `/health/` does those checks and can take minutes.
+    return JsonResponse({"status": "ok"})
+
+
 urlpatterns = [
     # ── Admin surfaces ────────────────────────────────────────────────
     path("super-admin/", super_admin_site.urls),
@@ -57,6 +63,7 @@ urlpatterns = [
 
     # ── Ops endpoints ─────────────────────────────────────────────────
     path("health/", health_check_view),
+    path("healthz/", liveness_view),
     # DEC-16: Prometheus metrics endpoint
     path("metrics/", metrics_view, name="prometheus-metrics"),
 
