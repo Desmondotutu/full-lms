@@ -43,3 +43,17 @@ Frontend (from `frontend/`):
 npm install
 npm run dev      # http://127.0.0.1:3000
 ```
+
+## End-to-end tests
+
+The Playwright suite runs against a production build, not the dev server:
+
+```bash
+cd frontend
+npm run test:e2e
+```
+
+That builds the app (`vite build --mode e2e`) into `frontend/dist-e2e`, then
+Playwright starts `vite preview` on :3000 and a 4-worker `uvicorn` backend on
+:8000. Both servers take the ports themselves, so stop `npm run dev` and
+`runserver` first. To iterate, build once and run `npx playwright test`.

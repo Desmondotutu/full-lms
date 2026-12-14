@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:e2e": "vite build --mode e2e",
+    "preview:e2e": "vite preview --mode e2e",
+    "test:e2e": "npm run build:e2e && playwright test"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
