@@ -10,7 +10,6 @@ staticfiles/
 media/
 logs/
 backups/
-home/
 null.txt
 
 # Dev-server logs (live files of running processes)
