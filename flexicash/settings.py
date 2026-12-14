@@ -539,9 +539,9 @@ if not DEBUG:
     # Immutable, hashed files get 1-year cache (JS, CSS, fonts, images with hashes in name)
     WHITENOISE_MAX_AGE = 31536000  # 1 year
     # Mark hashed assets as immutable for CDN caching (Vite fingerprints via [hash] in filenames).
-    # Paths like /static/react/assets/vendor-react-a1b2c3d4.js match this pattern.
+    # Whitenoise calls this with (path, url).
     import re
-    WHITENOISE_IMMUTABLE_FILE_TEST = lambda path: bool(re.search(r'[-.]\w{8,}\.\w+$', path))
+    WHITENOISE_IMMUTABLE_FILE_TEST = lambda path, url: bool(re.search(r'[-.]\w{8,}\.\w+$', path))
 
 # In DEBUG mode, serve files from the React build output directly
 # (default staticfiles storage is already configured via STORAGES above)
