@@ -54,6 +54,17 @@ npm run test:e2e
 ```
 
 That builds the app (`vite build --mode e2e`) into `frontend/dist-e2e`, then
-Playwright starts `vite preview` on :3000 and a 4-worker `uvicorn` backend on
-:8000. Both servers take the ports themselves, so stop `npm run dev` and
+Playwright starts `vite preview` on :3000 and a multi-worker `uvicorn` backend
+on :8000. Both servers take the ports themselves, so stop `npm run dev` and
 `runserver` first. To iterate, build once and run `npx playwright test`.
+
+The suite uses 4 workers by default. On a smaller machine, set `E2E_WORKERS`.
+The backend gets the same count:
+
+```bash
+E2E_WORKERS=2 npm run test:e2e
+```
+
+CI runs the same suite in the `e2e` job of `.github/workflows/ci.yml`. That job
+starts Postgres and Redis, runs the migrations and `seed_tenant_data`, then runs
+the specs with `E2E_WORKERS=2`.
