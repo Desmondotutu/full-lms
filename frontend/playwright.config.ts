@@ -1,4 +1,18 @@
 import { defineConfig } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+
+// Fail before the webServer timeout, with the port names in the message.
+// `--list` must keep working while the dev stack runs, so it is exempt.
+if (!process.argv.includes('--list')) {
+  const checker = fileURLToPath(new URL('scripts/check-ports.mjs', import.meta.url));
+  const check = spawnSync(process.execPath, [checker], {
+    stdio: 'inherit',
+  });
+  if (check.status !== 0) process.exit(1);
+}
 
 // The E2E stack is a production build served by `vite preview` plus a
 // multi-worker ASGI backend. The dev server's per-module transform and a

@@ -56,7 +56,8 @@ npm run test:e2e
 That builds the app (`vite build --mode e2e`) into `frontend/dist-e2e`, then
 Playwright starts `vite preview` on :3000 and a multi-worker `uvicorn` backend
 on :8000. Both servers take the ports themselves, so stop `npm run dev` and
-`runserver` first. To iterate, build once and run `npx playwright test`.
+`runserver` first. The run checks both ports before it starts and stops with a
+message if one is busy. To iterate, build once and run `npx playwright test`.
 
 The suite uses 4 workers by default. On a smaller machine, set `E2E_WORKERS`.
 The backend gets the same count:
