@@ -555,6 +555,9 @@ if not DEBUG:
 _LOGGING_FORMATTER = os.getenv('LOG_FORMAT', 'simple' if DEBUG else 'json')
 # Opt-in SQL query logging. Off by default so the dev console is not flooded.
 _SQL_QUERY_LOG = os.getenv('SQL_QUERY_LOG', 'false').lower() in ('true', '1', 'yes')
+# The audit log handler writes to BASE_DIR/logs/audit.log. Create the
+# directory so logging setup does not crash on a fresh checkout or CI runner.
+os.makedirs(os.path.join(BASE_DIR, 'logs'), exist_ok=True)
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
