@@ -40,8 +40,10 @@ drf-spectacular>=0.27
 # Security & CORS
 django-cors-headers>=4.3
 
-# Production WSGI server
+# Production servers
 gunicorn>=22.0
+# ASGI server: the E2E run starts the backend with `python -m uvicorn`.
+uvicorn>=0.30,<1.0
 
 # Error monitoring (optional, configured via SENTRY_DSN env var)
 sentry-sdk[django]>=2.0
