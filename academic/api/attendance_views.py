@@ -7,6 +7,7 @@ Blackboard parity Phase B (row #66):
 - POST /api/attendance-meetings/{id}/lock|unlock/   → freeze a meeting
 - POST /api/attendance-meetings/sync-gradebook/     → weighted column
 """
+
 import logging
 
 from django.core.exceptions import ValidationError
@@ -16,11 +17,12 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from academic.models import AttendanceMeeting, CourseOffering, GradingScale
+from academic.services import attendance_report_service, attendance_service
 from accounts.api.serializers import avatar_url_for
 from core_platform.audit import AuditLogger
 from core_platform.rbac import Permission, require_perm
-from academic.models import AttendanceMeeting, CourseOffering, GradingScale
-from academic.services import attendance_report_service, attendance_service
+
 from .attendance_serializers import (
     AttendanceMarkSerializer,
     AttendanceMeetingSerializer,
@@ -34,9 +36,11 @@ logger = logging.getLogger(__name__)
 def _taught_offering_ids(user) -> set[int]:
     ids = set(user.courses_taught.values_list("id", flat=True))
     from academic.models.teaching import TeachingAssignment
+
     ids |= set(
         TeachingAssignment.objects.filter(user=user).values_list(
-            "offering_id", flat=True,
+            "offering_id",
+            flat=True,
         )
     )
     return ids
@@ -139,7 +143,8 @@ class AttendanceMeetingViewSet(viewsets.ModelViewSet):
             return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except ValidationError as exc:
             return Response(
-                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
+                {"detail": exc.messages},
+                status=status.HTTP_400_BAD_REQUEST,
             )
         return Response(AttendanceRecordSerializer(saved, many=True).data)
 
@@ -167,9 +172,7 @@ class AttendanceMeetingViewSet(viewsets.ModelViewSet):
                 {"detail": "Only course staff can view the attendance overview."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        return Response(
-            attendance_report_service.build_attendance_overview(offering)
-        )
+        return Response(attendance_report_service.build_attendance_overview(offering))
 
     @action(detail=True, methods=["get"])
     def grid(self, request, pk=None):
@@ -193,26 +196,32 @@ class AttendanceMeetingViewSet(viewsets.ModelViewSet):
             .order_by("student__last_name")
         ):
             summary = attendance_service.attendance_summary(
-                enrollment, policy=policy, scale=scale,
+                enrollment,
+                policy=policy,
+                scale=scale,
             )
-            rows.append({
-                "enrollment_id": enrollment.id,
-                "student_id": enrollment.student_id,
-                "student_name": enrollment.student.get_full_name(),
-                "avatar_url": avatar_url_for(enrollment.student),
-                "status": marks.get(enrollment.id, ""),
-                "total_meetings": summary["total_meetings"],
-                "attendance_ratio": summary["attendance_ratio"],
-                # §5.3.4 — the same overall figure, read against the scale
-                # the instructor picked (percentage when none applies).
-                "attendance_grade": summary["attendance_grade"],
-            })
-        return Response({
-            "meeting_id": meeting.id,
-            "meeting_date": meeting.meeting_date,
-            "locked": meeting.records_locked,
-            "rows": rows,
-        })
+            rows.append(
+                {
+                    "enrollment_id": enrollment.id,
+                    "student_id": enrollment.student_id,
+                    "student_name": enrollment.student.get_full_name(),
+                    "avatar_url": avatar_url_for(enrollment.student),
+                    "status": marks.get(enrollment.id, ""),
+                    "total_meetings": summary["total_meetings"],
+                    "attendance_ratio": summary["attendance_ratio"],
+                    # §5.3.4 — the same overall figure, read against the scale
+                    # the instructor picked (percentage when none applies).
+                    "attendance_grade": summary["attendance_grade"],
+                }
+            )
+        return Response(
+            {
+                "meeting_id": meeting.id,
+                "meeting_date": meeting.meeting_date,
+                "locked": meeting.records_locked,
+                "rows": rows,
+            }
+        )
 
     @require_perm(Permission.GRADEBOOK_EDIT)
     @action(detail=True, methods=["post"])
@@ -273,13 +282,17 @@ class AttendanceMeetingViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
         component = attendance_service.sync_to_gradebook(
-            offering, weight=weight, actor=request.user,
+            offering,
+            weight=weight,
+            actor=request.user,
         )
-        return Response({
-            "component_id": component.id,
-            "component_name": component.name,
-            "weight": str(component.weight),
-        })
+        return Response(
+            {
+                "component_id": component.id,
+                "component_name": component.name,
+                "weight": str(component.weight),
+            }
+        )
 
 
 def _attendance_settings_payload(offering, policy=None) -> dict:
@@ -293,17 +306,14 @@ def _attendance_settings_payload(offering, policy=None) -> dict:
     """
     policy = policy or attendance_service.policy_for(offering)
     scales = (
-        GradingScale.objects
-        .filter(institution_id=offering.course.institution_id)
+        GradingScale.objects.filter(institution_id=offering.course.institution_id)
         .prefetch_related("grade_points")
         .order_by("name")
     )
     return {
         "offering_id": offering.id,
         "settings": AttendancePolicySerializer(policy).data,
-        "effective_grading_scale_id": (
-            policy.grading_scale_id or offering.course.grading_scale_id
-        ),
+        "effective_grading_scale_id": (policy.grading_scale_id or offering.course.grading_scale_id),
         "course_grading_scale_id": offering.course.grading_scale_id,
         "grading_scales": [
             {
@@ -341,8 +351,7 @@ def _gradebook_state(offering) -> dict:
         name=attendance_service.ATTENDANCE_COMPONENT_NAME,
     ).first()
     if component is None:
-        return {"exists": False, "component_id": None, "weight": None,
-                "students_graded": 0}
+        return {"exists": False, "component_id": None, "weight": None, "students_graded": 0}
     return {
         "exists": True,
         "component_id": component.id,
@@ -385,7 +394,9 @@ class AttendanceSettingsView(APIView):
             )
         policy = attendance_service.policy_for(offering)
         serializer = AttendancePolicySerializer(
-            policy, data=request.data, partial=True,
+            policy,
+            data=request.data,
+            partial=True,
         )
         serializer.is_valid(raise_exception=True)
         try:
@@ -396,7 +407,8 @@ class AttendanceSettingsView(APIView):
             )
         except ValidationError as exc:
             return Response(
-                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
+                {"detail": exc.messages},
+                status=status.HTTP_400_BAD_REQUEST,
             )
         return Response(_attendance_settings_payload(offering, policy=policy))
 

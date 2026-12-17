@@ -10,6 +10,7 @@ base64 or raw). Development fallback derives a key from SECRET_KEY so local
 runs work out of the box; production must set a dedicated key (the flag
 AI_KEY_ENCRYPTION_IS_FALLBACK is exported for settings checks/tests).
 """
+
 from __future__ import annotations
 
 import base64
@@ -29,12 +30,17 @@ def _load_key() -> bytes:
     raw = None
     try:
         from django.conf import settings
-        raw = getattr(settings, "AI_KEY_ENCRYPTION_KEY", "") or os.getenv("AI_KEY_ENCRYPTION_KEY", "")
+
+        raw = getattr(settings, "AI_KEY_ENCRYPTION_KEY", "") or os.getenv(
+            "AI_KEY_ENCRYPTION_KEY", ""
+        )
         if not raw:
             raw = settings.SECRET_KEY
             _FALLBACK_IN_USE = True
     except Exception:
-        raw = os.getenv("AI_KEY_ENCRYPTION_KEY", "") or os.getenv("DJANGO_SECRET_KEY", "insecure-dev-key")
+        raw = os.getenv("AI_KEY_ENCRYPTION_KEY", "") or os.getenv(
+            "DJANGO_SECRET_KEY", "insecure-dev-key"
+        )
         _FALLBACK_IN_USE = True
     # Normalize (accept base64 or raw passphrase) → deterministic 32 bytes.
     try:

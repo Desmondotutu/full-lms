@@ -5,6 +5,7 @@ The app is single-app: every table lives in the one 'public' schema, and
 this table holds at most one row — the institution's identity provider
 config. There is no tenants.Tenant model (single-app installation).
 """
+
 from django.db import models
 
 
@@ -13,7 +14,8 @@ class SsoConfig(models.Model):
 
     enabled = models.BooleanField(default=False)
     label = models.CharField(
-        max_length=100, blank=True,
+        max_length=100,
+        blank=True,
         help_text="Button text, e.g. 'Sign in with University SSO'.",
     )
     issuer = models.URLField(
@@ -28,14 +30,16 @@ class SsoConfig(models.Model):
     userinfo_endpoint = models.URLField(max_length=500, blank=True)
     jwks_uri = models.URLField(max_length=500, blank=True)
     scopes = models.CharField(
-        max_length=255, default="openid profile email",
+        max_length=255,
+        default="openid profile email",
         help_text="Space-separated OIDC scopes.",
     )
     default_role = models.CharField(max_length=20, default="student")
     # When False, sign-in only matches existing users (no auto-provisioning).
     allow_jit_provisioning = models.BooleanField(default=True)
     restrict_email_domain = models.CharField(
-        max_length=255, blank=True,
+        max_length=255,
+        blank=True,
         help_text="If set (e.g. 'university.edu'), only identities at this domain may sign in.",
     )
 
@@ -45,15 +49,18 @@ class SsoConfig(models.Model):
     # OIDC rows are unaffected; saml_enabled gates the SAML flow.
     saml_enabled = models.BooleanField(default=False)
     saml_sp_entity_id = models.CharField(
-        max_length=255, blank=True,
+        max_length=255,
+        blank=True,
         help_text="SP entity ID (our metadata entityID). Defaults to the ACS origin.",
     )
     saml_idp_entity_id = models.CharField(
-        max_length=255, blank=True,
+        max_length=255,
+        blank=True,
         help_text="IdP entity ID (must match the Issuer in assertions).",
     )
     saml_sso_url = models.URLField(
-        max_length=500, blank=True,
+        max_length=500,
+        blank=True,
         help_text="IdP Single Sign-On Service URL (HTTP-Redirect binding).",
     )
     saml_idp_certificate = models.TextField(

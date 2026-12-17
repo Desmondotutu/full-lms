@@ -18,20 +18,21 @@ Each test asserts both directions — a member gets in, a non-member with the
 *same system role* does not — because a test that only checks the denial
 passes trivially when the endpoint is simply broken.
 """
+
 import datetime
 import uuid
 
 import pytest
 from rest_framework.test import APIClient
 
-from accounts.models.custom_user import CustomUser
-from core_platform.rbac import Permission, has_permission
 from academic.services.course_access import (
     CourseAccess,
     accessible_course_ids,
     can_view_course_content,
     course_access,
 )
+from accounts.models.custom_user import CustomUser
+from core_platform.rbac import Permission, has_permission
 
 TEST_DOMAIN = "test.localhost"
 TEST_PASSWORD = "CourseAccess123!"
@@ -77,22 +78,31 @@ def _course(*, instructor=None, banner=None, section="01", shared=None):
     if shared is not None:
         n = next(_SEQ)
         offering = CourseOffering.objects.create(
-            course=shared["course"], term=shared["term"], section=section,
-            instructor=instructor, status="open", capacity=30,
+            course=shared["course"],
+            term=shared["term"],
+            section=section,
+            instructor=instructor,
+            status="open",
+            capacity=30,
         )
         return {**shared, "offering": offering}
 
     n = next(_SEQ)
     inst = Institution.objects.create(
-        name=f"CA Inst {n}", short_name=f"CA{n}",
+        name=f"CA Inst {n}",
+        short_name=f"CA{n}",
     )
     session = AcademicSession.objects.create(
-        institution=inst, name="2026",
+        institution=inst,
+        name="2026",
         start_date=datetime.date(2026, 1, 1),
-        end_date=datetime.date(2026, 12, 31), is_current=True,
+        end_date=datetime.date(2026, 12, 31),
+        is_current=True,
     )
     term = Term.objects.create(
-        session=session, name=f"Fall {n}", code=f"CAT{n}",
+        session=session,
+        name=f"Fall {n}",
+        code=f"CAT{n}",
         start_date=datetime.date(2026, 9, 1),
         end_date=datetime.date(2026, 12, 20),
         registration_open=datetime.date(2026, 8, 1),
@@ -102,11 +112,18 @@ def _course(*, instructor=None, banner=None, section="01", shared=None):
         grade_submission_deadline=datetime.date(2026, 12, 20),
     )
     course = Course.objects.create(
-        code=f"CA{n}", title=f"Course Access {n}", institution=inst, credits=3,
+        code=f"CA{n}",
+        title=f"Course Access {n}",
+        institution=inst,
+        credits=3,
     )
     offering = CourseOffering.objects.create(
-        course=course, term=term, section=section,
-        instructor=instructor, status="open", capacity=30,
+        course=course,
+        term=term,
+        section=section,
+        instructor=instructor,
+        status="open",
+        capacity=30,
     )
     if banner:
         offering.banner_image = banner
@@ -119,8 +136,10 @@ def _enroll(student, offering, status="active"):
     from academic.models.enrollment import Enrollment
 
     return Enrollment.objects.create(
-        student=student, course_offering=offering,
-        status=status, enrollment_source="test",
+        student=student,
+        course_offering=offering,
+        status=status,
+        enrollment_source="test",
     )
 
 
@@ -128,7 +147,9 @@ def _assign(user, offering, role):
     from academic.models.teaching import TeachingAssignment
 
     return TeachingAssignment.objects.create(
-        offering=offering, user=user, role=role,
+        offering=offering,
+        user=user,
+        role=role,
     )
 
 
@@ -136,7 +157,10 @@ def _module(course, title="Week 1", order=1):
     from academic.models.course import CourseModule
 
     return CourseModule.objects.create(
-        course=course, title=title, order=order, is_published=True,
+        course=course,
+        title=title,
+        order=order,
+        is_published=True,
     )
 
 
@@ -144,7 +168,10 @@ def _content_item(module, title="Lecture notes", order=1):
     from academic.models.course import ContentItem
 
     return ContentItem.objects.create(
-        module=module, title=title, content_type="text", order=order,
+        module=module,
+        title=title,
+        content_type="text",
+        order=order,
     )
 
 
@@ -331,7 +358,8 @@ class TestModuleEndpoint:
         _module(env["course"], title="Week 1")
         _module(env["course"], title="Week 2", order=2)
         r = _client(student).get(
-            MODULES_URL, {"course_id": env["course"].id},
+            MODULES_URL,
+            {"course_id": env["course"].id},
         )
         assert r.status_code == 200, r.content
         assert r.data["count"] == 2
@@ -347,7 +375,8 @@ class TestModuleEndpoint:
         env = _course()
         _module(env["course"], title="Secret outline")
         r = _client(outsider).get(
-            MODULES_URL, {"course_id": env["course"].id},
+            MODULES_URL,
+            {"course_id": env["course"].id},
         )
         assert r.status_code == 403, r.content
 
@@ -393,7 +422,8 @@ class TestModuleEndpoint:
         from academic.models.course import CourseModule
 
         assert not CourseModule.objects.filter(
-            course=env["course"], title="Injected",
+            course=env["course"],
+            title="Injected",
         ).exists()
 
 
@@ -405,7 +435,8 @@ class TestContentItemEndpoint:
         mod = _module(env["course"])
         _content_item(mod, title="Lecture 1")
         r = _client(student).get(
-            CONTENT_ITEMS_URL, {"module_id": mod.id},
+            CONTENT_ITEMS_URL,
+            {"module_id": mod.id},
         )
         assert r.status_code == 200, r.content
         assert r.data["count"] == 1
@@ -416,7 +447,8 @@ class TestContentItemEndpoint:
         mod = _module(env["course"])
         _content_item(mod)
         r = _client(outsider).get(
-            CONTENT_ITEMS_URL, {"module_id": mod.id},
+            CONTENT_ITEMS_URL,
+            {"module_id": mod.id},
         )
         assert r.status_code == 403, r.content
 
@@ -429,8 +461,11 @@ class TestAnnouncementEndpoint:
         # make every course announcement a campus one. Course news says so.
         kw.setdefault("tenant_wide", False)
         return Announcement.objects.create(
-            course_offering=env["offering"], title=title,
-            body="body", is_published=True, **kw,
+            course_offering=env["offering"],
+            title=title,
+            body="body",
+            is_published=True,
+            **kw,
         )
 
     def test_member_sees_course_announcement(self, db):
@@ -439,7 +474,8 @@ class TestAnnouncementEndpoint:
         _enroll(student, env["offering"])
         self._announce(env, "Exam moved")
         r = _client(student).get(
-            ANNOUNCEMENTS_URL, {"offering_id": env["offering"].id},
+            ANNOUNCEMENTS_URL,
+            {"offering_id": env["offering"].id},
         )
         assert r.status_code == 200, r.content
         assert r.data["count"] == 1
@@ -449,7 +485,8 @@ class TestAnnouncementEndpoint:
         env = _course()
         self._announce(env, "Private news")
         r = _client(outsider).get(
-            ANNOUNCEMENTS_URL, {"offering_id": env["offering"].id},
+            ANNOUNCEMENTS_URL,
+            {"offering_id": env["offering"].id},
         )
         assert r.status_code == 403, r.content
 
@@ -485,8 +522,9 @@ class TestScoringGridScope:
 
     @pytest.fixture
     def env(self, db):
-        from academic.models.gradebook import AssessmentComponent, ScoreEntry
         from decimal import Decimal
+
+        from academic.models.gradebook import AssessmentComponent, ScoreEntry
 
         teacher = _user("cag-teacher", "instructor")
         learner = _user("cag-learner", "student")
@@ -496,41 +534,53 @@ class TestScoringGridScope:
         _enroll(learner, course["offering"])
         _enroll(mate, course["offering"])
         comp = AssessmentComponent.objects.create(
-            course_offering=course["offering"], name="Quiz 1",
-            max_score=Decimal("10.00"), weight=Decimal("100.00"), order=1,
+            course_offering=course["offering"],
+            name="Quiz 1",
+            max_score=Decimal("10.00"),
+            weight=Decimal("100.00"),
+            order=1,
         )
         ScoreEntry.objects.create(
-            student=learner, component=comp,
-            earned_score=Decimal("9.00"), status="graded",
+            student=learner,
+            component=comp,
+            earned_score=Decimal("9.00"),
+            status="graded",
         )
         ScoreEntry.objects.create(
-            student=mate, component=comp,
-            earned_score=Decimal("4.00"), status="graded",
+            student=mate,
+            component=comp,
+            earned_score=Decimal("4.00"),
+            status="graded",
         )
         return {
-            **course, "teacher": teacher, "learner": learner,
-            "mate": mate, "outsider": outsider,
+            **course,
+            "teacher": teacher,
+            "learner": learner,
+            "mate": mate,
+            "outsider": outsider,
         }
 
     def _grid(self, user, offering_id):
         return _client(user).get(
-            "/api/score-entries/scoring_grid/", {"offering_id": offering_id},
+            "/api/score-entries/scoring_grid/",
+            {"offering_id": offering_id},
         )
 
     def test_instructor_sees_the_class(self, env):
         r = self._grid(env["teacher"], env["offering"].id)
         assert r.status_code == 200, r.content
         assert {s["id"] for s in r.data["students"]} == {
-            env["learner"].id, env["mate"].id,
+            env["learner"].id,
+            env["mate"].id,
         }
 
     def test_student_sees_only_their_own_row(self, env):
         r = self._grid(env["learner"], env["offering"].id)
         assert r.status_code == 200, r.content
         rows = r.data["students"]
-        assert [s["id"] for s in rows] == [env["learner"].id], (
-            "a learner must not receive classmates' grades"
-        )
+        assert [s["id"] for s in rows] == [
+            env["learner"].id
+        ], "a learner must not receive classmates' grades"
         # Their own score is still there.
         assert rows[0]["scores"][0]["earned_score"] == "9.00"
 
@@ -565,7 +615,8 @@ class TestSystemAndCourseLayersAreSeparate:
         _module(env["course"], title="Hidden from user_admin")
         assert can_view_course_content(user_admin, env["course"].id) is False
         r = _client(user_admin).get(
-            MODULES_URL, {"course_id": env["course"].id},
+            MODULES_URL,
+            {"course_id": env["course"].id},
         )
         assert r.status_code == 403, r.content
 
@@ -616,14 +667,18 @@ class TestSystemAndCourseLayersAreSeparate:
         env = _course()
         _assign(builder, env["offering"], "course_builder")
         for perm in [
-            Permission.TENANT_MANAGE, Permission.TENANT_MANAGE_USERS,
-            Permission.TENANT_VIEW_USERS, Permission.PLATFORM_MANAGE,
-            Permission.AUDIT_VIEW, Permission.FEATURE_FLAGS_MANAGE,
-            Permission.AI_PROVIDERS_MANAGE, Permission.TRANSCRIPT_GENERATE,
+            Permission.TENANT_MANAGE,
+            Permission.TENANT_MANAGE_USERS,
+            Permission.TENANT_VIEW_USERS,
+            Permission.PLATFORM_MANAGE,
+            Permission.AUDIT_VIEW,
+            Permission.FEATURE_FLAGS_MANAGE,
+            Permission.AI_PROVIDERS_MANAGE,
+            Permission.TRANSCRIPT_GENERATE,
         ]:
-            assert has_permission(builder, perm) is False, (
-                f"a course-level role leaked {perm.value} into the system layer"
-            )
+            assert (
+                has_permission(builder, perm) is False
+            ), f"a course-level role leaked {perm.value} into the system layer"
 
 
 # ═════════════════════════════════════════════════════════════
@@ -633,8 +688,9 @@ class TestSystemAndCourseLayersAreSeparate:
 
 class TestOneCourseRolePerCourse:
     def test_second_role_in_same_course_is_rejected(self, db):
-        from academic.models.teaching import TeachingAssignment
         from django.core.exceptions import ValidationError
+
+        from academic.models.teaching import TeachingAssignment
 
         user = _user("role-two", "student")
         env = _course()
@@ -651,8 +707,9 @@ class TestOneCourseRolePerCourse:
         "Course Builder" in another gives two answers to "what are you in
         this course", which the roster and the course view then disagree on.
         """
-        from academic.models.teaching import TeachingAssignment
         from django.core.exceptions import ValidationError
+
+        from academic.models.teaching import TeachingAssignment
 
         user = _user("role-span", "student")
         env = _course()
@@ -660,7 +717,9 @@ class TestOneCourseRolePerCourse:
         _assign(user, env["offering"], "grader")
 
         row = TeachingAssignment(
-            offering=second["offering"], user=user, role="course_builder",
+            offering=second["offering"],
+            user=user,
+            role="course_builder",
         )
         with pytest.raises(ValidationError, match="one course role"):
             row.clean()
@@ -679,8 +738,6 @@ class TestOneCourseRolePerCourse:
         assert TeachingAssignment.objects.filter(user=user).count() == 2
 
     def test_re_assigning_the_same_role_is_not_a_conflict(self, db):
-        from academic.models.teaching import TeachingAssignment
-
         user = _user("role-same", "student")
         env = _course()
         first = _assign(user, env["offering"], "grader")
@@ -698,15 +755,24 @@ class TestCatalogueAuthority:
         from academic.services.course_access import can_create_courses
 
         creator_roles = [
-            "platform_admin", "institution_admin", "course_admin",
+            "platform_admin",
+            "institution_admin",
+            "course_admin",
             "training_coordinator",
         ]
         for role in creator_roles:
             user = _user(f"cc-{role}", role)
             assert can_create_courses(user) is True, f"{role} should create"
-        for role in ["instructor", "student", "user_admin", "guest",
-                     "transcript_officer", "compliance_officer",
-                     "chief_flight_instructor", "examiner"]:
+        for role in [
+            "instructor",
+            "student",
+            "user_admin",
+            "guest",
+            "transcript_officer",
+            "compliance_officer",
+            "chief_flight_instructor",
+            "examiner",
+        ]:
             user = _user(f"cc-{role}", role)
             assert can_create_courses(user) is False, f"{role} should not create"
 
@@ -718,8 +784,13 @@ class TestCatalogueAuthority:
         # training_coordinator creates but is not given delete: the two are
         # separately granted so a role cannot cascade-delete a course it
         # was only allowed to add.
-        for role in ["training_coordinator", "instructor", "student",
-                     "chief_flight_instructor", "user_admin"]:
+        for role in [
+            "training_coordinator",
+            "instructor",
+            "student",
+            "chief_flight_instructor",
+            "user_admin",
+        ]:
             assert can_delete_courses(_user(f"cd-{role}", role)) is False
 
     def test_course_staff_cannot_delete_their_course(self, db):
@@ -748,8 +819,12 @@ class TestCatalogueAuthority:
         env = _course()
         r = _client(instructor).post(
             "/api/courses/",
-            {"institution": env["institution"].id, "code": "NEW1",
-             "title": "New course", "credits": 3},
+            {
+                "institution": env["institution"].id,
+                "code": "NEW1",
+                "title": "New course",
+                "credits": 3,
+            },
             format="json",
         )
         assert r.status_code == 403, r.content

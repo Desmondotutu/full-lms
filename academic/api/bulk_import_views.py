@@ -1,13 +1,14 @@
 """
 Bulk Import ViewSet — exposes BulkStudentImporter via REST API.
 """
-from rest_framework import viewsets, status
+
+from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from academic.services.bulk_import import BulkStudentImporter
-from core_platform.rbac import require_perm, Permission
 from core_platform.api import rate_limit
+from core_platform.rbac import Permission, require_perm
 
 
 class BulkImportViewSet(viewsets.ViewSet):
@@ -36,8 +37,9 @@ class BulkImportViewSet(viewsets.ViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        from academic.models import CourseOffering
         from django.shortcuts import get_object_or_404
+
+        from academic.models import CourseOffering
 
         offering = get_object_or_404(CourseOffering, id=offering_id)
 
@@ -48,11 +50,14 @@ class BulkImportViewSet(viewsets.ViewSet):
             actor=request.user,
         )
 
-        return Response({
-            "total_rows": result.total_rows,
-            "success_count": result.success_count,
-            "error_count": result.error_count,
-            "errors": result.errors,
-            "created_user_ids": result.created_user_ids,
-            "created_enrollment_ids": result.created_enrollment_ids,
-        }, status=status.HTTP_201_CREATED if result.success_count else status.HTTP_200_OK)
+        return Response(
+            {
+                "total_rows": result.total_rows,
+                "success_count": result.success_count,
+                "error_count": result.error_count,
+                "errors": result.errors,
+                "created_user_ids": result.created_user_ids,
+                "created_enrollment_ids": result.created_enrollment_ids,
+            },
+            status=status.HTTP_201_CREATED if result.success_count else status.HTTP_200_OK,
+        )

@@ -29,9 +29,7 @@ from aviation.certificate_models import (
 def _hex_colour(value: str) -> str:
     value = (value or "").strip()
     if not value.startswith("#") or len(value) not in (4, 7, 9):
-        raise serializers.ValidationError(
-            "Use a hex colour such as #1e3a8a."
-        )
+        raise serializers.ValidationError("Use a hex colour such as #1e3a8a.")
     try:
         int(value[1:], 16)
     except ValueError:
@@ -43,7 +41,8 @@ class CertificateTemplateSerializer(serializers.ModelSerializer):
     """The branded body. Course-scoped templates must name their course."""
 
     created_by = serializers.PrimaryKeyRelatedField(
-        read_only=True, required=False,
+        read_only=True,
+        required=False,
     )
     scope_display = serializers.CharField(source="get_scope_display", read_only=True)
     logo_url = serializers.SerializerMethodField()
@@ -52,11 +51,27 @@ class CertificateTemplateSerializer(serializers.ModelSerializer):
     class Meta:
         model = CertificateTemplate
         fields = [
-            "id", "institution", "course", "name", "scope", "scope_display",
-            "authority", "body_template", "primary_color", "accent_color",
-            "background_color", "font_family", "logo", "seal", "logo_url",
-            "seal_url", "is_default", "is_active", "created_by",
-            "created_at", "updated_at",
+            "id",
+            "institution",
+            "course",
+            "name",
+            "scope",
+            "scope_display",
+            "authority",
+            "body_template",
+            "primary_color",
+            "accent_color",
+            "background_color",
+            "font_family",
+            "logo",
+            "seal",
+            "logo_url",
+            "seal_url",
+            "is_default",
+            "is_active",
+            "created_by",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
 
@@ -70,7 +85,8 @@ class CertificateTemplateSerializer(serializers.ModelSerializer):
         scope = attrs.get("scope", getattr(self.instance, "scope", None))
         course = attrs.get("course", getattr(self.instance, "course", None))
         authority = attrs.get(
-            "authority", getattr(self.instance, "authority", "") or "",
+            "authority",
+            getattr(self.instance, "authority", "") or "",
         )
         # DRF never calls Model.clean(), so a scope/field mismatch would
         # otherwise save happily and produce an unusable template.
@@ -105,14 +121,19 @@ class ExaminerResultSerializer(serializers.ModelSerializer):
     class Meta:
         model = ExaminerResult
         fields = [
-            "id", "run", "examiner", "examiner_name", "outcome", "score",
-            "notes", "recorded_at",
+            "id",
+            "run",
+            "examiner",
+            "examiner_name",
+            "outcome",
+            "score",
+            "notes",
+            "recorded_at",
         ]
         read_only_fields = ["run", "recorded_at"]
 
     def get_examiner_name(self, obj):
-        return (obj.examiner.get_full_name() or obj.examiner.email) \
-            if obj.examiner else None
+        return (obj.examiner.get_full_name() or obj.examiner.email) if obj.examiner else None
 
 
 class CertificateStageEventSerializer(serializers.ModelSerializer):
@@ -122,14 +143,20 @@ class CertificateStageEventSerializer(serializers.ModelSerializer):
     class Meta:
         model = CertificateStageEvent
         fields = [
-            "id", "run", "from_stage", "to_stage", "action", "actor",
-            "actor_name", "note", "created_at",
+            "id",
+            "run",
+            "from_stage",
+            "to_stage",
+            "action",
+            "actor",
+            "actor_name",
+            "note",
+            "created_at",
         ]
         read_only_fields = ["run", "created_at"]
 
     def get_actor_name(self, obj):
-        return (obj.actor.get_full_name() or obj.actor.email) \
-            if obj.actor else None
+        return (obj.actor.get_full_name() or obj.actor.email) if obj.actor else None
 
 
 class CertificateRunSerializer(serializers.ModelSerializer):
@@ -137,7 +164,8 @@ class CertificateRunSerializer(serializers.ModelSerializer):
 
     enrollment = serializers.PrimaryKeyRelatedField(read_only=True)
     template = serializers.PrimaryKeyRelatedField(
-        read_only=True, required=False,
+        read_only=True,
+        required=False,
     )
     results = ExaminerResultSerializer(many=True, read_only=True)
     events = CertificateStageEventSerializer(many=True, read_only=True)
@@ -149,16 +177,42 @@ class CertificateRunSerializer(serializers.ModelSerializer):
     class Meta:
         model = CertificateRun
         fields = [
-            "id", "enrollment", "student_name", "course_title", "template",
-            "stage", "stage_display", "stage_index", "state", "state_display",
-            "attempt", "pass_threshold", "final_score", "blocked_reason",
-            "remediation_of", "requested_by", "approved_by", "approved_at",
-            "completed_at", "created_at", "results", "events",
+            "id",
+            "enrollment",
+            "student_name",
+            "course_title",
+            "template",
+            "stage",
+            "stage_display",
+            "stage_index",
+            "state",
+            "state_display",
+            "attempt",
+            "pass_threshold",
+            "final_score",
+            "blocked_reason",
+            "remediation_of",
+            "requested_by",
+            "approved_by",
+            "approved_at",
+            "completed_at",
+            "created_at",
+            "results",
+            "events",
         ]
         read_only_fields = [
-            "enrollment", "stage", "state", "attempt", "final_score",
-            "blocked_reason", "remediation_of", "requested_by", "approved_by",
-            "approved_at", "completed_at", "created_at",
+            "enrollment",
+            "stage",
+            "state",
+            "attempt",
+            "final_score",
+            "blocked_reason",
+            "remediation_of",
+            "requested_by",
+            "approved_by",
+            "approved_at",
+            "completed_at",
+            "created_at",
         ]
 
     def get_student_name(self, obj):
@@ -175,8 +229,12 @@ class CertificateRunRequestSerializer(serializers.Serializer):
     enrollment = serializers.IntegerField()
     template = serializers.IntegerField(required=False, allow_null=True)
     pass_threshold = serializers.DecimalField(
-        max_digits=5, decimal_places=2, required=False, default="70",
-        min_value=0, max_value=100,
+        max_digits=5,
+        decimal_places=2,
+        required=False,
+        default="70",
+        min_value=0,
+        max_value=100,
     )
 
 
@@ -238,7 +296,8 @@ class CertificateSerializer(serializers.ModelSerializer):
     verification_code = serializers.CharField(read_only=True)
     verification_url = serializers.SerializerMethodField()
     signature_method_display = serializers.CharField(
-        source="get_signature_method_display", read_only=True,
+        source="get_signature_method_display",
+        read_only=True,
     )
     has_pdf = serializers.SerializerMethodField()
     has_docx = serializers.SerializerMethodField()
@@ -246,15 +305,27 @@ class CertificateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Certificate
         fields = [
-            "id", "run", "certificate_number", "verification_code",
-            "verification_url", "signature_method", "signature_method_display",
-            "signing_identity", "signed_at", "issued_at", "revoked_at",
-            "revocation_reason", "is_revoked", "has_pdf", "has_docx",
+            "id",
+            "run",
+            "certificate_number",
+            "verification_code",
+            "verification_url",
+            "signature_method",
+            "signature_method_display",
+            "signing_identity",
+            "signed_at",
+            "issued_at",
+            "revoked_at",
+            "revocation_reason",
+            "is_revoked",
+            "has_pdf",
+            "has_docx",
         ]
         read_only_fields = fields
 
     def get_verification_url(self, obj):
         from aviation.services.certificates import verification_url
+
         return verification_url(obj.verification_code)
 
     def get_has_pdf(self, obj):

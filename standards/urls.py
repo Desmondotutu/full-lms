@@ -15,26 +15,32 @@ from standards import api, connector_api
 
 urlpatterns = [
     # ── SCORM 1.2 / 2004 / cmi5 runtime ────────────────────────────────────
-    path("scorm/runtime/", api.RuntimeView.as_view(),
-         name="standards-scorm-runtime"),
-
+    path("scorm/runtime/", api.RuntimeView.as_view(), name="standards-scorm-runtime"),
     # ── AICC (legacy aviation CBT) ─────────────────────────────────────────
-    path("aicc/runtime/", api.AiccRuntimeView.as_view(),
-         name="standards-aicc-runtime"),
-
+    path("aicc/runtime/", api.AiccRuntimeView.as_view(), name="standards-aicc-runtime"),
     # ── xAPI LRS ───────────────────────────────────────────────────────────
-    path("xapi/statements", api.XapiStatementsView.as_view(),
-         name="standards-xapi-statements"),
-    path("xapi/flight/<int:pk>/statements/", api.StatementBuilderView.as_view(),
-         name="standards-xapi-flight-statements"),
-
+    path("xapi/statements", api.XapiStatementsView.as_view(), name="standards-xapi-statements"),
+    path(
+        "xapi/flight/<int:pk>/statements/",
+        api.StatementBuilderView.as_view(),
+        name="standards-xapi-flight-statements",
+    ),
     # ── vendor connectors (Turnitin / Panopto / Drive / M365 / LTI tools) ───
     # One dispatcher rather than a route per vendor: the capability list is what
     # the adapters declare, so a new vendor adds a class and no URL here.
-    path("tools/", connector_api.ToolConnectorViewSet.as_view(
-        {"get": "list"}), name="standards-tools"),
-    path("tools/registry/", connector_api.ToolConnectorViewSet.as_view(
-        {"get": "registry"}), name="standards-tools-registry"),
-    path("tools/<str:key>/<str:capability>/", connector_api.ToolProxyView.as_view(),
-         name="standards-tool-proxy"),
+    path(
+        "tools/",
+        connector_api.ToolConnectorViewSet.as_view({"get": "list"}),
+        name="standards-tools",
+    ),
+    path(
+        "tools/registry/",
+        connector_api.ToolConnectorViewSet.as_view({"get": "registry"}),
+        name="standards-tools-registry",
+    ),
+    path(
+        "tools/<str:key>/<str:capability>/",
+        connector_api.ToolProxyView.as_view(),
+        name="standards-tool-proxy",
+    ),
 ]

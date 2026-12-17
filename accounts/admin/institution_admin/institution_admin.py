@@ -1,43 +1,81 @@
 from django.contrib import admin
-from accounts.models.custom_user import CustomUser
-from django.contrib.auth.admin import UserAdmin
 from django.contrib.admin import AdminSite
-from django.shortcuts import redirect
+from django.contrib.auth.admin import UserAdmin
 
 from academic.models import (
-    Institution, Department, Program,
-    AcademicSession, Term,
-    GradingScale, GradePoint,
-    Course, CourseOffering, CourseModule, ContentItem, CourseVersion,
-    Enrollment, EnrollmentAudit, AddDropRequest,
-    AssessmentComponent, ScoreEntry, GradeRecord,
+    AcademicSession,
+    AddDropRequest,
+    AssessmentComponent,
+    ContentItem,
+    Course,
+    CourseModule,
+    CourseOffering,
+    CourseVersion,
+    Department,
+    Enrollment,
+    EnrollmentAudit,
+    GradePoint,
+    GradeRecord,
+    GradingScale,
+    Institution,
+    Program,
+    ScoreEntry,
+    Term,
 )
+from accounts.models.custom_user import CustomUser
 
 
 class InstitutionAdminUserAdmin(UserAdmin):
     """Admin interface for institution-scoped users"""
-    list_display = ('staff_id', 'email', 'first_name', 'last_name', 'role', 'is_staff', 'is_active')
-    list_filter = ('is_staff', 'is_active', 'role')
+
+    list_display = ("staff_id", "email", "first_name", "last_name", "role", "is_staff", "is_active")
+    list_filter = ("is_staff", "is_active", "role")
     fieldsets = (
-        (None, {'fields': ('staff_id', 'password')}),
-        ('Personal Info', {'fields': ('email', 'first_name', 'last_name', 'phone_number')}),
-        ('Permissions', {'fields': ('role', 'is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions')}),
-        ('Verification', {'fields': ('is_email_verified', 'is_phone_verified')}),
-        ('Important dates', {'fields': ('last_login', 'date_joined')}),
+        (None, {"fields": ("staff_id", "password")}),
+        ("Personal Info", {"fields": ("email", "first_name", "last_name", "phone_number")}),
+        (
+            "Permissions",
+            {
+                "fields": (
+                    "role",
+                    "is_active",
+                    "is_staff",
+                    "is_superuser",
+                    "groups",
+                    "user_permissions",
+                )
+            },
+        ),
+        ("Verification", {"fields": ("is_email_verified", "is_phone_verified")}),
+        ("Important dates", {"fields": ("last_login", "date_joined")}),
     )
     add_fieldsets = (
-        (None, {
-            'classes': ('wide',),
-            'fields': ('staff_id', 'email', 'password1', 'password2', 'first_name', 'last_name', 'role', 'is_staff', 'is_active'),
-        }),
+        (
+            None,
+            {
+                "classes": ("wide",),
+                "fields": (
+                    "staff_id",
+                    "email",
+                    "password1",
+                    "password2",
+                    "first_name",
+                    "last_name",
+                    "role",
+                    "is_staff",
+                    "is_active",
+                ),
+            },
+        ),
     )
-    search_fields = ('staff_id', 'email', 'first_name', 'last_name')
-    ordering = ('staff_id',)
+    search_fields = ("staff_id", "email", "first_name", "last_name")
+    ordering = ("staff_id",)
 
 
 # ---------------------------------------------------------------------------
 # Academic model admins — registered on institution admin site
 # ---------------------------------------------------------------------------
+
 
 class InstitutionAdmin(admin.ModelAdmin):
     list_display = ("name", "short_name", "is_active", "created_at")
@@ -52,7 +90,14 @@ class DepartmentAdmin(admin.ModelAdmin):
 
 
 class ProgramAdmin(admin.ModelAdmin):
-    list_display = ("name", "code", "department", "program_type", "total_credits_required", "is_active")
+    list_display = (
+        "name",
+        "code",
+        "department",
+        "program_type",
+        "total_credits_required",
+        "is_active",
+    )
     search_fields = ("name", "code")
     list_filter = ("program_type", "department", "is_active")
 
@@ -64,7 +109,15 @@ class AcademicSessionAdmin(admin.ModelAdmin):
 
 
 class TermAdmin(admin.ModelAdmin):
-    list_display = ("name", "code", "session", "term_type", "start_date", "end_date", "registration_open")
+    list_display = (
+        "name",
+        "code",
+        "session",
+        "term_type",
+        "start_date",
+        "end_date",
+        "registration_open",
+    )
     search_fields = ("name", "code")
     list_filter = ("term_type", "session", "registration_open")
 
@@ -76,7 +129,13 @@ class GradingScaleAdmin(admin.ModelAdmin):
 
 
 class GradePointAdmin(admin.ModelAdmin):
-    list_display = ("letter_grade", "grade_point", "min_percentage", "max_percentage", "grading_scale")
+    list_display = (
+        "letter_grade",
+        "grade_point",
+        "min_percentage",
+        "max_percentage",
+        "grading_scale",
+    )
     list_filter = ("grading_scale",)
     ordering = ("grading_scale", "sort_order")
 
@@ -150,7 +209,15 @@ class ScoreEntryAdmin(admin.ModelAdmin):
 
 
 class GradeRecordAdmin(admin.ModelAdmin):
-    list_display = ("student", "course_offering", "total_score", "letter_grade", "state", "version", "published_at")
+    list_display = (
+        "student",
+        "course_offering",
+        "total_score",
+        "letter_grade",
+        "state",
+        "version",
+        "published_at",
+    )
     search_fields = ("student__email", "student__first_name", "student__last_name")
     list_filter = ("state", "letter_grade")
     raw_id_fields = ("student", "course_offering", "published_by", "corrected_from")
@@ -159,6 +226,7 @@ class GradeRecordAdmin(admin.ModelAdmin):
 # ---------------------------------------------------------------------------
 # Institution Admin Site
 # ---------------------------------------------------------------------------
+
 
 class InstitutionAdminSite(AdminSite):
     site_header = "AviatoLMS Institution Admin"
@@ -172,8 +240,7 @@ class InstitutionAdminSite(AdminSite):
         primary one, so a user whose admin authority comes from an
         additional role is not locked out of the console they need.
         """
-        if not (request.user.is_active and request.user.is_staff
-                and not request.user.is_superuser):
+        if not (request.user.is_active and request.user.is_staff and not request.user.is_superuser):
             return False
         from core_platform.rbac import effective_system_roles
 
@@ -184,6 +251,7 @@ class InstitutionAdminSite(AdminSite):
         # console is a separate decision from the role realignment.
         allowed = {"institution_admin", "instructor", "transcript_officer"}
         return bool(allowed & set(effective_system_roles(request.user)))
+
 
 institution_admin_site = InstitutionAdminSite(name="institution_admin_site")
 institution_admin_site.register(CustomUser, InstitutionAdminUserAdmin)

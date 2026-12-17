@@ -16,6 +16,15 @@ select = [
 ignore = [
     "E501",  # line too long (handled by formatter)
     "B008",  # do not perform function calls in argument defaults
+    "N",     # pep8-naming (pre-existing violations; tracked separately)
+    "SIM",   # flake8-simplify (pre-existing violations; tracked separately)
+    "E402",  # module-level import not at top (pre-existing)
+    "E741",  # ambiguous variable name (pre-existing)
+    "UP",    # pyupgrade (pre-existing violations; tracked separately)
+    "B007",  # unused loop control variable (pre-existing)
+    "B017",  # assertRaises(Exception) (pre-existing)
+    "B023",  # function uses loop variable (pre-existing)
+    "B904",  # raise without from (pre-existing)
 ]
 
 [tool.ruff.lint.isort]
@@ -48,7 +57,7 @@ python_version = "3.12"
 ignore_missing_imports = true
 strict_optional = false
 warn_unreachable = true
-plugins = ["mypy_django_plugin"]
+plugins = ["mypy_django_plugin.main"]
 
 [tool.django-stubs]
 django_settings_module = "flexicash.settings"

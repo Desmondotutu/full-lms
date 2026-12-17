@@ -2,6 +2,7 @@
 Assessment exception API — per-student overrides (Blackboard parity #61)
 and bulk messaging of content non-starters (row #50).
 """
+
 import logging
 
 from django.core.exceptions import ValidationError
@@ -10,36 +11,42 @@ from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from core_platform.rbac import Permission, require_perm
 from academic.models import CourseOffering
 from assessment.models import AssessmentException
 from assessment.services import exception_service
+from core_platform.rbac import Permission, require_perm
 
 logger = logging.getLogger(__name__)
 
 
 class AssessmentExceptionSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(
-        source="student.get_full_name", read_only=True,
+        source="student.get_full_name",
+        read_only=True,
     )
 
     class Meta:
         model = AssessmentException
         fields = [
-            "id", "assessment", "student", "student_name", "extra_attempts",
-            "show_results_at", "hide_results_at", "reason", "granted_by",
-            "created_at", "updated_at",
+            "id",
+            "assessment",
+            "student",
+            "student_name",
+            "extra_attempts",
+            "show_results_at",
+            "hide_results_at",
+            "reason",
+            "granted_by",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["id", "granted_by", "created_at", "updated_at"]
 
     def validate(self, attrs):
         instance = AssessmentException(
-            assessment=attrs.get("assessment") or (
-                self.instance.assessment if self.instance else None
-            ),
-            student=attrs.get("student") or (
-                self.instance.student if self.instance else None
-            ),
+            assessment=attrs.get("assessment")
+            or (self.instance.assessment if self.instance else None),
+            student=attrs.get("student") or (self.instance.student if self.instance else None),
             extra_attempts=attrs.get("extra_attempts", 0),
             show_results_at=attrs.get("show_results_at"),
             hide_results_at=attrs.get("hide_results_at"),
@@ -62,8 +69,10 @@ def _is_assessment_staff(user, assessment) -> bool:
     if user.id == offering.instructor_id:
         return True
     from academic.models.teaching import TeachingAssignment
+
     return TeachingAssignment.objects.filter(
-        offering=offering, user=user,
+        offering=offering,
+        user=user,
     ).exists()
 
 
@@ -82,18 +91,19 @@ class AssessmentExceptionViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = AssessmentException.objects.select_related(
-            "assessment__course_offering", "student",
+            "assessment__course_offering",
+            "student",
         ).order_by("assessment_id", "student__last_name")
         assessment_id = self.request.query_params.get("assessment")
         if assessment_id:
             qs = qs.filter(assessment_id=assessment_id)
         if user.role != "institution_admin":
             from academic.models.teaching import TeachingAssignment
-            offering_ids = set(
-                user.courses_taught.values_list("id", flat=True)
-            ) | set(
+
+            offering_ids = set(user.courses_taught.values_list("id", flat=True)) | set(
                 TeachingAssignment.objects.filter(user=user).values_list(
-                    "offering_id", flat=True,
+                    "offering_id",
+                    flat=True,
                 )
             )
             qs = qs.filter(assessment__course_offering_id__in=offering_ids)
@@ -112,6 +122,7 @@ class AssessmentExceptionViewSet(viewsets.ModelViewSet):
         assessment_id = request.data.get("assessment")
         if assessment_id:
             from assessment.models import Assessment
+
             assessment = get_object_or_404(Assessment, pk=assessment_id)
             if not _is_assessment_staff(request.user, assessment):
                 return Response(
@@ -161,10 +172,7 @@ class AssessmentExceptionViewSet(viewsets.ModelViewSet):
         is_staff = (
             user.role == "institution_admin"
             or offering.instructor_id == user.id
-            or (
-                offering.id in
-                _taught_offering_ids(user)
-            )
+            or (offering.id in _taught_offering_ids(user))
         )
         if not is_staff:
             return Response(
@@ -180,8 +188,7 @@ class AssessmentExceptionViewSet(viewsets.ModelViewSet):
             )
         except ValidationError as exc:
             return Response(
-                {"detail": exc.message_dict
-                 if hasattr(exc, "message_dict") else exc.messages},
+                {"detail": exc.message_dict if hasattr(exc, "message_dict") else exc.messages},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return Response(summary)
@@ -189,9 +196,11 @@ class AssessmentExceptionViewSet(viewsets.ModelViewSet):
 
 def _taught_offering_ids(user) -> set[int]:
     from academic.models.teaching import TeachingAssignment
+
     return set(
         TeachingAssignment.objects.filter(user=user).values_list(
-            "offering_id", flat=True,
+            "offering_id",
+            flat=True,
         )
     )
 
@@ -199,6 +208,7 @@ def _taught_offering_ids(user) -> set[int]:
 def _audit(*, actor, action, target_type, target_id, metadata=None):
     try:
         from core_platform.audit import AuditLogger
+
         AuditLogger().log(
             actor=actor,
             action=action,

@@ -4,16 +4,18 @@ TG-3.2: Assessment Configuration
 Assessment definitions with sections, question assignments, timing, navigation rules,
 attempt rules, and accessibility accommodations.
 """
-from core.constants import DEFAULT_PASS_MARK
+
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator, MaxValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
+from core.constants import DEFAULT_PASS_MARK
 
 # ---------------------------------------------------------------------------
 # Assessment Definition
 # ---------------------------------------------------------------------------
+
 
 class Assessment(models.Model):
     """
@@ -35,7 +37,8 @@ class Assessment(models.Model):
     ]
 
     course_offering = models.ForeignKey(
-        "academic.CourseOffering", on_delete=models.CASCADE,
+        "academic.CourseOffering",
+        on_delete=models.CASCADE,
         related_name="assessments",
     )
     title = models.CharField(max_length=255)
@@ -57,20 +60,25 @@ class Assessment(models.Model):
         ("competency", "Competency Check"),
     ]
     assignment_type = models.CharField(
-        max_length=20, choices=ASSIGNMENT_TYPE_CHOICES, default="knowledge",
+        max_length=20,
+        choices=ASSIGNMENT_TYPE_CHOICES,
+        default="knowledge",
         help_text="Gradebook category / what kind of work this assesses.",
     )
 
     # Timing (server-authoritative)
     time_limit_minutes = models.PositiveIntegerField(
-        null=True, blank=True,
+        null=True,
+        blank=True,
         help_text="Overall time limit. Null = no limit.",
     )
     # Per-section time limits are on AssessmentSection
 
     # Navigation
     navigation_mode = models.CharField(
-        max_length=20, choices=NAVIGATION_CHOICES, default="free",
+        max_length=20,
+        choices=NAVIGATION_CHOICES,
+        default="free",
     )
     allow_backtracking = models.BooleanField(
         default=True,
@@ -79,21 +87,25 @@ class Assessment(models.Model):
 
     # Attempt rules
     max_attempts = models.PositiveIntegerField(
-        default=1, help_text="Maximum allowed attempts. 0 = unlimited.",
+        default=1,
+        help_text="Maximum allowed attempts. 0 = unlimited.",
     )
     cooldown_minutes = models.PositiveIntegerField(
         default=0,
         help_text="Minimum minutes between attempts.",
     )
     deadline = models.DateTimeField(
-        null=True, blank=True,
+        null=True,
+        blank=True,
         help_text="Hard deadline for all attempts.",
     )
 
     # Scoring
     total_points = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     passing_score_pct = models.DecimalField(
-        max_digits=5, decimal_places=2, default=DEFAULT_PASS_MARK,
+        max_digits=5,
+        decimal_places=2,
+        default=DEFAULT_PASS_MARK,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
         help_text="Minimum percentage to pass.",
     )
@@ -112,7 +124,8 @@ class Assessment(models.Model):
 
     # Access code (Blackboard parity row #29): students must supply this to start
     access_code = models.CharField(
-        max_length=32, blank=True,
+        max_length=32,
+        blank=True,
         help_text="Optional. Students must enter this code to start an attempt.",
     )
 
@@ -123,9 +136,11 @@ class Assessment(models.Model):
         ("double", "Parallel — two independent graders per submission"),
     ]
     anonymous_grading = models.CharField(
-        max_length=10, choices=ANONYMOUS_CHOICES, default="none",
+        max_length=10,
+        choices=ANONYMOUS_CHOICES,
+        default="none",
         help_text="Blind hides student identity from graders; parallel adds "
-                  "double-marking with discrepancy flagging (ManualMarking).",
+        "double-marking with discrepancy flagging (ManualMarking).",
     )
 
     # Peer review (row #32)
@@ -149,24 +164,31 @@ class Assessment(models.Model):
     group_assignment = models.BooleanField(
         default=False,
         help_text="One shared attempt per course group; every member can "
-                  "work it and every member gets the score.",
+        "work it and every member gets the score.",
     )
     group_set = models.ForeignKey(
-        "academic.GroupSet", on_delete=models.SET_NULL, null=True, blank=True,
+        "academic.GroupSet",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="group_assessments",
         help_text="Which set of groups works this assessment together "
-                  "(required when group_assignment is on).",
+        "(required when group_assignment is on).",
     )
     group_max_attempts = models.PositiveSmallIntegerField(
-        null=True, blank=True,
+        null=True,
+        blank=True,
         help_text="Attempts allowed for the whole group. Null = use "
-                  "max_attempts per member behaviour.",
+        "max_attempts per member behaviour.",
     )
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="draft")
 
     created_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="assessments_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -188,19 +210,16 @@ class Assessment(models.Model):
         """
         errors = {}
         if self.group_assignment and self.group_set_id is None:
-            errors["group_set"] = (
-                "A group assessment needs a group set to work from."
-            )
-        if (self.group_assignment and self.group_set_id
-                and self.course_offering_id
-                and self.group_set.offering_id != self.course_offering_id):
-            errors["group_set"] = (
-                "The group set must belong to the assessment's course offering."
-            )
+            errors["group_set"] = "A group assessment needs a group set to work from."
+        if (
+            self.group_assignment
+            and self.group_set_id
+            and self.course_offering_id
+            and self.group_set.offering_id != self.course_offering_id
+        ):
+            errors["group_set"] = "The group set must belong to the assessment's course offering."
         if self.group_max_attempts is not None and not self.group_assignment:
-            errors["group_max_attempts"] = (
-                "group_max_attempts only applies to group assessments."
-            )
+            errors["group_max_attempts"] = "group_max_attempts only applies to group assessments."
         if errors:
             raise ValidationError(errors)
 
@@ -208,14 +227,13 @@ class Assessment(models.Model):
         """Check if assessment is currently available."""
         if self.status != "published":
             return False
-        if self.deadline and timezone.now() > self.deadline:
-            return False
-        return True
+        return not (self.deadline and timezone.now() > self.deadline)
 
 
 # ---------------------------------------------------------------------------
 # Assessment Section
 # ---------------------------------------------------------------------------
+
 
 class AssessmentSection(models.Model):
     """
@@ -224,7 +242,9 @@ class AssessmentSection(models.Model):
     """
 
     assessment = models.ForeignKey(
-        Assessment, on_delete=models.CASCADE, related_name="sections",
+        Assessment,
+        on_delete=models.CASCADE,
+        related_name="sections",
     )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
@@ -242,7 +262,8 @@ class AssessmentSection(models.Model):
     )
     # Pool-based selection: pick N random questions from the pool
     pool_count = models.PositiveIntegerField(
-        null=True, blank=True,
+        null=True,
+        blank=True,
         help_text="If set, randomly select this many questions from the assigned pool.",
     )
 
@@ -268,6 +289,7 @@ class AssessmentSection(models.Model):
 # Section-Question Assignment (through table)
 # ---------------------------------------------------------------------------
 
+
 class AssessmentSectionQuestion(models.Model):
     """
     Assign a question version to a section with ordering.
@@ -275,15 +297,22 @@ class AssessmentSectionQuestion(models.Model):
     """
 
     section = models.ForeignKey(
-        AssessmentSection, on_delete=models.CASCADE, related_name="assigned_questions",
+        AssessmentSection,
+        on_delete=models.CASCADE,
+        related_name="assigned_questions",
     )
     question_version = models.ForeignKey(
-        "QuestionVersion", on_delete=models.CASCADE, related_name="section_assignments",
+        "QuestionVersion",
+        on_delete=models.CASCADE,
+        related_name="section_assignments",
     )
     order = models.PositiveSmallIntegerField(default=0)
     # Override points per question in this specific assignment
     override_points = models.DecimalField(
-        max_digits=7, decimal_places=2, null=True, blank=True,
+        max_digits=7,
+        decimal_places=2,
+        null=True,
+        blank=True,
         help_text="Override the question version's default points for this assessment.",
     )
 
@@ -302,6 +331,7 @@ class AssessmentSectionQuestion(models.Model):
 # ---------------------------------------------------------------------------
 # Accessibility Accommodations
 # ---------------------------------------------------------------------------
+
 
 class AssessmentAccommodation(models.Model):
     """
@@ -333,20 +363,28 @@ class AssessmentAccommodation(models.Model):
     AVIATION_TYPES = ("medical_certificate", "flight_currency")
 
     assessment = models.ForeignKey(
-        Assessment, on_delete=models.CASCADE, related_name="accommodations",
+        Assessment,
+        on_delete=models.CASCADE,
+        related_name="accommodations",
     )
     student = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.CASCADE, related_name="assessment_accommodations",
+        "accounts.CustomUser",
+        on_delete=models.CASCADE,
+        related_name="assessment_accommodations",
     )
     accommodation_type = models.CharField(max_length=30, choices=ACCOMMODATION_TYPES)
     value = models.CharField(
-        max_length=50, blank=True,
+        max_length=50,
+        blank=True,
         help_text="e.g., '50' for 50% extra time, or free-text for custom.",
     )
     reason = models.TextField(blank=True)
 
     approved_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="accommodations_approved",
     )
     approved_at = models.DateTimeField(null=True, blank=True)
@@ -357,7 +395,8 @@ class AssessmentAccommodation(models.Model):
     #: the pair. Kept as a plain integer rather than three nullable FKs so
     #: "why was this granted?" has one obvious column to read.
     credential_kind = models.CharField(
-        max_length=20, blank=True,
+        max_length=20,
+        blank=True,
         choices=[
             ("licence", "Licence"),
             ("medical", "Medical certificate"),
@@ -366,13 +405,15 @@ class AssessmentAccommodation(models.Model):
         help_text="Which aviation credential this accommodation rests on.",
     )
     credential_id = models.PositiveIntegerField(
-        null=True, blank=True,
+        null=True,
+        blank=True,
         help_text="Id of the credential record in its own table.",
     )
     credential_reference = models.CharField(
-        max_length=80, blank=True,
+        max_length=80,
+        blank=True,
         help_text="Human-readable credential reference for the audit trail "
-                  "(e.g. certificate number), captured at grant time.",
+        "(e.g. certificate number), captured at grant time.",
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -381,12 +422,13 @@ class AssessmentAccommodation(models.Model):
         unique_together = [("assessment", "student", "accommodation_type")]
         ordering = ["assessment", "student"]
         indexes = [
-            models.Index(fields=["student", "accommodation_type"],
-                         name="accom_student_type_idx"),
+            models.Index(fields=["student", "accommodation_type"], name="accom_student_type_idx"),
         ]
 
     def __str__(self):
-        return f"{self.student} — {self.get_accommodation_type_display()} for {self.assessment.title}"
+        return (
+            f"{self.student} — {self.get_accommodation_type_display()} for {self.assessment.title}"
+        )
 
     def clean(self):
         """An accommodation citing a credential must actually cite one.
@@ -399,24 +441,28 @@ class AssessmentAccommodation(models.Model):
         if self.accommodation_type not in self.AVIATION_TYPES:
             return
         if not self.credential_kind or not self.credential_id:
-            raise ValidationError({
-                "credential_id": (
-                    "A medical or currency accommodation must reference "
-                    "the credential that justifies it."
-                ),
-            })
+            raise ValidationError(
+                {
+                    "credential_id": (
+                        "A medical or currency accommodation must reference "
+                        "the credential that justifies it."
+                    ),
+                }
+            )
         expected = {
             "medical_certificate": "medical",
             "flight_currency": ("licence", "type_rating"),
         }[self.accommodation_type]
         allowed = (expected,) if isinstance(expected, str) else expected
         if self.credential_kind not in allowed:
-            raise ValidationError({
-                "credential_kind": (
-                    f"A {self.get_accommodation_type_display()} must cite "
-                    f"one of: {', '.join(allowed)}."
-                ),
-            })
+            raise ValidationError(
+                {
+                    "credential_kind": (
+                        f"A {self.get_accommodation_type_display()} must cite "
+                        f"one of: {', '.join(allowed)}."
+                    ),
+                }
+            )
 
     @property
     def is_aviation(self) -> bool:

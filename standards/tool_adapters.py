@@ -36,18 +36,16 @@ Three rules the adapters hold to:
 from __future__ import annotations
 
 import hashlib
-import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 # ── errors ──────────────────────────────────────────────────────────────────
+
 
 class ToolError(Exception):
     """A vendor adapter refused. 502 — upstream's problem, not the caller's."""
 
-    def __init__(self, detail: str, *, code: str = "tool_error",
-                 remediation: Optional[dict] = None):
+    def __init__(self, detail: str, *, code: str = "tool_error", remediation: dict | None = None):
         self.detail = detail
         self.code = code
         self.remediation = remediation
@@ -67,6 +65,7 @@ class NotAuthorised(ToolError):
 
 # ── what the vendors hand back ──────────────────────────────────────────────
 
+
 @dataclass(frozen=True)
 class ToolFile:
     """One file in a vendor's document library."""
@@ -75,7 +74,7 @@ class ToolFile:
     name: str
     mime_type: str = ""
     size_bytes: int = 0
-    modified_at: Optional[datetime] = None
+    modified_at: datetime | None = None
     owner: str = ""
     web_url: str = ""
     #: For a video vendor: has the recording finished transcoding?
@@ -99,11 +98,11 @@ class SimilarityReport:
     """A similarity check outcome, normalised from whatever the vendor sent."""
 
     external_id: str
-    status: str                      # processing | complete | failed
+    status: str  # processing | complete | failed
     similarity_percent: float = 0.0
     #: The matched sources, normalised. Vendors disagree wildly on shape here.
     matches: tuple = field(default_factory=tuple)
-    submitted_at: Optional[datetime] = None
+    submitted_at: datetime | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -111,12 +110,12 @@ class SimilarityReport:
             "status": self.status,
             "similarity_percent": self.similarity_percent,
             "matches": list(self.matches),
-            "submitted_at": (self.submitted_at.isoformat()
-                             if self.submitted_at else None),
+            "submitted_at": (self.submitted_at.isoformat() if self.submitted_at else None),
         }
 
 
 # ── the transport ───────────────────────────────────────────────────────────
+
 
 class Transport:
     """
@@ -133,8 +132,7 @@ class Transport:
 
     # ── document libraries (Drive, M365) ───────────────────────────────────
 
-    def list_files(self, key: str, *, folder: str = "", query: str = "",
-                   limit: int = 25) -> list:
+    def list_files(self, key: str, *, folder: str = "", query: str = "", limit: int = 25) -> list:
         seed = hashlib.sha256(f"{key}:{folder}:{query}".encode()).hexdigest()[:12]
         return [
             ToolFile(
@@ -142,7 +140,7 @@ class Transport:
                 name=f"{query or 'course material'} {index + 1}.pdf",
                 mime_type="application/pdf",
                 size_bytes=180_000 + index * 4_211,
-                modified_at=datetime(2026, 10, 1 + index, 9, 0, tzinfo=timezone.utc),
+                modified_at=datetime(2026, 10, 1 + index, 9, 0, tzinfo=UTC),
                 owner=f"instructor{index % 3 + 1}@aviato.test",
                 web_url=f"{self.base_url}/{key}/file/{seed}-{index:02d}",
             )
@@ -154,8 +152,7 @@ class Transport:
 
     # ── video (Panopto) ────────────────────────────────────────────────────
 
-    def list_videos(self, key: str, *, folder: str = "", query: str = "",
-                    limit: int = 25) -> list:
+    def list_videos(self, key: str, *, folder: str = "", query: str = "", limit: int = 25) -> list:
         seed = hashlib.sha256(f"{key}:{folder}:{query}".encode()).hexdigest()[:12]
         return [
             ToolFile(
@@ -163,7 +160,7 @@ class Transport:
                 name=f"{query or 'lecture'} {index + 1}.mp4",
                 mime_type="video/mp4",
                 size_bytes=48_000_000 + index * 1_100_000,
-                modified_at=datetime(2026, 9, 20 + index, 14, 30, tzinfo=timezone.utc),
+                modified_at=datetime(2026, 9, 20 + index, 14, 30, tzinfo=UTC),
                 owner=f"instructor{index % 2 + 1}@aviato.test",
                 web_url=f"{self.base_url}/{key}/video/v-{seed}-{index:02d}",
                 # The last video is still transcoding. A vendor that reports a
@@ -202,14 +199,14 @@ class Transport:
                 {"source": "Source 1", "similarity_percent": round(percent * 0.6, 1)},
                 {"source": "Source 2", "similarity_percent": round(percent * 0.4, 1)},
             ),
-            submitted_at=datetime(2026, 10, 5, 9, 0, tzinfo=timezone.utc),
+            submitted_at=datetime(2026, 10, 5, 9, 0, tzinfo=UTC),
         )
 
 
-_override: Optional[Transport] = None
+_override: Transport | None = None
 
 
-def set_transport(transport: Optional[Transport]) -> None:
+def set_transport(transport: Transport | None) -> None:
     """Install the transport every adapter uses (tests, or a real backend)."""
     global _override
     _override = transport
@@ -220,6 +217,7 @@ def get_transport() -> Transport:
 
 
 # ── the adapters ────────────────────────────────────────────────────────────
+
 
 class ToolAdapter:
     """
@@ -239,8 +237,7 @@ class ToolAdapter:
     #: supported, and calling it says so rather than returning a plausible lie.
     capabilities: tuple = ()
 
-    def __init__(self, transport: Optional[Transport] = None,
-                 *, authorised: bool = False):
+    def __init__(self, transport: Transport | None = None, *, authorised: bool = False):
         self.transport = transport or get_transport()
         self.authorised = authorised
 
@@ -263,8 +260,7 @@ class DocumentLibraryAdapter(ToolAdapter):
 
     def list_files(self, *, folder: str = "", query: str = "", limit: int = 25) -> list:
         self._require()
-        files = self.transport.list_files(
-            self.key, folder=folder, query=query, limit=limit)
+        files = self.transport.list_files(self.key, folder=folder, query=query, limit=limit)
         return [f.as_dict() for f in files]
 
     def share_link(self, external_id: str, *, audience: str = "course") -> str:
@@ -279,8 +275,10 @@ class VideoLibraryAdapter(ToolAdapter):
 
     def list_videos(self, *, folder: str = "", query: str = "", limit: int = 25) -> list:
         self._require()
-        return [v.as_dict() for v in self.transport.list_videos(
-            self.key, folder=folder, query=query, limit=limit)]
+        return [
+            v.as_dict()
+            for v in self.transport.list_videos(self.key, folder=folder, query=query, limit=limit)
+        ]
 
     def embed_url(self, external_id: str) -> str:
         self._require()
@@ -317,9 +315,12 @@ class TurnitinAdapter(ToolAdapter):
 
         self._require()
         external_id = self.transport.submit_similarity(
-            self.key, attempt_id=attempt.pk, text=text or "")
+            self.key, attempt_id=attempt.pk, text=text or ""
+        )
         return OriginalityReport.objects.create(
-            attempt=attempt, provider=self.key, status="processing",
+            attempt=attempt,
+            provider=self.key,
+            status="processing",
             external_reference=external_id,
         )
 
@@ -327,16 +328,22 @@ class TurnitinAdapter(ToolAdapter):
         from django.utils import timezone
 
         self._require()
-        result = self.transport.fetch_similarity(
-            self.key, report.external_reference or "")
+        result = self.transport.fetch_similarity(self.key, report.external_reference or "")
         report.status = result.status
         report.similarity_score = result.similarity_percent
         report.matches = list(result.matches)
-        report.report_url = (
-            f"{self.transport.base_url}/{self.key}/report/{result.external_id}")
+        report.report_url = f"{self.transport.base_url}/{self.key}/report/{result.external_id}"
         report.checked_at = timezone.now()
-        report.save(update_fields=["status", "similarity_score", "matches",
-                                   "report_url", "checked_at", "updated_at"])
+        report.save(
+            update_fields=[
+                "status",
+                "similarity_score",
+                "matches",
+                "report_url",
+                "checked_at",
+                "updated_at",
+            ]
+        )
         return report
 
 
@@ -434,7 +441,10 @@ def get_adapter(key: str, *, authorised: bool = False) -> ToolAdapter:
         raise ToolError(
             f"No adapter is registered for '{key}'.",
             code="adapter_missing",
-            remediation={"action": "register_adapter", "provider": key,
-                         "available": list(registered_keys())},
+            remediation={
+                "action": "register_adapter",
+                "provider": key,
+                "available": list(registered_keys()),
+            },
         )
     return cls(get_transport(), authorised=authorised)

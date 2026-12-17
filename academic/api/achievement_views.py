@@ -21,6 +21,7 @@ authoring endpoints gets a 403, and the learner's own progress is answered by
 the FERPA bulk-read budget and is audited like the progress report. ``mine``
 reads the caller's own record and needs neither.
 """
+
 from __future__ import annotations
 
 import logging
@@ -33,8 +34,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from academic.models import Achievement, CourseOffering, Enrollment
-from academic.services.course_access import course_access, course_id_for_offering
 from academic.services import achievements_service
+from academic.services.course_access import course_access, course_id_for_offering
 from core_platform.audit import AuditEventAction
 from core_platform.ferpa_guard import guard_record_bulk_access
 from core_platform.rbac import Permission, require_perm
@@ -59,11 +60,17 @@ class AchievementInputSerializer(serializers.Serializer):
     description = serializers.CharField(required=False, allow_blank=True, default="")
     criterion = serializers.ChoiceField(choices=Achievement.Criterion.choices)
     threshold = serializers.DecimalField(
-        max_digits=5, decimal_places=2, required=False, allow_null=True, default=None,
+        max_digits=5,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+        default=None,
     )
     points = serializers.IntegerField(required=False, min_value=0, max_value=1000, default=0)
     icon = serializers.ChoiceField(
-        choices=[(i, i) for i in Achievement.ICONS], required=False, default="star",
+        choices=[(i, i) for i in Achievement.ICONS],
+        required=False,
+        default="star",
     )
     is_active = serializers.BooleanField(required=False, default=True)
 
@@ -78,24 +85,37 @@ def _resolve_offering(request, *, staff_required: bool):
     """
     offering_id = request.query_params.get("offering_id") or request.data.get("offering_id")
     if not offering_id:
-        return None, None, Response(
-            {"detail": "offering_id is required."},
-            status=status.HTTP_400_BAD_REQUEST,
+        return (
+            None,
+            None,
+            Response(
+                {"detail": "offering_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            ),
         )
     offering = get_object_or_404(
-        CourseOffering.objects.select_related("course", "term"), pk=offering_id,
+        CourseOffering.objects.select_related("course", "term"),
+        pk=offering_id,
     )
     course_id = course_id_for_offering(offering.id)
     access = course_access(request.user, course_id) if course_id else None
     if access is None or not access.is_member:
-        return None, None, Response(
-            {"detail": "You do not have access to this course."},
-            status=status.HTTP_403_FORBIDDEN,
+        return (
+            None,
+            None,
+            Response(
+                {"detail": "You do not have access to this course."},
+                status=status.HTTP_403_FORBIDDEN,
+            ),
         )
     if staff_required and not access.is_staff:
-        return None, None, Response(
-            {"detail": "Only course staff can manage achievements."},
-            status=status.HTTP_403_FORBIDDEN,
+        return (
+            None,
+            None,
+            Response(
+                {"detail": "Only course staff can manage achievements."},
+                status=status.HTTP_403_FORBIDDEN,
+            ),
         )
     return offering, access, None
 
@@ -113,13 +133,16 @@ class AchievementViewSet(viewsets.ViewSet):
         if error:
             return error
         include_inactive = access.is_staff and bool(request.query_params.get("include_inactive"))
-        return Response({
-            "offering_id": offering.id,
-            "can_manage": bool(access.is_staff),
-            "results": achievements_service.catalogue(
-                offering, include_inactive=include_inactive,
-            ),
-        })
+        return Response(
+            {
+                "offering_id": offering.id,
+                "can_manage": bool(access.is_staff),
+                "results": achievements_service.catalogue(
+                    offering,
+                    include_inactive=include_inactive,
+                ),
+            }
+        )
 
     @require_perm(Permission.COURSE_EDIT)
     def create(self, request):
@@ -142,9 +165,12 @@ class AchievementViewSet(viewsets.ViewSet):
                 status=status.HTTP_409_CONFLICT,
             )
 
-        achievement = Achievement(offering=offering, code=code, created_by=request.user, **{
-            key: value for key, value in data.items() if key != "code"
-        })
+        achievement = Achievement(
+            offering=offering,
+            code=code,
+            created_by=request.user,
+            **{key: value for key, value in data.items() if key != "code"},
+        )
         return self._save(achievement, created=True)
 
     @require_perm(Permission.COURSE_EDIT)
@@ -192,7 +218,9 @@ class AchievementViewSet(viewsets.ViewSet):
         try:
             achievement.full_clean()
         except Exception as exc:  # Django ValidationError
-            messages = getattr(exc, "message_dict", None) or {"detail": getattr(exc, "messages", [str(exc)])}
+            messages = getattr(exc, "message_dict", None) or {
+                "detail": getattr(exc, "messages", [str(exc)])
+            }
             return Response(messages, status=status.HTTP_400_BAD_REQUEST)
         achievement.save()
         return Response(
@@ -211,11 +239,13 @@ class AchievementViewSet(viewsets.ViewSet):
             return error
 
         if not access.is_staff:
-            return Response({
-                "offering_id": offering.id,
-                "scope": "self",
-                "results": achievements_service.awards_for(offering, student=request.user),
-            })
+            return Response(
+                {
+                    "offering_id": offering.id,
+                    "scope": "self",
+                    "results": achievements_service.awards_for(offering, student=request.user),
+                }
+            )
 
         frequency = guard_record_bulk_access(request.user, request)
         student_id = request.query_params.get("student_id")
@@ -236,11 +266,13 @@ class AchievementViewSet(viewsets.ViewSet):
                 "access_frequency": frequency,
             },
         )
-        return Response({
-            "offering_id": offering.id,
-            "scope": "offering",
-            "results": rows,
-        })
+        return Response(
+            {
+                "offering_id": offering.id,
+                "scope": "offering",
+                "results": rows,
+            }
+        )
 
     # ── the caller's own badges ─────────────────────────────────────────────
 
@@ -261,28 +293,33 @@ class AchievementViewSet(viewsets.ViewSet):
 
         enrollment = (
             Enrollment.objects.filter(
-                course_offering=offering, student=request.user,
+                course_offering=offering,
+                student=request.user,
                 status__in=("active", "completed"),
             )
             .order_by("-id")
             .first()
         )
         if enrollment is None:
-            return Response({
-                "offering_id": offering.id,
-                "enrolled": False,
-                "held": [],
-                "in_progress": [],
-            })
+            return Response(
+                {
+                    "offering_id": offering.id,
+                    "enrolled": False,
+                    "held": [],
+                    "in_progress": [],
+                }
+            )
 
         items = achievements_service.progress_for(enrollment)
-        return Response({
-            "offering_id": offering.id,
-            "enrolled": True,
-            "enrollment_id": enrollment.id,
-            "held": [row for row in items if row["held"]],
-            "in_progress": [row for row in items if not row["held"]],
-        })
+        return Response(
+            {
+                "offering_id": offering.id,
+                "enrolled": True,
+                "enrollment_id": enrollment.id,
+                "held": [row for row in items if row["held"]],
+                "in_progress": [row for row in items if not row["held"]],
+            }
+        )
 
     # ── recompute ───────────────────────────────────────────────────────────
 
@@ -324,13 +361,21 @@ def _staff_for_achievement(request, achievement):
     course_id = course_id_for_offering(offering.id)
     access = course_access(request.user, course_id) if course_id else None
     if access is None or not access.is_member:
-        return None, None, Response(
-            {"detail": "You do not have access to this course."},
-            status=status.HTTP_403_FORBIDDEN,
+        return (
+            None,
+            None,
+            Response(
+                {"detail": "You do not have access to this course."},
+                status=status.HTTP_403_FORBIDDEN,
+            ),
         )
     if not access.is_staff:
-        return None, None, Response(
-            {"detail": "Only course staff can manage achievements."},
-            status=status.HTTP_403_FORBIDDEN,
+        return (
+            None,
+            None,
+            Response(
+                {"detail": "Only course staff can manage achievements."},
+                status=status.HTTP_403_FORBIDDEN,
+            ),
         )
     return offering, access, None

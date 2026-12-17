@@ -14,17 +14,15 @@ Design:
 - Schema names are validated against a safe regex before passing to subprocess.
 - Audit events are logged to the 'core_platform.audit' logger.
 """
+
 from __future__ import annotations
 
-import gzip
 import hashlib
 import logging
 import os
 import re
 import subprocess
-import sys
-from datetime import datetime, timezone
-from typing import Optional, Tuple
+from datetime import UTC, datetime
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -86,7 +84,7 @@ def write_checksum(filepath: str) -> str:
     return digest
 
 
-def read_checksum(backup_file: str) -> Tuple[str, str]:
+def read_checksum(backup_file: str) -> tuple[str, str]:
     """
     Read a .sha256 companion file.  Returns (expected_digest, filename).
     Raises CommandError if the checksum file is missing or malformed.
@@ -94,7 +92,7 @@ def read_checksum(backup_file: str) -> Tuple[str, str]:
     checksum_path = backup_file + ".sha256"
     if not os.path.exists(checksum_path):
         raise CommandError(f"Checksum file not found: {checksum_path}")
-    with open(checksum_path, "r", encoding="utf-8") as f:
+    with open(checksum_path, encoding="utf-8") as f:
         line = f.readline().strip()
     parts = line.split()
     if len(parts) != 2:
@@ -151,7 +149,7 @@ class Command(BaseCommand):
 
         os.makedirs(output_dir, exist_ok=True)
 
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         if encrypt:
             filename = f"{schema_name}_{timestamp}.sql.gz.gpg"
         else:
@@ -168,11 +166,16 @@ class Command(BaseCommand):
         # gzip + optional gpg as a pipeline.
         pg_dump_cmd = [
             "pg_dump",
-            "-h", host,
-            "-p", port,
-            "-U", user,
-            "-d", dbname,
-            "-n", schema_name,
+            "-h",
+            host,
+            "-p",
+            port,
+            "-U",
+            user,
+            "-d",
+            dbname,
+            "-n",
+            schema_name,
             "--no-owner",
             "--no-acl",
             "--no-comments",
@@ -206,12 +209,15 @@ class Command(BaseCommand):
             if encrypt:
                 gpg_cmd = [
                     "gpg",
-                    "--trust-model", "always",
+                    "--trust-model",
+                    "always",
                     "--batch",
                     "--yes",
                     "--encrypt",
-                    "--recipient", gpg_recipient,
-                    "--output", output_path,
+                    "--recipient",
+                    gpg_recipient,
+                    "--output",
+                    output_path,
                 ]
                 gpg_proc = subprocess.run(
                     gpg_cmd,
@@ -224,7 +230,7 @@ class Command(BaseCommand):
                     gzip_proc.stdout.close()
 
                 pg_dump_stderr = pg_dump_proc.communicate()[1]
-                gzip_stderr = gzip_proc.communicate()[1]
+                gzip_proc.communicate()[1]
 
                 if gpg_proc.returncode != 0:
                     raise CommandError(
@@ -237,12 +243,16 @@ class Command(BaseCommand):
                         out_f.write(chunk)
 
                 pg_dump_stderr = pg_dump_proc.communicate()[1]
-                gzip_stderr = gzip_proc.wait()
+                gzip_proc.wait()
 
             # Check pg_dump for errors
             if pg_dump_proc.returncode != 0:
-                err_text = pg_dump_stderr.decode(errors="replace") if pg_dump_stderr else "unknown error"
-                raise CommandError(f"pg_dump failed (exit {pg_dump_proc.returncode}): {err_text[:500]}")
+                err_text = (
+                    pg_dump_stderr.decode(errors="replace") if pg_dump_stderr else "unknown error"
+                )
+                raise CommandError(
+                    f"pg_dump failed (exit {pg_dump_proc.returncode}): {err_text[:500]}"
+                )
 
         except subprocess.TimeoutExpired:
             raise CommandError("Backup timed out (600s limit).")
@@ -260,9 +270,7 @@ class Command(BaseCommand):
         checksum = write_checksum(output_path)
 
         self.stdout.write(
-            self.style.SUCCESS(
-                f"  OK  {filename}  ({size_mb:.1f} MB, sha256={checksum[:16]}...)"
-            )
+            self.style.SUCCESS(f"  OK  {filename}  ({size_mb:.1f} MB, sha256={checksum[:16]}...)")
         )
 
         # Audit log

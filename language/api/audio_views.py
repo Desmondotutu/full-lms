@@ -9,23 +9,18 @@ Design:
   + extracts duration via ffprobe if available.
 - Browser compatibility matrix logged (user_agent, browser, OS, device).
 """
-import hashlib
-import json
-import os
+
+import contextlib
 import tempfile
-import uuid
 from pathlib import Path
 
-from django.conf import settings
 from django.core.files.storage import default_storage
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, parser_classes
-from rest_framework.parsers import MultiPartParser, FormParser
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from language.models import SpeakingAudioRecording
-
 
 # ── Chunked Upload ─────────────────────────────────────────────────────────
 
@@ -103,12 +98,10 @@ def audio_chunk_upload(request):
 
     # ── Size guard ───────────────────────────────────────────────────
     chunk_dir = _chunk_dir(upload_id)
-    existing_total = sum(
-        f.stat().st_size for f in chunk_dir.iterdir() if f.is_file()
-    )
+    existing_total = sum(f.stat().st_size for f in chunk_dir.iterdir() if f.is_file())
     if existing_total + (chunk_file.size or 0) > MAX_TOTAL_BYTES:
         return Response(
-            {"error": f"Total upload exceeds {MAX_TOTAL_BYTES // (1024*1024)} MB limit"},
+            {"error": f"Total upload exceeds {MAX_TOTAL_BYTES // (1024 * 1024)} MB limit"},
             status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
         )
 
@@ -142,14 +135,16 @@ def audio_chunk_upload(request):
 
     chunks_received = len([f for f in chunk_dir.iterdir() if f.is_file()])
 
-    return Response({
-        "upload_id": upload_id,
-        "chunks_received": chunks_received,
-        "total_chunks": int(total_chunks) if total_chunks else None,
-        "chunk_index": chunk_index,
-        "bytes_received": recording.upload_progress_bytes,
-        "status": "uploading",
-    })
+    return Response(
+        {
+            "upload_id": upload_id,
+            "chunks_received": chunks_received,
+            "total_chunks": int(total_chunks) if total_chunks else None,
+            "chunk_index": chunk_index,
+            "bytes_received": recording.upload_progress_bytes,
+            "status": "uploading",
+        }
+    )
 
 
 @api_view(["POST"])
@@ -181,7 +176,7 @@ def audio_chunk_finalize(request):
 
     # ── Ownership check ──────────────────────────────────────────────
     # Ensure the requesting user owns this attempt (prevent cross-tenant upload abuse)
-    if not recording.attempt.student == request.user:
+    if recording.attempt.student != request.user:
         return Response(
             {"error": "You do not own this recording"},
             status=status.HTTP_403_FORBIDDEN,
@@ -214,7 +209,9 @@ def audio_chunk_finalize(request):
     total_bytes = sum(chunk.stat().st_size for chunk in chunks)
     if total_bytes > MAX_TOTAL_BYTES:
         return Response(
-            {"error": f"Total upload size {total_bytes} exceeds {MAX_TOTAL_BYTES // (1024*1024)} MB limit"},
+            {
+                "error": f"Total upload size {total_bytes} exceeds {MAX_TOTAL_BYTES // (1024 * 1024)} MB limit"
+            },
             status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
         )
 
@@ -239,21 +236,22 @@ def audio_chunk_finalize(request):
 
     # ── Cleanup chunks ───────────────────────────────────────────────
     for chunk_path in chunks:
-        try:
+        with contextlib.suppress(OSError):
             chunk_path.unlink()
-        except OSError:
-            pass
 
     # ── Enqueue transcoding ────────────────────────────────────
     from language.tasks.audio import transcode_audio
+
     transcode_audio.delay({"recording_pk": recording.pk})
 
-    return Response({
-        "upload_id": upload_id,
-        "file_key": saved_path,
-        "status": "processing",
-        "size_bytes": total_bytes,
-    })
+    return Response(
+        {
+            "upload_id": upload_id,
+            "file_key": saved_path,
+            "status": "processing",
+            "size_bytes": total_bytes,
+        }
+    )
 
 
 @api_view(["GET"])
@@ -271,12 +269,14 @@ def audio_chunk_status(request, upload_id):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    return Response({
-        "upload_id": upload_id,
-        "file_key": recording.file_key,
-        "status": recording.status,
-        "upload_progress_bytes": recording.upload_progress_bytes,
-        "file_size_bytes": recording.file_size_bytes,
-        "duration_seconds": recording.duration_seconds,
-        "error_message": recording.error_message,
-    })
+    return Response(
+        {
+            "upload_id": upload_id,
+            "file_key": recording.file_key,
+            "status": recording.status,
+            "upload_progress_bytes": recording.upload_progress_bytes,
+            "file_size_bytes": recording.file_size_bytes,
+            "duration_seconds": recording.duration_seconds,
+            "error_message": recording.error_message,
+        }
+    )

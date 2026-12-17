@@ -13,6 +13,7 @@ These are pure-python checks (no DB) except where a row is genuinely
 needed, so they run fast and guard the merge itself rather than any
 endpoint.
 """
+
 import uuid
 
 import pytest
@@ -20,9 +21,9 @@ from django.contrib.auth import get_user_model
 
 from core_platform.rbac import (
     COURSE_ROLE_PERMISSIONS,
-    Permission,
     RETIRED_ROLE_MAP,
     ROLE_PERMISSIONS,
+    Permission,
     course_role_permissions,
     effective_system_roles,
     has_course_permission,
@@ -82,9 +83,7 @@ class TestRetiredRoleMapping:
         disagree about which definition wins.
         """
         for old in RETIRED_ROLE_MAP:
-            assert old not in ROLE_PERMISSIONS, (
-                f"'{old}' is both retired and live."
-            )
+            assert old not in ROLE_PERMISSIONS, f"'{old}' is both retired and live."
             assert old not in dict(
                 __import__(
                     "accounts.models.custom_user", fromlist=["CustomUser"]
@@ -134,9 +133,9 @@ class TestRetiredRoleMapping:
                 Permission.GRADEBOOK_VIEW,
             },
         }
-        assert set(retired_grants) == set(RETIRED_ROLE_MAP), (
-            "retired_grants must cover exactly the retired slugs."
-        )
+        assert set(retired_grants) == set(
+            RETIRED_ROLE_MAP
+        ), "retired_grants must cover exactly the retired slugs."
 
         for old, grants in retired_grants.items():
             replacement = ROLE_PERMISSIONS[RETIRED_ROLE_MAP[old]]
@@ -172,10 +171,9 @@ class TestRetiredRoleMapping:
         legacy = _mk_user("registrar")
         for perm in ROLE_PERMISSIONS["transcript_officer"]:
             assert has_permission(officer, perm) is True
-            assert has_permission(legacy, perm) is True, (
-                f"legacy `registrar` lost {perm.value} that "
-                f"`transcript_officer` grants"
-            )
+            assert (
+                has_permission(legacy, perm) is True
+            ), f"legacy `registrar` lost {perm.value} that `transcript_officer` grants"
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -218,18 +216,15 @@ class TestCatalogueParity:
             "expected at least one purely-course role; if the two sets are "
             "identical the layering has collapsed"
         )
-        assert not (course_only & choices), (
-            f"course-only roles leaked into ROLE_CHOICES: "
-            f"{sorted(course_only & choices)}"
-        )
+        assert not (
+            course_only & choices
+        ), f"course-only roles leaked into ROLE_CHOICES: {sorted(course_only & choices)}"
 
     def test_teaching_assignment_choices_match_course_role_map(self):
         """``TeachingAssignment.ROLE_CHOICES`` mirrors the canonical map."""
         from academic.models.teaching import TeachingAssignment
 
-        assert {s for s, _ in TeachingAssignment.ROLE_CHOICES} == set(
-            COURSE_ROLE_PERMISSIONS
-        )
+        assert {s for s, _ in TeachingAssignment.ROLE_CHOICES} == set(COURSE_ROLE_PERMISSIONS)
 
     def test_course_role_grants_are_scoped_capabilities(self):
         """Course roles use course-scoped permissions, not tenant ones.
@@ -238,11 +233,16 @@ class TestCatalogueParity:
         authority like managing users or deleting a course outright.
         """
         forbidden = {
-            Permission.TENANT_MANAGE, Permission.TENANT_MANAGE_USERS,
-            Permission.TENANT_VIEW_USERS, Permission.PLATFORM_MANAGE,
-            Permission.PLATFORM_MANAGE_TENANTS, Permission.PLATFORM_VIEW_TENANTS,
-            Permission.COURSE_DELETE, Permission.AI_PROVIDERS_MANAGE,
-            Permission.FEATURE_FLAGS_MANAGE, Permission.TRANSCRIPT_GENERATE,
+            Permission.TENANT_MANAGE,
+            Permission.TENANT_MANAGE_USERS,
+            Permission.TENANT_VIEW_USERS,
+            Permission.PLATFORM_MANAGE,
+            Permission.PLATFORM_MANAGE_TENANTS,
+            Permission.PLATFORM_VIEW_TENANTS,
+            Permission.COURSE_DELETE,
+            Permission.AI_PROVIDERS_MANAGE,
+            Permission.FEATURE_FLAGS_MANAGE,
+            Permission.TRANSCRIPT_GENERATE,
             Permission.AUDIT_EXPORT,
             # COURSE_CREATE is a *catalogue* act. Being staff in one course
             # must never let you add rows to the institution's catalogue, and
@@ -287,9 +287,7 @@ class TestCatalogueParity:
 
         choosable = {slug for slug, _ in TeachingAssignment.ROLE_CHOICES}
         unreachable = set(COURSE_ROLE_PERMISSIONS) - choosable - {"instructor"}
-        assert not unreachable, (
-            f"course roles with no assignment path: {sorted(unreachable)}"
-        )
+        assert not unreachable, f"course roles with no assignment path: {sorted(unreachable)}"
 
     def test_course_roles_are_never_system_role_choices(self):
         """A per-course role must not become an institution-wide one.
@@ -299,12 +297,12 @@ class TestCatalogueParity:
         different rights (course `student` vs system `student`) makes
         "what is their role" unanswerable from the two layers together.
         """
-        from accounts.models.custom_user import CustomUser
         from academic.services.course_access import assignable_teaching_roles
+        from accounts.models.custom_user import CustomUser
 
-        assert "guest" not in assignable_teaching_roles(), (
-            "the read-only floor must not be promotable to course staff"
-        )
+        assert (
+            "guest" not in assignable_teaching_roles()
+        ), "the read-only floor must not be promotable to course staff"
         system_slugs = {slug for slug, _ in CustomUser.ROLE_CHOICES}
         # Five slugs exist in both layers. That is tolerated because in each
         # case the two meanings agree in kind (teaching, assessing, learning,
@@ -312,7 +310,10 @@ class TestCatalogueParity:
         # decide what "their role" means when the layers answer differently.
         dual_use = system_slugs & set(COURSE_ROLE_PERMISSIONS)
         assert dual_use == {
-            "instructor", "student", "examiner", "guest",
+            "instructor",
+            "student",
+            "examiner",
+            "guest",
             "chief_flight_instructor",
         }, (
             f"dual-layer slugs changed: {sorted(dual_use)} — review whether "
@@ -373,13 +374,13 @@ class TestCatalogueParity:
             if role == "instructor":
                 assert Permission.COURSE_CREATE not in perms
                 assert Permission.COURSE_DELETE not in perms
-                assert Permission.COURSE_EDIT in perms, (
-                    "instructors must still manage their course's content"
-                )
+                assert (
+                    Permission.COURSE_EDIT in perms
+                ), "instructors must still manage their course's content"
             if Permission.COURSE_CREATE in perms:
-                assert Permission.COURSE_EDIT in perms, (
-                    f"'{role}' can create catalogue courses it cannot edit"
-                )
+                assert (
+                    Permission.COURSE_EDIT in perms
+                ), f"'{role}' can create catalogue courses it cannot edit"
             if Permission.COURSE_DELETE in perms:
                 assert Permission.COURSE_CREATE in perms, (
                     f"'{role}' can delete courses but not create them — the "
@@ -404,10 +405,9 @@ class TestCatalogueParity:
         """No two enum members share a ``.value`` (a lookup would alias)."""
         seen: dict[str, Permission] = {}
         for perm in Permission:
-            assert perm.value not in seen, (
-                f"{perm.name} and {seen[perm.value].name} both have value "
-                f"'{perm.value}'"
-            )
+            assert (
+                perm.value not in seen
+            ), f"{perm.name} and {seen[perm.value].name} both have value '{perm.value}'"
             seen[perm.value] = perm
 
 
@@ -421,9 +421,7 @@ def migration():
     import importlib
 
     # Digit-leading module name, so importlib rather than import.
-    return importlib.import_module(
-        "accounts.migrations.0014_seed_role_catalogue_retire_slugs"
-    )
+    return importlib.import_module("accounts.migrations.0014_seed_role_catalogue_retire_slugs")
 
 
 @pytest.fixture(scope="module")
@@ -449,18 +447,14 @@ def _effective_catalogue(migration, rename_migration):
     ends up with after replaying both data migrations in order."""
     ren = rename_migration.ROLE_CATALOGUE_RENAME
     return [
-        (*_apply_rename(slug, name, ren), scope)
-        for slug, name, scope in migration.ROLE_CATALOGUE
+        (*_apply_rename(slug, name, ren), scope) for slug, name, scope in migration.ROLE_CATALOGUE
     ]
 
 
 def _effective_retired(migration, rename_migration):
     """0014's RETIRED map after 0020 rewrites its values."""
     slug_rename = rename_migration.ROLE_SLUG_RENAME
-    return {
-        key: slug_rename.get(value, value)
-        for key, value in migration.RETIRED.items()
-    }
+    return {key: slug_rename.get(value, value) for key, value in migration.RETIRED.items()}
 
 
 class TestMigrationLiterals:
@@ -478,7 +472,8 @@ class TestMigrationLiterals:
 
     def test_seeded_system_roles_match_live_roles(self, migration, rename_migration):
         seeded_system = {
-            slug for slug, _name, scope in _effective_catalogue(migration, rename_migration)
+            slug
+            for slug, _name, scope in _effective_catalogue(migration, rename_migration)
             if scope == "system"
         }
         assert seeded_system == set(ROLE_PERMISSIONS), (
@@ -490,15 +485,14 @@ class TestMigrationLiterals:
 
     def test_seeded_course_roles_match_course_map(self, migration, rename_migration):
         seeded_course = {
-            slug for slug, _name, scope in _effective_catalogue(migration, rename_migration)
+            slug
+            for slug, _name, scope in _effective_catalogue(migration, rename_migration)
             if scope == "course"
         }
         # `instructor`, `student`, `examiner` and
         # `chief_flight_instructor` exist in BOTH layers, so the course-scope
         # seed only needs the purely-course roles.
-        assert seeded_course == set(COURSE_ROLE_PERMISSIONS) - set(
-            ROLE_PERMISSIONS
-        )
+        assert seeded_course == set(COURSE_ROLE_PERMISSIONS) - set(ROLE_PERMISSIONS)
 
     def test_no_duplicate_slugs_in_catalogue(self, migration, rename_migration):
         slugs = [slug for slug, _n, _s in _effective_catalogue(migration, rename_migration)]
@@ -507,10 +501,7 @@ class TestMigrationLiterals:
     def test_every_seeded_slug_resolves_to_grants(self, migration, rename_migration):
         """A seeded row whose slug matches nothing is dead weight in the UI."""
         for slug, _name, scope in _effective_catalogue(migration, rename_migration):
-            table = (
-                ROLE_PERMISSIONS if scope == "system"
-                else COURSE_ROLE_PERMISSIONS
-            )
+            table = ROLE_PERMISSIONS if scope == "system" else COURSE_ROLE_PERMISSIONS
             assert slug in table, f"seeded '{slug}' (scope={scope}) is undefined"
 
     def test_scopes_are_valid(self, migration, rename_migration):
@@ -551,9 +542,7 @@ class TestUnionRule:
             slug="compliance_officer",
             defaults={"name": "Compliance Officer", "scope": Role.SCOPE_SYSTEM},
         )
-        before = {
-            p for p in Permission if has_permission(student, p)
-        }
+        before = {p for p in Permission if has_permission(student, p)}
         student.roles.add(officer)
         after = {p for p in Permission if has_permission(student, p)}
 
@@ -647,14 +636,14 @@ class TestCourseRoleScoping:
         user = _mk_user("student")
         offering = _offering_for(db, user)
         row = TeachingAssignment.objects.create(
-            offering=offering, user=user, role="grader",
+            offering=offering,
+            user=user,
+            role="grader",
         )
         # Force a slug the map does not know about (bypasses choices).
         TeachingAssignment.objects.filter(pk=row.pk).update(role=slug)
         assert course_role_permissions(user, offering.id) == set()
-        assert has_course_permission(
-            user, Permission.GRADE_MARK, offering.id
-        ) is False
+        assert has_course_permission(user, Permission.GRADE_MARK, offering.id) is False
 
     def test_course_grant_applies_only_in_that_offering(self, db):
         from academic.models.teaching import TeachingAssignment
@@ -665,14 +654,12 @@ class TestCourseRoleScoping:
         assert first.id != second.id
 
         TeachingAssignment.objects.create(
-            offering=first, user=user, role="grader",
+            offering=first,
+            user=user,
+            role="grader",
         )
-        assert has_course_permission(
-            user, Permission.GRADE_MARK, first.id
-        ) is True
-        assert has_course_permission(
-            user, Permission.GRADE_MARK, second.id
-        ) is False
+        assert has_course_permission(user, Permission.GRADE_MARK, first.id) is True
+        assert has_course_permission(user, Permission.GRADE_MARK, second.id) is False
         # And it is not an institution-wide grant either.
         assert has_permission(user, Permission.GRADE_MARK) is False
 
@@ -682,9 +669,7 @@ class TestCourseRoleScoping:
         offering = _offering_for(db, user)
         other = _offering_for(db, user)
         for target in (offering, other):
-            assert has_course_permission(
-                user, Permission.GRADEBOOK_EDIT, target.id
-            ) is True
+            assert has_course_permission(user, Permission.GRADEBOOK_EDIT, target.id) is True
 
     def test_multiple_course_roles_union_within_one_offering(self, db):
         """One row's role grants its full set, and two offerings' rows do
@@ -701,19 +686,20 @@ class TestCourseRoleScoping:
         offering = _offering_for(db, user)
         other = _offering_for(db, user)
         TeachingAssignment.objects.create(
-            offering=offering, user=user, role="ta",
+            offering=offering,
+            user=user,
+            role="ta",
         )
         granted = course_role_permissions(user, offering.id)
         assert {
-            Permission.CONTENT_BUILD, Permission.GRADE_MARK,
+            Permission.CONTENT_BUILD,
+            Permission.GRADE_MARK,
             Permission.DISCUSSION_MODERATE,
         } <= granted
         # The other offering has no row, so only the system layer applies
         # there — and a student's system role grants GRADE_MARK nowhere.
         assert course_role_permissions(user, other.id) == set()
-        assert has_course_permission(
-            user, Permission.GRADE_MARK, other.id
-        ) is False
+        assert has_course_permission(user, Permission.GRADE_MARK, other.id) is False
 
     def test_inactive_user_denied_course_permission(self, db):
         from academic.models.teaching import TeachingAssignment
@@ -721,11 +707,11 @@ class TestCourseRoleScoping:
         user = _mk_user("instructor", is_active=False)
         offering = _offering_for(db, user)
         TeachingAssignment.objects.create(
-            offering=offering, user=user, role="grader",
+            offering=offering,
+            user=user,
+            role="grader",
         )
-        assert has_course_permission(
-            user, Permission.GRADE_MARK, offering.id
-        ) is False
+        assert has_course_permission(user, Permission.GRADE_MARK, offering.id) is False
 
 
 # ── helpers ───────────────────────────────────────────────────────────────
@@ -747,10 +733,12 @@ def _offering_for(db, user):
 
     n = next(_OFFERING_SEQ)
     institution, _ = Institution.objects.get_or_create(
-        short_name=f"RM{n}", defaults={"name": f"Role Model {n}"},
+        short_name=f"RM{n}",
+        defaults={"name": f"Role Model {n}"},
     )
     session, _ = AcademicSession.objects.get_or_create(
-        institution=institution, name="2099",
+        institution=institution,
+        name="2099",
         defaults={
             "start_date": datetime.date(2099, 1, 1),
             "end_date": datetime.date(2099, 12, 31),
@@ -758,7 +746,8 @@ def _offering_for(db, user):
         },
     )
     term, _ = Term.objects.get_or_create(
-        session=session, code=f"RM{n}",
+        session=session,
+        code=f"RM{n}",
         defaults={
             "name": f"Role Model Term {n}",
             "start_date": datetime.date(2099, 9, 1),
@@ -771,10 +760,16 @@ def _offering_for(db, user):
         },
     )
     course = Course.objects.create(
-        institution=institution, code=f"RM{n}", title=f"Role Model Course {n}",
+        institution=institution,
+        code=f"RM{n}",
+        title=f"Role Model Course {n}",
         credits=3,
     )
     return CourseOffering.objects.create(
-        course=course, term=term, section=f"{(n % 90) + 1:02d}",
-        instructor=user, status="open", capacity=30,
+        course=course,
+        term=term,
+        section=f"{(n % 90) + 1:02d}",
+        instructor=user,
+        status="open",
+        capacity=30,
     )

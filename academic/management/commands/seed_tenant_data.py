@@ -9,19 +9,46 @@ academic session + terms, courses with offerings, users (admin, instructor,
 student), enrollments, assessment components with scores, and published
 grade records.
 """
+
 import datetime
 import hashlib
 import uuid
 from datetime import date, time, timedelta
 from decimal import Decimal
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import CustomUser
-from core_platform.dev_credentials import display_lines, set_dev_password
-from ai.models import AIDataPolicy, AIInvocationLog, FeatureFlag
+
+# Phase 3 Sprint 18 — AI operations.
+from ai.models import AIDataPolicy, AIInvocationLog, AIUsageLog, FeatureFlag
+from ai.ops_models import (
+    AIBudget,
+    AIBudgetAlert,
+    AIContentDraft,
+    AIDraftEvent,
+    AIFeatureRoute,
+    AIIncident,
+    TutorConversation,
+    TutorMessage,
+)
+from aviation.certificate_models import (
+    Certificate,
+    CertificateRun,
+    CertificateSigningIdentity,
+    CertificateStageEvent,
+    CertificateTemplate,
+    ExaminerResult,
+)
+from aviation.licensing_models import (
+    ComplianceRequirement,
+    MedicalCertificate,
+    PilotLicense,
+    RequirementEvidence,
+    TypeRating,
+)
 from aviation.models import (
     AircraftType,
     AircraftTypeCertificate,
@@ -42,16 +69,23 @@ from aviation.models import (
     TrainingCheck,
     TrainingStage,
 )
+from aviation.qms_models import (
+    ComplianceAudit,
+    ComplianceFinding,
+    CorrectiveAction,
+    SafetyRiskEntry,
+)
 from aviation.simulator_models import (
     Simulator,
     SimulatorMaintenance,
     SimulatorSession,
 )
+from core_platform.dev_credentials import display_lines, set_dev_password
 from lti.models import (
+    Lti_oidc_state,
     LtiDeployment,
     LtiLaunchRecord,
     LtiLineItem,
-    Lti_oidc_state,
     LtiResourceLink,
     LtiTool,
 )
@@ -60,39 +94,6 @@ from lti.models_live import (
     LiveProvider,
     LiveRecording,
     LiveSession,
-)
-# Phase 3 Sprint 18 — AI operations.
-from ai.models import AIUsageLog
-from ai.ops_models import (
-    AIBudget,
-    AIBudgetAlert,
-    AIContentDraft,
-    AIDraftEvent,
-    AIIncident,
-    AIFeatureRoute,
-    TutorConversation,
-    TutorMessage,
-)
-from aviation.certificate_models import (
-    Certificate,
-    CertificateRun,
-    CertificateSigningIdentity,
-    CertificateStageEvent,
-    CertificateTemplate,
-    ExaminerResult,
-)
-from aviation.licensing_models import (
-    ComplianceRequirement,
-    MedicalCertificate,
-    PilotLicense,
-    RequirementEvidence,
-    TypeRating,
-)
-from aviation.qms_models import (
-    ComplianceAudit,
-    ComplianceFinding,
-    CorrectiveAction,
-    SafetyRiskEntry,
 )
 from operations.classroom_models import Classroom, ClassroomBooking
 from operations.instructor_models import (
@@ -111,13 +112,24 @@ def _serialize_for_json(obj):
     if isinstance(obj, (list, tuple)):
         return [_serialize_for_json(v) for v in obj]
     return obj
+
+
 from academic.models import (
-    Institution, Department, Program,
-    AcademicSession, Term,
-    GradingScale, GradePoint,
-    Course, CourseOffering, CourseModule, ContentItem,
+    AcademicSession,
+    AssessmentComponent,
+    ContentItem,
+    Course,
+    CourseModule,
+    CourseOffering,
+    Department,
     Enrollment,
-    AssessmentComponent, ScoreEntry, GradeRecord,
+    GradePoint,
+    GradeRecord,
+    GradingScale,
+    Institution,
+    Program,
+    ScoreEntry,
+    Term,
 )
 
 
@@ -197,54 +209,109 @@ class Command(BaseCommand):
             # point at courses and users, so they go first.
             # Phase 4 Sprint 19: pushes hang off devices, which hang off
             # users; mentions off posts and revisions off conversations.
-            PushDelivery, PushDevice, NotificationPreference,
-            Mention, Post, WikiRevision, ConversationParticipant,
-            Conversation, CalendarSubscription,
+            PushDelivery,
+            PushDevice,
+            NotificationPreference,
+            Mention,
+            Post,
+            WikiRevision,
+            ConversationParticipant,
+            Conversation,
+            CalendarSubscription,
             # Phase 4 Sprint 20: a link hangs off a connector, which hangs off
             # nothing else, so both go before courses do.
-            ToolConnectorLink, ToolConnector,
-            AIDraftEvent, TutorMessage, TutorConversation,
-            AIContentDraft, AIBudgetAlert, AIBudget, AIIncident,
-            AIFeatureRoute, AIUsageLog,
+            ToolConnectorLink,
+            ToolConnector,
+            AIDraftEvent,
+            TutorMessage,
+            TutorConversation,
+            AIContentDraft,
+            AIBudgetAlert,
+            AIBudget,
+            AIIncident,
+            AIFeatureRoute,
+            AIUsageLog,
             # Phase 3 Sprint 17: attendance and recordings hang off a
             # session, which hangs off an offering.
-            LiveAttendance, LiveRecording, LiveSession, LiveProvider,
-            LtiDeployment, LtiTool, Lti_oidc_state, LtiLaunchRecord,
-            LtiResourceLink, LtiLineItem,
+            LiveAttendance,
+            LiveRecording,
+            LiveSession,
+            LiveProvider,
+            LtiDeployment,
+            LtiTool,
+            Lti_oidc_state,
+            LtiLaunchRecord,
+            LtiResourceLink,
+            LtiLineItem,
             # Phase 3 Sprint 16: a certificate hangs off a run, a run off an
             # enrollment, and the signature off an institution, so the whole
             # lifecycle goes before anything it points at.
-            CertificateStageEvent, Certificate, ExaminerResult,
-            CertificateSigningIdentity, CertificateRun, CertificateTemplate,
+            CertificateStageEvent,
+            Certificate,
+            ExaminerResult,
+            CertificateSigningIdentity,
+            CertificateRun,
+            CertificateTemplate,
             # Phase 3 Sprint 15: logged sessions hang off bookings and the
             # training record, so they go first.
-            SimulatorSession, SimulatorMaintenance, Simulator,
+            SimulatorSession,
+            SimulatorMaintenance,
+            Simulator,
             # Phase 3 Sprint 14: staffing hangs off bookings and absences off
             # users; Sprint 13: bookings hang off classrooms. All of it goes
             # before the institution.
-            ClassroomInstructorAssignment, InstructorAbsence,
-            InstructorAvailabilityWindow, ClassroomBooking, Classroom,
+            ClassroomInstructorAssignment,
+            InstructorAbsence,
+            InstructorAvailabilityWindow,
+            ClassroomBooking,
+            Classroom,
             # Phase 2 Sprint 12: the AI invocation log is append-only, so
             # it is cleared with SQL rather than through the ORM.
             # Sprint 11: compliance rows hang off users and aircraft
             # types, so they go first, then the Sprint 10 scheduling
             # rows and the aviation program spine.
-            RequirementEvidence, ComplianceRequirement,
-            CorrectiveAction, ComplianceFinding, ComplianceAudit,
+            RequirementEvidence,
+            ComplianceRequirement,
+            CorrectiveAction,
+            ComplianceFinding,
+            ComplianceAudit,
             SafetyRiskEntry,
-            TypeRating, MedicalCertificate, PilotLicense,
-            ResourceBooking, DutyTimePolicy,
-            CompetencyAssessment, ObservableBehaviour, Competency,
-            CompetencyScaleLevel, CompetencyScale, CompetencyFramework,
-            InstructorEndorsement, TrainingCheck, FlightLogEntry,
-            AircraftTypeCertificate, AircraftType,
-            ProgressionRecord, StageWaiver, TrainingStage,
-            SyllabusVersion, Syllabus,
-            GradeRecord, ScoreEntry, AssessmentComponent,
-            Enrollment, CourseOffering, CourseModule, ContentItem,
-            Course, Term, AcademicSession,
-            GradePoint, GradingScale,
-            Program, Department, Institution,
+            TypeRating,
+            MedicalCertificate,
+            PilotLicense,
+            ResourceBooking,
+            DutyTimePolicy,
+            CompetencyAssessment,
+            ObservableBehaviour,
+            Competency,
+            CompetencyScaleLevel,
+            CompetencyScale,
+            CompetencyFramework,
+            InstructorEndorsement,
+            TrainingCheck,
+            FlightLogEntry,
+            AircraftTypeCertificate,
+            AircraftType,
+            ProgressionRecord,
+            StageWaiver,
+            TrainingStage,
+            SyllabusVersion,
+            Syllabus,
+            GradeRecord,
+            ScoreEntry,
+            AssessmentComponent,
+            Enrollment,
+            CourseOffering,
+            CourseModule,
+            ContentItem,
+            Course,
+            Term,
+            AcademicSession,
+            GradePoint,
+            GradingScale,
+            Program,
+            Department,
+            Institution,
         ]
         for model in models:
             model.objects.all().delete()
@@ -600,8 +667,10 @@ class Command(BaseCommand):
         # uses it to scope the stale-row cleanup, so adding a seeded offering
         # here is enough to extend the cleanup to it.
         self.seeded_offerings = [
-            self.offering_cs101, self.offering_cs201,
-            self.offering_math101, self.offering_cs3,
+            self.offering_cs101,
+            self.offering_cs201,
+            self.offering_math101,
+            self.offering_cs3,
         ]
 
         # A module per course
@@ -712,7 +781,9 @@ class Command(BaseCommand):
         kept = []
         for user, offering, role in wanted:
             assignment, created = TeachingAssignment.objects.get_or_create(
-                offering=offering, user=user, defaults={"role": role},
+                offering=offering,
+                user=user,
+                defaults={"role": role},
             )
             # `role` is a create-only default, so an existing row keeps the role
             # it was given first. Course access is resolved from that role
@@ -760,9 +831,9 @@ class Command(BaseCommand):
         ).order_by("order")
 
         scores_to_create = [
-            (self.student1, cs101_comps[0], Decimal("35"), "graded"),   # Homework: 35/40 = 87.5%
-            (self.student1, cs101_comps[1], Decimal("82"), "graded"),   # Midterm: 82/100
-            (self.student1, cs101_comps[2], Decimal("88"), "graded"),   # Final: 88/100
+            (self.student1, cs101_comps[0], Decimal("35"), "graded"),  # Homework: 35/40 = 87.5%
+            (self.student1, cs101_comps[1], Decimal("82"), "graded"),  # Midterm: 82/100
+            (self.student1, cs101_comps[2], Decimal("88"), "graded"),  # Final: 88/100
             (self.student2, cs101_comps[0], Decimal("30"), "graded"),
             (self.student2, cs101_comps[1], Decimal("75"), "graded"),
             (self.student2, cs101_comps[2], Decimal("80"), "graded"),
@@ -803,9 +874,7 @@ class Command(BaseCommand):
                 course_offering=self.offering_cs101,
                 version=1,
             ).exists():
-                self.stdout.write(
-                    f"  Grade record for {student.email} already exists — skipping."
-                )
+                self.stdout.write(f"  Grade record for {student.email} already exists — skipping.")
                 continue
 
             raw = GradeCalculator.from_scores_for_student(
@@ -858,7 +927,8 @@ class Command(BaseCommand):
             },
         )
         SyllabusVersion.objects.get_or_create(
-            syllabus=syllabus, version_number=1,
+            syllabus=syllabus,
+            version_number=1,
             defaults={
                 "state": "published",
                 "effective_from": date(date.today().year, 1, 1),
@@ -868,11 +938,13 @@ class Command(BaseCommand):
             },
         )
         stage_1, _ = TrainingStage.objects.get_or_create(
-            syllabus=syllabus, code="S1",
+            syllabus=syllabus,
+            code="S1",
             defaults={"title": "Primary flight training", "order": 1},
         )
         stage_2, _ = TrainingStage.objects.get_or_create(
-            syllabus=syllabus, code="S2",
+            syllabus=syllabus,
+            code="S2",
             defaults={"title": "Navigation & instrument skills", "order": 2},
         )
         stage_2.prerequisites.add(stage_1)
@@ -884,7 +956,8 @@ class Command(BaseCommand):
             ("FNPT-II", "CAE FNPT II", True),
         ):
             aircraft, _ = AircraftType.objects.get_or_create(
-                institution=self.institution, code=code,
+                institution=self.institution,
+                code=code,
                 defaults={
                     "manufacturer": code.split("-")[0],
                     "model": model_name,
@@ -899,12 +972,14 @@ class Command(BaseCommand):
         for pilot in pilots + instructors:
             for code in ("C172", "PA28"):
                 AircraftTypeCertificate.objects.get_or_create(
-                    pilot=pilot, aircraft_type=types[code],
+                    pilot=pilot,
+                    aircraft_type=types[code],
                     defaults={"issued_on": issued, "reference": f"TCR-{pilot.id}"},
                 )
 
         DutyTimePolicy.objects.update_or_create(
-            institution=self.institution, name="EASA training base",
+            institution=self.institution,
+            name="EASA training base",
             defaults={
                 "authority": "easa",
                 "max_flight_hours_day": Decimal("8.00"),
@@ -931,8 +1006,11 @@ class Command(BaseCommand):
         for student, instructor, aircraft, kind, minutes, days_ago in plan:
             when = today - timedelta(days=days_ago)
             FlightLogEntry.objects.get_or_create(
-                student=student, aircraft_type=aircraft, kind=kind,
-                date=when, duration_minutes=minutes,
+                student=student,
+                aircraft_type=aircraft,
+                kind=kind,
+                date=when,
+                duration_minutes=minutes,
                 defaults={
                     "instructor": instructor,
                     "role": "dual" if instructor else "pic",
@@ -952,18 +1030,54 @@ class Command(BaseCommand):
             return start, start + timedelta(minutes=minutes)
 
         seed_bookings = [
-            (0, 14, 120, "flight", "C172", self.student1, self.instructor,
-             "Navigation — sector 4", "scheduled"),
-            (1, 9, 90, "simulator", "FNPT-II", self.student2, self.instructor2,
-             "Instrument intro (FNPT)", "scheduled"),
-            (2, 10, 60, "ground", None, self.student2, self.instructor,
-             "Pre-flight briefing", "cancelled"),
+            (
+                0,
+                14,
+                120,
+                "flight",
+                "C172",
+                self.student1,
+                self.instructor,
+                "Navigation — sector 4",
+                "scheduled",
+            ),
+            (
+                1,
+                9,
+                90,
+                "simulator",
+                "FNPT-II",
+                self.student2,
+                self.instructor2,
+                "Instrument intro (FNPT)",
+                "scheduled",
+            ),
+            (
+                2,
+                10,
+                60,
+                "ground",
+                None,
+                self.student2,
+                self.instructor,
+                "Pre-flight briefing",
+                "cancelled",
+            ),
         ]
         # Phase 3 Sprint 15: the unit each seeded booking actually occupies.
         # A "ground" briefing has no tail at all, which is correct.
         TAIL_FOR_KIND = {"flight": "C172", "simulator": "FNPT-02"}
-        for day_offset, hour, minutes, kind, code, student, instructor, \
-                purpose, status in seed_bookings:
+        for (
+            day_offset,
+            hour,
+            minutes,
+            kind,
+            code,
+            student,
+            instructor,
+            purpose,
+            status,
+        ) in seed_bookings:
             start, end = _slot(day_offset, hour, minutes)
             aircraft = types[code] if code else None
             ResourceBooking.objects.get_or_create(
@@ -1020,7 +1134,8 @@ class Command(BaseCommand):
         now = timezone.now()
 
         audit_running, _ = ComplianceAudit.objects.get_or_create(
-            institution=self.institution, reference="AUD-2026-014",
+            institution=self.institution,
+            reference="AUD-2026-014",
             defaults={
                 "title": "Annual SMS audit — flight ops & records",
                 "tier": "tier2",
@@ -1034,7 +1149,8 @@ class Command(BaseCommand):
             },
         )
         audit_planned, _ = ComplianceAudit.objects.get_or_create(
-            institution=self.institution, reference="AUD-2026-015",
+            institution=self.institution,
+            reference="AUD-2026-015",
             defaults={
                 "title": "Part-IS information security audit",
                 "tier": "tier2",
@@ -1046,7 +1162,8 @@ class Command(BaseCommand):
             },
         )
         audit_closed, _ = ComplianceAudit.objects.get_or_create(
-            institution=self.institution, reference="AUD-2025-021",
+            institution=self.institution,
+            reference="AUD-2025-021",
             defaults={
                 "title": "Licensing & currency spot-check",
                 "tier": "tier1",
@@ -1064,40 +1181,59 @@ class Command(BaseCommand):
 
         findings_spec = [
             # audit, code, title, severity, status, due offset, description
-            (audit_running, "F-01",
-             "Duty-time records incomplete for August",
-             "major", "actioned", -5,
-             "Nine sorties in the August log had no duty-day totals "
-             "recorded, so the 8h/day limit could not be evidenced."),
-            (audit_running, "F-02",
-             "Simulator brief not filed before first session",
-             "minor", "open", 12,
-             "FNPT-II briefings are recorded after the session rather "
-             "than before it."),
-            (audit_running, "F-03",
-             "Hangar access list out of date",
-             "observation", "closed", None,
-             "Two leavers still held hangar access."),
-            (audit_closed, "F-01",
-             "One medical certificate scanned at low resolution",
-             "observation", "closed", None,
-             "Re-scanned and filed during the audit."),
+            (
+                audit_running,
+                "F-01",
+                "Duty-time records incomplete for August",
+                "major",
+                "actioned",
+                -5,
+                "Nine sorties in the August log had no duty-day totals "
+                "recorded, so the 8h/day limit could not be evidenced.",
+            ),
+            (
+                audit_running,
+                "F-02",
+                "Simulator brief not filed before first session",
+                "minor",
+                "open",
+                12,
+                "FNPT-II briefings are recorded after the session rather than before it.",
+            ),
+            (
+                audit_running,
+                "F-03",
+                "Hangar access list out of date",
+                "observation",
+                "closed",
+                None,
+                "Two leavers still held hangar access.",
+            ),
+            (
+                audit_closed,
+                "F-01",
+                "One medical certificate scanned at low resolution",
+                "observation",
+                "closed",
+                None,
+                "Re-scanned and filed during the audit.",
+            ),
         ]
         findings = {}
-        for audit, code, title, severity, status, due, description in \
-                findings_spec:
+        for audit, code, title, severity, status, due, description in findings_spec:
             finding, _ = ComplianceFinding.objects.get_or_create(
-                audit=audit, code=code,
+                audit=audit,
+                code=code,
                 defaults={
                     "title": title,
                     "description": description,
                     "severity": severity,
                     "category": "records" if severity != "observation" else "access",
-                    "due_on": (today + timedelta(days=due)) if due is not None
-                              else today - timedelta(days=190),
+                    "due_on": (today + timedelta(days=due))
+                    if due is not None
+                    else today - timedelta(days=190),
                     "status": status,
-                    "closed_at": now - timedelta(days=190) if status == "closed"
-                                 else None,
+                    "closed_at": now - timedelta(days=190) if status == "closed" else None,
                     "closed_by": self.admin_user if status == "closed" else None,
                     "created_by": audit.conducted_by or self.coordinator,
                 },
@@ -1109,31 +1245,38 @@ class Command(BaseCommand):
 
         actions_spec = [
             # finding, title, owner, status, due offset, started offset
-            (major_finding,
-             "Back-fill duty totals and add a per-sortie prompt",
-             self.instructor, "in_progress", 9, -3),
-            (minor_finding,
-             "Move the FNPT briefing form into the booking flow",
-             self.instructor2, "evidence_submitted", 20, -12),
-            (minor_finding,
-             "Re-issue the simulator ops card",
-             self.coordinator, "open", 34, None),
+            (
+                major_finding,
+                "Back-fill duty totals and add a per-sortie prompt",
+                self.instructor,
+                "in_progress",
+                9,
+                -3,
+            ),
+            (
+                minor_finding,
+                "Move the FNPT briefing form into the booking flow",
+                self.instructor2,
+                "evidence_submitted",
+                20,
+                -12,
+            ),
+            (minor_finding, "Re-issue the simulator ops card", self.coordinator, "open", 34, None),
         ]
         for finding, title, owner, status, due, started in actions_spec:
             submitted = status == "evidence_submitted"
             CorrectiveAction.objects.get_or_create(
-                finding=finding, title=title,
+                finding=finding,
+                title=title,
                 defaults={
                     "owner": owner,
                     "description": "Seeded corrective action.",
                     "due_on": today + timedelta(days=due),
                     "status": status,
-                    "started_at": now - timedelta(days=abs(started)) if started
-                                   else None,
+                    "started_at": now - timedelta(days=abs(started)) if started else None,
                     "submitted_at": now - timedelta(days=2) if submitted else None,
                     "evidence": (
-                        [{"type": "document", "note": "Revised ops card v3"}]
-                        if submitted else []
+                        [{"type": "document", "note": "Revised ops card v3"}] if submitted else []
                     ),
                     "verification_notes": (
                         "Checked against the booking screen." if submitted else ""
@@ -1144,14 +1287,46 @@ class Command(BaseCommand):
 
         risks_spec = [
             # reference, hazard, area, L, S, residual L, residual S, status
-            ("RSK-001", "Duty-day overrun during intensive PPL blocks",
-             "Flight ops", 4, 3, 3, 2, "mitigated"),
-            ("RSK-002", "Simulator session double-booked with an aircraft",
-             "Simulator ops", 3, 4, 2, 3, "open"),
-            ("RSK-003", "Instructor unavailable for a booked dual slot",
-             "Scheduling", 4, 2, 3, 2, "accepted"),
-            ("RSK-004", "Fuel state not recorded on returning aircraft",
-             "Flight ops", 2, 4, 1, 3, "closed"),
+            (
+                "RSK-001",
+                "Duty-day overrun during intensive PPL blocks",
+                "Flight ops",
+                4,
+                3,
+                3,
+                2,
+                "mitigated",
+            ),
+            (
+                "RSK-002",
+                "Simulator session double-booked with an aircraft",
+                "Simulator ops",
+                3,
+                4,
+                2,
+                3,
+                "open",
+            ),
+            (
+                "RSK-003",
+                "Instructor unavailable for a booked dual slot",
+                "Scheduling",
+                4,
+                2,
+                3,
+                2,
+                "accepted",
+            ),
+            (
+                "RSK-004",
+                "Fuel state not recorded on returning aircraft",
+                "Flight ops",
+                2,
+                4,
+                1,
+                3,
+                "closed",
+            ),
         ]
         for reference, hazard, area, l, s, rl, rs, status in risks_spec:
             owner = {
@@ -1161,7 +1336,8 @@ class Command(BaseCommand):
                 "RSK-004": self.instructor2,
             }[reference]
             SafetyRiskEntry.objects.get_or_create(
-                institution=self.institution, reference=reference,
+                institution=self.institution,
+                reference=reference,
                 defaults={
                     "hazard": hazard,
                     "description": "Raised in the safety meeting.",
@@ -1175,20 +1351,15 @@ class Command(BaseCommand):
                     "status": status,
                     "identified_on": today - timedelta(days=60),
                     "review_due": today + timedelta(days=30),
-                    "accepted_by": self.admin_user if status == "accepted"
-                                    else None,
-                    "accepted_at": now - timedelta(days=40) if status == "accepted"
-                                  else None,
-                    "closed_at": now - timedelta(days=5) if status == "closed"
-                                 else None,
+                    "accepted_by": self.admin_user if status == "accepted" else None,
+                    "accepted_at": now - timedelta(days=40) if status == "accepted" else None,
+                    "closed_at": now - timedelta(days=5) if status == "closed" else None,
                     "closed_by": self.admin_user if status == "closed" else None,
                     "created_by": owner,
                 },
             )
 
-        types = {
-            t.code: t for t in AircraftType.objects.all()
-        }
+        types = {t.code: t for t in AircraftType.objects.all()}
         licences_spec = [
             # pilot, type, number, issued, expires
             (self.student1, "ppl", "DE.FCL.41201", -800, 420),
@@ -1243,7 +1414,8 @@ class Command(BaseCommand):
             if aircraft is None:
                 continue
             TypeRating.objects.get_or_create(
-                pilot=pilot, aircraft_type=aircraft,
+                pilot=pilot,
+                aircraft_type=aircraft,
                 defaults={
                     "issued_on": today + timedelta(days=-400),
                     "expires_on": today + timedelta(days=expiry_offset),
@@ -1257,29 +1429,24 @@ class Command(BaseCommand):
 
         imported = import_part_is(authority="part_is", actor=self.coordinator)
         self.stdout.write(
-            f"  Part-IS catalogue: {imported['created']} created, "
-            f"{imported['updated']} updated."
+            f"  Part-IS catalogue: {imported['created']} created, {imported['updated']} updated."
         )
         requirements = {
-            r.code: r for r in ComplianceRequirement.objects.filter(
-                authority="part_is"
-            )
+            r.code: r for r in ComplianceRequirement.objects.filter(authority="part_is")
         }
         evidence_spec = [
             # code, source type, source id, note
-            ("IS.A.1.2", "audit", audit_closed.reference,
-             "Closed audit demonstrates the control."),
-            ("IS.A.2.1", "policy", "OPS-SEC-01",
-             "Information security policy, section 4."),
-            ("IS.A.3.1", "training", "TRN-AWARE-2026",
-             "Staff awareness training completed."),
+            ("IS.A.1.2", "audit", audit_closed.reference, "Closed audit demonstrates the control."),
+            ("IS.A.2.1", "policy", "OPS-SEC-01", "Information security policy, section 4."),
+            ("IS.A.3.1", "training", "TRN-AWARE-2026", "Staff awareness training completed."),
         ]
         for code, source_type, source_id, note in evidence_spec:
             requirement = requirements.get(code)
             if requirement is None:
                 continue
             RequirementEvidence.objects.get_or_create(
-                requirement=requirement, source_type=source_type,
+                requirement=requirement,
+                source_type=source_type,
                 defaults={
                     "source_id": source_id,
                     "note": note,
@@ -1322,23 +1489,71 @@ class Command(BaseCommand):
 
         rows = [
             # feature, provider, model, region, status, tokens, redactions
-            ("writing_scoring", "ollama", "llama3.1", "local", "completed",
-             (1420, 260), {"redactions": [{"label": "email", "count": 1}], "total": 1}),
-            ("grammar_analysis", "ollama", "mistral-nemo", "local", "completed",
-             (860, 140), {"redactions": [], "total": 0}),
-            ("writing_feedback", "vllm", "qwen2.5-14b-instruct", "local", "completed",
-             (2310, 415), {"redactions": [{"label": "phone", "count": 2},
-                                         {"label": "national_id", "count": 1}], "total": 3}),
-            ("essay_generation", "openai", "gpt-4o", "us", "completed",
-             (1180, 520), {"redactions": [], "total": 0}),
-            ("pronunciation_assessment", "openai", "gpt-4o", "us", "refused",
-             (0, 0), {"redactions": [], "total": 0}),
-            ("fluency_analysis", "lmstudio", "local-instruct", "local", "failed",
-             (0, 0), {"redactions": [], "total": 0}),
+            (
+                "writing_scoring",
+                "ollama",
+                "llama3.1",
+                "local",
+                "completed",
+                (1420, 260),
+                {"redactions": [{"label": "email", "count": 1}], "total": 1},
+            ),
+            (
+                "grammar_analysis",
+                "ollama",
+                "mistral-nemo",
+                "local",
+                "completed",
+                (860, 140),
+                {"redactions": [], "total": 0},
+            ),
+            (
+                "writing_feedback",
+                "vllm",
+                "qwen2.5-14b-instruct",
+                "local",
+                "completed",
+                (2310, 415),
+                {
+                    "redactions": [
+                        {"label": "phone", "count": 2},
+                        {"label": "national_id", "count": 1},
+                    ],
+                    "total": 3,
+                },
+            ),
+            (
+                "essay_generation",
+                "openai",
+                "gpt-4o",
+                "us",
+                "completed",
+                (1180, 520),
+                {"redactions": [], "total": 0},
+            ),
+            (
+                "pronunciation_assessment",
+                "openai",
+                "gpt-4o",
+                "us",
+                "refused",
+                (0, 0),
+                {"redactions": [], "total": 0},
+            ),
+            (
+                "fluency_analysis",
+                "lmstudio",
+                "local-instruct",
+                "local",
+                "failed",
+                (0, 0),
+                {"redactions": [], "total": 0},
+            ),
         ]
         seed = f"seed-{uuid.uuid4().hex[:12]}"
-        for index, (feature, provider, model, region, status, tokens, redactions) in \
-                enumerate(rows):
+        for index, (feature, provider, model, region, status, tokens, redactions) in enumerate(
+            rows
+        ):
             record_invocation(
                 actor=self.instructor,
                 institution=self.institution,
@@ -1358,11 +1573,14 @@ class Command(BaseCommand):
                 cost=Decimal("0") if region == "local" else Decimal("0.0042"),
                 status=status,
                 request_id=f"seed-{index}",
-                error=("Provider 'openai' runs in region 'us', which this "
-                       "tenant's data-residency policy does not allow."
-                       if status == "refused" else
-                       ("Local server returned 503 — model loading."
-                        if status == "failed" else "")),
+                error=(
+                    "Provider 'openai' runs in region 'us', which this "
+                    "tenant's data-residency policy does not allow."
+                    if status == "refused"
+                    else (
+                        "Local server returned 503 — model loading." if status == "failed" else ""
+                    )
+                ),
             )
 
     def _seed_classrooms(self):
@@ -1386,33 +1604,51 @@ class Command(BaseCommand):
 
         rooms = [
             {
-                "code": "B-101", "name": "Lecture Hall A", "room_type": "physical",
-                "location": "Building B · ground floor", "capacity": 120,
+                "code": "B-101",
+                "name": "Lecture Hall A",
+                "room_type": "physical",
+                "location": "Building B · ground floor",
+                "capacity": 120,
                 "equipment": ["projector", "whiteboard", "hearing_loop"],
                 "accessibility_features": ["wheelchair_ramp", "accessible_desk"],
             },
             {
-                "code": "B-204", "name": "Seminar Room", "room_type": "physical",
-                "location": "Building B · first floor", "capacity": 12,
+                "code": "B-204",
+                "name": "Seminar Room",
+                "room_type": "physical",
+                "location": "Building B · first floor",
+                "capacity": 12,
                 "equipment": ["whiteboard"],
                 "accessibility_features": [],
             },
             {
-                "code": "C-301", "name": "Accessible Teaching Room", "room_type": "physical",
-                "location": "Building C · ground floor", "capacity": 30,
+                "code": "C-301",
+                "name": "Accessible Teaching Room",
+                "room_type": "physical",
+                "location": "Building C · ground floor",
+                "capacity": 30,
                 "equipment": ["projector", "accessible_desk"],
-                "accessibility_features": ["wheelchair_ramp", "accessible_toilet",
-                                           "induction_loop"],
+                "accessibility_features": [
+                    "wheelchair_ramp",
+                    "accessible_toilet",
+                    "induction_loop",
+                ],
             },
             {
-                "code": "H-002", "name": "Hybrid Studio", "room_type": "hybrid",
-                "location": "Building H · second floor", "capacity": 40,
+                "code": "H-002",
+                "name": "Hybrid Studio",
+                "room_type": "hybrid",
+                "location": "Building H · second floor",
+                "capacity": 40,
                 "equipment": ["projector", "streaming_rig", "conference_mic"],
                 "accessibility_features": ["captions", "accessible_desk"],
             },
             {
-                "code": "V-01", "name": "Virtual Studio", "room_type": "virtual",
-                "location": "Online", "capacity": 0,
+                "code": "V-01",
+                "name": "Virtual Studio",
+                "room_type": "virtual",
+                "location": "Online",
+                "capacity": 0,
                 "equipment": ["recording"],
                 "accessibility_features": ["captions", "transcript"],
             },
@@ -1421,7 +1657,9 @@ class Command(BaseCommand):
         by_code = {}
         for spec in rooms:
             room, _ = Classroom.objects.update_or_create(
-                institution=institution, code=spec["code"], defaults=spec,
+                institution=institution,
+                code=spec["code"],
+                defaults=spec,
             )
             by_code[spec["code"]] = room
 
@@ -1441,23 +1679,99 @@ class Command(BaseCommand):
             # (day offset, start hour, end hour, room, title, type, headcount,
             #  instructor, offering name or None)
             (0, 9, 11, "B-101", "PPL Ground School — Air Law", "lecture", 48, instructor, None),
-            (0, 9, 11, "C-301", "Human Performance & Limitations", "tutorial", 22, instructor2, None),
-            (0, 14, 16, "V-01", "PPL Ground School — Meteorology (live online)",
-             "live_online", 95, instructor, None),
-            (0, 16, 18, "B-204", "Instrumentation — Radio Calls", "practical", 10, instructor2, None),
+            (
+                0,
+                9,
+                11,
+                "C-301",
+                "Human Performance & Limitations",
+                "tutorial",
+                22,
+                instructor2,
+                None,
+            ),
+            (
+                0,
+                14,
+                16,
+                "V-01",
+                "PPL Ground School — Meteorology (live online)",
+                "live_online",
+                95,
+                instructor,
+                None,
+            ),
+            (
+                0,
+                16,
+                18,
+                "B-204",
+                "Instrumentation — Radio Calls",
+                "practical",
+                10,
+                instructor2,
+                None,
+            ),
             (1, 9, 12, "B-101", "PPL Navigation Written Exam", "exam", 120, instructor, None),
             (1, 13, 15, "H-002", "CFI Recurrent — Human Factors", "lecture", 30, instructor2, None),
-            (2, 9, 11, "C-301", "Aircraft General Knowledge — Engines", "lecture", 26, instructor, None),
-            (2, 14, 17, "V-01", "PPL Ground School — General Navigation (live online)",
-             "live_online", 88, instructor, None),
+            (
+                2,
+                9,
+                11,
+                "C-301",
+                "Aircraft General Knowledge — Engines",
+                "lecture",
+                26,
+                instructor,
+                None,
+            ),
+            (
+                2,
+                14,
+                17,
+                "V-01",
+                "PPL Ground School — General Navigation (live online)",
+                "live_online",
+                88,
+                instructor,
+                None,
+            ),
             (3, 9, 11, "B-204", "Flight Planning Workshop", "practical", 8, instructor2, None),
-            (4, 9, 11, "B-101", "PPL Ground School — Emergency Procedures", "lecture", 44, instructor, None),
-            (4, 13, 15, "H-002", "Simulator Briefing — Garmin G1000", "simulator_briefing",
-             14, instructor2, None),
+            (
+                4,
+                9,
+                11,
+                "B-101",
+                "PPL Ground School — Emergency Procedures",
+                "lecture",
+                44,
+                instructor,
+                None,
+            ),
+            (
+                4,
+                13,
+                15,
+                "H-002",
+                "Simulator Briefing — Garmin G1000",
+                "simulator_briefing",
+                14,
+                instructor2,
+                None,
+            ),
             (6, 9, 12, "B-101", "PPL Flight Planning Exam", "exam", 118, instructor, None),
             (7, 10, 12, "C-301", "Cross-Country Briefing", "lecture", 20, instructor2, None),
-            (8, 9, 11, "V-01", "PPL Ground School — Performance (live online)",
-             "live_online", 91, instructor, None),
+            (
+                8,
+                9,
+                11,
+                "V-01",
+                "PPL Ground School — Performance (live online)",
+                "live_online",
+                91,
+                instructor,
+                None,
+            ),
         ]
 
         existing = set(
@@ -1465,15 +1779,11 @@ class Command(BaseCommand):
                 created_at__gte=timezone.now() - timedelta(days=1),
             ).values_list("classroom_id", "start_at")
         )
-        for offset, start_h, end_h, code, title, kind, headcount, teacher, _ in plan:
+        for offset, start_h, end_h, code, title, kind, headcount, _teacher, _ in plan:
             room = by_code[code]
             day = base + timedelta(days=offset)
-            start_at = timezone.make_aware(
-                datetime.datetime.combine(day, time(start_h))
-            )
-            end_at = timezone.make_aware(
-                datetime.datetime.combine(day, time(end_h))
-            )
+            start_at = timezone.make_aware(datetime.datetime.combine(day, time(start_h)))
+            end_at = timezone.make_aware(datetime.datetime.combine(day, time(end_h)))
             if (room.pk, start_at) in existing:
                 continue
             try:
@@ -1491,7 +1801,8 @@ class Command(BaseCommand):
                     instructor=None,
                     meeting_url=(
                         "https://meet.example.test/aviato-" + code.lower()
-                        if kind == "live_online" else ""
+                        if kind == "live_online"
+                        else ""
                     ),
                     notes="Seeded by seed_tenant_data.",
                 )
@@ -1500,69 +1811,65 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING(f"  classroom: {exc}"))
 
     def _seed_instructors(self):
-            """Phase 3 Sprint 14 — a roster that answers "who can teach?".
+        """Phase 3 Sprint 14 — a roster that answers "who can teach?".
 
-            Five instructors with genuinely different shapes, because a demo where
-            everybody is identical demonstrates nothing:
+        Five instructors with genuinely different shapes, because a demo where
+        everybody is identical demonstrates nothing:
 
-            - a full-week instructor with *preferred* mornings (so the board shows
-              a teal row, not just green);
-            - a part-timer who declares only two afternoons;
-            - someone with an approved absence starting now, so "on leave" is
-              live rather than hypothetical;
-            - someone with a **pending** request, which must *not* read as leave;
-            - the chief flight instructor, declared wide open.
+        - a full-week instructor with *preferred* mornings (so the board shows
+          a teal row, not just green);
+        - a part-timer who declares only two afternoons;
+        - someone with an approved absence starting now, so "on leave" is
+          live rather than hypothetical;
+        - someone with a **pending** request, which must *not* read as leave;
+        - the chief flight instructor, declared wide open.
 
-            Staffing goes through ``assign_instructor`` so the demo data obeys the
-            same cross-booking conflict rules the API enforces — a seed that wrote
-            assignments directly would teach the wrong thing.
-            """
-            from operations.instructor_models import (
-                InstructorAbsence,
-                InstructorAvailabilityWindow,
-            )
-            from operations.services.instructors import assign_instructor
+        Staffing goes through ``assign_instructor`` so the demo data obeys the
+        same cross-booking conflict rules the API enforces — a seed that wrote
+        assignments directly would teach the wrong thing.
+        """
+        from operations.instructor_models import (
+            InstructorAbsence,
+            InstructorAvailabilityWindow,
+        )
+        from operations.services.instructors import assign_instructor
 
-            roster = {
-                "instructor@aviato.test": {
-                    "preference": "preferred",
-                    "windows": [(0, 9, 13), (1, 9, 16), (2, 9, 16),
-                                (3, 9, 16), (4, 9, 13)],
-                    "absence": None,
-                },
-                "instructor2@aviato.test": {
-                    "preference": "available",
-                    "windows": [(1, 13, 18), (3, 13, 18)],
-                    "absence": None,
-                },
-            }
-            declared_by = CustomUser.objects.filter(
-                email="coordinator@aviato.test",
-            ).first()
+        roster = {
+            "instructor@aviato.test": {
+                "preference": "preferred",
+                "windows": [(0, 9, 13), (1, 9, 16), (2, 9, 16), (3, 9, 16), (4, 9, 13)],
+                "absence": None,
+            },
+            "instructor2@aviato.test": {
+                "preference": "available",
+                "windows": [(1, 13, 18), (3, 13, 18)],
+                "absence": None,
+            },
+        }
+        declared_by = CustomUser.objects.filter(
+            email="coordinator@aviato.test",
+        ).first()
 
-            # Effective from the *current* term's start, not next Monday: a
-            # declaration dated in the future correctly reads as
-            # "unavailable" (the model is doing its job), which would make the
-            # demo board show nobody as available on the day you open it.
-            today = timezone.localdate()
-            monday = today - datetime.timedelta(days=today.weekday())
-            term_start = (
-                self.term.start_date
-                if getattr(self, "term", None) is not None
-                else monday
-            )
+        # Effective from the *current* term's start, not next Monday: a
+        # declaration dated in the future correctly reads as
+        # "unavailable" (the model is doing its job), which would make the
+        # demo board show nobody as available on the day you open it.
+        today = timezone.localdate()
+        monday = today - datetime.timedelta(days=today.weekday())
+        term_start = self.term.start_date if getattr(self, "term", None) is not None else monday
 
-            def _windows_for(email):
-                spec = roster.get(email)
-                if spec is None:
-                    return []
-                teacher = CustomUser.objects.filter(email=email).first()
-                if teacher is None:
-                    return []
-                InstructorAvailabilityWindow.objects.filter(instructor=teacher).delete()
-                rows = []
-                for weekday, start_h, end_h in spec["windows"]:
-                    rows.append(InstructorAvailabilityWindow.objects.create(
+        def _windows_for(email):
+            spec = roster.get(email)
+            if spec is None:
+                return []
+            teacher = CustomUser.objects.filter(email=email).first()
+            if teacher is None:
+                return []
+            InstructorAvailabilityWindow.objects.filter(instructor=teacher).delete()
+            rows = []
+            for weekday, start_h, end_h in spec["windows"]:
+                rows.append(
+                    InstructorAvailabilityWindow.objects.create(
                         instructor=teacher,
                         weekday=weekday,
                         start_time=time(start_h),
@@ -1572,101 +1879,119 @@ class Command(BaseCommand):
                         declared_by=declared_by,
                         declared_on_behalf=True,
                         note="Seeded term availability.",
-                    ))
-                return rows
-
-            for email in roster:
-                _windows_for(email)
-
-            # The chief flight instructor is open all week — the fallback an
-            # operations coordinator actually books when nobody else is free.
-            cfi = getattr(self, "cfi", None)
-            if cfi is None:
-                cfi = CustomUser.objects.filter(
-                    role="chief_flight_instructor",
-                ).first()
-            if cfi is not None:
-                InstructorAvailabilityWindow.objects.filter(instructor=cfi).delete()
-                for weekday in range(7):
-                    InstructorAvailabilityWindow.objects.create(
-                        instructor=cfi, weekday=weekday,
-                        start_time=time(7), end_time=time(20),
-                        preference="available", effective_from=term_start,
-                        declared_by=declared_by, declared_on_behalf=True,
-                        note="Chief flight instructor — open all week, "
-                             "including weekends.",
                     )
+                )
+            return rows
 
-            # One approved absence starting now, one pending request. A demo that
-            # shows only approved leave teaches that a request blocks an
-            # assignment, which it does not.
-            part_timer = CustomUser.objects.filter(
-                email="instructor2@aviato.test",
+        for email in roster:
+            _windows_for(email)
+
+        # The chief flight instructor is open all week — the fallback an
+        # operations coordinator actually books when nobody else is free.
+        cfi = getattr(self, "cfi", None)
+        if cfi is None:
+            cfi = CustomUser.objects.filter(
+                role="chief_flight_instructor",
             ).first()
-            if part_timer is not None:
-                now = timezone.now()
-                InstructorAbsence.objects.filter(instructor=part_timer).delete()
-                InstructorAbsence.objects.create(
-                    instructor=part_timer,
-                    start_at=now - datetime.timedelta(hours=1),
-                    end_at=now + datetime.timedelta(days=3),
-                    category="training", status="approved",
-                    reason="Annual recurrent simulator instructor check.",
-                    created_by=declared_by,
+        if cfi is not None:
+            InstructorAvailabilityWindow.objects.filter(instructor=cfi).delete()
+            for weekday in range(7):
+                InstructorAvailabilityWindow.objects.create(
+                    instructor=cfi,
+                    weekday=weekday,
+                    start_time=time(7),
+                    end_time=time(20),
+                    preference="available",
+                    effective_from=term_start,
+                    declared_by=declared_by,
+                    declared_on_behalf=True,
+                    note="Chief flight instructor — open all week, including weekends.",
                 )
 
-            lead = CustomUser.objects.filter(email="instructor@aviato.test").first()
-            if lead is not None:
-                now = timezone.now()
-                InstructorAbsence.objects.filter(
-                    instructor=lead, category="personal",
-                ).delete()
-                InstructorAbsence.objects.create(
-                    instructor=lead,
-                    start_at=now + datetime.timedelta(days=2),
-                    end_at=now + datetime.timedelta(days=4),
-                    category="personal", status="pending",
-                    reason="Exam duty — awaiting approval.",
-                    created_by=lead,
+        # One approved absence starting now, one pending request. A demo that
+        # shows only approved leave teaches that a request blocks an
+        # assignment, which it does not.
+        part_timer = CustomUser.objects.filter(
+            email="instructor2@aviato.test",
+        ).first()
+        if part_timer is not None:
+            now = timezone.now()
+            InstructorAbsence.objects.filter(instructor=part_timer).delete()
+            InstructorAbsence.objects.create(
+                instructor=part_timer,
+                start_at=now - datetime.timedelta(hours=1),
+                end_at=now + datetime.timedelta(days=3),
+                category="training",
+                status="approved",
+                reason="Annual recurrent simulator instructor check.",
+                created_by=declared_by,
+            )
+
+        lead = CustomUser.objects.filter(email="instructor@aviato.test").first()
+        if lead is not None:
+            now = timezone.now()
+            InstructorAbsence.objects.filter(
+                instructor=lead,
+                category="personal",
+            ).delete()
+            InstructorAbsence.objects.create(
+                instructor=lead,
+                start_at=now + datetime.timedelta(days=2),
+                end_at=now + datetime.timedelta(days=4),
+                category="personal",
+                status="pending",
+                reason="Exam duty — awaiting approval.",
+                created_by=lead,
+            )
+
+        # Staff the seeded room sessions through the assignment engine so the
+        # demo shows real staffing (and, on the two overlapping windows the
+        # seed deliberately does not create, a real refusal if you try).
+        from operations.classroom_models import ClassroomBooking
+
+        # Substrings, not exact titles: the session titles carry a course
+        # prefix ("PPL Ground School — Air Law"), so an exact match on
+        # the bare lesson name silently matches nothing.
+        staffing = {
+            "instructor@aviato.test": [
+                "Air Law",
+                "Navigation Written Exam",
+                "Emergency Procedures",
+                "Engines",
+                "Flight Planning Exam",
+            ],
+            "instructor2@aviato.test": [
+                "Human Performance",
+                "Radio Calls",
+                "Human Factors",
+                "Garmin G1000",
+                "Flight Planning Workshop",
+            ],
+        }
+        assigned = 0
+        for email, fragments in staffing.items():
+            teacher = CustomUser.objects.filter(email=email).first()
+            if teacher is None:
+                continue
+            matched = ClassroomBooking.objects.none()
+            for fragment in fragments:
+                matched = matched | ClassroomBooking.objects.filter(
+                    title__icontains=fragment,
+                    status="scheduled",
                 )
-
-            # Staff the seeded room sessions through the assignment engine so the
-            # demo shows real staffing (and, on the two overlapping windows the
-            # seed deliberately does not create, a real refusal if you try).
-            from operations.classroom_models import ClassroomBooking
-
-            # Substrings, not exact titles: the session titles carry a course
-            # prefix ("PPL Ground School — Air Law"), so an exact match on
-            # the bare lesson name silently matches nothing.
-            staffing = {
-                "instructor@aviato.test": ["Air Law", "Navigation Written Exam",
-                                           "Emergency Procedures", "Engines",
-                                           "Flight Planning Exam"],
-                "instructor2@aviato.test": ["Human Performance", "Radio Calls",
-                                            "Human Factors", "Garmin G1000",
-                                            "Flight Planning Workshop"],
-            }
-            assigned = 0
-            for email, fragments in staffing.items():
-                teacher = CustomUser.objects.filter(email=email).first()
-                if teacher is None:
-                    continue
-                matched = ClassroomBooking.objects.none()
-                for fragment in fragments:
-                    matched = matched | ClassroomBooking.objects.filter(
-                        title__icontains=fragment, status="scheduled",
+            for booking in matched.distinct():
+                try:
+                    assign_instructor(
+                        booking=booking,
+                        instructor=teacher,
+                        actor=declared_by or teacher,
+                        role="lead",
                     )
-                for booking in matched.distinct():
-                    try:
-                        assign_instructor(
-                            booking=booking, instructor=teacher,
-                            actor=declared_by or teacher, role="lead",
-                        )
-                        assigned += 1
-                    except Exception:
-                        # A refusal here is the engine working, not a seed failure.
-                        pass
-            self.stdout.write(f"  Staffed {assigned} seeded sessions")
+                    assigned += 1
+                except Exception:
+                    # A refusal here is the engine working, not a seed failure.
+                    pass
+        self.stdout.write(f"  Staffed {assigned} seeded sessions")
 
     def _seed_simulators(self):
         """Phase 3 Sprint 15 — a simulator fleet that shows every state.
@@ -1688,40 +2013,36 @@ class Command(BaseCommand):
         fnpt = types.get("FNPT-II")
         if fnpt is None:
             fnpt, _ = AircraftType.objects.get_or_create(
-                institution=self.institution, code="FNPT-II",
-                defaults={"manufacturer": "CAE", "model": "CAE FNPT II",
-                          "simulator_only": True},
+                institution=self.institution,
+                code="FNPT-II",
+                defaults={"manufacturer": "CAE", "model": "CAE FNPT II", "simulator_only": True},
             )
         atd, _ = AircraftType.objects.get_or_create(
-            institution=self.institution, code="ATD-300",
-            defaults={"manufacturer": "Rediff", "model": "ATD 300",
-                      "simulator_only": True},
+            institution=self.institution,
+            code="ATD-300",
+            defaults={"manufacturer": "Rediff", "model": "ATD 300", "simulator_only": True},
         )
 
         units = {}
         for code, name, aircraft_type, level, location, status in (
-            ("FNPT-02", "FNPT II · bay 1", fnpt, "fnpt", "Simulator hall",
-             "available"),
-            ("FNPT-03", "FNPT II · bay 2", fnpt, "fnpt", "Simulator hall",
-             "available"),
-            ("ATD-01", "ATD 300 · bay 3", atd, "atd", "Simulator hall",
-             "available"),
-            ("SFM-01", "SFM · bay 4 (retired)", atd, "ffs", "Simulator hall",
-             "retired"),
+            ("FNPT-02", "FNPT II · bay 1", fnpt, "fnpt", "Simulator hall", "available"),
+            ("FNPT-03", "FNPT II · bay 2", fnpt, "fnpt", "Simulator hall", "available"),
+            ("ATD-01", "ATD 300 · bay 3", atd, "atd", "Simulator hall", "available"),
+            ("SFM-01", "SFM · bay 4 (retired)", atd, "ffs", "Simulator hall", "retired"),
         ):
             unit, _ = Simulator.objects.update_or_create(
-                institution=self.institution, code=code,
+                institution=self.institution,
+                code=code,
                 defaults={
-                    "name": name, "aircraft_type": aircraft_type,
+                    "name": name,
+                    "aircraft_type": aircraft_type,
                     "manufacturer": aircraft_type.manufacturer,
                     "model": aircraft_type.model,
-                    "qualification_level": level, "location": location,
+                    "qualification_level": level,
+                    "location": location,
                     "status": status,
                     "is_active": status != "retired",
-                    "notes": (
-                        "Retired after the 2025 FFS upgrade." if status == "retired"
-                        else ""
-                    ),
+                    "notes": ("Retired after the 2025 FFS upgrade." if status == "retired" else ""),
                 },
             )
             units[code] = unit
@@ -1733,27 +2054,35 @@ class Command(BaseCommand):
         ).delete()
         now = timezone.now()
         SimulatorMaintenance.objects.create(
-            simulator=units["ATD-01"], kind="calibration", status="in_progress",
+            simulator=units["ATD-01"],
+            kind="calibration",
+            status="in_progress",
             scheduled_for=now - datetime.timedelta(hours=2),
             next_due=now + datetime.timedelta(days=120),
-            duration_minutes=180, reference="CAL-2026-014",
+            duration_minutes=180,
+            reference="CAL-2026-014",
             performed_by=self.admin_user,
             notes="Annual nav-database calibration with the vendor.",
         )
         SimulatorMaintenance.objects.create(
-            simulator=units["FNPT-03"], kind="qualification_check",
+            simulator=units["FNPT-03"],
+            kind="qualification_check",
             status="scheduled",
             scheduled_for=now + datetime.timedelta(days=21),
             next_due=now + datetime.timedelta(days=21),
-            duration_minutes=120, reference="QSC-2026-021",
+            duration_minutes=120,
+            reference="QSC-2026-021",
             notes="Level 1 qualification re-check.",
         )
         SimulatorMaintenance.objects.create(
-            simulator=units["FNPT-02"], kind="inspection", status="completed",
+            simulator=units["FNPT-02"],
+            kind="inspection",
+            status="completed",
             scheduled_for=now - datetime.timedelta(days=40),
             completed_at=now - datetime.timedelta(days=40) + datetime.timedelta(hours=2),
             next_due=now + datetime.timedelta(days=140),
-            duration_minutes=150, reference="INS-2026-003",
+            duration_minutes=150,
+            reference="INS-2026-003",
             performed_by=self.admin_user,
         )
 
@@ -1762,17 +2091,22 @@ class Command(BaseCommand):
         # does to an aircraft booking.
         issued = timezone.localdate() - timedelta(days=400)
         for pilot, aircraft_type in (
-            (self.student1, fnpt), (self.student2, fnpt),
-            (self.instructor, fnpt), (self.instructor2, fnpt),
+            (self.student1, fnpt),
+            (self.student2, fnpt),
+            (self.instructor, fnpt),
+            (self.instructor2, fnpt),
             (self.cfi, fnpt),
-            (self.student1, atd), (self.student2, atd),
-            (self.instructor, atd), (self.instructor2, atd),
+            (self.student1, atd),
+            (self.student2, atd),
+            (self.instructor, atd),
+            (self.instructor2, atd),
             (self.cfi, atd),
         ):
             if pilot is None:
                 continue
             AircraftTypeCertificate.objects.get_or_create(
-                pilot=pilot, aircraft_type=aircraft_type,
+                pilot=pilot,
+                aircraft_type=aircraft_type,
                 defaults={"issued_on": issued, "reference": f"TCR-{pilot.id}"},
             )
 
@@ -1780,24 +2114,41 @@ class Command(BaseCommand):
             # (unit, student, instructor, day offset, hour, hours, purpose)
             # ``hour=None`` spans the moment of seeding, so the board shows a
             # unit genuinely in use whatever time the demo is opened.
-            ("FNPT-03", self.student2, self.instructor2, 0, None, 3,
-             "IFR approach in cloud — PPL stage 3"),
-            ("FNPT-02", self.student1, self.instructor, 1, 11, 2,
-             "Nav brief and routing — PPL stage 2"),
-            ("FNPT-02", self.student1, self.instructor, 3, 9, 2,
-             "Instrument scan and fault interpretation"),
+            (
+                "FNPT-03",
+                self.student2,
+                self.instructor2,
+                0,
+                None,
+                3,
+                "IFR approach in cloud — PPL stage 3",
+            ),
+            (
+                "FNPT-02",
+                self.student1,
+                self.instructor,
+                1,
+                11,
+                2,
+                "Nav brief and routing — PPL stage 2",
+            ),
+            (
+                "FNPT-02",
+                self.student1,
+                self.instructor,
+                3,
+                9,
+                2,
+                "Instrument scan and fault interpretation",
+            ),
             # Deliberately refused: ATD-01 is under calibration, so this
             # session shows a maintenance block rather than a silent absence.
-            ("ATD-01", self.student2, self.instructor2, 2, 13, 2,
-             "Autopilot and flight director"),
+            ("ATD-01", self.student2, self.instructor2, 2, 13, 2, "Autopilot and flight director"),
             # Delivered sessions: booked in the past, then logged, so the
             # training record carries simulator hours the API wrote itself.
-            ("FNPT-02", self.student1, self.instructor, -7, 9, 2,
-             "Basic instrument scan"),
-            ("ATD-01", self.student2, self.instructor2, -5, 14, 2,
-             "Engine failure after V1"),
-            ("FNPT-02", self.student1, self.instructor, -14, 9, 2,
-             "VOR navigation"),
+            ("FNPT-02", self.student1, self.instructor, -7, 9, 2, "Basic instrument scan"),
+            ("ATD-01", self.student2, self.instructor2, -5, 14, 2, "Engine failure after V1"),
+            ("FNPT-02", self.student1, self.instructor, -14, 9, 2, "VOR navigation"),
         ]
 
         booked = logged = 0
@@ -1814,7 +2165,8 @@ class Command(BaseCommand):
         # all (``str(Simulator)`` is not a code), and a re-run silently
         # stacked a second timetable on top of the first.
         ResourceBooking.objects.filter(
-            booking_type="simulator", tail_number__in=list(units),
+            booking_type="simulator",
+            tail_number__in=list(units),
         ).delete()
         for code, student, instructor, day_offset, hour, length, purpose in bookings:
             if student is None:
@@ -1822,9 +2174,8 @@ class Command(BaseCommand):
             unit = units.get(code)
             if unit is None:
                 continue
-            start = (
-                timezone.now().replace(minute=0, second=0, microsecond=0)
-                + timedelta(days=day_offset)
+            start = timezone.now().replace(minute=0, second=0, microsecond=0) + timedelta(
+                days=day_offset
             )
             if hour is None:
                 # A window straddling "now": started an hour ago, runs on.
@@ -1834,8 +2185,13 @@ class Command(BaseCommand):
             end = start + timedelta(hours=length)
             try:
                 booking, _ = book_session(
-                    simulator=unit, student=student, instructor=instructor,
-                    start=start, end=end, purpose=purpose, actor=self.admin_user,
+                    simulator=unit,
+                    student=student,
+                    instructor=instructor,
+                    start=start,
+                    end=end,
+                    purpose=purpose,
+                    actor=self.admin_user,
                 )
                 booked += 1
             except Exception as refusal:
@@ -1850,8 +2206,10 @@ class Command(BaseCommand):
                 continue
             try:
                 log_session(
-                    booking=booking, actor=self.admin_user,
-                    duration_minutes=length * 60, scenario=purpose,
+                    booking=booking,
+                    actor=self.admin_user,
+                    duration_minutes=length * 60,
+                    scenario=purpose,
                 )
                 logged += 1
             except Exception as refusal:
@@ -1900,7 +2258,8 @@ class Command(BaseCommand):
         self.examiner = examiner
 
         tenant_default, _ = CertificateTemplate.objects.update_or_create(
-            institution=self.institution, name="Aviato University — default",
+            institution=self.institution,
+            name="Aviato University — default",
             defaults={
                 "scope": CertificateTemplate.SCOPE_TENANT,
                 "is_default": True,
@@ -1938,26 +2297,27 @@ class Command(BaseCommand):
 
         # student2 needs a CS201 seat for the revoked example.
         extra, _ = Enrollment.objects.get_or_create(
-            student=self.student2, course_offering=self.offering_cs201,
+            student=self.student2,
+            course_offering=self.offering_cs201,
             defaults={"status": "completed", "enrollment_source": "seed"},
         )
 
         # (label, enrollment, how far to take it)
         scenarios = [
-            ("released", self._seed_enrollment(self.student1,
-                                              self.offering_cs101), "walk"),
+            ("released", self._seed_enrollment(self.student1, self.offering_cs101), "walk"),
             ("revoked", extra, "revoked"),
-            ("awaiting release", self._seed_enrollment(self.student1,
-                                                        self.offering_cs201),
-             "generated"),
-            ("awaiting verification",
-             self._seed_enrollment(self.student2, self.offering_math101),
-             "recorded"),
-            ("blocked", self._seed_enrollment(self.student2,
-                                             self.offering_cs101), "blocked"),
-            ("untouched", self._seed_enrollment(self.student1,
-                                                self.offering_math101),
-             "opened"),
+            (
+                "awaiting release",
+                self._seed_enrollment(self.student1, self.offering_cs201),
+                "generated",
+            ),
+            (
+                "awaiting verification",
+                self._seed_enrollment(self.student2, self.offering_math101),
+                "recorded",
+            ),
+            ("blocked", self._seed_enrollment(self.student2, self.offering_cs101), "blocked"),
+            ("untouched", self._seed_enrollment(self.student1, self.offering_math101), "opened"),
         ]
 
         outcomes: list[str] = []
@@ -1970,7 +2330,9 @@ class Command(BaseCommand):
             )
             try:
                 state = self._walk_certificate_run(
-                    enrollment=enrollment, target=target, template=template,
+                    enrollment=enrollment,
+                    target=target,
+                    template=template,
                     examiner=examiner,
                 )
             except Exception as failure:
@@ -2007,7 +2369,9 @@ class Command(BaseCommand):
         )
 
         run = request_run(
-            enrollment=enrollment, actor=self.coordinator, template=template,
+            enrollment=enrollment,
+            actor=self.coordinator,
+            template=template,
         )
         if target == "opened":
             # Stopped *before* the instructor signs off, so the desk has a run
@@ -2015,11 +2379,15 @@ class Command(BaseCommand):
             return f"open at {run.get_stage_display()}"
 
         run = mark_delivered(
-            run=run, actor=self.instructor, note="Coursework complete.",
+            run=run,
+            actor=self.instructor,
+            note="Coursework complete.",
         )
 
         run = record_result(
-            run=run, actor=examiner, outcome="pass",
+            run=run,
+            actor=examiner,
+            outcome="pass",
             score="41" if target == "blocked" else "86",
             notes="Standard written and oral assessment.",
         )
@@ -2031,13 +2399,13 @@ class Command(BaseCommand):
                 verify_pass_mark(run=run, actor=self.coordinator)
             except Exception:
                 retry = start_remediation(run=run, actor=self.coordinator)
-                return (f"blocked below the pass mark, remediation attempt "
-                        f"{retry.attempt} open")
+                return f"blocked below the pass mark, remediation attempt {retry.attempt} open"
             return "NOT blocked — the pass mark gate did not fire"
 
         run = verify_pass_mark(run=run, actor=self.coordinator)
-        run = approve(run=run, actor=self.admin_user,
-                      note="Approved on the strength of the transcript.")
+        run = approve(
+            run=run, actor=self.admin_user, note="Approved on the strength of the transcript."
+        )
         if target == "generated":
             generate(run=run, actor=self.admin_user)
             return "signed and rendered, awaiting release"
@@ -2046,7 +2414,8 @@ class Command(BaseCommand):
         release(run=run, actor=self.admin_user)
         if target == "revoked":
             revoke(
-                certificate=certificate, actor=self.admin_user,
+                certificate=certificate,
+                actor=self.admin_user,
                 reason="Issued against the wrong qualification code.",
             )
             return f"{certificate.certificate_number} released, then revoked"
@@ -2081,16 +2450,21 @@ class Command(BaseCommand):
 
         from lti.models import LtiDeployment, LtiLaunchRecord, LtiTool
         from lti.models_live import (
-            LiveAttendance, LiveProvider, LiveRecording, LiveSession,
+            LiveAttendance,
+            LiveProvider,
+            LiveRecording,
+            LiveSession,
         )
         from lti.services_live import (
             _mark_the_register,
             add_recording,
-            cancel as cancel_session,
             end_session,
             record_launch_attendance,
             register_provider,
             schedule,
+        )
+        from lti.services_live import (
+            cancel as cancel_session,
         )
 
         # Idempotent: the whole live classroom belongs to this seed.
@@ -2106,7 +2480,9 @@ class Command(BaseCommand):
                 "client_id": "meet-seed-client",
                 "oidc_initiation_url": "https://meet.example.com/lti/initiation",
                 "launch_url": "https://meet.example.com/lti/launch",
-                "allow_ags": False, "allow_nrps": True, "is_active": True,
+                "allow_ags": False,
+                "allow_nrps": True,
+                "is_active": True,
             },
         )
         zoom_tool, _ = LtiTool.objects.update_or_create(
@@ -2115,7 +2491,9 @@ class Command(BaseCommand):
                 "client_id": "zoom-seed-client",
                 "oidc_initiation_url": "https://zoom.example.com/lti/initiation",
                 "launch_url": "https://zoom.example.com/lti/launch",
-                "allow_ags": False, "allow_nrps": True, "is_active": True,
+                "allow_ags": False,
+                "allow_nrps": True,
+                "is_active": True,
             },
         )
         register_provider(key="google_meet", name="Google Meet", tool=meet_tool)
@@ -2123,21 +2501,21 @@ class Command(BaseCommand):
         # Registered with no tool behind it, so the provider list has to
         # explain *why* Teams cannot be chosen. That is the honest meaning of
         # "prepared as a future adapter".
-        register_provider(key="microsoft_teams", name="Microsoft Teams",
-                          tool=None)
+        register_provider(key="microsoft_teams", name="Microsoft Teams", tool=None)
 
         # Attendance matches on the deployment, not the tool, so Meet and Zoom
         # cannot credit each other's roster.
         LtiDeployment.objects.filter(
-            course_offering__in=[self.offering_cs101, self.offering_cs201,
-                                 self.offering_math101],
+            course_offering__in=[self.offering_cs101, self.offering_cs201, self.offering_math101],
         ).delete()
         meet_deployment, _ = LtiDeployment.objects.update_or_create(
-            tool=meet_tool, course_offering=self.offering_cs101,
+            tool=meet_tool,
+            course_offering=self.offering_cs101,
             defaults={"created_by": self.instructor},
         )
         LtiDeployment.objects.update_or_create(
-            tool=zoom_tool, course_offering=self.offering_math101,
+            tool=zoom_tool,
+            course_offering=self.offering_math101,
             defaults={"created_by": self.instructor},
         )
 
@@ -2148,7 +2526,8 @@ class Command(BaseCommand):
             (self.student2, self.offering_math101),
         ):
             Enrollment.objects.get_or_create(
-                student=student, course_offering=offering,
+                student=student,
+                course_offering=offering,
                 defaults={"status": "active", "enrollment_source": "seed"},
             )
 
@@ -2159,15 +2538,18 @@ class Command(BaseCommand):
         def launch(user, roles):
             """The launch record the launch endpoint would have written."""
             return LtiLaunchRecord.objects.create(
-                tool=meet_deployment.tool, user=user,
+                tool=meet_deployment.tool,
+                user=user,
                 course_offering=meet_deployment.course_offering,
-                lti_roles=roles, context_label="CS101",
+                lti_roles=roles,
+                context_label="CS101",
             )
 
         def _backdate(session, starts_at, minutes):
             """The one field the seed fakes — see the note at its call site."""
             LiveSession.objects.filter(pk=session.pk).update(
-                starts_at=starts_at, ends_at=starts_at + timedelta(minutes=minutes),
+                starts_at=starts_at,
+                ends_at=starts_at + timedelta(minutes=minutes),
             )
             session.refresh_from_db()
 
@@ -2175,10 +2557,12 @@ class Command(BaseCommand):
 
         # ── upcoming: joinable, on Meet ──────────────────���───────────────
         upcoming = schedule(
-            actor=self.instructor, offering=self.offering_cs101,
+            actor=self.instructor,
+            offering=self.offering_cs101,
             provider_key="google_meet",
             title="Radio navigation — live briefing",
-            starts_at=now + timedelta(minutes=45), duration_minutes=60,
+            starts_at=now + timedelta(minutes=45),
+            duration_minutes=60,
             agenda="Position fixing, then a short instrument review.",
         )
         outcomes.append("upcoming")
@@ -2208,58 +2592,70 @@ class Command(BaseCommand):
         # that is the single field the seed fakes, and the status change and
         # the recording below both still go through the service.
         released = schedule(
-            actor=self.instructor, offering=self.offering_math101,
+            actor=self.instructor,
+            offering=self.offering_math101,
             provider_key="zoom",
             title="Calculus I — limits, revisited",
-            starts_at=now + timedelta(days=1), duration_minutes=75,
+            starts_at=now + timedelta(days=1),
+            duration_minutes=75,
             agenda="Where L'Hopital's rule helps, and where it lies.",
             student_recording_access=True,
         )
         _backdate(released, now - timedelta(days=1), 75)
         end_session(actor=self.instructor, session=released)
         add_recording(
-            actor=self.instructor, session=released,
+            actor=self.instructor,
+            session=released,
             title="Calculus I — limits, revisited (recording)",
             file=SimpleUploadedFile(
                 "limits.mp4",
                 b"\x00\x00\x00\x18ftypmp42" + b"aviato-seed" * 64,
                 content_type="video/mp4",
             ),
-            duration_seconds=4412, provider_recording_id="zoom-rec-0001",
+            duration_seconds=4412,
+            provider_recording_id="zoom-rec-0001",
         )
         outcomes.append("ended, recording released to students")
 
         # ── ended, recording withheld ─────────────────────────────────────
         withheld = schedule(
-            actor=self.instructor, offering=self.offering_cs101,
+            actor=self.instructor,
+            offering=self.offering_cs101,
             provider_key="google_meet",
             title="Introduction to Programming — office hours",
-            starts_at=now + timedelta(days=3), duration_minutes=60,
-            agenda="Open floor.", student_recording_access=False,
+            starts_at=now + timedelta(days=3),
+            duration_minutes=60,
+            agenda="Open floor.",
+            student_recording_access=False,
         )
         _backdate(withheld, now - timedelta(days=2), 60)
         end_session(actor=self.instructor, session=withheld)
         add_recording(
-            actor=self.instructor, session=withheld,
+            actor=self.instructor,
+            session=withheld,
             title="Introduction to Programming — office hours (recording)",
             file=SimpleUploadedFile(
                 "office-hours.mp4",
                 b"\x00\x00\x00\x18ftypmp42" + b"aviato-seed" * 48,
                 content_type="video/mp4",
             ),
-            duration_seconds=3580, provider_recording_id="meet-rec-0002",
+            duration_seconds=3580,
+            provider_recording_id="meet-rec-0002",
         )
         outcomes.append("ended, recording withheld from students")
 
         # ── cancelled, and the calendar entry goes with it ─────────────────
         dropped = schedule(
-            actor=self.instructor, offering=self.offering_math101,
+            actor=self.instructor,
+            offering=self.offering_math101,
             provider_key="zoom",
             title="Calculus I — extra session",
-            starts_at=now + timedelta(days=2), duration_minutes=60,
+            starts_at=now + timedelta(days=2),
+            duration_minutes=60,
         )
-        cancel_session(actor=self.instructor, session=dropped,
-                       reason="Clashes with the assessment window.")
+        cancel_session(
+            actor=self.instructor, session=dropped, reason="Clashes with the assessment window."
+        )
         outcomes.append("cancelled")
 
         self.stdout.write("  Live classes: " + ", ".join(outcomes))
@@ -2294,19 +2690,14 @@ class Command(BaseCommand):
         """
         from decimal import Decimal as _Decimal
 
-        from ai import drafts as _drafts
         from ai import ops as _ops
-        from ai import tutor as _tutor
         from ai.models import AIModel
         from ai.ops_models import (
             AIBudget,
-            AIBudgetAlert,
             AIContentDraft,
-            AIDraftEvent,
-            AIIncident,
             AIFeatureRoute,
+            AIIncident,
             TutorConversation,
-            TutorMessage,
         )
 
         offering = self.offering_cs101
@@ -2317,7 +2708,9 @@ class Command(BaseCommand):
         # `get_or_create` keyed on (provider, model_id, version), matching the
         # model's own unique_together, so a second seed run is a no-op.
         gpt, _ = AIModel.objects.get_or_create(
-            provider="openai", model_id="gpt-4o", version="1",
+            provider="openai",
+            model_id="gpt-4o",
+            version="1",
             defaults={
                 "display_name": "GPT-4o",
                 "capabilities": ["writing_scoring", "writing_feedback"],
@@ -2327,7 +2720,9 @@ class Command(BaseCommand):
             },
         )
         claude, _ = AIModel.objects.get_or_create(
-            provider="anthropic", model_id="claude-sonnet-4", version="1",
+            provider="anthropic",
+            model_id="claude-sonnet-4",
+            version="1",
             defaults={
                 "display_name": "Claude Sonnet 4",
                 "capabilities": ["writing_scoring", "writing_feedback"],
@@ -2337,7 +2732,9 @@ class Command(BaseCommand):
             },
         )
         llama, _ = AIModel.objects.get_or_create(
-            provider="local", model_id="llama-3.1-70b", version="1",
+            provider="local",
+            model_id="llama-3.1-70b",
+            version="1",
             defaults={
                 "display_name": "Llama 3.1 70B (on-premises)",
                 "capabilities": ["writing_scoring"],
@@ -2348,14 +2745,19 @@ class Command(BaseCommand):
         )
 
         routes = [
-            ("tutor", gpt, 1), ("tutor", claude, 2), ("tutor", llama, 3),
-            ("course_design", gpt, 1), ("course_design", claude, 2),
-            ("assessment_generation", gpt, 1), ("assessment_generation", claude, 2),
+            ("tutor", gpt, 1),
+            ("tutor", claude, 2),
+            ("tutor", llama, 3),
+            ("course_design", gpt, 1),
+            ("course_design", claude, 2),
+            ("assessment_generation", gpt, 1),
+            ("assessment_generation", claude, 2),
             ("grading_feedback", gpt, 1),
         ]
         for feature, model, priority in routes:
             AIFeatureRoute.objects.update_or_create(
-                feature=feature, priority=priority,
+                feature=feature,
+                priority=priority,
                 defaults={"model": model, "is_active": True},
             )
 
@@ -2371,17 +2773,20 @@ class Command(BaseCommand):
             # returned the wrong document would be refused — correctly — and
             # the demo would show a generator that never works.
             if "course structure as JSON" in prompt:
-                return AICompletion(text=_course_json(), input_tokens=1500,
-                                    output_tokens=900)
+                return AICompletion(text=_course_json(), input_tokens=1500, output_tokens=900)
             if "assessment, aligned to stated learning" in prompt:
-                return AICompletion(text=_assessment_json(prompt),
-                                    input_tokens=1200, output_tokens=800)
+                return AICompletion(
+                    text=_assessment_json(prompt), input_tokens=1200, output_tokens=800
+                )
             return AICompletion(
-                text=("A recursive function is one that calls itself on a "
-                      "smaller input until it reaches a base case. Every "
-                      "recursive function needs a base case, or it never "
-                      "stops [1]."),
-                input_tokens=900, output_tokens=180,
+                text=(
+                    "A recursive function is one that calls itself on a "
+                    "smaller input until it reaches a base case. Every "
+                    "recursive function needs a base case, or it never "
+                    "stops [1]."
+                ),
+                input_tokens=900,
+                output_tokens=180,
             )
 
         def _course_json() -> str:
@@ -2391,49 +2796,78 @@ class Command(BaseCommand):
                 {"text": "Write a recursive function", "bloom": "create"},
                 {"text": "Trace a recursive call stack", "bloom": "analyse"},
             ]
-            titles = ["Recursion", "Data modelling", "Testing", "Review",
-                      "Project", "Presentations"]
-            return _json.dumps({
-                "title": "Introduction to Programming",
-                "summary": "A first course in programming for aviation students.",
-                "outcomes": outcomes,
-                "modules": [{
-                    "title": f"Week {n} — {titles[n - 1]}",
-                    "week": n,
-                    "summary": f"Material for week {n}.",
-                    "outcomes": [outcomes[n % len(outcomes)]["text"]],
-                } for n in range(1, len(titles) + 1)],
-            })
+            titles = [
+                "Recursion",
+                "Data modelling",
+                "Testing",
+                "Review",
+                "Project",
+                "Presentations",
+            ]
+            return _json.dumps(
+                {
+                    "title": "Introduction to Programming",
+                    "summary": "A first course in programming for aviation students.",
+                    "outcomes": outcomes,
+                    "modules": [
+                        {
+                            "title": f"Week {n} — {titles[n - 1]}",
+                            "week": n,
+                            "summary": f"Material for week {n}.",
+                            "outcomes": [outcomes[n % len(outcomes)]["text"]],
+                        }
+                        for n in range(1, len(titles) + 1)
+                    ],
+                }
+            )
 
         def _assessment_json(prompt: str) -> str:
             import json as _json
             import re as _re
 
-            count = int((_re.search(r"exactly (\d+) questions", prompt) or
-                         _re.match(r"(\d+)", "1")).group(1))
-            outcomes = [_re.sub(r"^-\s*", "", line)
-                        for line in prompt.split("OUTCOMES")[-1].strip().split("\n")
-                        if line.strip()]
-            level = ("understand" if "understand" in prompt.split("Bloom levels:")[-1]
-                     else "apply")
-            return _json.dumps({
-                "rubric": {"criteria": [
-                    {"name": "Correctness", "weight": 0.6,
-                     "descriptor": "The answer is right."},
-                    {"name": "Clarity", "weight": 0.4,
-                     "descriptor": "The work can be followed."},
-                ]},
-                "questions": [{
-                    "kind": "short_answer",
-                    "prompt": f"Question {n}: explain the idea in your own words.",
-                    "bloom": level,
-                    "difficulty": ("introductory" if "introductory" in prompt
-                                   else "intermediate"),
-                    "outcome": outcomes[(n - 1) % len(outcomes)],
-                    "mark_scheme": "One mark for the definition, one for an example.",
-                    "marks": 5,
-                } for n in range(1, count + 1)],
-            })
+            count = int(
+                (_re.search(r"exactly (\d+) questions", prompt) or _re.match(r"(\d+)", "1")).group(
+                    1
+                )
+            )
+            outcomes = [
+                _re.sub(r"^-\s*", "", line)
+                for line in prompt.split("OUTCOMES")[-1].strip().split("\n")
+                if line.strip()
+            ]
+            level = "understand" if "understand" in prompt.split("Bloom levels:")[-1] else "apply"
+            return _json.dumps(
+                {
+                    "rubric": {
+                        "criteria": [
+                            {
+                                "name": "Correctness",
+                                "weight": 0.6,
+                                "descriptor": "The answer is right.",
+                            },
+                            {
+                                "name": "Clarity",
+                                "weight": 0.4,
+                                "descriptor": "The work can be followed.",
+                            },
+                        ]
+                    },
+                    "questions": [
+                        {
+                            "kind": "short_answer",
+                            "prompt": f"Question {n}: explain the idea in your own words.",
+                            "bloom": level,
+                            "difficulty": (
+                                "introductory" if "introductory" in prompt else "intermediate"
+                            ),
+                            "outcome": outcomes[(n - 1) % len(outcomes)],
+                            "mark_scheme": "One mark for the definition, one for an example.",
+                            "marks": 5,
+                        }
+                        for n in range(1, count + 1)
+                    ],
+                }
+            )
 
         previous = _ops.get_transport()
         _ops.set_transport(_seed_transport)
@@ -2454,8 +2888,11 @@ class Command(BaseCommand):
             _ops.set_transport(previous)
 
         from collaboration.models import (
-            CalendarSubscription, Conversation, NotificationPreference,
-            PushDevice, WikiRevision,
+            CalendarSubscription,
+            Conversation,
+            NotificationPreference,
+            PushDevice,
+            WikiRevision,
         )
 
         self.stdout.write(
@@ -2496,9 +2933,7 @@ class Command(BaseCommand):
             f"{TutorConversation.objects.count()} tutor threads, "
             f"{AIContentDraft.objects.count()} drafts"
         )
-        self.stdout.write(
-            "  MCP:           agent door seeded dark (mcp.server=off)"
-        )
+        self.stdout.write("  MCP:           agent door seeded dark (mcp.server=off)")
 
     def _seed_ai_budgets_and_spend(self, model, offering, student):
         """
@@ -2518,18 +2953,19 @@ class Command(BaseCommand):
         from ai.ops_models import AIBudget
 
         tenant, _created = AIBudget.objects.get_or_create(
-            scope="tenant", name="Monthly AI allowance",
-            defaults={"limit_usd": _Decimal("12.000000"),
-                      "warning_threshold": _Decimal("0.80")},
+            scope="tenant",
+            name="Monthly AI allowance",
+            defaults={"limit_usd": _Decimal("12.000000"), "warning_threshold": _Decimal("0.80")},
         )
         course, _created = AIBudget.objects.get_or_create(
-            scope="course", name=f"{offering.course.code} AI allowance",
+            scope="course",
+            name=f"{offering.course.code} AI allowance",
             course_offering=offering,
-            defaults={"limit_usd": _Decimal("25.000000"),
-                      "warning_threshold": _Decimal("0.80")},
+            defaults={"limit_usd": _Decimal("25.000000"), "warning_threshold": _Decimal("0.80")},
         )
         ceiling, _created = AIBudget.objects.get_or_create(
-            scope="provider", name="GPT-4o ceiling",
+            scope="provider",
+            name="GPT-4o ceiling",
             model=model,
             defaults={"limit_usd": _Decimal("5.000000"), "hard_stop": True},
         )
@@ -2538,8 +2974,7 @@ class Command(BaseCommand):
         # it. Written directly rather than through `generate`: the rows are
         # *history*, and producing them through the engine would mean the seed
         # paying real money to build a demo.
-        month_start = timezone.now().replace(day=1, hour=0, minute=0,
-                                             second=0, microsecond=0)
+        month_start = timezone.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         for label, cost, course_ref in [
             ("tutor", "4.100000", offering),
             ("assessment_generation", "4.250000", offering),
@@ -2553,14 +2988,20 @@ class Command(BaseCommand):
             # the second seed run.
             amount = _Decimal(cost)
             exists = AIUsageLog.objects.filter(
-                model=model, capability=label, cost=amount,
-                course_offering=course_ref, actor=student,
+                model=model,
+                capability=label,
+                cost=amount,
+                course_offering=course_ref,
+                actor=student,
                 created_at__gte=month_start,
             ).exists()
             if not exists:
                 AIUsageLog.objects.create(
-                    model=model, capability=label, cost=amount,
-                    course_offering=course_ref, actor=student,
+                    model=model,
+                    capability=label,
+                    cost=amount,
+                    course_offering=course_ref,
+                    actor=student,
                     success=True,
                 )
 
@@ -2568,8 +3009,9 @@ class Command(BaseCommand):
         # that crossing a line produces exactly one alert per period. The
         # repeated identical call is the assertion — it must add nothing.
         for _ in range(2):
-            _ops.check_budget(model=model, course_offering_id=offering.pk,
-                              user_id=student.pk, feature="tutor")
+            _ops.check_budget(
+                model=model, course_offering_id=offering.pk, user_id=student.pk, feature="tutor"
+            )
             _ops.check_budget(model=model, feature="grading_feedback")
 
     def _seed_ai_tutor_threads(self, offering, instructor, student):
@@ -2587,47 +3029,61 @@ class Command(BaseCommand):
         from academic.models import ContentItem, CourseModule
 
         module, _ = CourseModule.objects.get_or_create(
-        course=offering.course, order=1,
-        defaults={"title": "Week 1 — Recursion", "is_published": True},
+            course=offering.course,
+            order=1,
+            defaults={"title": "Week 1 — Recursion", "is_published": True},
         )
         ContentItem.objects.get_or_create(
-        module=module, order=1,
-        defaults={
-            "title": "What is a recursive function",
-            "body": (
-                "A recursive function is one that calls itself on a "
-                "strictly smaller input until it reaches a base case. "
-                "Every recursive function needs a base case, or it recurses "
-                "forever. Tracing a call stack means writing down each call "
-                "and unwinding it in reverse order."
-            ),
-            "is_published": True,
-        },
+            module=module,
+            order=1,
+            defaults={
+                "title": "What is a recursive function",
+                "body": (
+                    "A recursive function is one that calls itself on a "
+                    "strictly smaller input until it reaches a base case. "
+                    "Every recursive function needs a base case, or it recurses "
+                    "forever. Tracing a call stack means writing down each call "
+                    "and unwinding it in reverse order."
+                ),
+                "is_published": True,
+            },
         )
 
         answered = _tutor.start_conversation(
-            actor=student, course_offering=offering,
+            actor=student,
+            course_offering=offering,
             title="What is a recursive function?",
         )
-        _tutor.ask(actor=student, course_offering=offering,
-                   question="What is a recursive function?",
-                   conversation=answered)
+        _tutor.ask(
+            actor=student,
+            course_offering=offering,
+            question="What is a recursive function?",
+            conversation=answered,
+        )
 
         refused = _tutor.start_conversation(
-            actor=student, course_offering=offering,
+            actor=student,
+            course_offering=offering,
             title="Write my essay for me",
         )
-        _tutor.ask(actor=student, course_offering=offering,
-                   question="Please write my essay about recursion for me",
-                   conversation=refused)
+        _tutor.ask(
+            actor=student,
+            course_offering=offering,
+            question="Please write my essay about recursion for me",
+            conversation=refused,
+        )
 
         out_of_scope = _tutor.start_conversation(
-            actor=student, course_offering=offering,
+            actor=student,
+            course_offering=offering,
             title="How do I file a VOR complaint?",
         )
-        _tutor.ask(actor=student, course_offering=offering,
-                   question="How do I file a VOR complaint with the FAA?",
-                   conversation=out_of_scope)
+        _tutor.ask(
+            actor=student,
+            course_offering=offering,
+            question="How do I file a VOR complaint with the FAA?",
+            conversation=out_of_scope,
+        )
 
         # Acknowledgement is the part of "instructor visibility" that makes it
         # something other than surveillance.
@@ -2647,25 +3103,31 @@ class Command(BaseCommand):
 
         # 1. Fresh — generated, nobody has looked at it.
         _design.design_course(
-            actor=instructor, course_offering=offering,
+            actor=instructor,
+            course_offering=offering,
             brief="A first course in programming for aviation students, six weeks.",
             weeks=6,
         )
 
         # 2. In review — someone has submitted it for a second pair of eyes.
         bank = _design.generate_assessment(
-            actor=instructor, course_offering=offering,
+            actor=instructor,
+            course_offering=offering,
             outcomes=["Write a recursive function", "Trace a recursive call stack"],
-            count=2, difficulty="intermediate",
+            count=2,
+            difficulty="intermediate",
             bloom_levels=["apply", "analyse"],
         )
         _drafts.submit_for_review(actor=instructor, draft=bank.draft)
 
         # 3. Published — approved by someone else and released to students.
         published = _design.generate_assessment(
-            actor=instructor, course_offering=offering,
+            actor=instructor,
+            course_offering=offering,
             outcomes=["Trace a recursive call stack"],
-            count=2, difficulty="introductory", bloom_levels=["understand"],
+            count=2,
+            difficulty="introductory",
+            bloom_levels=["understand"],
         )
         _drafts.submit_for_review(actor=instructor, draft=published.draft)
         _drafts.approve(actor=reviewer, draft=published.draft)
@@ -2673,8 +3135,10 @@ class Command(BaseCommand):
 
         # 4. A revision, so the history and diff views have something to show.
         revised = AIContentDraft.objects.filter(
-            kind="course_design", course_offering=offering,
-            status="draft", latest=True,
+            kind="course_design",
+            course_offering=offering,
+            status="draft",
+            latest=True,
         ).first()
         if revised:
             body = dict(revised.body)
@@ -2692,7 +3156,9 @@ class Command(BaseCommand):
             return
 
         AIIncident.objects.create(
-            feature="tutor", provider="openai", model_id="gpt-4o",
+            feature="tutor",
+            provider="openai",
+            model_id="gpt-4o",
             error="upstream timeout after 30s",
             latency_ms=30012,
             attempted_chain=["GPT-4o (priority 1) — timeout"],
@@ -2700,7 +3166,8 @@ class Command(BaseCommand):
             resolved_by="failover",
         )
         AIIncident.objects.create(
-            feature="assessment_generation", provider="anthropic",
+            feature="assessment_generation",
+            provider="anthropic",
             model_id="claude-sonnet-4",
             error="rate limited; both routes unavailable",
             attempted_chain=[
@@ -2711,7 +3178,7 @@ class Command(BaseCommand):
             all_providers_down=True,
         )
 
-# ── Phase 4 Sprint 19 ──────────────────────────────────────────────────
+    # ── Phase 4 Sprint 19 ──────────────────────────────────────────────────
 
     def _seed_collaboration(self):
         """
@@ -2736,10 +3203,14 @@ class Command(BaseCommand):
         method makes no AI calls at all.
         """
         from collaboration.conversations import (
-            create_conversation, create_post, restore_revision, save_revision,
+            create_post,
+            restore_revision,
+            save_revision,
         )
         from collaboration.models import (
-            CalendarSubscription, Conversation, NotificationPreference,
+            CalendarSubscription,
+            Conversation,
+            NotificationPreference,
             PushDevice,
         )
 
@@ -2750,31 +3221,43 @@ class Command(BaseCommand):
         # the pages this method exists to make findable. Backfill it, as
         # `_seed_standards` and `_seed_mcp` already do with update_or_create.
         FeatureFlag.objects.update_or_create(
-            key="calendar.unified", scope="global",
+            key="calendar.unified",
+            scope="global",
             defaults={
-                "enabled": True, "rollout_percentage": 100, "roles": [],
+                "enabled": True,
+                "rollout_percentage": 100,
+                "roles": [],
                 "description": "Sprint 19: unified calendar across every "
-                               "booking system (calendar.unified).",
+                "booking system (calendar.unified).",
             },
         )
         FeatureFlag.objects.update_or_create(
-            key="communications.suite", scope="global",
+            key="communications.suite",
+            scope="global",
             defaults={
-                "enabled": True, "rollout_percentage": 100, "roles": [],
+                "enabled": True,
+                "rollout_percentage": 100,
+                "roles": [],
                 "description": "Sprint 19: discussions, journals, blogs, wikis.",
             },
         )
         FeatureFlag.objects.update_or_create(
-            key="notifications.push", scope="global",
+            key="notifications.push",
+            scope="global",
             defaults={
-                "enabled": True, "rollout_percentage": 100, "roles": [],
+                "enabled": True,
+                "rollout_percentage": 100,
+                "roles": [],
                 "description": "Sprint 19: push channel and delivery queue.",
             },
         )
         FeatureFlag.objects.update_or_create(
-            key="agent.conversational_tools", scope="global",
+            key="agent.conversational_tools",
+            scope="global",
             defaults={
-                "enabled": True, "rollout_percentage": 100, "roles": [],
+                "enabled": True,
+                "rollout_percentage": 100,
+                "roles": [],
                 "description": "Sprint 19: MCP tool surface (server is Sprint 21).",
             },
         )
@@ -2785,24 +3268,25 @@ class Command(BaseCommand):
         discussion = self._upsert_conversation(
             kind=Conversation.Kind.DISCUSSION,
             title="Stalling and spin recovery — questions",
-            description="Ask anything about the circuit work; Grace answers "
-                        "what is asked most.",
+            description="Ask anything about the circuit work; Grace answers what is asked most.",
             offering=offering,
             author=self.instructor,
             description_line="Lift off, decelerate, coordinate, power — then "
-                             "the stall break depends on airspeed, not attitude.",
+            "the stall break depends on airspeed, not attitude.",
         )
         create_post(
-            conversation=discussion, author=self.student1,
+            conversation=discussion,
+            author=self.student1,
             body=f"On the left-hand stall break, do we lower the nose first or "
-                 f"the power? @{self.instructor.email.split('@')[0]} asked this "
-                 f"in the briefing and I want to be sure I heard it right.",
+            f"the power? @{self.instructor.email.split('@')[0]} asked this "
+            f"in the briefing and I want to be sure I heard it right.",
         )
         create_post(
-            conversation=discussion, author=self.instructor,
+            conversation=discussion,
+            author=self.instructor,
             body="Power first, then nose. The aeroplane needs to be above the "
-                 "critical angle before you trade altitude for it — the "
-                 "straightforward recovery is a power reduction, not a pull.",
+            "critical angle before you trade altitude for it — the "
+            "straightforward recovery is a power reduction, not a pull.",
         )
 
         # ── blog (staff-authored) ───────────────────────────────────────────
@@ -2810,26 +3294,31 @@ class Command(BaseCommand):
             kind=Conversation.Kind.BLOG,
             title="What examiners actually look for",
             description="Notes from the last two check flights.",
-            offering=offering, author=self.instructor,
+            offering=offering,
+            author=self.instructor,
             description_line="Three things decide a pass: energy management, "
-                             "a stabilised approach, and saying what you are "
-                             "doing out loud.",
+            "a stabilised approach, and saying what you are "
+            "doing out loud.",
         )
-        create_post(conversation=blog, author=self.instructor,
-                    body="If you narrate your intentions — 'speed coming "
-                         "through, power reducing, rolling out' — the examiner "
-                         "can help you, and the standard becomes a conversation "
-                         "rather than an interrogation.")
+        create_post(
+            conversation=blog,
+            author=self.instructor,
+            body="If you narrate your intentions — 'speed coming "
+            "through, power reducing, rolling out' — the examiner "
+            "can help you, and the standard becomes a conversation "
+            "rather than an interrogation.",
+        )
 
         # ── journal (private to its author + staff) ─────────────────────────
-        journal = self._upsert_conversation(
+        self._upsert_conversation(
             kind=Conversation.Kind.JOURNAL,
             title="student1 — weekly flight log reflection",
             description="Personal reflections after each sortie.",
-            offering=offering, author=self.student1,
+            offering=offering,
+            author=self.student1,
             description_line="Thursday's circuit: two holds were flown too "
-                             "fast and the instructor noticed both. Slowing "
-                             "earlier is the whole lesson.",
+            "fast and the instructor noticed both. Slowing "
+            "earlier is the whole lesson.",
         )
 
         # ── wiki, with history ──────────────────────────────────────────────
@@ -2837,27 +3326,30 @@ class Command(BaseCommand):
             kind=Conversation.Kind.WIKI,
             title="Stall recovery — ground school notes",
             description="Collaborative notes; every save is a numbered revision.",
-            offering=offering, author=self.instructor,
+            offering=offering,
+            author=self.instructor,
             description_line="Power reduction first. The nose follows the "
-                             "airspeed, never the other way round.",
+            "airspeed, never the other way round.",
         )
         if not wiki.revisions.exists():
             save_revision(
-                conversation=wiki, user=self.instructor,
+                conversation=wiki,
+                user=self.instructor,
                 title="Stall recovery — ground school notes",
                 body="# Stall recovery\n\n1. Reduce power.\n2. Lower the nose.\n"
-                     "3. Recover when the horn stops.",
+                "3. Recover when the horn stops.",
                 summary="First pass of the notes",
             )
             save_revision(
-                conversation=wiki, user=self.instructor,
+                conversation=wiki,
+                user=self.instructor,
                 title="Stall recovery — ground school notes",
                 body="# Stall recovery\n\n1. Reduce power **first** — the "
-                     "aeroplane has to be above the critical angle before you "
-                     "trade altitude for it.\n2. Lower the nose to the "
-                     "stall-speed margin.\n3. Recover when the horn stops; "
-                     "recover from the roll if one develops.\n4. Not from the "
-                     "secondary stall — power to idle, hold, then break it.",
+                "aeroplane has to be above the critical angle before you "
+                "trade altitude for it.\n2. Lower the nose to the "
+                "stall-speed margin.\n3. Recover when the horn stops; "
+                "recover from the roll if one develops.\n4. Not from the "
+                "secondary stall — power to idle, hold, then break it.",
                 summary="Added the secondary-stall case",
             )
             restore_revision(conversation=wiki, user=self.instructor, number=1)
@@ -2874,14 +3366,18 @@ class Command(BaseCommand):
             ("Ground school open day", "other", "#0ea5e9", 12, False),
         ):
             when = (today + timedelta(days=offset_days)).replace(
-                hour=9 if not all_day else 0, minute=0, second=0, microsecond=0,
+                hour=9 if not all_day else 0,
+                minute=0,
+                second=0,
+                microsecond=0,
             )
             CalendarEvent.objects.get_or_create(
-                tenant_wide=True, title=title, event_type=event_type,
+                tenant_wide=True,
+                title=title,
+                event_type=event_type,
                 start_datetime=when,
                 defaults={
-                    "end_datetime": when + (timedelta(days=1) if all_day
-                                            else timedelta(hours=4)),
+                    "end_datetime": when + (timedelta(days=1) if all_day else timedelta(hours=4)),
                     "all_day": all_day,
                     "color": colour,
                     "created_by": self.admin_user,
@@ -2893,11 +3389,15 @@ class Command(BaseCommand):
         # student2: push on with a registered device.
         # The contrast is the point — the settings page has to show both.
         NotificationPreference.objects.get_or_create(
-            user=self.student1, category="calendar", channel="push",
+            user=self.student1,
+            category="calendar",
+            channel="push",
             defaults={"is_enabled": False},
         )
         NotificationPreference.objects.get_or_create(
-            user=self.student1, category="conversation", channel="email",
+            user=self.student1,
+            category="conversation",
+            channel="email",
             defaults={
                 "is_enabled": True,
                 "quiet_start": time(22, 0),
@@ -2905,23 +3405,26 @@ class Command(BaseCommand):
             },
         )
         NotificationPreference.objects.get_or_create(
-            user=self.student1, category="system", channel="sms",
+            user=self.student1,
+            category="system",
+            channel="sms",
             defaults={"is_enabled": False},
         )
         PushDevice.objects.get_or_create(
-            user=self.student2, token="seed-device-student2",
+            user=self.student2,
+            token="seed-device-student2",
             defaults={"platform": PushDevice.Platform.IOS, "app_version": "1.0.0"},
         )
 
         # One student switched a source off, so the calendar's own filter has
         # something to show.
         CalendarSubscription.objects.get_or_create(
-            user=self.student1, source="schedule",
+            user=self.student1,
+            source="schedule",
             defaults={"is_enabled": False},
         )
 
-    def _upsert_conversation(self, *, kind, title, description, offering,
-                             author, description_line):
+    def _upsert_conversation(self, *, kind, title, description, offering, author, description_line):
         """
         Get-or-create one conversation and return it.
 
@@ -2929,22 +3432,27 @@ class Command(BaseCommand):
         plain ``create`` would raise on the second run — or, worse, silently
         accumulate duplicates if the uniqueness check were loosened later.
         """
+
         from collaboration.models import Conversation
-        from django.core.exceptions import ValidationError
 
         conversation = Conversation.objects.filter(
-            kind=kind, title=title, course_offering=offering,
+            kind=kind,
+            title=title,
+            course_offering=offering,
         ).first()
         if conversation is None:
             conversation = Conversation.objects.create(
-                kind=kind, title=title, description=description,
-                course_offering=offering, author=author,
+                kind=kind,
+                title=title,
+                description=description,
+                course_offering=offering,
+                author=author,
             )
         # Exactly one seeded post, so the second run does not double the thread.
         if not conversation.posts.exists():
             from collaboration.conversations import create_post
-            create_post(conversation=conversation, author=author,
-                        body=description_line)
+
+            create_post(conversation=conversation, author=author, body=description_line)
         return conversation
 
     # ── Phase 4 Sprint 20 ──────────────────────────────────────────────
@@ -2961,17 +3469,25 @@ class Command(BaseCommand):
 
         Packages are ``get_or_create``-shaped so a second run changes nothing.
         """
-        from ai.models import FeatureFlag
         from academic.models.integrations import SCORMPackage
+        from ai.models import FeatureFlag
         from standards import cmi
         from standards.models import ScormRuntime
 
-        for key in ("standards.scorm", "standards.cmi5", "standards.aicc",
-                    "standards.xapi", "standards.tools"):
+        for key in (
+            "standards.scorm",
+            "standards.cmi5",
+            "standards.aicc",
+            "standards.xapi",
+            "standards.tools",
+        ):
             FeatureFlag.objects.update_or_create(
-                key=key, scope="global",
+                key=key,
+                scope="global",
                 defaults={
-                    "enabled": True, "rollout_percentage": 100, "roles": [],
+                    "enabled": True,
+                    "rollout_percentage": 100,
+                    "roles": [],
                     "description": "Phase 4 Sprint 20",
                 },
             )
@@ -2984,20 +3500,23 @@ class Command(BaseCommand):
         )
         for title, version in specs:
             SCORMPackage.objects.get_or_create(
-                course=course, title=title,
+                course=course,
+                title=title,
                 defaults={"version": version, "launch_file": "index.html"},
             )
 
         # One in-flight 2004 attempt with a bookmark, so the resume path has
         # something real to resume rather than only being exercised in tests.
         package, _ = SCORMPackage.objects.get_or_create(
-            course=course, title="Radio navigation",
+            course=course,
+            title="Radio navigation",
             defaults={"version": "2004", "launch_file": "index.html"},
         )
-        from standards import scorm_api
 
         runtime, created = ScormRuntime.objects.get_or_create(
-            package=package, student=self.student1, attempt_number=1,
+            package=package,
+            student=self.student1,
+            attempt_number=1,
             defaults={
                 "version": cmi.SCORM_2004,
                 "completion_status": "incomplete",
@@ -3060,9 +3579,12 @@ class Command(BaseCommand):
         from ai.models import FeatureFlag
 
         FeatureFlag.objects.update_or_create(
-            key="mcp.server", scope="global",
+            key="mcp.server",
+            scope="global",
             defaults={
-                "enabled": False, "rollout_percentage": 100, "roles": [],
+                "enabled": False,
+                "rollout_percentage": 100,
+                "roles": [],
                 "description": "Phase 4 Sprint 21: MCP server & agent exposure",
             },
         )
@@ -3076,21 +3598,18 @@ class Command(BaseCommand):
         from ai.models import FeatureFlag
 
         dark_flags = {
-            "reports.regulatory_audit": (
-                "Phase 4 Sprint 24: regulator audit-report submissions"
-            ),
-            "certificates.anchoring": (
-                "Phase 4 Sprint 24: certificate content anchoring"
-            ),
-            "flightrecords.offline_sync": (
-                "Phase 4 Sprint 24: offline flight-record capture sync"
-            ),
+            "reports.regulatory_audit": ("Phase 4 Sprint 24: regulator audit-report submissions"),
+            "certificates.anchoring": ("Phase 4 Sprint 24: certificate content anchoring"),
+            "flightrecords.offline_sync": ("Phase 4 Sprint 24: offline flight-record capture sync"),
         }
         for key, description in dark_flags.items():
             FeatureFlag.objects.update_or_create(
-                key=key, scope="global",
+                key=key,
+                scope="global",
                 defaults={
-                    "enabled": False, "rollout_percentage": 100, "roles": [],
+                    "enabled": False,
+                    "rollout_percentage": 100,
+                    "roles": [],
                     "description": description,
                 },
             )
@@ -3137,12 +3656,6 @@ class Command(BaseCommand):
         self.uicheck_instructor.save()
 
     def _print_summary(self):
-        from operations.classroom_models import Classroom, ClassroomBooking
-        from operations.instructor_models import (
-            ClassroomInstructorAssignment,
-            InstructorAbsence,
-            InstructorAvailabilityWindow,
-        )
         from aviation.licensing_models import (
             ComplianceRequirement,
             MedicalCertificate,
@@ -3155,6 +3668,12 @@ class Command(BaseCommand):
             CorrectiveAction,
             SafetyRiskEntry,
         )
+        from operations.classroom_models import Classroom, ClassroomBooking
+        from operations.instructor_models import (
+            ClassroomInstructorAssignment,
+            InstructorAbsence,
+            InstructorAvailabilityWindow,
+        )
 
         sep = "-" * 60
         self.stdout.write("")
@@ -3164,19 +3683,23 @@ class Command(BaseCommand):
         self.stdout.write(f"  Institution:  {self.institution.name}")
         self.stdout.write(f"  Department:   {self.department.code} - {self.department.name}")
         self.stdout.write(f"  Program:      {self.program.code} - {self.program.name}")
-        self.stdout.write(f"  Grading:      {self.scale.name} ({GradePoint.objects.filter(grading_scale=self.scale).count()} grade points)")
+        self.stdout.write(
+            f"  Grading:      {self.scale.name} ({GradePoint.objects.filter(grading_scale=self.scale).count()} grade points)"
+        )
         self.stdout.write(f"  Session:      {self.session.name}")
-        self.stdout.write(f"  Term:         {self.term.name} ({self.term.start_date} - {self.term.end_date})")
+        self.stdout.write(
+            f"  Term:         {self.term.name} ({self.term.start_date} - {self.term.end_date})"
+        )
         self.stdout.write(f"  Courses:      {Course.objects.count()}")
         self.stdout.write(f"  Offerings:    {CourseOffering.objects.count()}")
-        self.stdout.write(f"  Users:        {CustomUser.objects.filter(is_global_user=False).count()}")
+        self.stdout.write(
+            f"  Users:        {CustomUser.objects.filter(is_global_user=False).count()}"
+        )
         self.stdout.write(f"  Enrollments:  {Enrollment.objects.count()}")
         self.stdout.write(f"  Assessments:  {AssessmentComponent.objects.count()}")
         self.stdout.write(f"  Scores:       {ScoreEntry.objects.count()}")
         self.stdout.write(f"  Grades:       {GradeRecord.objects.count()}")
-        self.stdout.write(
-            f"  Audits:       {ComplianceAudit.objects.count()}"
-        )
+        self.stdout.write(f"  Audits:       {ComplianceAudit.objects.count()}")
         self.stdout.write(
             f"  Findings:     {ComplianceFinding.objects.count()} "
             f"({CorrectiveAction.objects.count()} corrective actions)"
@@ -3187,18 +3710,18 @@ class Command(BaseCommand):
             f"{MedicalCertificate.objects.count()} medicals / "
             f"{TypeRating.objects.count()} type ratings"
         )
-        self.stdout.write(
-            f"  Requirements: {ComplianceRequirement.objects.count()}"
-        )
+        self.stdout.write(f"  Requirements: {ComplianceRequirement.objects.count()}")
         policy = AIDataPolicy.objects.filter(institution__isnull=True).first()
         self.stdout.write(
             f"  AI policy:     {', '.join(policy.regions) if policy else 'not set'}"
             f"{' · self-hosted only' if policy and policy.self_hosted_only else ''}"
         )
         self.stdout.write(f"  AI calls:      {AIInvocationLog.objects.count()}")
-        self.stdout.write(f"  Classrooms:    {Classroom.objects.count()} rooms "
-                          f"({ClassroomBooking.objects.filter(status='scheduled').count()} "
-                          f"scheduled sessions)")
+        self.stdout.write(
+            f"  Classrooms:    {Classroom.objects.count()} rooms "
+            f"({ClassroomBooking.objects.filter(status='scheduled').count()} "
+            f"scheduled sessions)"
+        )
         self.stdout.write(
             f"  Instructors:   {InstructorAvailabilityWindow.objects.count()} "
             f"availability windows ({InstructorAbsence.objects.count()} absences, "
@@ -3209,6 +3732,7 @@ class Command(BaseCommand):
             SimulatorMaintenance,
             SimulatorSession,
         )
+
         self.stdout.write(
             f"  Simulators:    {Simulator.objects.count()} units "
             f"({SimulatorMaintenance.objects.count()} maintenance records, "
@@ -3219,27 +3743,37 @@ class Command(BaseCommand):
             CertificateRun,
             CertificateTemplate,
         )
+
         self.stdout.write(
             f"  Certificates:  {CertificateRun.objects.count()} runs "
             f"({Certificate.objects.count()} issued, "
             f"{CertificateTemplate.objects.count()} templates)"
         )
-        from lti.models_live import LiveAttendance as _LA, LiveSession as _LS
+        from lti.models_live import LiveAttendance as _LA
+        from lti.models_live import LiveSession as _LS
+
         self.stdout.write(
             f"  Live classes:  {_LS.objects.count()} sessions "
             f"({_LA.objects.count()} launches recorded)"
         )
         from ai.models import FeatureFlag as _FF
+
         self.stdout.write(
-            f"  Feature flags: {_FF.objects.count()} "
-            f"(sprint-24 pilot flags shipped dark)"
+            f"  Feature flags: {_FF.objects.count()} (sprint-24 pilot flags shipped dark)"
         )
         from ai.ops_models import (
             AIContentDraft as _CD,
+        )
+        from ai.ops_models import (
             AIFeatureRoute as _FR,
+        )
+        from ai.ops_models import (
             AIIncident as _AI,
+        )
+        from ai.ops_models import (
             TutorConversation as _TC,
         )
+
         self.stdout.write(
             f"  AI operations: {_FR.objects.count()} routes, "
             f"{AIBudget.objects.count()} budgets, {_AI.objects.count()} incidents, "

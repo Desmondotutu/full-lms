@@ -15,11 +15,12 @@ could see it because each knew only its own table.
 Live status is **derived**, never stored: a stored status is a lie the moment
 the timetable moves. Absence beats declaration beats duty — in that order.
 """
+
 from __future__ import annotations
 
 import datetime
-from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from dataclasses import dataclass
+from typing import Any
 
 from django.conf import settings
 from django.db.models import Q
@@ -62,11 +63,16 @@ class AssignmentRefusal(Exception):
 
     code = "assignment_refused"
 
-    def __init__(self, detail: str, *, clashes: Optional[list[dict]] = None,
-                 absence: Optional[dict] = None,
-                 outside_declaration: bool = False,
-                 duty_warnings: Optional[list[dict]] = None,
-                 alternatives: Optional[list[dict]] = None):
+    def __init__(
+        self,
+        detail: str,
+        *,
+        clashes: list[dict] | None = None,
+        absence: dict | None = None,
+        outside_declaration: bool = False,
+        duty_warnings: list[dict] | None = None,
+        alternatives: list[dict] | None = None,
+    ):
         self.detail = detail
         self.clashes = clashes or []
         self.absence = absence
@@ -91,12 +97,12 @@ class AssignmentRefusal(Exception):
 class Commitment:
     """One thing an instructor is already holding, from any table."""
 
-    source: str                 # "flight" | "room" | "simulator" | ...
+    source: str  # "flight" | "room" | "simulator" | ...
     label: str
     start_at: datetime.datetime
     end_at: datetime.datetime
     reference: str = ""
-    pk: Optional[int] = None
+    pk: int | None = None
     claims_duty: bool = False
 
     def as_dict(self) -> dict:
@@ -115,8 +121,9 @@ class Commitment:
 # ---------------------------------------------------------------------------
 
 
-def flight_commitments(instructor: Any, start: datetime.datetime,
-                       end: datetime.datetime) -> list[Commitment]:
+def flight_commitments(
+    instructor: Any, start: datetime.datetime, end: datetime.datetime
+) -> list[Commitment]:
     """Sprint 10 bookings — the aircraft-side view of an instructor."""
     rows = ResourceBooking.objects.filter(
         instructor=instructor,
@@ -129,20 +136,23 @@ def flight_commitments(instructor: Any, start: datetime.datetime,
         kind = booking.get_booking_type_display()
         if booking.aircraft_type_id:
             kind = f"{booking.aircraft_type.code} · {kind}"
-        out.append(Commitment(
-            source=booking.booking_type,
-            label=kind,
-            start_at=booking.start_at,
-            end_at=booking.end_at,
-            reference=f"resource-booking/{booking.pk}",
-            pk=booking.pk,
-            claims_duty=booking.claims_duty,
-        ))
+        out.append(
+            Commitment(
+                source=booking.booking_type,
+                label=kind,
+                start_at=booking.start_at,
+                end_at=booking.end_at,
+                reference=f"resource-booking/{booking.pk}",
+                pk=booking.pk,
+                claims_duty=booking.claims_duty,
+            )
+        )
     return out
 
 
-def room_commitments(instructor: Any, start: datetime.datetime,
-                     end: datetime.datetime) -> list[Commitment]:
+def room_commitments(
+    instructor: Any, start: datetime.datetime, end: datetime.datetime
+) -> list[Commitment]:
     """
     Sprint 13 room bookings — both the nominal teacher and any staffing.
 
@@ -151,55 +161,61 @@ def room_commitments(instructor: Any, start: datetime.datetime,
     and observers. Reading only the first would leave an assistant free to
     be double-booked.
     """
-    bookings = ClassroomBooking.objects.filter(
-        Q(instructor=instructor)
-        | Q(assignments__instructor=instructor),
-        status="scheduled",
-        start_at__lt=end,
-        end_at__gt=start,
-    ).select_related("classroom", "instructor").distinct()
+    bookings = (
+        ClassroomBooking.objects.filter(
+            Q(instructor=instructor) | Q(assignments__instructor=instructor),
+            status="scheduled",
+            start_at__lt=end,
+            end_at__gt=start,
+        )
+        .select_related("classroom", "instructor")
+        .distinct()
+    )
 
     out = []
     for booking in bookings:
-        roles = [
-            a.role for a in booking.assignments.all()
-            if a.instructor_id == instructor.pk
-        ]
+        roles = [a.role for a in booking.assignments.all() if a.instructor_id == instructor.pk]
         role = (
-            "nominal" if booking.instructor_id == instructor.pk
+            "nominal"
+            if booking.instructor_id == instructor.pk
             else (", ".join(roles) if roles else "assigned")
         )
-        out.append(Commitment(
-            source="room",
-            label=f"{booking.classroom.code} · {booking.title} ({role})",
-            start_at=booking.start_at,
-            end_at=booking.end_at,
-            reference=f"classroom-booking/{booking.pk}",
-            pk=booking.pk,
-            # Ground time in a room does not count against flight duty limits.
-            claims_duty=False,
-        ))
+        out.append(
+            Commitment(
+                source="room",
+                label=f"{booking.classroom.code} · {booking.title} ({role})",
+                start_at=booking.start_at,
+                end_at=booking.end_at,
+                reference=f"classroom-booking/{booking.pk}",
+                pk=booking.pk,
+                # Ground time in a room does not count against flight duty limits.
+                claims_duty=False,
+            )
+        )
     return out
 
 
-def commitments(instructor: Any, start: datetime.datetime,
-                end: datetime.datetime) -> list[Commitment]:
+def commitments(
+    instructor: Any, start: datetime.datetime, end: datetime.datetime
+) -> list[Commitment]:
     """Everything the instructor holds in the window, from every table."""
     return sorted(
-        flight_commitments(instructor, start, end)
-        + room_commitments(instructor, start, end),
+        flight_commitments(instructor, start, end) + room_commitments(instructor, start, end),
         key=lambda c: c.start_at,
     )
 
 
-def clashes_for(instructor: Any, start: datetime.datetime,
-                end: datetime.datetime, *,
-                exclude_booking: Optional[int] = None) -> list[dict]:
+def clashes_for(
+    instructor: Any,
+    start: datetime.datetime,
+    end: datetime.datetime,
+    *,
+    exclude_booking: int | None = None,
+) -> list[dict]:
     """Commitments in the window that overlap the proposed assignment."""
     hits = []
     for commitment in commitments(instructor, start, end):
-        if exclude_booking and commitment.source == "room" \
-                and commitment.pk == exclude_booking:
+        if exclude_booking and commitment.source == "room" and commitment.pk == exclude_booking:
             continue
         if commitment.start_at < end and start < commitment.end_at:
             hits.append(commitment.as_dict())
@@ -225,14 +241,11 @@ def absences(instructor: Any, *, approved_only: bool = True) -> list:
     return list(qs.order_by("start_at"))
 
 
-def absence_at(instructor: Any, moment: datetime.datetime) -> Optional[InstructorAbsence]:
-    return next(
-        (a for a in absences(instructor) if a.holds(moment)), None
-    )
+def absence_at(instructor: Any, moment: datetime.datetime) -> InstructorAbsence | None:
+    return next((a for a in absences(instructor) if a.holds(moment)), None)
 
 
-def is_declared_free(instructor: Any, start: datetime.datetime,
-                     end: datetime.datetime) -> bool:
+def is_declared_free(instructor: Any, start: datetime.datetime, end: datetime.datetime) -> bool:
     """
     Does a declaration cover the whole window?
 
@@ -246,9 +259,7 @@ def is_declared_free(instructor: Any, start: datetime.datetime,
     if not windows:
         return False  # nothing declared ⇒ nothing promised
     steps = max(1, int((end - start).total_seconds() // 900))
-    samples = [
-        start + (end - start) * index / steps for index in range(steps + 1)
-    ]
+    samples = [start + (end - start) * index / steps for index in range(steps + 1)]
     for moment in samples:
         local = timezone.localtime(moment)
         if not any(w.covers(local) for w in windows):
@@ -256,7 +267,7 @@ def is_declared_free(instructor: Any, start: datetime.datetime,
     return True
 
 
-def live_status(instructor: Any, at: Optional[datetime.datetime] = None) -> dict:
+def live_status(instructor: Any, at: datetime.datetime | None = None) -> dict:
     """
     Where this instructor is, right now.
 
@@ -270,9 +281,7 @@ def live_status(instructor: Any, at: Optional[datetime.datetime] = None) -> dict
     4. **unavailable** — everything else, including "never declared".
     """
     moment = at or timezone.now()
-    current = [
-        c for c in commitments(instructor, moment, moment + datetime.timedelta(minutes=1))
-    ]
+    current = [c for c in commitments(instructor, moment, moment + datetime.timedelta(minutes=1))]
     if current:
         return {
             "user_id": instructor.pk,
@@ -300,9 +309,11 @@ def live_status(instructor: Any, at: Optional[datetime.datetime] = None) -> dict
     covering = [w for w in declared_windows(instructor) if w.covers(local)]
     covering = [w for w in covering if w.preference != "unavailable"]
     if covering:
-        status = (STATUS_PREFERRED
-                  if any(w.preference == "preferred" for w in covering)
-                  else STATUS_AVAILABLE)
+        status = (
+            STATUS_PREFERRED
+            if any(w.preference == "preferred" for w in covering)
+            else STATUS_AVAILABLE
+        )
         return {
             "user_id": instructor.pk,
             "name": _display_name(instructor),
@@ -310,7 +321,8 @@ def live_status(instructor: Any, at: Optional[datetime.datetime] = None) -> dict
             "label": STATUS_LABELS[status],
             "detail": (
                 f"until {max(w.end_time for w in covering):%H:%M}"
-                if status == STATUS_AVAILABLE else "prefers these hours"
+                if status == STATUS_AVAILABLE
+                else "prefers these hours"
             ),
             "until": None,
             "declared_today": _today_windows(instructor),
@@ -346,7 +358,12 @@ def _today_windows(instructor: Any) -> list[dict]:
 
 def _weekday_name(weekday: int) -> str:
     return [
-        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
         "Sunday",
     ][max(0, min(6, weekday))]
 
@@ -361,9 +378,14 @@ def _display_name(user: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def assign_instructor(*, booking: ClassroomBooking, instructor: Any, actor,
-                      role: str = "lead",
-                      enforce_declaration: bool = False) -> ClassroomInstructorAssignment:
+def assign_instructor(
+    *,
+    booking: ClassroomBooking,
+    instructor: Any,
+    actor,
+    role: str = "lead",
+    enforce_declaration: bool = False,
+) -> ClassroomInstructorAssignment:
     """
     Attach an instructor to a room booking, or refuse with the way out.
 
@@ -379,24 +401,21 @@ def assign_instructor(*, booking: ClassroomBooking, instructor: Any, actor,
     window is a normal, legitimate thing (a cover lesson, an evening class);
     it is a warning by default and a refusal when the caller asks.
     """
-    clashes = clashes_for(instructor, booking.start_at, booking.end_at,
-                          exclude_booking=booking.pk)
+    clashes = clashes_for(instructor, booking.start_at, booking.end_at, exclude_booking=booking.pk)
     if clashes:
         names = ", ".join(c["label"] for c in clashes[:3])
         raise AssignmentRefusal(
-            detail=(
-                f"{_display_name(instructor)} already holds {names} at that "
-                f"time."
-            ),
+            detail=(f"{_display_name(instructor)} already holds {names} at that time."),
             clashes=clashes,
             alternatives=free_instructors(
-                booking.start_at, booking.end_at, exclude=instructor,
+                booking.start_at,
+                booking.end_at,
+                exclude=instructor,
             ),
         )
 
     absence = next(
-        (a for a in absences(instructor)
-         if a.overlaps_range(booking.start_at, booking.end_at)),
+        (a for a in absences(instructor) if a.overlaps_range(booking.start_at, booking.end_at)),
         None,
     )
     if absence is not None:
@@ -411,18 +430,19 @@ def assign_instructor(*, booking: ClassroomBooking, instructor: Any, actor,
                 "reason": absence.reason,
                 "start_at": absence.start_at.isoformat(),
                 "end_at": absence.end_at.isoformat(),
-                "substitute": (
-                    _display_name(absence.substitute)
-                    if absence.substitute_id else ""
-                ),
+                "substitute": (_display_name(absence.substitute) if absence.substitute_id else ""),
             },
             alternatives=free_instructors(
-                booking.start_at, booking.end_at, exclude=instructor,
+                booking.start_at,
+                booking.end_at,
+                exclude=instructor,
             ),
         )
 
     outside = not is_declared_free(
-        instructor, booking.start_at, booking.end_at,
+        instructor,
+        booking.start_at,
+        booking.end_at,
     )
     if enforce_declaration and outside:
         raise AssignmentRefusal(
@@ -432,7 +452,9 @@ def assign_instructor(*, booking: ClassroomBooking, instructor: Any, actor,
             ),
             outside_declaration=True,
             alternatives=free_instructors(
-                booking.start_at, booking.end_at, exclude=instructor,
+                booking.start_at,
+                booking.end_at,
+                exclude=instructor,
             ),
         )
 
@@ -443,19 +465,27 @@ def assign_instructor(*, booking: ClassroomBooking, instructor: Any, actor,
             detail=blocked["message"],
             duty_warnings=warnings,
             alternatives=free_instructors(
-                booking.start_at, booking.end_at, exclude=instructor,
+                booking.start_at,
+                booking.end_at,
+                exclude=instructor,
             ),
         )
 
     assignment, created = ClassroomInstructorAssignment.objects.get_or_create(
-        booking=booking, instructor=instructor, defaults={"role": role},
+        booking=booking,
+        instructor=instructor,
+        defaults={"role": role},
     )
     if created:
         assignment.assigned_by = actor
         assignment.save(update_fields=["assigned_by"])
         _audit(
-            "operations.instructor_assigned", assignment.pk, actor,
-            instructor=instructor.pk, booking=booking.pk, role=role,
+            "operations.instructor_assigned",
+            assignment.pk,
+            actor,
+            instructor=instructor.pk,
+            booking=booking.pk,
+            role=role,
             outside_declaration=outside,
         )
     return assignment
@@ -464,14 +494,13 @@ def assign_instructor(*, booking: ClassroomBooking, instructor: Any, actor,
 def _window_phrase(booking: ClassroomBooking) -> str:
     same_day = booking.start_at.date() == booking.end_at.date()
     if same_day:
-        return (f"{booking.start_at:%a %d %b %H:%M}–"
-                f"{booking.end_at:%H:%M}")
-    return (f"{booking.start_at:%a %d %b %H:%M}–"
-            f"{booking.end_at:%a %d %b %H:%M}")
+        return f"{booking.start_at:%a %d %b %H:%M}–{booking.end_at:%H:%M}"
+    return f"{booking.start_at:%a %d %b %H:%M}–{booking.end_at:%a %d %b %H:%M}"
 
 
-def duty_warnings_for(instructor: Any, start: datetime.datetime,
-                      end: datetime.datetime) -> list[dict]:
+def duty_warnings_for(
+    instructor: Any, start: datetime.datetime, end: datetime.datetime
+) -> list[dict]:
     """
     Project this instructor's duty against the active policy.
 
@@ -486,9 +515,14 @@ def duty_warnings_for(instructor: Any, start: datetime.datetime,
     return [issue.as_dict() for issue in issues]
 
 
-def free_instructors(start: datetime.datetime, end: datetime.datetime, *,
-                     exclude: Any = None, limit: int = 5,
-                     prefer_declared: bool = True) -> list[dict]:
+def free_instructors(
+    start: datetime.datetime,
+    end: datetime.datetime,
+    *,
+    exclude: Any = None,
+    limit: int = 5,
+    prefer_declared: bool = True,
+) -> list[dict]:
     """
     Who else could take this window.
 
@@ -514,12 +548,14 @@ def free_instructors(start: datetime.datetime, end: datetime.datetime, *,
         declared = is_declared_free(person, start, end)
         if prefer_declared and not declared:
             continue
-        free.append({
-            "user_id": person.pk,
-            "name": _display_name(person),
-            "role": person.role,
-            "declared": declared,
-        })
+        free.append(
+            {
+                "user_id": person.pk,
+                "name": _display_name(person),
+                "role": person.role,
+                "declared": declared,
+            }
+        )
         if len(free) >= limit:
             break
     return free
@@ -530,8 +566,11 @@ def _audit(action: str, target_id, actor, **metadata) -> None:
         from core_platform.audit import AuditLogger
 
         AuditLogger().log(
-            actor=actor, action=action, target_type="instructor_assignment",
-            target_id=target_id, metadata=metadata,
+            actor=actor,
+            action=action,
+            target_type="instructor_assignment",
+            target_id=target_id,
+            metadata=metadata,
         )
     except Exception:
         pass
@@ -542,8 +581,7 @@ def _audit(action: str, target_id, actor, **metadata) -> None:
 # ---------------------------------------------------------------------------
 
 
-
-def workload(instructor: Any, *, week_of: Optional[datetime.date] = None) -> dict:
+def workload(instructor: Any, *, week_of: datetime.date | None = None) -> dict:
     """
     One instructor's week: teaching load, flight hours, duty standing.
 
@@ -558,24 +596,19 @@ def workload(instructor: Any, *, week_of: Optional[datetime.date] = None) -> dic
     day = week_of or timezone.localdate()
     week_from = day - datetime.timedelta(days=day.weekday())
     week_to = week_from + datetime.timedelta(days=6)
-    start = timezone.make_aware(
-        datetime.datetime.combine(week_from, datetime.time.min)
-    )
-    end = timezone.make_aware(
-        datetime.datetime.combine(week_to, datetime.time.max)
-    )
+    start = timezone.make_aware(datetime.datetime.combine(week_from, datetime.time.min))
+    end = timezone.make_aware(datetime.datetime.combine(week_to, datetime.time.max))
 
     flights = flight_commitments(instructor, start, end)
     rooms = room_commitments(instructor, start, end)
 
     flight_hours = round(
-        sum(
-            (c.end_at - c.start_at).total_seconds() / 3600
-            for c in flights if c.claims_duty
-        ), 2,
+        sum((c.end_at - c.start_at).total_seconds() / 3600 for c in flights if c.claims_duty),
+        2,
     )
     room_hours = round(
-        sum((c.end_at - c.start_at).total_seconds() / 3600 for c in rooms), 2,
+        sum((c.end_at - c.start_at).total_seconds() / 3600 for c in rooms),
+        2,
     )
 
     report = duty_status(instructor, day)
@@ -616,7 +649,7 @@ def workload(instructor: Any, *, week_of: Optional[datetime.date] = None) -> dic
     }
 
 
-def board(at: Optional[datetime.datetime] = None) -> dict:
+def board(at: datetime.datetime | None = None) -> dict:
     """
     The coordinator's live board: every instructor, one status each.
 
@@ -628,13 +661,17 @@ def board(at: Optional[datetime.datetime] = None) -> dict:
 
     moment = at or timezone.now()
     people = CustomUser.objects.filter(
-        is_active=True, role__in=("instructor", "chief_flight_instructor"),
+        is_active=True,
+        role__in=("instructor", "chief_flight_instructor"),
     )
     rows = [live_status(person, moment) for person in people]
 
     order = {
-        STATUS_IN_SESSION: 0, STATUS_ON_LEAVE: 1, STATUS_PREFERRED: 2,
-        STATUS_AVAILABLE: 3, STATUS_UNAVAILABLE: 4,
+        STATUS_IN_SESSION: 0,
+        STATUS_ON_LEAVE: 1,
+        STATUS_PREFERRED: 2,
+        STATUS_AVAILABLE: 3,
+        STATUS_UNAVAILABLE: 4,
     }
     rows.sort(key=lambda row: (order[row["status"]], row["name"].lower()))
 
@@ -669,24 +706,28 @@ def unified_calendar(days: int = 30) -> list[dict]:
     feed: list[dict] = []
 
     for booking in ClassroomBooking.objects.filter(
-        status="scheduled", start_at__gte=now, start_at__lt=horizon,
+        status="scheduled",
+        start_at__gte=now,
+        start_at__lt=horizon,
     ).select_related("classroom", "instructor"):
-        feed.append({
-            "resource": "classroom",
-            "resource_id": booking.classroom_id,
-            "label": f"{booking.classroom.code} · {booking.title}",
-            "kind": booking.session_type,
-            "location": booking.classroom.location,
-            "instructor": (
-                _display_name(booking.instructor) if booking.instructor_id else ""
-            ),
-            "start_at": booking.start_at.isoformat(),
-            "end_at": booking.end_at.isoformat(),
-            "reference": f"classroom-booking/{booking.pk}",
-        })
+        feed.append(
+            {
+                "resource": "classroom",
+                "resource_id": booking.classroom_id,
+                "label": f"{booking.classroom.code} · {booking.title}",
+                "kind": booking.session_type,
+                "location": booking.classroom.location,
+                "instructor": (_display_name(booking.instructor) if booking.instructor_id else ""),
+                "start_at": booking.start_at.isoformat(),
+                "end_at": booking.end_at.isoformat(),
+                "reference": f"classroom-booking/{booking.pk}",
+            }
+        )
 
     for booking in ResourceBooking.objects.filter(
-        status="scheduled", start_at__gte=now, start_at__lt=horizon,
+        status="scheduled",
+        start_at__gte=now,
+        start_at__lt=horizon,
     ).select_related("aircraft_type", "instructor", "student"):
         if booking.booking_type == "flight" and booking.aircraft_type_id:
             label = f"{booking.aircraft_type.code} · {booking.student or 'flight'}"
@@ -694,19 +735,19 @@ def unified_calendar(days: int = 30) -> list[dict]:
             label = f"{booking.aircraft_type.code} · simulator"
         else:
             label = "Ground lesson"
-        feed.append({
-            "resource": "aircraft",
-            "resource_id": booking.aircraft_type_id,
-            "label": label,
-            "kind": booking.booking_type,
-            "location": booking.tail_number or "",
-            "instructor": (
-                _display_name(booking.instructor) if booking.instructor_id else ""
-            ),
-            "start_at": booking.start_at.isoformat(),
-            "end_at": booking.end_at.isoformat(),
-            "reference": f"resource-booking/{booking.pk}",
-        })
+        feed.append(
+            {
+                "resource": "aircraft",
+                "resource_id": booking.aircraft_type_id,
+                "label": label,
+                "kind": booking.booking_type,
+                "location": booking.tail_number or "",
+                "instructor": (_display_name(booking.instructor) if booking.instructor_id else ""),
+                "start_at": booking.start_at.isoformat(),
+                "end_at": booking.end_at.isoformat(),
+                "reference": f"resource-booking/{booking.pk}",
+            }
+        )
 
     feed.sort(key=lambda item: item["start_at"])
     return feed
@@ -723,7 +764,8 @@ def coverage_gaps(start: datetime.datetime, end: datetime.datetime) -> list[dict
     from accounts.models import CustomUser
 
     people = CustomUser.objects.filter(
-        is_active=True, role__in=("instructor", "chief_flight_instructor"),
+        is_active=True,
+        role__in=("instructor", "chief_flight_instructor"),
     )
     gaps: dict[tuple, dict] = {}
     for person in people:
@@ -736,28 +778,32 @@ def coverage_gaps(start: datetime.datetime, end: datetime.datetime) -> list[dict
             cursor = start.replace(minute=0, second=0, microsecond=0)
             while cursor < end:
                 if window.covers(cursor):
-                    busy = bool(commitments(person, cursor,
-                                            cursor + datetime.timedelta(minutes=1)))
+                    busy = bool(commitments(person, cursor, cursor + datetime.timedelta(minutes=1)))
                     if not busy and absence_at(person, cursor) is None:
                         key = (
                             timezone.localtime(cursor).date().isoformat(),
                             window.start_time.strftime("%H:%M"),
                         )
-                        gap = gaps.setdefault(key, {
-                            "date": key[0],
-                            "start_time": key[1],
-                            "hours": [],
-                            "free_instructors": [],
-                        })
+                        gap = gaps.setdefault(
+                            key,
+                            {
+                                "date": key[0],
+                                "start_time": key[1],
+                                "hours": [],
+                                "free_instructors": [],
+                            },
+                        )
                         # The uncovered hour itself, so a partially-staffed
                         # window says *which* hours are still open rather than
                         # leaving the coordinator to re-derive it.
                         gap["hours"].append(cursor.strftime("%H:%M"))
-                        gap["free_instructors"].append({
-                            "user_id": person.pk,
-                            "name": _display_name(person),
-                            "preference": window.preference,
-                        })
+                        gap["free_instructors"].append(
+                            {
+                                "user_id": person.pk,
+                                "name": _display_name(person),
+                                "preference": window.preference,
+                            }
+                        )
                 cursor += datetime.timedelta(hours=1)
 
     ordered = [gaps[key] for key in sorted(gaps)]

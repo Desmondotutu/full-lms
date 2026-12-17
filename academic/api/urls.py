@@ -4,55 +4,73 @@ API URL routing for Academic module (TG-2.1, TG-2.2, TG-2.3, TG-2.4, TG-2.5).
 All endpoints are tenant-scoped — they mount under `api/` in tenant_urls.py
 and are only accessible within a tenant schema context.
 """
-from django.urls import path, include
+
+from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from .dashboard_views import DashboardViewSet
-from .views import (
-    CourseViewSet, CourseVersionViewSet, CourseOfferingViewSet,
-    CourseModuleViewSet, ContentItemViewSet, ContentBlockViewSet,
-    ContentSearchView, CourseMapView,
-)
-from .course_map_views import CourseMapViewSet
-from .views import (
-    EnrollmentViewSet, AddDropRequestViewSet,
-    AssessmentComponentViewSet, ScoreEntryViewSet, GradeRecordViewSet,
-    GradingScaleViewSet, GradePointViewSet,
-    StudentDashboardViewSet,
-    InstitutionViewSet, DepartmentViewSet, ProgramViewSet,
-    AcademicSessionViewSet, TermViewSet,
-)
-from .batch_edit_views import BatchEditView
-from .course_export_views import CourseExportView
-from .goals_views import (
-    GoalSetViewSet, GoalAlignmentViewSet, GoalReportViewSet,
-)
-from .bulk_import_views import BulkImportViewSet
-from .announcement_views import AnnouncementViewSet
+from .accessibility_views import AccessibilityCheckView, AlternativeFormatsView
 from .achievement_views import AchievementViewSet
+from .analytics_views import CourseAnalyticsView
+from .announcement_views import AnnouncementViewSet
+from .attendance_report_views import (
+    AttendanceOfferingReportView,
+    AttendanceStudentReportView,
+    AttendanceStudentSummaryView,
+    RegulatoryAttendanceReportView,
+)
+from .attendance_views import AttendanceMeetingViewSet, AttendanceSettingsView
+from .batch_edit_views import BatchEditView
+from .bulk_import_views import BulkImportViewSet
+from .calculation_views import CalculationColumnViewSet, CourseActivityViewSet
 from .calendar_views import (
     CalendarEventViewSet,
     OfferingCalendarFeedView,
     OfferingCalendarView,
 )
 from .chat_views import ChatChannelViewSet, ChatMessageViewSet
-from .course_copy_views import CourseCopyViewSet
-from .teaching_views import TeachingAssignmentViewSet
 from .content_delivery_views import (
-    AvailabilityRuleViewSet, ContentProgressViewSet, ProgressReportViewSet,
+    AvailabilityRuleViewSet,
+    ContentProgressViewSet,
+    ProgressReportViewSet,
 )
-from .attendance_views import AttendanceMeetingViewSet, AttendanceSettingsView
-from .analytics_views import CourseAnalyticsView
-from .group_views import GroupSetViewSet
-from .calculation_views import CalculationColumnViewSet, CourseActivityViewSet
-from .accessibility_views import AccessibilityCheckView, AlternativeFormatsView
+from .course_copy_views import CourseCopyViewSet
+from .course_export_views import CourseExportView
+from .course_map_views import CourseMapViewSet
+from .dashboard_views import DashboardViewSet
 from .education_record_views import (
     EducationRecordBatchPdfView,
-    EducationRecordSelfView, EducationRecordStaffView,
+    EducationRecordSelfView,
+    EducationRecordStaffView,
 )
-from .attendance_report_views import (
-    AttendanceOfferingReportView, AttendanceStudentReportView,
-    AttendanceStudentSummaryView, RegulatoryAttendanceReportView,
+from .goals_views import (
+    GoalAlignmentViewSet,
+    GoalReportViewSet,
+    GoalSetViewSet,
+)
+from .group_views import GroupSetViewSet
+from .teaching_views import TeachingAssignmentViewSet
+from .views import (
+    AcademicSessionViewSet,
+    AddDropRequestViewSet,
+    AssessmentComponentViewSet,
+    ContentBlockViewSet,
+    ContentItemViewSet,
+    ContentSearchView,
+    CourseMapView,
+    CourseModuleViewSet,
+    CourseOfferingViewSet,
+    CourseVersionViewSet,
+    CourseViewSet,
+    DepartmentViewSet,
+    EnrollmentViewSet,
+    GradePointViewSet,
+    GradeRecordViewSet,
+    GradingScaleViewSet,
+    InstitutionViewSet,
+    ProgramViewSet,
+    ScoreEntryViewSet,
+    StudentDashboardViewSet,
+    TermViewSet,
 )
 
 router = DefaultRouter()
@@ -87,7 +105,9 @@ router.register(r"enrollments", EnrollmentViewSet, basename="enrollment")
 router.register(r"add-drop-requests", AddDropRequestViewSet, basename="add-drop-request")
 
 # Gradebook
-router.register(r"assessment-components", AssessmentComponentViewSet, basename="assessment-component")
+router.register(
+    r"assessment-components", AssessmentComponentViewSet, basename="assessment-component"
+)
 router.register(r"score-entries", ScoreEntryViewSet, basename="score-entry")
 router.register(r"grade-records", GradeRecordViewSet, basename="grade-record")
 router.register(r"grading-scales", GradingScaleViewSet, basename="grading-scale")

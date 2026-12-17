@@ -64,8 +64,8 @@ from aviation.certificate_models import (
 from aviation.certificate_serializers import (
     CertificateApproveSerializer,
     CertificateGenerateSerializer,
-    CertificateRunSerializer,
     CertificateRunRequestSerializer,
+    CertificateRunSerializer,
     CertificateTemplateSerializer,
     CertificateVerifySerializer,
     ExaminerResultRequestSerializer,
@@ -130,32 +130,35 @@ class CertificateTemplateViewSet(viewsets.ModelViewSet):
         enrollment_id = request.query_params.get("enrollment")
         if not enrollment_id:
             return Response(
-                {"code": "enrollment_required",
-                 "detail": "Pass ?enrollment=<id> to preview against a student.",
-                 "fields": []},
+                {
+                    "code": "enrollment_required",
+                    "detail": "Pass ?enrollment=<id> to preview against a student.",
+                    "fields": [],
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
         enrollment = get_object_or_404(
             Enrollment.objects.select_related(
-                "student", "course_offering__course",
+                "student",
+                "course_offering__course",
             ),
             pk=enrollment_id,
         )
         fields = cert_service.render_fields(_FakeRun(enrollment))
-        return Response({
-            "template": template.pk,
-            "enrollment": enrollment.pk,
-            "fields": fields,
-            "body": cert_service._render_body(template.body_template, fields),
-        })
+        return Response(
+            {
+                "template": template.pk,
+                "enrollment": enrollment.pk,
+                "fields": fields,
+                "body": cert_service._render_body(template.body_template, fields),
+            }
+        )
 
 
 class _FakeRun:
     """Enough of a run to resolve template placeholders for a preview."""
 
     def __init__(self, enrollment):
-        from academic.models.institution import Institution
-
         self.enrollment = enrollment
         self.institution = enrollment.course_offering.course.institution
         self.results = []
@@ -173,8 +176,10 @@ class CertificateRunViewSet(viewsets.ReadOnlyModelViewSet):
     """
 
     queryset = CertificateRun.objects.select_related(
-        "enrollment__student", "enrollment__course_offering__course",
-        "institution", "template",
+        "enrollment__student",
+        "enrollment__course_offering__course",
+        "institution",
+        "template",
     ).prefetch_related("results__examiner", "events__actor")
     serializer_class = CertificateRunSerializer
 
@@ -220,7 +225,8 @@ class CertificateRunViewSet(viewsets.ReadOnlyModelViewSet):
 
         enrollment = get_object_or_404(
             Enrollment.objects.select_related(
-                "student", "course_offering__course",
+                "student",
+                "course_offering__course",
             ),
             pk=body.validated_data["enrollment"],
         )
@@ -230,7 +236,9 @@ class CertificateRunViewSet(viewsets.ReadOnlyModelViewSet):
 
         return _run(
             lambda: cert_service.request_run(
-                enrollment=enrollment, actor=request.user, template=template,
+                enrollment=enrollment,
+                actor=request.user,
+                template=template,
                 pass_threshold=body.validated_data["pass_threshold"],
             ),
             request,
@@ -252,7 +260,8 @@ class CertificateRunViewSet(viewsets.ReadOnlyModelViewSet):
         body.is_valid(raise_exception=True)
         return _run(
             lambda: cert_service.record_result(
-                run=run, actor=request.user,
+                run=run,
+                actor=request.user,
                 outcome=body.validated_data["outcome"],
                 score=body.validated_data.get("score"),
                 notes=body.validated_data.get("notes", ""),
@@ -272,7 +281,9 @@ class CertificateRunViewSet(viewsets.ReadOnlyModelViewSet):
         body.is_valid(raise_exception=True)
         return _run(
             lambda: cert_service.approve(
-                run=run, actor=request.user, note=body.validated_data["note"],
+                run=run,
+                actor=request.user,
+                note=body.validated_data["note"],
             ),
             request,
         )
@@ -284,7 +295,8 @@ class CertificateRunViewSet(viewsets.ReadOnlyModelViewSet):
         body.is_valid(raise_exception=True)
         return _run(
             lambda: cert_service.generate(
-                run=run, actor=request.user,
+                run=run,
+                actor=request.user,
                 use_esign_bridge=body.validated_data["use_esign_bridge"],
             ),
             request,
@@ -299,7 +311,8 @@ class CertificateRunViewSet(viewsets.ReadOnlyModelViewSet):
     def remediate(self, request, pk=None):
         run = self.get_object()
         return _run(
-            lambda: cert_service.start_remediation(run=run, actor=request.user), request,
+            lambda: cert_service.start_remediation(run=run, actor=request.user),
+            request,
         )
 
 
@@ -307,7 +320,8 @@ class CertificateViewSet(viewsets.ReadOnlyModelViewSet):
     """Released certificates, the student's own list, and download."""
 
     queryset = Certificate.objects.select_related(
-        "run__enrollment__student", "run__institution",
+        "run__enrollment__student",
+        "run__institution",
         "run__enrollment__course_offering__course",
     )
     serializer_class = None
@@ -335,18 +349,22 @@ class CertificateViewSet(viewsets.ReadOnlyModelViewSet):
         runs = (
             CertificateRun.objects.filter(enrollment__student=request.user)
             .select_related(
-                "enrollment__course_offering__course", "institution",
+                "enrollment__course_offering__course",
+                "institution",
             )
             .prefetch_related("results__examiner")
             .order_by("-created_at")
         )
-        return Response({
-            "runs": [cert_service.run_view(r, for_student=True) for r in runs],
-            "certificates": [
-                cert_service.run_view(r) for r in runs
-                if cert_service.visible_certificate(r) is not None
-            ],
-        })
+        return Response(
+            {
+                "runs": [cert_service.run_view(r, for_student=True) for r in runs],
+                "certificates": [
+                    cert_service.run_view(r)
+                    for r in runs
+                    if cert_service.visible_certificate(r) is not None
+                ],
+            }
+        )
 
     @action(detail=True, methods=["get"])
     def download(self, request, pk=None):
@@ -361,45 +379,43 @@ class CertificateViewSet(viewsets.ReadOnlyModelViewSet):
         fmt = (request.query_params.get("as") or "pdf").lower()
         if fmt not in ("pdf", "docx"):
             return Response(
-                {"code": "bad_format",
-                 "detail": "format must be pdf or docx."},
+                {"code": "bad_format", "detail": "format must be pdf or docx."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         run = certificate.run
         from core_platform.rbac import has_permission
 
-        allowed = (
-            run.enrollment.student_id == request.user.pk
-            or has_permission(request.user, Permission.CERTIFICATE_APPROVE)
+        allowed = run.enrollment.student_id == request.user.pk or has_permission(
+            request.user, Permission.CERTIFICATE_APPROVE
         )
 
         released = cert_service.visible_certificate(run) is not None
         if not allowed or not released:
             from aviation.services.certificates import CertificateRefused
+
             detail = (
                 "This certificate has not been released yet."
-                if allowed else
-                "You may only download your own certificates."
+                if allowed
+                else "You may only download your own certificates."
             )
             return Response(
                 CertificateRefused(
                     detail,
                     code="not_released" if allowed else "forbidden",
                 ).as_dict(),
-                status=status.HTTP_403_FORBIDDEN if not allowed
-                else status.HTTP_409_CONFLICT,
+                status=status.HTTP_403_FORBIDDEN if not allowed else status.HTTP_409_CONFLICT,
             )
 
         payload = certificate.pdf if fmt == "pdf" else certificate.docx
         if not payload:
             return Response(
-                {"code": "artefact_missing",
-                 "detail": f"The {fmt.upper()} has not been rendered."},
+                {"code": "artefact_missing", "detail": f"The {fmt.upper()} has not been rendered."},
                 status=status.HTTP_404_NOT_FOUND,
             )
         content_type = (
-            "application/pdf" if fmt == "pdf"
+            "application/pdf"
+            if fmt == "pdf"
             else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
         response = HttpResponse(bytes(payload), content_type=content_type)
@@ -415,11 +431,11 @@ class CertificateViewSet(viewsets.ReadOnlyModelViewSet):
         body.is_valid(raise_exception=True)
         try:
             cert_service.revoke(
-                certificate=certificate, actor=request.user,
+                certificate=certificate,
+                actor=request.user,
                 reason=body.validated_data["reason"],
             )
-        except (cert_service.CertificateRefused,
-                cert_service.CertificateForbidden) as exc:
+        except (cert_service.CertificateRefused, cert_service.CertificateForbidden) as exc:
             return _refusal(exc)
         return Response(cert_service.run_view(certificate.run))
 
@@ -453,13 +469,17 @@ class CertificateDashboardView(APIView):
             .prefetch_related("results__examiner")
             .order_by("-created_at")
         )
-        return Response({
-            "pending": [
-                cert_service.run_view(r, for_student=True)
-                for r in runs if cert_service.visible_certificate(r) is None
-            ],
-            "certificates": [
-                cert_service.run_view(r)
-                for r in runs if cert_service.visible_certificate(r) is not None
-            ],
-        })
+        return Response(
+            {
+                "pending": [
+                    cert_service.run_view(r, for_student=True)
+                    for r in runs
+                    if cert_service.visible_certificate(r) is None
+                ],
+                "certificates": [
+                    cert_service.run_view(r)
+                    for r in runs
+                    if cert_service.visible_certificate(r) is not None
+                ],
+            }
+        )

@@ -12,19 +12,20 @@ Audit events are append-only: neither endpoint exposes any mutation.
 import json
 
 from django.http import HttpResponse
-
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from core_platform.audit import (
-    AuditLogger, AuditEventSeverity, AuditEventAction,
-    AUDIT_HASHED_FIELDS, compute_event_hash,
-)
-from core_platform.rbac import has_permission, Permission as Perm
-
 from communications.models import AuditEvent
+from core_platform.audit import (
+    AUDIT_HASHED_FIELDS,
+    AuditEventSeverity,
+    AuditLogger,
+    compute_event_hash,
+)
+from core_platform.rbac import Permission as Perm
+from core_platform.rbac import has_permission
 
 
 def _hash_payload(row: AuditEvent) -> str:
@@ -57,8 +58,16 @@ def _event_payload(row: AuditEvent) -> dict:
     }
 
 
-AUDIT_FILTER_PARAMS = ("action", "actor_id", "actor_email", "severity",
-                       "target_type", "target_id", "since", "until")
+AUDIT_FILTER_PARAMS = (
+    "action",
+    "actor_id",
+    "actor_email",
+    "severity",
+    "target_type",
+    "target_id",
+    "since",
+    "until",
+)
 
 
 def _filtered_events(request):
@@ -99,8 +108,10 @@ def audit_events_view(request):
     recorded by AuditLogger, filterable and read-only. Gate: AUDIT_VIEW.
     """
     if not has_permission(request.user, Perm.AUDIT_VIEW):
-        return Response({"detail": "You do not have permission to view the audit trail."},
-                        status=status.HTTP_403_FORBIDDEN)
+        return Response(
+            {"detail": "You do not have permission to view the audit trail."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
     PAGE_SIZE = 50
     try:
@@ -110,14 +121,16 @@ def audit_events_view(request):
 
     qs = _filtered_events(request)
     total = qs.count()
-    rows = qs[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
+    rows = qs[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
 
-    return Response({
-        "results": [_event_payload(r) for r in rows],
-        "total": total,
-        "page": page,
-        "page_size": PAGE_SIZE,
-    })
+    return Response(
+        {
+            "results": [_event_payload(r) for r in rows],
+            "total": total,
+            "page": page,
+            "page_size": PAGE_SIZE,
+        }
+    )
 
 
 @api_view(["GET"])
@@ -134,8 +147,10 @@ def audit_verify_view(request):
     Acceptance criterion (Sprint 3): 'audit entries tamper-evident'.
     """
     if not has_permission(request.user, Perm.AUDIT_VIEW):
-        return Response({"detail": "You do not have permission to verify the audit trail."},
-                        status=status.HTTP_403_FORBIDDEN)
+        return Response(
+            {"detail": "You do not have permission to verify the audit trail."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
     rows = list(AuditEvent.objects.all().order_by("created_at", "id"))
     broken_link, unverified_payload = [], []
@@ -162,12 +177,14 @@ def audit_verify_view(request):
             "unverified_payload": unverified_payload[:20],
         },
     )
-    return Response({
-        "valid": valid,
-        "checked": len(rows),
-        "broken_linkage": broken_link,
-        "unverified_payload": unverified_payload,
-    })
+    return Response(
+        {
+            "valid": valid,
+            "checked": len(rows),
+            "broken_linkage": broken_link,
+            "unverified_payload": unverified_payload,
+        }
+    )
 
 
 @api_view(["GET"])
@@ -180,8 +197,10 @@ def audit_export_view(request):
     Every export is itself audited (FERPA/GDPR discipline).
     """
     if not has_permission(request.user, Perm.AUDIT_EXPORT):
-        return Response({"detail": "You do not have permission to export the audit trail."},
-                        status=status.HTTP_403_FORBIDDEN)
+        return Response(
+            {"detail": "You do not have permission to export the audit trail."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
     rows = _filtered_events(request).order_by("created_at", "id")[:10000]
     body = "\n".join(json.dumps(_event_payload(r), default=str) for r in rows)
@@ -193,10 +212,14 @@ def audit_export_view(request):
         target_id="public",
         severity=AuditEventSeverity.WARNING,
         request=request,
-        metadata={"exported": len(rows), "filters": {
-            k: request.query_params.get(k) for k in AUDIT_FILTER_PARAMS
-            if request.query_params.get(k)
-        }},
+        metadata={
+            "exported": len(rows),
+            "filters": {
+                k: request.query_params.get(k)
+                for k in AUDIT_FILTER_PARAMS
+                if request.query_params.get(k)
+            },
+        },
     )
     # Raw NDJSON must bypass DRF's JSON renderer (which would re-encode the
     # string); return a plain Django response instead.

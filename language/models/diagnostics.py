@@ -6,17 +6,16 @@ SkillProfile: per-student language skill map with CEFR per skill.
 RecommendationRule: configurable rules mapping weak areas → practice items.
 LearningPath: prerequisite-based sequenced learning path generator.
 """
+
 from __future__ import annotations
 
-from collections import defaultdict
 from decimal import Decimal
-from typing import Optional
 
 from django.db import models
 from django.utils import timezone
 
-
 # ── Diagnostic Test ─────────────────────────────────────────────────────────
+
 
 class DiagnosticTest(models.Model):
     """
@@ -28,7 +27,8 @@ class DiagnosticTest(models.Model):
     """
 
     language_test = models.OneToOneField(
-        "language.LanguageTest", on_delete=models.CASCADE,
+        "language.LanguageTest",
+        on_delete=models.CASCADE,
         related_name="diagnostic_config",
         help_text="The language test used for diagnosis.",
     )
@@ -43,10 +43,14 @@ class DiagnosticTest(models.Model):
 
     # Thresholds for weak/strong classification
     weak_threshold_pct = models.DecimalField(
-        max_digits=5, decimal_places=2, default=Decimal("50.00"),
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("50.00"),
     )
     strong_threshold_pct = models.DecimalField(
-        max_digits=5, decimal_places=2, default=Decimal("75.00"),
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("75.00"),
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -57,6 +61,7 @@ class DiagnosticTest(models.Model):
 
 # ── Skill Profile ───────────────────────────────────────────────────────────
 
+
 class SkillProfile(models.Model):
     """
     A per-student language skill profile generated from diagnostic test results.
@@ -66,7 +71,9 @@ class SkillProfile(models.Model):
     """
 
     student = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.CASCADE, related_name="skill_profiles",
+        "accounts.CustomUser",
+        on_delete=models.CASCADE,
+        related_name="skill_profiles",
     )
     language = models.CharField(max_length=5, default="en")
 
@@ -86,8 +93,11 @@ class SkillProfile(models.Model):
 
     generated_at = models.DateTimeField(default=timezone.now)
     source_test = models.ForeignKey(
-        "language.LanguageTest", on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="generated_profiles",
+        "language.LanguageTest",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="generated_profiles",
     )
 
     class Meta:
@@ -98,7 +108,7 @@ class SkillProfile(models.Model):
         return f"Skill Profile: {self.student} ({self.language})"
 
     @classmethod
-    def from_attempt(cls, attempt, diagnostic_test) -> "SkillProfile":
+    def from_attempt(cls, attempt, diagnostic_test) -> SkillProfile:
         """Generate a skill profile from a completed diagnostic test attempt."""
         skills = {}
         for skill, data in (attempt.skill_scores or {}).items():
@@ -110,7 +120,8 @@ class SkillProfile(models.Model):
             # Determine CEFR from active mappings
             cefr = None
             for mapping in attempt.language_test.cefr_mappings.filter(
-                is_active=True, skill_thresholds__has_key=skill,
+                is_active=True,
+                skill_thresholds__has_key=skill,
             ).order_by("-min_score_pct"):
                 threshold = Decimal(str(mapping.skill_thresholds.get(skill, 0)))
                 if scaled >= threshold:
@@ -137,9 +148,12 @@ class SkillProfile(models.Model):
             {
                 "skill": weak[0],
                 "reason": f"Score ({weak[1]:.0f}%) below strong threshold",
-                "suggested_deck_type": "grammar" if weak[0] in ("grammar", "writing") else "vocabulary",
+                "suggested_deck_type": "grammar"
+                if weak[0] in ("grammar", "writing")
+                else "vocabulary",
             }
-            for weak in weaknesses[:3] if weak[1] < 75
+            for weak in weaknesses[:3]
+            if weak[1] < 75
         ]
 
         profile, _ = cls.objects.update_or_create(
@@ -158,6 +172,7 @@ class SkillProfile(models.Model):
 
 
 # ── Recommendation Rule ─────────────────────────────────────────────────────
+
 
 class RecommendationRule(models.Model):
     """
@@ -215,12 +230,15 @@ class RecommendationRule(models.Model):
                 return False
             if "cefr_max" in thresholds:
                 cefr_rank = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
-                if cefr_rank.get(skill_data.get("cefr", "A1"), 1) > cefr_rank.get(thresholds["cefr_max"], 6):
+                if cefr_rank.get(skill_data.get("cefr", "A1"), 1) > cefr_rank.get(
+                    thresholds["cefr_max"], 6
+                ):
                     return False
         return True
 
 
 # ── Learning Path ───────────────────────────────────────────────────────────
+
 
 class LearningPath(models.Model):
     """
@@ -231,13 +249,18 @@ class LearningPath(models.Model):
     """
 
     student = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.CASCADE, related_name="learning_paths",
+        "accounts.CustomUser",
+        on_delete=models.CASCADE,
+        related_name="learning_paths",
     )
     language = models.CharField(max_length=5, default="en")
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
     source_profile = models.ForeignKey(
-        SkillProfile, on_delete=models.SET_NULL, null=True, blank=True,
+        SkillProfile,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="learning_paths",
     )
 
@@ -272,21 +295,28 @@ class PathStep(models.Model):
     target_skill = models.CharField(max_length=20, blank=True)
 
     # Prerequisites within the same path
-    prerequisites = models.ManyToManyField("self", symmetrical=False, blank=True,
-                                            related_name="unlocks")
+    prerequisites = models.ManyToManyField(
+        "self", symmetrical=False, blank=True, related_name="unlocks"
+    )
 
     # Decks assigned to this step
     decks = models.ManyToManyField("language.Deck", blank=True, related_name="path_steps")
 
     # Completion criteria
-    completion_criteria = models.JSONField(default=dict, blank=True, help_text=(
-        '{"min_correct": 10, "min_quality": 4, "all_mastered": true}'
-    ))
+    completion_criteria = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=('{"min_correct": 10, "min_quality": 4, "all_mastered": true}'),
+    )
 
     status = models.CharField(
         max_length=20,
-        choices=[("locked", "Locked"), ("available", "Available"),
-                 ("in_progress", "In Progress"), ("completed", "Completed")],
+        choices=[
+            ("locked", "Locked"),
+            ("available", "Available"),
+            ("in_progress", "In Progress"),
+            ("completed", "Completed"),
+        ],
         default="locked",
     )
     completed_at = models.DateTimeField(null=True, blank=True)
@@ -322,7 +352,7 @@ class PathStep(models.Model):
         )
 
         # Find matching rules
-        rules = RecommendationRule.objects.filter(is_active=True).order_by("-priority")
+        RecommendationRule.objects.filter(is_active=True).order_by("-priority")
         step_number = 0
 
         for rec in skill_profile.recommended_focus:
@@ -339,10 +369,13 @@ class PathStep(models.Model):
 
             # Link recommended decks
             from language.models.srs import Deck
+
             matching_decks = Deck.objects.filter(
                 deck_type__in=(
-                    ["grammar"] if skill in ("grammar", "writing")
-                    else ["vocabulary"] if skill == "vocabulary"
+                    ["grammar"]
+                    if skill in ("grammar", "writing")
+                    else ["vocabulary"]
+                    if skill == "vocabulary"
                     else ["pronunciation"]
                 ),
                 language=skill_profile.language,

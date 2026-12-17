@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import csv
 import io
+from collections.abc import Iterable
 from decimal import Decimal
-from typing import Iterable, Optional
 
 from django.db import transaction
 from django.utils import timezone
@@ -55,7 +55,7 @@ def record_invocation(
     region: str = "local",
     self_hosted: bool = False,
     zero_retention: bool = True,
-    redactions: Optional[dict] = None,
+    redactions: dict | None = None,
     prompt_hash: str = "",
     input_hash: str = "",
     output_hash: str = "",
@@ -100,7 +100,7 @@ def _redaction_counts(row) -> dict:
     }
 
 
-def verify_chain(rows: Optional[Iterable[AIInvocationLog]] = None) -> dict:
+def verify_chain(rows: Iterable[AIInvocationLog] | None = None) -> dict:
     """Re-hash the log and report the first break, if any.
 
     Returns ``{"valid": bool, "checked": int, "broken_at": id|None,
@@ -132,10 +132,9 @@ def verify_chain(rows: Optional[Iterable[AIInvocationLog]] = None) -> dict:
     return {"valid": True, "checked": len(ordered), "broken_at": None, "reason": ""}
 
 
-def report(rows: Optional[Iterable[AIInvocationLog]] = None) -> dict:
+def report(rows: Iterable[AIInvocationLog] | None = None) -> dict:
     """Summary an auditor asks for: volume, spend, residency, redactions."""
-    rows = list(rows if rows is not None
-                else AIInvocationLog.objects.select_related("actor").all())
+    rows = list(rows if rows is not None else AIInvocationLog.objects.select_related("actor").all())
     by_provider: dict[str, int] = {}
     by_status: dict[str, int] = {}
     by_region: dict[str, int] = {}
@@ -146,7 +145,8 @@ def report(rows: Optional[Iterable[AIInvocationLog]] = None) -> dict:
 
     for row in rows:
         by_provider[f"{row.provider}/{row.model}"] = (
-            by_provider.get(f"{row.provider}/{row.model}", 0) + 1)
+            by_provider.get(f"{row.provider}/{row.model}", 0) + 1
+        )
         by_status[row.status] = by_status.get(row.status, 0) + 1
         by_region[row.region] = by_region.get(row.region, 0) + 1
         for label, count in _redaction_counts(row).items():
@@ -168,41 +168,38 @@ def report(rows: Optional[Iterable[AIInvocationLog]] = None) -> dict:
         "cost_usd": str(cost),
         "average_latency_ms": int(latency_total / len(rows)) if rows else 0,
         "self_hosted_share": (
-            round(100 * sum(1 for r in rows if r.self_hosted) / len(rows), 1)
-            if rows else 0.0
+            round(100 * sum(1 for r in rows if r.self_hosted) / len(rows), 1) if rows else 0.0
         ),
         "chain": verify_chain(rows),
     }
 
 
-def export_csv(rows: Optional[Iterable[AIInvocationLog]] = None) -> str:
+def export_csv(rows: Iterable[AIInvocationLog] | None = None) -> str:
     """CSV of the log for an external auditor (A16)."""
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(EXPORT_COLUMNS)
-    for row in (rows if rows is not None
-                else AIInvocationLog.objects.select_related("actor")):
-        writer.writerow([
-            row.created_at.isoformat() if row.created_at else "",
-            row.actor.email if row.actor_id else "",
-            row.feature,
-            row.provider,
-            row.model,
-            row.region,
-            "yes" if row.self_hosted else "no",
-            "yes" if row.zero_retention else "no",
-            row.status,
-            row.input_tokens,
-            row.output_tokens,
-            row.latency_ms,
-            row.cost,
-            ";".join(
-                f"{label}x{count}"
-                for label, count in _redaction_counts(row).items()
-            ),
-            row.prompt_hash[:16],
-            row.input_hash[:16],
-            row.output_hash[:16],
-            row.entry_hash[:16],
-        ])
+    for row in rows if rows is not None else AIInvocationLog.objects.select_related("actor"):
+        writer.writerow(
+            [
+                row.created_at.isoformat() if row.created_at else "",
+                row.actor.email if row.actor_id else "",
+                row.feature,
+                row.provider,
+                row.model,
+                row.region,
+                "yes" if row.self_hosted else "no",
+                "yes" if row.zero_retention else "no",
+                row.status,
+                row.input_tokens,
+                row.output_tokens,
+                row.latency_ms,
+                row.cost,
+                ";".join(f"{label}x{count}" for label, count in _redaction_counts(row).items()),
+                row.prompt_hash[:16],
+                row.input_hash[:16],
+                row.output_hash[:16],
+                row.entry_hash[:16],
+            ]
+        )
     return buffer.getvalue()

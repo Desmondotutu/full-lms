@@ -41,7 +41,9 @@ class ComplianceAuditSerializer(serializers.ModelSerializer):
     # (institution, reference) makes DRF's auto-generated validator treat
     # the field as required, but a reference is genuinely optional.
     reference = serializers.CharField(
-        max_length=40, required=False, allow_blank=True,
+        max_length=40,
+        required=False,
+        allow_blank=True,
     )
     findings_count = serializers.SerializerMethodField()
     open_findings_count = serializers.SerializerMethodField()
@@ -50,14 +52,34 @@ class ComplianceAuditSerializer(serializers.ModelSerializer):
     class Meta:
         model = ComplianceAudit
         fields = [
-            "id", "institution", "reference", "title", "tier", "standard",
-            "status", "scheduled_for", "conducted_on", "conducted_by",
-            "summary", "closed_at", "closed_by", "created_by", "created_at",
-            "updated_at", "findings_count", "open_findings_count", "can_close",
+            "id",
+            "institution",
+            "reference",
+            "title",
+            "tier",
+            "standard",
+            "status",
+            "scheduled_for",
+            "conducted_on",
+            "conducted_by",
+            "summary",
+            "closed_at",
+            "closed_by",
+            "created_by",
+            "created_at",
+            "updated_at",
+            "findings_count",
+            "open_findings_count",
+            "can_close",
         ]
         read_only_fields = [
-            "id", "institution", "closed_at", "closed_by", "created_by",
-            "created_at", "updated_at",
+            "id",
+            "institution",
+            "closed_at",
+            "closed_by",
+            "created_by",
+            "created_at",
+            "updated_at",
         ]
 
     def get_findings_count(self, obj) -> int:
@@ -75,9 +97,9 @@ class ComplianceAuditSerializer(serializers.ModelSerializer):
                 "A closed audit is history — raise a new audit instead."
             )
         _clean_mirror(
-            self.instance, attrs,
-            ["reference", "title", "tier", "standard", "status",
-             "scheduled_for", "conducted_on"],
+            self.instance,
+            attrs,
+            ["reference", "title", "tier", "standard", "status", "scheduled_for", "conducted_on"],
             ComplianceAudit,
         )
         return attrs
@@ -87,24 +109,40 @@ class ComplianceFindingSerializer(serializers.ModelSerializer):
     # Same reason as the audit reference above: optional in the model,
     # "required" only because of the conditional unique constraint.
     code = serializers.CharField(
-        max_length=40, required=False, allow_blank=True,
+        max_length=40,
+        required=False,
+        allow_blank=True,
     )
-    audit_reference = serializers.CharField(
-        source="audit.reference", read_only=True, default=""
-    )
+    audit_reference = serializers.CharField(source="audit.reference", read_only=True, default="")
     actions_count = serializers.SerializerMethodField()
     live_actions = serializers.SerializerMethodField()
 
     class Meta:
         model = ComplianceFinding
         fields = [
-            "id", "audit", "audit_reference", "code", "title", "description",
-            "severity", "category", "due_on", "status", "closed_at",
-            "closed_by", "created_by", "created_at",
-            "actions_count", "live_actions",
+            "id",
+            "audit",
+            "audit_reference",
+            "code",
+            "title",
+            "description",
+            "severity",
+            "category",
+            "due_on",
+            "status",
+            "closed_at",
+            "closed_by",
+            "created_by",
+            "created_at",
+            "actions_count",
+            "live_actions",
         ]
         read_only_fields = [
-            "id", "status", "closed_at", "closed_by", "created_by",
+            "id",
+            "status",
+            "closed_at",
+            "closed_by",
+            "created_by",
             "created_at",
         ]
 
@@ -112,13 +150,12 @@ class ComplianceFindingSerializer(serializers.ModelSerializer):
         return obj.corrective_actions.count()
 
     def get_live_actions(self, obj) -> int:
-        return obj.corrective_actions.exclude(
-            status__in=("closed", "cancelled")
-        ).count()
+        return obj.corrective_actions.exclude(status__in=("closed", "cancelled")).count()
 
     def validate(self, attrs):
         _clean_mirror(
-            self.instance, attrs,
+            self.instance,
+            attrs,
             ["code", "title", "severity", "category", "due_on"],
             ComplianceFinding,
         )
@@ -126,9 +163,7 @@ class ComplianceFindingSerializer(serializers.ModelSerializer):
 
 
 class CorrectiveActionSerializer(serializers.ModelSerializer):
-    finding_code = serializers.CharField(
-        source="finding.code", read_only=True, default=""
-    )
+    finding_code = serializers.CharField(source="finding.code", read_only=True, default="")
     finding_title = serializers.CharField(source="finding.title", read_only=True)
     owner_name = serializers.SerializerMethodField()
     evidence_count = serializers.SerializerMethodField()
@@ -138,17 +173,45 @@ class CorrectiveActionSerializer(serializers.ModelSerializer):
     class Meta:
         model = CorrectiveAction
         fields = [
-            "id", "finding", "finding_code", "finding_title", "owner",
-            "owner_name", "title", "description", "due_on", "status",
-            "evidence", "verification_notes", "started_at", "submitted_at",
-            "verified_at", "verified_by", "closed_at", "closed_by",
-            "created_by", "created_at", "updated_at",
-            "evidence_count", "is_overdue", "allowed_transitions",
+            "id",
+            "finding",
+            "finding_code",
+            "finding_title",
+            "owner",
+            "owner_name",
+            "title",
+            "description",
+            "due_on",
+            "status",
+            "evidence",
+            "verification_notes",
+            "started_at",
+            "submitted_at",
+            "verified_at",
+            "verified_by",
+            "closed_at",
+            "closed_by",
+            "created_by",
+            "created_at",
+            "updated_at",
+            "evidence_count",
+            "is_overdue",
+            "allowed_transitions",
         ]
         read_only_fields = [
-            "id", "status", "evidence", "verification_notes", "started_at",
-            "submitted_at", "verified_at", "verified_by", "closed_at",
-            "closed_by", "created_by", "created_at", "updated_at",
+            "id",
+            "status",
+            "evidence",
+            "verification_notes",
+            "started_at",
+            "submitted_at",
+            "verified_at",
+            "verified_by",
+            "closed_at",
+            "closed_by",
+            "created_by",
+            "created_at",
+            "updated_at",
         ]
 
     def get_owner_name(self, obj) -> str:
@@ -166,11 +229,11 @@ class CorrectiveActionSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         if not (attrs.get("title") or (self.instance and self.instance.title)):
-            raise serializers.ValidationError(
-                {"title": "A corrective action needs a title."}
-            )
+            raise serializers.ValidationError({"title": "A corrective action needs a title."})
         _clean_mirror(
-            self.instance, attrs, ["title", "description", "due_on"],
+            self.instance,
+            attrs,
+            ["title", "description", "due_on"],
             CorrectiveAction,
         )
         return attrs
@@ -187,18 +250,43 @@ class SafetyRiskSerializer(serializers.ModelSerializer):
     class Meta:
         model = SafetyRiskEntry
         fields = [
-            "id", "institution", "reference", "hazard", "description",
-            "area", "initial_likelihood", "initial_severity",
-            "residual_likelihood", "residual_severity", "controls", "owner",
-            "owner_name", "status", "identified_on", "review_due",
-            "accepted_by", "accepted_at", "closed_at", "closed_by",
-            "created_by", "created_at",
-            "initial_risk", "residual_risk", "risk_band", "residual_band",
+            "id",
+            "institution",
+            "reference",
+            "hazard",
+            "description",
+            "area",
+            "initial_likelihood",
+            "initial_severity",
+            "residual_likelihood",
+            "residual_severity",
+            "controls",
+            "owner",
+            "owner_name",
+            "status",
+            "identified_on",
+            "review_due",
+            "accepted_by",
+            "accepted_at",
+            "closed_at",
+            "closed_by",
+            "created_by",
+            "created_at",
+            "initial_risk",
+            "residual_risk",
+            "risk_band",
+            "residual_band",
             "review_overdue",
         ]
         read_only_fields = [
-            "id", "institution", "accepted_by", "accepted_at", "closed_at",
-            "closed_by", "created_by", "created_at",
+            "id",
+            "institution",
+            "accepted_by",
+            "accepted_at",
+            "closed_at",
+            "closed_by",
+            "created_by",
+            "created_at",
         ]
 
     def get_owner_name(self, obj) -> str:
@@ -217,10 +305,18 @@ class SafetyRiskSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         _clean_mirror(
-            self.instance, attrs,
-            ["reference", "hazard", "initial_likelihood", "initial_severity",
-             "residual_likelihood", "residual_severity", "identified_on",
-             "review_due"],
+            self.instance,
+            attrs,
+            [
+                "reference",
+                "hazard",
+                "initial_likelihood",
+                "initial_severity",
+                "residual_likelihood",
+                "residual_severity",
+                "identified_on",
+                "review_due",
+            ],
             SafetyRiskEntry,
         )
         return attrs
@@ -243,10 +339,21 @@ class _CredentialSerializer(serializers.ModelSerializer):
     class Meta:
         model = PilotLicense
         fields = [
-            "id", "pilot", "pilot_name", "pilot_email", "issued_on",
-            "expires_on", "authority", "reference", "notes", "revoked",
-            "recorded_by", "created_at", "updated_at",
-            "days_until_expiry", "expiry_state",
+            "id",
+            "pilot",
+            "pilot_name",
+            "pilot_email",
+            "issued_on",
+            "expires_on",
+            "authority",
+            "reference",
+            "notes",
+            "revoked",
+            "recorded_by",
+            "created_at",
+            "updated_at",
+            "days_until_expiry",
+            "expiry_state",
         ]
         read_only_fields = ["id", "recorded_by", "created_at", "updated_at"]
 
@@ -255,16 +362,31 @@ class PilotLicenseSerializer(_CredentialSerializer):
     class Meta(_CredentialSerializer.Meta):
         model = PilotLicense
         fields = [
-            "id", "pilot", "pilot_name", "pilot_email", "licence_number",
-            "licence_type", "country_issued", "issued_on", "expires_on",
-            "authority", "reference", "notes", "revoked", "recorded_by",
-            "created_at", "updated_at", "days_until_expiry", "expiry_state",
+            "id",
+            "pilot",
+            "pilot_name",
+            "pilot_email",
+            "licence_number",
+            "licence_type",
+            "country_issued",
+            "issued_on",
+            "expires_on",
+            "authority",
+            "reference",
+            "notes",
+            "revoked",
+            "recorded_by",
+            "created_at",
+            "updated_at",
+            "days_until_expiry",
+            "expiry_state",
         ]
         read_only_fields = ["id", "recorded_by", "created_at", "updated_at"]
 
     def validate(self, attrs):
         _clean_mirror(
-            self.instance, attrs,
+            self.instance,
+            attrs,
             ["licence_number", "licence_type", "issued_on", "expires_on"],
             PilotLicense,
         )
@@ -275,37 +397,64 @@ class MedicalCertificateSerializer(_CredentialSerializer):
     class Meta(_CredentialSerializer.Meta):
         model = MedicalCertificate
         fields = [
-            "id", "pilot", "pilot_name", "pilot_email", "certificate_number",
-            "medical_class", "restrictions", "issued_on", "expires_on",
-            "authority", "reference", "notes", "revoked", "recorded_by",
-            "created_at", "updated_at", "days_until_expiry", "expiry_state",
+            "id",
+            "pilot",
+            "pilot_name",
+            "pilot_email",
+            "certificate_number",
+            "medical_class",
+            "restrictions",
+            "issued_on",
+            "expires_on",
+            "authority",
+            "reference",
+            "notes",
+            "revoked",
+            "recorded_by",
+            "created_at",
+            "updated_at",
+            "days_until_expiry",
+            "expiry_state",
         ]
         read_only_fields = ["id", "recorded_by", "created_at", "updated_at"]
 
     def validate(self, attrs):
         _clean_mirror(
-            self.instance, attrs,
-            ["certificate_number", "medical_class", "restrictions",
-             "issued_on", "expires_on"],
+            self.instance,
+            attrs,
+            ["certificate_number", "medical_class", "restrictions", "issued_on", "expires_on"],
             MedicalCertificate,
         )
         return attrs
 
 
 class TypeRatingSerializer(_CredentialSerializer):
-    aircraft_type_code = serializers.CharField(
-        source="aircraft_type.code", read_only=True
-    )
+    aircraft_type_code = serializers.CharField(source="aircraft_type.code", read_only=True)
     proficiency_state = serializers.SerializerMethodField()
 
     class Meta(_CredentialSerializer.Meta):
         model = TypeRating
         fields = [
-            "id", "pilot", "pilot_name", "pilot_email", "aircraft_type",
-            "aircraft_type_code", "rating_reference", "proficiency_check_due",
-            "check_reference", "issued_on", "expires_on", "authority",
-            "reference", "notes", "revoked", "recorded_by", "created_at",
-            "updated_at", "days_until_expiry", "expiry_state",
+            "id",
+            "pilot",
+            "pilot_name",
+            "pilot_email",
+            "aircraft_type",
+            "aircraft_type_code",
+            "rating_reference",
+            "proficiency_check_due",
+            "check_reference",
+            "issued_on",
+            "expires_on",
+            "authority",
+            "reference",
+            "notes",
+            "revoked",
+            "recorded_by",
+            "created_at",
+            "updated_at",
+            "days_until_expiry",
+            "expiry_state",
             "proficiency_state",
         ]
         read_only_fields = ["id", "recorded_by", "created_at", "updated_at"]
@@ -315,9 +464,9 @@ class TypeRatingSerializer(_CredentialSerializer):
 
     def validate(self, attrs):
         _clean_mirror(
-            self.instance, attrs,
-            ["aircraft_type", "proficiency_check_due", "issued_on",
-             "expires_on"],
+            self.instance,
+            attrs,
+            ["aircraft_type", "proficiency_check_due", "issued_on", "expires_on"],
             TypeRating,
         )
         return attrs
@@ -330,8 +479,15 @@ class ComplianceRequirementSerializer(serializers.ModelSerializer):
     class Meta:
         model = ComplianceRequirement
         fields = [
-            "id", "code", "title", "description", "authority", "category",
-            "mandatory", "evidence_count", "coverage_state",
+            "id",
+            "code",
+            "title",
+            "description",
+            "authority",
+            "category",
+            "mandatory",
+            "evidence_count",
+            "coverage_state",
         ]
         read_only_fields = ["id", "evidence_count", "coverage_state"]
 
@@ -340,20 +496,29 @@ class ComplianceRequirementSerializer(serializers.ModelSerializer):
 
 
 class RequirementEvidenceSerializer(serializers.ModelSerializer):
-    requirement_code = serializers.CharField(
-        source="requirement.code", read_only=True
-    )
+    requirement_code = serializers.CharField(source="requirement.code", read_only=True)
     verified_by_name = serializers.SerializerMethodField()
 
     class Meta:
         model = RequirementEvidence
         fields = [
-            "id", "requirement", "requirement_code", "source_type", "source_id",
-            "note", "verified_by", "verified_by_name", "verified_on",
-            "recorded_by", "created_at",
+            "id",
+            "requirement",
+            "requirement_code",
+            "source_type",
+            "source_id",
+            "note",
+            "verified_by",
+            "verified_by_name",
+            "verified_on",
+            "recorded_by",
+            "created_at",
         ]
         read_only_fields = [
-            "id", "requirement_code", "verified_by_name", "recorded_by",
+            "id",
+            "requirement_code",
+            "verified_by_name",
+            "recorded_by",
             "created_at",
         ]
 

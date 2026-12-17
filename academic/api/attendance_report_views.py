@@ -40,6 +40,7 @@ them (``attendance_views._is_staff_for``,
 re-implemented here — two copies of a FERPA scope check is how one
 of them ends up wrong.
 """
+
 from __future__ import annotations
 
 import logging
@@ -50,12 +51,12 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models.custom_user import CustomUser
 from academic.models import CourseOffering, Enrollment
 from academic.services import attendance_report_service as ars
 from academic.services import attendance_service
 from academic.services.attendance_report_pdf import render_attendance_pdf
 from academic.services.attendance_service import attendance_summary
+from accounts.models.custom_user import CustomUser
 from core_platform.api import (
     LenientFormatContentNegotiation,
     check_rate_limit,
@@ -72,8 +73,8 @@ from core_platform.rbac import Permission, require_perm
 
 from .attendance_views import _is_staff_for
 from .education_record_views import (
-    _can_access_student_record,
     _audit,
+    _can_access_student_record,
 )
 
 logger = logging.getLogger(__name__)
@@ -128,9 +129,7 @@ def _csv_response(document, base_name: str, *, detail: bool) -> HttpResponse:
     body = ars.attendance_csv(document, detail=detail)
     suffix = "-sessions" if detail else ""
     response = HttpResponse(body, content_type="text/csv")
-    response["Content-Disposition"] = (
-        f'attachment; filename="{base_name}{suffix}.csv"'
-    )
+    response["Content-Disposition"] = f'attachment; filename="{base_name}{suffix}.csv"'
     return response
 
 
@@ -150,9 +149,7 @@ def _pdf_response(document, base_name: str, label: str):
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
-    response["Content-Disposition"] = (
-        f'attachment; filename="{base_name}.pdf"'
-    )
+    response["Content-Disposition"] = f'attachment; filename="{base_name}.pdf"'
     return response
 
 
@@ -166,8 +163,7 @@ class AttendanceOfferingReportView(APIView):
         record_format = _requested_format(request)
         if record_format is None:
             return Response(
-                {"detail": f"Unsupported format. Use "
-                           f"?format={{{'|'.join(ATTENDANCE_FORMATS)}}}."},
+                {"detail": f"Unsupported format. Use ?format={{{'|'.join(ATTENDANCE_FORMATS)}}}."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         limited = _rate_limited(request, "attendance_report")
@@ -177,8 +173,7 @@ class AttendanceOfferingReportView(APIView):
         offering = get_object_or_404(CourseOffering, pk=offering_id)
         if not _is_staff_for(request.user, offering):
             return Response(
-                {"detail": "Only course staff can export this course's "
-                           "attendance roster."},
+                {"detail": "Only course staff can export this course's attendance roster."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -227,8 +222,7 @@ class AttendanceOfferingReportView(APIView):
         )
         base_name = f"attendance-{offering.course.code}-{offering.id}"
         if record_format == "csv":
-            return _csv_response(
-                document, base_name, detail=_wants_detail(request))
+            return _csv_response(document, base_name, detail=_wants_detail(request))
         return _pdf_response(document, base_name, "roster")
 
 
@@ -242,8 +236,7 @@ class AttendanceStudentReportView(APIView):
         record_format = _requested_format(request)
         if record_format is None:
             return Response(
-                {"detail": f"Unsupported format. Use "
-                           f"?format={{{'|'.join(ATTENDANCE_FORMATS)}}}."},
+                {"detail": f"Unsupported format. Use ?format={{{'|'.join(ATTENDANCE_FORMATS)}}}."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         limited = _rate_limited(request, "attendance_report")
@@ -253,8 +246,10 @@ class AttendanceStudentReportView(APIView):
         student = get_object_or_404(CustomUser, id=student_id)
         if not _can_access_student_record(request.user, student):
             return Response(
-                {"detail": "You do not have a legitimate educational "
-                           "interest in this student's records."},
+                {
+                    "detail": "You do not have a legitimate educational "
+                    "interest in this student's records."
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -263,8 +258,7 @@ class AttendanceStudentReportView(APIView):
         base_name = f"attendance-{student.id}"
 
         if record_format in READ_FORMATS:
-            frequency = guard_record_access(
-                request.user, student, request)
+            frequency = guard_record_access(request.user, student, request)
             _audit(
                 actor=request.user,
                 action=AuditEventAction.USER_RECORD_ACCESSED,
@@ -295,8 +289,7 @@ class AttendanceStudentReportView(APIView):
             },
         )
         if record_format == "csv":
-            return _csv_response(
-                document, base_name, detail=_wants_detail(request))
+            return _csv_response(document, base_name, detail=_wants_detail(request))
         return _pdf_response(document, base_name, "student")
 
 
@@ -318,17 +311,19 @@ class AttendanceStudentSummaryView(APIView):
         student = get_object_or_404(CustomUser, id=student_id)
         if not _can_access_student_record(request.user, student):
             return Response(
-                {"detail": "You do not have a legitimate educational "
-                           "interest in this student's records."},
+                {
+                    "detail": "You do not have a legitimate educational "
+                    "interest in this student's records."
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
         frequency = guard_record_access(request.user, student, request)
         enrollments = (
-            Enrollment.objects
-            .filter(student=student)
+            Enrollment.objects.filter(student=student)
             .select_related(
-                "course_offering", "course_offering__course",
+                "course_offering",
+                "course_offering__course",
                 "course_offering__term",
             )
             .order_by("course_offering__course__code")
@@ -337,14 +332,16 @@ class AttendanceStudentSummaryView(APIView):
         for enrollment in enrollments:
             offering = enrollment.course_offering
             summary = attendance_summary(enrollment)
-            courses.append({
-                "course_code": offering.course.code,
-                "course_title": offering.course.title,
-                "section": offering.section,
-                "term": offering.term.name,
-                "enrollment_status": enrollment.status,
-                **summary,
-            })
+            courses.append(
+                {
+                    "course_code": offering.course.code,
+                    "course_title": offering.course.title,
+                    "section": offering.section,
+                    "term": offering.term.name,
+                    "enrollment_status": enrollment.status,
+                    **summary,
+                }
+            )
 
         _audit(
             actor=request.user,
@@ -352,18 +349,19 @@ class AttendanceStudentSummaryView(APIView):
             target_id=student.id,
             metadata={
                 "record_type": "attendance_summary",
-                "scope": ("self" if request.user.id == student.id
-                          else "staff"),
+                "scope": ("self" if request.user.id == student.id else "staff"),
                 "format": "json",
                 "courses": len(courses),
                 "access_frequency": frequency,
             },
         )
-        return Response({
-            "student_id": student.id,
-            "student_name": student.get_full_name(),
-            "courses": courses,
-        })
+        return Response(
+            {
+                "student_id": student.id,
+                "student_name": student.get_full_name(),
+                "courses": courses,
+            }
+        )
 
 
 class RegulatoryAttendanceReportView(APIView):
@@ -386,8 +384,7 @@ class RegulatoryAttendanceReportView(APIView):
         record_format = _requested_format(request)
         if record_format is None:
             return Response(
-                {"detail": f"Unsupported format. Use "
-                           f"?format={{{'|'.join(ATTENDANCE_FORMATS)}}}."},
+                {"detail": f"Unsupported format. Use ?format={{{'|'.join(ATTENDANCE_FORMATS)}}}."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         limited = _rate_limited(request, "attendance_report")
@@ -397,13 +394,14 @@ class RegulatoryAttendanceReportView(APIView):
         offering = get_object_or_404(CourseOffering, pk=offering_id)
         if not _is_staff_for(request.user, offering):
             return Response(
-                {"detail": "Only course staff can export this course's "
-                           "regulatory attendance return."},
+                {
+                    "detail": "Only course staff can export this course's "
+                    "regulatory attendance return."
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        document = attendance_service.regulatory_attendance_report(
-            offering=offering)
+        document = attendance_service.regulatory_attendance_report(offering=offering)
         students_in_document = document["totals"]["students"]
 
         if record_format in READ_FORMATS:
@@ -426,7 +424,8 @@ class RegulatoryAttendanceReportView(APIView):
             return Response(document)
 
         burst = guard_record_bulk_export(
-            request.user, students_count=students_in_document,
+            request.user,
+            students_count=students_in_document,
             request=request,
         )
         _audit(
@@ -448,9 +447,7 @@ class RegulatoryAttendanceReportView(APIView):
         if record_format == "csv":
             body = attendance_service.regulatory_attendance_csv(document)
             response = HttpResponse(body, content_type="text/csv")
-            response["Content-Disposition"] = (
-                f'attachment; filename="{base_name}.csv"'
-            )
+            response["Content-Disposition"] = f'attachment; filename="{base_name}.csv"'
             return response
         try:
             pdf_bytes = render_attendance_pdf(document)
@@ -461,10 +458,5 @@ class RegulatoryAttendanceReportView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
-        response["Content-Disposition"] = (
-            f'attachment; filename="{base_name}.pdf"'
-        )
+        response["Content-Disposition"] = f'attachment; filename="{base_name}.pdf"'
         return response
-
-
-

@@ -5,6 +5,7 @@ Covers role CRUD, permission-set management, user assignment, and the
 integration with the RBAC policy engine (has_permission consults custom
 roles when the built-in role matrix doesn't grant a permission).
 """
+
 import uuid
 
 import pytest
@@ -54,8 +55,11 @@ class TestCustomRoleCRUD:
         c = _client(institution_admin)
         r = c.post(
             ROLES_URL,
-            {"name": "Course Coordinator", "description": "Coordinates courses",
-             "base_role": "instructor"},
+            {
+                "name": "Course Coordinator",
+                "description": "Coordinates courses",
+                "base_role": "instructor",
+            },
             format="json",
         )
         assert r.status_code == 201, r.content
@@ -69,14 +73,17 @@ class TestCustomRoleCRUD:
 
     def test_invalid_base_role_rejected(self, institution_admin):
         r = _client(institution_admin).post(
-            ROLES_URL, {"name": "Bad", "base_role": "wizard"}, format="json",
+            ROLES_URL,
+            {"name": "Bad", "base_role": "wizard"},
+            format="json",
         )
         assert r.status_code == 400
 
     def test_set_permissions_and_assign(self, institution_admin, guest_user):
         c = _client(institution_admin)
         r = c.post(
-            ROLES_URL, {"name": "Grade Viewer", "base_role": "guest"},
+            ROLES_URL,
+            {"name": "Grade Viewer", "base_role": "guest"},
             format="json",
         )
         role_id = r.data["id"]
@@ -151,9 +158,12 @@ class TestRoleMembers:
         assert r.status_code == 200 and r.data["members"] == []
 
         # Assign, then listed as a member.
-        assert c.post(
-            f"{ROLES_URL}{role_id}/assign/", {"user_ids": [guest_user.id]}, format="json"
-        ).status_code == 200
+        assert (
+            c.post(
+                f"{ROLES_URL}{role_id}/assign/", {"user_ids": [guest_user.id]}, format="json"
+            ).status_code
+            == 200
+        )
         members = c.get(f"{ROLES_URL}{role_id}/members/").data["members"]
         assert [m["id"] for m in members] == [guest_user.id]
         assert members[0]["email"] == guest_user.email
@@ -163,42 +173,54 @@ class TestRoleMembers:
         assert len(c.get(f"{ROLES_URL}{role_id}/members/").data["members"]) == 1
 
         # Unassign removes them.
-        assert c.post(
-            f"{ROLES_URL}{role_id}/unassign/", {"user_ids": [guest_user.id]}, format="json"
-        ).status_code == 200
+        assert (
+            c.post(
+                f"{ROLES_URL}{role_id}/unassign/", {"user_ids": [guest_user.id]}, format="json"
+            ).status_code
+            == 200
+        )
         assert c.get(f"{ROLES_URL}{role_id}/members/").data["members"] == []
 
 
 class TestCustomRoleRBACIntegration:
     def test_custom_role_grants_new_permission(self, institution_admin, db):
         from accounts.models.custom_role import (
-            CustomRole, CustomRolePermission, CustomUserRoleAssignment,
+            CustomRole,
+            CustomRolePermission,
+            CustomUserRoleAssignment,
         )
 
         guest = _user("rbacguest", "guest")
         role = CustomRole.objects.create(
-            name=f"Grader{uuid.uuid4().hex[:6]}", base_role="guest",
+            name=f"Grader{uuid.uuid4().hex[:6]}",
+            base_role="guest",
         )
         perm = CustomRolePermission.objects.create(permission="gradebook.edit")
         role.permissions.add(perm)
         CustomUserRoleAssignment.objects.create(user=guest, role=role)
 
         # Built-in matrix denies gradebook.edit to guests...
-        assert Permission.GRADEBOOK_EDIT not in __import__(
-            "core_platform.rbac", fromlist=["ROLE_PERMISSIONS"]
-        ).ROLE_PERMISSIONS["guest"]
+        assert (
+            Permission.GRADEBOOK_EDIT
+            not in __import__("core_platform.rbac", fromlist=["ROLE_PERMISSIONS"]).ROLE_PERMISSIONS[
+                "guest"
+            ]
+        )
         # ...but the custom role grants it.
         assert has_permission(guest, Permission.GRADEBOOK_EDIT) is True
         assert has_permission(guest, Permission.COURSE_DELETE) is False
 
     def test_inactive_role_grants_nothing(self, db):
         from accounts.models.custom_role import (
-            CustomRole, CustomRolePermission, CustomUserRoleAssignment,
+            CustomRole,
+            CustomRolePermission,
+            CustomUserRoleAssignment,
         )
 
         guest = _user("rbacoff", "guest")
         role = CustomRole.objects.create(
-            name=f"Sleepy{uuid.uuid4().hex[:6]}", is_active=False,
+            name=f"Sleepy{uuid.uuid4().hex[:6]}",
+            is_active=False,
         )
         perm = CustomRolePermission.objects.create(permission="gradebook.edit")
         role.permissions.add(perm)

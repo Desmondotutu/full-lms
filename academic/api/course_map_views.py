@@ -7,15 +7,15 @@ API endpoints for Course Map functionality (UTOP §7):
 - GET /api/course-map/cohort/?course_id=<id>
 """
 
-from rest_framework.viewsets import ViewSet
+from django.shortcuts import get_object_or_404
+from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework import status
-from django.shortcuts import get_object_or_404
+from rest_framework.viewsets import ViewSet
 
-from core_platform.rbac import require_perm, Permission
 from academic.models.course import Course
-from academic.services.course_map_service import CourseMapService, DEFAULT_COVERED_RULE
+from academic.services.course_map_service import DEFAULT_COVERED_RULE, CourseMapService
+from core_platform.rbac import Permission, require_perm
 
 
 class CourseMapViewSet(ViewSet):
@@ -170,10 +170,12 @@ class CourseMapViewSet(ViewSet):
         service = CourseMapService(covered_rule=covered_rule)
         # The preview uses the learner view (no enrollment, no staff bypass)
         learner_view = service._learner_view_for_preview(course)
-        return Response({
-            "course_id": course.id,
-            "course_code": course.code,
-            "course_title": course.title,
-            "preview": True,
-            "modules": learner_view,
-        })
+        return Response(
+            {
+                "course_id": course.id,
+                "course_code": course.code,
+                "course_title": course.title,
+                "preview": True,
+                "modules": learner_view,
+            }
+        )

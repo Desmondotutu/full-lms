@@ -15,16 +15,17 @@ Model-level tests assert both directions (a legal parent is accepted, an
 illegal one refused) so a broken serializer that refuses everything cannot
 pass trivially.
 """
+
 import uuid
 from datetime import date
 
 import pytest
 from django.core.exceptions import ValidationError
-from rest_framework.test import APIClient, force_authenticate
 from django.test import RequestFactory
+from rest_framework.test import APIClient, force_authenticate
 
-from accounts.models.custom_user import CustomUser
 from academic.api.views import CourseModuleViewSet
+from accounts.models.custom_user import CustomUser
 
 TEST_DOMAIN = "test.localhost"
 TEST_PASSWORD = "NestingTest123!"
@@ -48,41 +49,63 @@ def _user(prefix, role, **extra):
 def spine(db):
     """Institution, session, term, two courses, an offering, an instructor."""
     from academic.models import (
-        Institution, AcademicSession, Course, CourseOffering, Term,
+        AcademicSession,
+        Course,
+        CourseOffering,
+        Institution,
+        Term,
     )
 
     suffix = uuid.uuid4().hex[:6]
     institution = Institution.objects.create(
-        name=f"Nest Inst {suffix}", short_name=f"NS{suffix}",
+        name=f"Nest Inst {suffix}",
+        short_name=f"NS{suffix}",
     )
     session = AcademicSession.objects.create(
-        institution=institution, name="2026",
-        start_date=date(2026, 1, 1), end_date=date(2026, 12, 31),
+        institution=institution,
+        name="2026",
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 12, 31),
     )
     term = Term.objects.create(
-        session=session, name="Spring", code=f"NSP{suffix}",
-        start_date=date(2026, 1, 10), end_date=date(2026, 5, 20),
-        registration_open=date(2025, 12, 1), registration_close=date(2026, 1, 5),
-        add_deadline=date(2026, 1, 20), drop_deadline=date(2026, 2, 1),
+        session=session,
+        name="Spring",
+        code=f"NSP{suffix}",
+        start_date=date(2026, 1, 10),
+        end_date=date(2026, 5, 20),
+        registration_open=date(2025, 12, 1),
+        registration_close=date(2026, 1, 5),
+        add_deadline=date(2026, 1, 20),
+        drop_deadline=date(2026, 2, 1),
         grade_submission_deadline=date(2026, 6, 1),
     )
     course_a = Course.objects.create(
-        institution=institution, code=f"NA{suffix}", title="Ground School A",
+        institution=institution,
+        code=f"NA{suffix}",
+        title="Ground School A",
         credits=3,
     )
     course_b = Course.objects.create(
-        institution=institution, code=f"NB{suffix}", title="Ground School B",
+        institution=institution,
+        code=f"NB{suffix}",
+        title="Ground School B",
         credits=3,
     )
     instructor = _user("nestinstructor", "instructor")
     offering = CourseOffering.objects.create(
-        course=course_a, term=term, section="01",
-        instructor=instructor, status="open",
+        course=course_a,
+        term=term,
+        section="01",
+        instructor=instructor,
+        status="open",
     )
     return {
-        "institution": institution, "term": term,
-        "course_a": course_a, "course_b": course_b,
-        "offering": offering, "instructor": instructor,
+        "institution": institution,
+        "term": term,
+        "course_a": course_a,
+        "course_b": course_b,
+        "offering": offering,
+        "instructor": instructor,
     }
 
 
@@ -90,11 +113,15 @@ def _module(course, title, parent=None, order=1):
     from academic.models.course import CourseModule
 
     return CourseModule.objects.create(
-        course=course, title=title, parent=parent, order=order,
+        course=course,
+        title=title,
+        parent=parent,
+        order=order,
     )
 
 
 # ── Model rules ──────────────────────────────────────────────────────────────
+
 
 class TestModuleNestingModel:
     def test_a_child_anchors_under_its_parent(self, spine):
@@ -146,6 +173,7 @@ class TestModuleNestingModel:
 
 # ── API ──────────────────────────────────────────────────────────────────────
 
+
 class TestModuleNestingAPI:
     def _client(self, user):
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
@@ -157,13 +185,13 @@ class TestModuleNestingAPI:
         child = _module(spine["course_a"], "Child folder", parent=parent)
 
         request = RequestFactory(SERVER_NAME=TEST_DOMAIN).get(
-            MODULES_URL, {"course_id": spine["course_a"].pk},
+            MODULES_URL,
+            {"course_id": spine["course_a"].pk},
         )
         force_authenticate(request, user=spine["instructor"])
         response = CourseModuleViewSet.as_view({"get": "list"})(request)
         assert response.status_code == 200, response.data
-        rows = (response.data["results"] if isinstance(response.data, dict)
-                else response.data)
+        rows = response.data["results"] if isinstance(response.data, dict) else response.data
         rows = {row["id"]: row for row in rows}
         assert rows[parent.pk]["depth"] == 0
         assert rows[child.pk]["depth"] == 1
@@ -172,12 +200,16 @@ class TestModuleNestingAPI:
     def test_cross_course_parent_is_a_400(self, spine):
         parent = _module(spine["course_b"], "Foreign folder")
         c = self._client(spine["instructor"])
-        response = c.post(MODULES_URL, {
-            "course": spine["course_a"].pk,
-            "title": "Child",
-            "order": 1,
-            "parent": parent.pk,
-        }, format="json")
+        response = c.post(
+            MODULES_URL,
+            {
+                "course": spine["course_a"].pk,
+                "title": "Child",
+                "order": 1,
+                "parent": parent.pk,
+            },
+            format="json",
+        )
         assert response.status_code == 400, response.content
         assert "same course" in str(response.content)
 
@@ -188,13 +220,16 @@ class TestModuleNestingAPI:
         c = self._client(spine["instructor"])
         # B currently hangs under A; pointing A at B closes a loop.
         response = c.patch(
-            f"{MODULES_URL}{a.pk}/", {"parent": b.pk}, format="json",
+            f"{MODULES_URL}{a.pk}/",
+            {"parent": b.pk},
+            format="json",
         )
         assert response.status_code == 400, response.content
         assert "cycle" in str(response.content)
 
 
 # ── Course copy keeps the tree shape ─────────────────────────────────────────
+
 
 class TestCopyPreservesNesting:
     def test_copied_modules_keep_their_parent_structure(self, spine):
@@ -208,7 +243,7 @@ class TestCopyPreservesNesting:
         # A child copied *before* its parent by ``order`` — the remap must
         # survive that, because unlimited nesting cannot assume parents sort
         # first.
-        child_first = _module(course_a, "Deep child", parent=leaf, order=1)
+        _module(course_a, "Deep child", parent=leaf, order=1)
 
         target_term = spine["term"]
         target_course = spine["course_b"]

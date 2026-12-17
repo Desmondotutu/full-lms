@@ -4,6 +4,7 @@ CLI (ops/cron friendly and unit-testable without a broker):
 
     python manage.py freeze_completed_offerings [--grace-days N] [--dry-run]
 """
+
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand
@@ -20,11 +21,14 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--grace-days", type=int, default=DEFAULT_GRACE_DAYS,
+            "--grace-days",
+            type=int,
+            default=DEFAULT_GRACE_DAYS,
             help=f"Days after term end_date before freezing (default {DEFAULT_GRACE_DAYS}).",
         )
         parser.add_argument(
-            "--dry-run", action="store_true",
+            "--dry-run",
+            action="store_true",
             help="Report what would be frozen without changing anything.",
         )
 
@@ -36,7 +40,8 @@ class Command(BaseCommand):
             from academic.models import CourseOffering
 
             candidates = CourseOffering.objects.filter(
-                status__in=("open", "closed"), term__end_date__lt=cutoff,
+                status__in=("open", "closed"),
+                term__end_date__lt=cutoff,
             ).count()
             self.stdout.write(
                 f"Dry run: {candidates} offering(s) would be frozen "

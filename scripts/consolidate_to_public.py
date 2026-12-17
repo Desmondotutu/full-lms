@@ -23,6 +23,7 @@ Strategy per table kind:
   * Sequences are resynced to MAX(id) after all merges.
   * Finally the tenants app tables + migration records are removed.
 """
+
 import os
 import sys
 
@@ -67,8 +68,10 @@ def table_rows(schema, table):
 def main():
     print(f"=== consolidate '{SRC}' -> 'public' (apply={APPLY} drop_src={DROP_SRC}) ===")
 
-    src_tables = [r[0] for r in q(
-        "SELECT tablename FROM pg_tables WHERE schemaname=%s ORDER BY tablename", [SRC])]
+    src_tables = [
+        r[0]
+        for r in q("SELECT tablename FROM pg_tables WHERE schemaname=%s ORDER BY tablename", [SRC])
+    ]
     print(f"tables in {SRC}: {len(src_tables)}")
 
     # ------------------------------------------------------------------ #
@@ -91,11 +94,14 @@ def main():
         will_drop_public = t != "django_migrations" and pub_n == 0 and src_n > 0
         if not will_drop_public:
             continue
-        for tbl, name, defn in q("""
+        for tbl, name, defn in q(
+            """
             SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid)
             FROM pg_constraint
             WHERE confrelid = %s::regclass AND contype='f'
-        """, [f"public.{t}"]):
+        """,
+            [f"public.{t}"],
+        ):
             if tbl.split(".")[-1] not in shadows:
                 dangling_fks.append((tbl, name, defn, t))
                 print(f"  FK to recreate: {tbl}.{name} -> {t}")
@@ -104,13 +110,18 @@ def main():
     # 3. Content-type / permission key-based merge (planned first: we need
     #    the mapping before touching FK-bearing rows).
     # ------------------------------------------------------------------ #
-    ct_map, perm_map = {}, {}   # test_id -> public_id
+    ct_map, perm_map = {}, {}  # test_id -> public_id
 
     def plan_ct_merge():
-        pub = {(r[0], r[1]): r[2] for r in q(
-            "SELECT app_label, model, id FROM public.django_content_type")}
-        test_rows = q("SELECT id, app_label, model FROM public.django_content_type"
-                      .replace("public", f'"{SRC}"'))
+        pub = {
+            (r[0], r[1]): r[2]
+            for r in q("SELECT app_label, model, id FROM public.django_content_type")
+        }
+        test_rows = q(
+            "SELECT id, app_label, model FROM public.django_content_type".replace(
+                "public", f'"{SRC}"'
+            )
+        )
         inserts = []
         used_ids = set(pub.values())
         for tid, app_label, model in test_rows:
@@ -126,10 +137,15 @@ def main():
         return inserts
 
     def plan_perm_merge():
-        pub = {(r[0], r[1]): r[2] for r in q(
-            "SELECT content_type_id, codename, id FROM public.auth_permission")}
-        test_rows = q("SELECT id, content_type_id, codename, name FROM public.auth_permission"
-                      .replace("public", f'"{SRC}"'))
+        pub = {
+            (r[0], r[1]): r[2]
+            for r in q("SELECT content_type_id, codename, id FROM public.auth_permission")
+        }
+        test_rows = q(
+            "SELECT id, content_type_id, codename, name FROM public.auth_permission".replace(
+                "public", f'"{SRC}"'
+            )
+        )
         inserts = []
         used = set(pub.values())
         for tid, ct, codename, name in test_rows:
@@ -145,8 +161,10 @@ def main():
 
     ct_inserts = plan_ct_merge()
     perm_inserts = plan_perm_merge()
-    print(f"ct merge: {len(ct_inserts)} new, {len(ct_map)} mapped; "
-          f"perm merge: {len(perm_inserts)} new, {len(perm_map)} mapped")
+    print(
+        f"ct merge: {len(ct_inserts)} new, {len(ct_map)} mapped; "
+        f"perm merge: {len(perm_inserts)} new, {len(perm_map)} mapped"
+    )
 
     # ------------------------------------------------------------------ #
     # 4. Drop empty public shadows + plan appends / moves.
@@ -154,17 +172,19 @@ def main():
     moves, drops_test_only, appends = [], [], []
     for t in shadows:
         if t in ("django_migrations", "django_content_type", "auth_permission"):
-            appends.append(t)   # django_migrations merged deduped; ct/perm key-merged in 5a
+            appends.append(t)  # django_migrations merged deduped; ct/perm key-merged in 5a
             continue
         pub_n, src_n = table_rows("public", t), table_rows(SRC, t)
         if src_n == 0:
-            drops_test_only.append(t)          # keep public copy
+            drops_test_only.append(t)  # keep public copy
         elif pub_n == 0:
-            moves.append(t)                    # drop public, move test's in
+            moves.append(t)  # drop public, move test's in
         else:
-            appends.append(t)                  # both populated -> append
-    print(f"moves: {len(moves)}; drop-test-copy: {len(drops_test_only)}; "
-          f"appends: {len(appends)}; tenant-only moves: {len(tenant_only)}")
+            appends.append(t)  # both populated -> append
+    print(
+        f"moves: {len(moves)}; drop-test-copy: {len(drops_test_only)}; "
+        f"appends: {len(appends)}; tenant-only moves: {len(tenant_only)}"
+    )
 
     # ------------------------------------------------------------------ #
     # 5. Execute.
@@ -172,11 +192,15 @@ def main():
     # 5a. key-based merges first (need public tables intact).
     for app_label, model, forced_id in ct_inserts:
         if forced_id is not None:
-            run("INSERT INTO public.django_content_type (id, app_label, model) "
-                "VALUES (%s, %s, %s)", [forced_id, app_label, model])
+            run(
+                "INSERT INTO public.django_content_type (id, app_label, model) VALUES (%s, %s, %s)",
+                [forced_id, app_label, model],
+            )
         else:
-            run("INSERT INTO public.django_content_type (app_label, model) "
-                "VALUES (%s, %s)", [app_label, model])
+            run(
+                "INSERT INTO public.django_content_type (app_label, model) VALUES (%s, %s)",
+                [app_label, model],
+            )
     if APPLY and ct_inserts:
         # resolve placeholders: any ct_map value of None got a fresh id
         for tid, val in list(ct_map.items()):
@@ -184,23 +208,35 @@ def main():
                 ct_map[tid] = q(
                     "SELECT id FROM public.django_content_type "
                     "WHERE (app_label, model) = (SELECT app_label, model FROM "
-                    f'"{SRC}".django_content_type WHERE id=%s)', [tid])[0][0]
+                    f'"{SRC}".django_content_type WHERE id=%s)',
+                    [tid],
+                )[0][0]
 
     for target_ct, codename, name, forced_id in perm_inserts:
         if forced_id is not None:
-            run("INSERT INTO public.auth_permission (id, content_type_id, codename, name) "
-                "VALUES (%s, %s, %s, %s)", [forced_id, target_ct, codename, name])
+            run(
+                "INSERT INTO public.auth_permission (id, content_type_id, codename, name) "
+                "VALUES (%s, %s, %s, %s)",
+                [forced_id, target_ct, codename, name],
+            )
         else:
-            run("INSERT INTO public.auth_permission (content_type_id, codename, name) "
-                "VALUES (%s, %s, %s)", [target_ct, codename, name])
+            run(
+                "INSERT INTO public.auth_permission (content_type_id, codename, name) "
+                "VALUES (%s, %s, %s)",
+                [target_ct, codename, name],
+            )
     if APPLY and perm_inserts:
         # resolve placeholders by (content_type_id, codename) from source rows
         for tid, val in list(perm_map.items()):
             if val is None:
-                srcrow = q(f'SELECT content_type_id, codename FROM "{SRC}".auth_permission WHERE id=%s', [tid])[0]
+                srcrow = q(
+                    f'SELECT content_type_id, codename FROM "{SRC}".auth_permission WHERE id=%s',
+                    [tid],
+                )[0]
                 perm_map[tid] = q(
                     "SELECT id FROM public.auth_permission WHERE content_type_id=%s AND codename=%s",
-                    [ct_map.get(srcrow[0], srcrow[0]), srcrow[1]])[0][0]
+                    [ct_map.get(srcrow[0], srcrow[0]), srcrow[1]],
+                )[0][0]
 
     # 5b. drop empty public shadows, move test copies in.
     for t in moves:
@@ -219,37 +255,61 @@ def main():
     # users first: audit_events rows FK accounts_customuser.
     appends = sorted(appends, key=lambda t: 0 if t == "accounts_customuser" else 1)
     for t in appends:
-        src_cols = [r[0] for r in q(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position", [SRC, t])]
-        pub_cols = [r[0] for r in q(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position", [t])]
+        src_cols = [
+            r[0]
+            for r in q(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position",
+                [SRC, t],
+            )
+        ]
+        pub_cols = [
+            r[0]
+            for r in q(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position",
+                [t],
+            )
+        ]
         if src_cols != pub_cols:
-            print(f"  WARNING column drift on {t}: only-public={set(pub_cols)-set(src_cols)} "
-                  f"only-test={set(src_cols)-set(pub_cols)}")
+            print(
+                f"  WARNING column drift on {t}: only-public={set(pub_cols) - set(src_cols)} "
+                f"only-test={set(src_cols) - set(pub_cols)}"
+            )
         if t in ("django_migrations", "django_content_type", "auth_permission"):
             if t == "django_migrations":
-                run("INSERT INTO public.django_migrations (app, name, applied) "
+                run(
+                    "INSERT INTO public.django_migrations (app, name, applied) "
                     "SELECT app, name, applied FROM test.django_migrations "
-                    "ON CONFLICT DO NOTHING")
+                    "ON CONFLICT DO NOTHING"
+                )
             else:
                 print(f"  (skip plain-append for {t}: handled by key-merge)")
             continue
-        cols = [r[0] for r in q(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position", [t])]
+        cols = [
+            r[0]
+            for r in q(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position",
+                [t],
+            )
+        ]
         colstr = ", ".join(f'"{c}"' for c in cols)
         # PK collision guard: only append rows whose PK is absent in public.
-        pk = q("""
+        pk = q(
+            """
             SELECT a.attname FROM pg_index i
             JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
             WHERE i.indrelid=%s::regclass AND i.indisprimary
-        """, [f"public.{t}"])
+        """,
+            [f"public.{t}"],
+        )
         pkcol = pk[0][0] if pk else cols[0]
-        run(f'INSERT INTO public."{t}" ({colstr}) '
+        run(
+            f'INSERT INTO public."{t}" ({colstr}) '
             f'SELECT {colstr} FROM "{SRC}"."{t}" s '
-            f'WHERE NOT EXISTS (SELECT 1 FROM public."{t}" p WHERE p."{pkcol}" = s."{pkcol}")')
+            f'WHERE NOT EXISTS (SELECT 1 FROM public."{t}" p WHERE p."{pkcol}" = s."{pkcol}")'
+        )
 
     # 5e. remap permission-id FK columns in public tables (generic scan).
     # Only empty public-side m2m tables carry such FKs; rows originating from
@@ -264,14 +324,17 @@ def main():
             JOIN pg_namespace n ON n.oid=cf.relnamespace
             WHERE c.contype='f' AND n.nspname='public' AND cf.relname='auth_permission'
         """)
-        values = ", ".join(f'({k},{v})' for k, v in perm_map.items()
-                           if k is not None and v is not None)
+        values = ", ".join(
+            f"({k},{v})" for k, v in perm_map.items() if k is not None and v is not None
+        )
         for tbl, col in fk_cols:
-            n = q(f'SELECT count(*) FROM {tbl}')[0][0]
+            n = q(f"SELECT count(*) FROM {tbl}")[0][0]
             print(f"  perm-FK remap target: {tbl}.{col} ({n} rows)")
             if n:
-                run(f'UPDATE {tbl} SET {col} = m.new_id FROM (VALUES {values}) '
-                    f'AS m(old_id, new_id) WHERE {tbl}.{col} = m.old_id')
+                run(
+                    f"UPDATE {tbl} SET {col} = m.new_id FROM (VALUES {values}) "
+                    f"AS m(old_id, new_id) WHERE {tbl}.{col} = m.old_id"
+                )
     else:
         print(f"DRY/none: {len(perm_map)} permission ids to remap in FK tables")
 
@@ -280,8 +343,12 @@ def main():
         run(f'ALTER TABLE "{tbl}" ADD CONSTRAINT "{name}" {defn}')
 
     # 5g. move remaining standalone sequences from SRC.
-    for s in [r[0] for r in q(
-            "SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema=%s", [SRC])]:
+    for s in [
+        r[0]
+        for r in q(
+            "SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema=%s", [SRC]
+        )
+    ]:
         run(f'ALTER SEQUENCE "{SRC}"."{s}" SET SCHEMA "public"')
 
     # 5h. tenants app teardown.
@@ -301,13 +368,17 @@ def main():
         for seq, tbl, col in seqs:
             if not seq:
                 continue
-            run(f"SELECT setval(%s, COALESCE((SELECT max({chr(34)}{col}{chr(34)}) FROM public.{chr(34)}{tbl}{chr(34)}), 1))", [seq])
+            run(
+                f"SELECT setval(%s, COALESCE((SELECT max({chr(34)}{col}{chr(34)}) FROM public.{chr(34)}{tbl}{chr(34)}), 1))",
+                [seq],
+            )
 
     # 5i2. retarget FKs that still point into the SRC schema (moved tables keep
     # their constraints, but targets that were merged rather than moved —
     # accounts_customuser & friends — live in public now). Without this,
     # dropping SRC would silently destroy these constraints.
-    stale = q("""
+    stale = q(
+        """
         SELECT c.conrelid::regclass::text, c.conname, pg_get_constraintdef(c.oid),
                cf.relname
         FROM pg_constraint c
@@ -316,17 +387,22 @@ def main():
         JOIN pg_class rel ON rel.oid = c.conrelid
         JOIN pg_namespace n2 ON n2.oid = rel.relnamespace
         WHERE c.contype = 'f' AND n.nspname = %s AND n2.nspname = 'public'
-    """, [SRC])
+    """,
+        [SRC],
+    )
     import re as _re
+
     for owner, name, defn, target_rel in stale:
-        if not q("SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename=%s",
-                 [target_rel]):
+        if not q(
+            "SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename=%s", [target_rel]
+        ):
             print(f"  STALE FK, no public target: {owner}.{name} -> {target_rel}; {defn}")
             continue
         new_def = defn.replace(f"REFERENCES {SRC}.", "REFERENCES public.")
         if new_def == defn:
-            new_def = _re.sub(r"REFERENCES\s+\S*\b" + target_rel + r"\(",
-                              f"REFERENCES public.{target_rel}(", defn)
+            new_def = _re.sub(
+                r"REFERENCES\s+\S*\b" + target_rel + r"\(", f"REFERENCES public.{target_rel}(", defn
+            )
         run(f'ALTER TABLE "{owner}" DROP CONSTRAINT "{name}"')
         run(f'ALTER TABLE "{owner}" ADD CONSTRAINT "{name}" {new_def}')
     print(("would retarget" if not APPLY else "retargeted") + f" {len(stale)} stale FKs")
@@ -337,20 +413,37 @@ def main():
     print("--- verify ---")
     left = [r[0] for r in q("SELECT tablename FROM pg_tables WHERE schemaname=%s", [SRC])]
     print(f"tables left in {SRC}: {len(left)} -> {left[:10]}{'...' if len(left) > 10 else ''}")
-    for t in ("accounts_customuser", "audit_events", "roles", "django_content_type",
-              "auth_permission", "academic_course", "custom_roles"):
+    for t in (
+        "accounts_customuser",
+        "audit_events",
+        "roles",
+        "django_content_type",
+        "auth_permission",
+        "academic_course",
+        "custom_roles",
+    ):
         n = q(f'SELECT count(*) FROM public."{t}"')[0][0]
         print(f"  public.{t}: {n} rows")
-    dup_ct = q("SELECT app_label, model, count(*) FROM public.django_content_type "
-               "GROUP BY 1,2 HAVING count(*)>1")
+    dup_ct = q(
+        "SELECT app_label, model, count(*) FROM public.django_content_type "
+        "GROUP BY 1,2 HAVING count(*)>1"
+    )
     print(f"duplicate content types: {dup_ct}")
-    dup_perm = q("SELECT content_type_id, codename, count(*) FROM public.auth_permission "
-                 "GROUP BY 1,2 HAVING count(*)>1")
+    dup_perm = q(
+        "SELECT content_type_id, codename, count(*) FROM public.auth_permission "
+        "GROUP BY 1,2 HAVING count(*)>1"
+    )
     print(f"duplicate permissions: {dup_perm[:5]} ({len(dup_perm)} total)")
 
     if APPLY and DROP_SRC:
-        merged_sources = {"django_migrations", "django_content_type", "auth_permission",
-                          "accounts_customuser", "audit_events", "django_session"}
+        merged_sources = {
+            "django_migrations",
+            "django_content_type",
+            "auth_permission",
+            "accounts_customuser",
+            "audit_events",
+            "django_session",
+        }
         unexpected = [t for t in left if t not in merged_sources]
         shortages = []
         for t in left:

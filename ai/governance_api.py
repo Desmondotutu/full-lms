@@ -21,7 +21,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core_platform.audit import AuditLogger, AuditEventSeverity
+from core_platform.audit import AuditEventSeverity, AuditLogger
 from core_platform.rbac import Permission, require_any_perm, require_perm
 
 from . import audit as ai_audit
@@ -33,16 +33,17 @@ from .hardening import (
     RegionRefusal,
     prepare_call,
 )
-from .models import AIInvocationLog, AIDataPolicy
+from .models import AIDataPolicy, AIInvocationLog
 from .provider_config import MODEL_REGISTRY, PROVIDER_CONFIGS
-
 
 # ── Serializers ──────────────────────────────────────────────────────────────
 
 
 class AIDataPolicySerializer(serializers.ModelSerializer):
     institution_name = serializers.CharField(
-        source="institution.name", read_only=True, default=None,
+        source="institution.name",
+        read_only=True,
+        default=None,
     )
     regions = serializers.ListField(
         child=serializers.ChoiceField(choices=AIDataPolicy.REGION_CHOICES),
@@ -53,42 +54,67 @@ class AIDataPolicySerializer(serializers.ModelSerializer):
     class Meta:
         model = AIDataPolicy
         fields = [
-            "id", "institution", "institution_name", "allowed_regions", "regions",
-            "self_hosted_only", "redact_pii", "zero_retention",
-            "region_choices", "created_at", "updated_at", "updated_by",
+            "id",
+            "institution",
+            "institution_name",
+            "allowed_regions",
+            "regions",
+            "self_hosted_only",
+            "redact_pii",
+            "zero_retention",
+            "region_choices",
+            "created_at",
+            "updated_at",
+            "updated_by",
         ]
         read_only_fields = ["id", "created_at", "updated_at", "updated_by"]
 
     def get_region_choices(self, obj):
-        return [
-            {"value": value, "label": label}
-            for value, label in AIDataPolicy.REGION_CHOICES
-        ]
+        return [{"value": value, "label": label} for value, label in AIDataPolicy.REGION_CHOICES]
 
     def validate_allowed_regions(self, value):
         known = dict(AIDataPolicy.REGION_CHOICES)
         unknown = [r for r in (value or []) if r not in known]
         if unknown:
             raise serializers.ValidationError(
-                f"Unknown region(s): {', '.join(unknown)}. "
-                f"Known regions: {', '.join(known)}."
+                f"Unknown region(s): {', '.join(unknown)}. Known regions: {', '.join(known)}."
             )
         return value
 
 
 class AIInvocationLogSerializer(serializers.ModelSerializer):
     actor_email = serializers.CharField(
-        source="actor.email", read_only=True, default=None,
+        source="actor.email",
+        read_only=True,
+        default=None,
     )
 
     class Meta:
         model = AIInvocationLog
         fields = [
-            "id", "actor", "actor_email", "institution", "feature", "provider",
-            "model", "region", "self_hosted", "zero_retention", "prompt_hash",
-            "input_hash", "output_hash", "redactions", "input_tokens",
-            "output_tokens", "latency_ms", "cost", "status",
-            "provider_request_id", "error", "entry_hash", "previous_hash",
+            "id",
+            "actor",
+            "actor_email",
+            "institution",
+            "feature",
+            "provider",
+            "model",
+            "region",
+            "self_hosted",
+            "zero_retention",
+            "prompt_hash",
+            "input_hash",
+            "output_hash",
+            "redactions",
+            "input_tokens",
+            "output_tokens",
+            "latency_ms",
+            "cost",
+            "status",
+            "provider_request_id",
+            "error",
+            "entry_hash",
+            "previous_hash",
             "created_at",
         ]
         read_only_fields = fields
@@ -111,18 +137,20 @@ class AIDataPolicyView(APIView):
     def get(self, request):
         policy = self._resolve(request)
         if policy is None:
-            return Response({
-                "configured": False,
-                "allowed_regions": ["local", "us", "eu"],
-                "regions": ["local", "us", "eu"],
-                "self_hosted_only": False,
-                "redact_pii": True,
-                "zero_retention": True,
-                "region_choices": [
-                    {"value": value, "label": label}
-                    for value, label in AIDataPolicy.REGION_CHOICES
-                ],
-            })
+            return Response(
+                {
+                    "configured": False,
+                    "allowed_regions": ["local", "us", "eu"],
+                    "regions": ["local", "us", "eu"],
+                    "self_hosted_only": False,
+                    "redact_pii": True,
+                    "zero_retention": True,
+                    "region_choices": [
+                        {"value": value, "label": label}
+                        for value, label in AIDataPolicy.REGION_CHOICES
+                    ],
+                }
+            )
         body = AIDataPolicySerializer(policy).data
         body["configured"] = True
         return Response(body)
@@ -151,12 +179,15 @@ class AIDataPolicyView(APIView):
             target_id=instance.id,
             severity=AuditEventSeverity.WARNING,
             request=request,
-            metadata={"before": before, "after": {
-                "allowed_regions": instance.allowed_regions,
-                "self_hosted_only": instance.self_hosted_only,
-                "redact_pii": instance.redact_pii,
-                "zero_retention": instance.zero_retention,
-            }},
+            metadata={
+                "before": before,
+                "after": {
+                    "allowed_regions": instance.allowed_regions,
+                    "self_hosted_only": instance.self_hosted_only,
+                    "redact_pii": instance.redact_pii,
+                    "zero_retention": instance.zero_retention,
+                },
+            },
         )
         body = AIDataPolicySerializer(instance).data
         body["configured"] = True
@@ -195,37 +226,37 @@ class AIProviderResidencyView(APIView):
         providers = []
         for name, config in sorted(PROVIDER_CONFIGS.items()):
             region = PROVIDER_REGIONS.get(name, config.region)
-            models = [
-                key for key, info in sorted(MODEL_REGISTRY.items())
-                if info.provider == name
-            ]
-            providers.append({
-                "provider": name,
-                "self_hosted": config.self_hosted,
-                "requires_api_key": config.requires_api_key,
-                "configured": bool(config.api_key) or config.self_hosted,
-                "base_url": config.base_url,
-                "default_model": config.default_model,
-                "region": region,
-                "allowed": policy.allows(region),
-                "models": models,
-            })
-        return Response({
-            "policy": {
-                "configured": policy_row is not None,
-                "allowed_regions": list(policy.allowed_regions),
-                "self_hosted_only": policy.self_hosted_only,
-                "redact_pii": policy.redact_pii,
-                "zero_retention": policy.zero_retention,
-            },
-            "regions": [
-                {"value": value, "label": label}
-                for value, label in AIDataPolicy.REGION_CHOICES
-            ],
-            "all_regions": list(ALL_REGIONS),
-            "self_hosted_providers": list(SELF_HOSTED_PROVIDERS),
-            "providers": providers,
-        })
+            models = [key for key, info in sorted(MODEL_REGISTRY.items()) if info.provider == name]
+            providers.append(
+                {
+                    "provider": name,
+                    "self_hosted": config.self_hosted,
+                    "requires_api_key": config.requires_api_key,
+                    "configured": bool(config.api_key) or config.self_hosted,
+                    "base_url": config.base_url,
+                    "default_model": config.default_model,
+                    "region": region,
+                    "allowed": policy.allows(region),
+                    "models": models,
+                }
+            )
+        return Response(
+            {
+                "policy": {
+                    "configured": policy_row is not None,
+                    "allowed_regions": list(policy.allowed_regions),
+                    "self_hosted_only": policy.self_hosted_only,
+                    "redact_pii": policy.redact_pii,
+                    "zero_retention": policy.zero_retention,
+                },
+                "regions": [
+                    {"value": value, "label": label} for value, label in AIDataPolicy.REGION_CHOICES
+                ],
+                "all_regions": list(ALL_REGIONS),
+                "self_hosted_providers": list(SELF_HOSTED_PROVIDERS),
+                "providers": providers,
+            }
+        )
 
 
 class AIPreflightView(APIView):
@@ -246,15 +277,16 @@ class AIPreflightView(APIView):
         prompt = request.data.get("prompt", "")
         content = request.data.get("content", "")
         if not provider:
-            return Response({"detail": "provider is required."},
-                            status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": "provider is required."}, status=status.HTTP_400_BAD_REQUEST)
         policy_row = AIDataPolicy.resolve()
         policy = policy_row.as_hardening_policy() if policy_row else DataPolicy()
         try:
             prepared = prepare_call(
                 provider=provider,
-                model=model or PROVIDER_CONFIGS.get(provider, None) and
-                        PROVIDER_CONFIGS[provider].default_model or "",
+                model=model
+                or PROVIDER_CONFIGS.get(provider, None)
+                and PROVIDER_CONFIGS[provider].default_model
+                or "",
                 prompt=prompt,
                 input_content=content,
                 policy=policy,
@@ -336,8 +368,9 @@ class AIInvocationLogViewSet(viewsets.ReadOnlyModelViewSet):
         """
         rows = self.filtered_rows(request)
         if request.query_params.get("as", "csv") != "csv":
-            return Response({"detail": "Only the CSV export is supported."},
-                            status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "Only the CSV export is supported."}, status=status.HTTP_400_BAD_REQUEST
+            )
         body = ai_audit.export_csv(rows)
         AuditLogger().log(
             actor=request.user,

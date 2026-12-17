@@ -26,6 +26,7 @@ reaching it over any other route gets the same answer:
 Recording playback in particular is checked on every single read and never
 handed out as a URL that bypasses it.
 """
+
 from __future__ import annotations
 
 from django.db.models import Q
@@ -45,8 +46,8 @@ from .models_live import LiveRecording, LiveSession
 from .services_live import (
     LiveForbidden,
     LiveRefused,
-    attendance,
     add_recording,
+    attendance,
     cancel,
     end_session,
     join,
@@ -71,8 +72,7 @@ class RequirePerm(BasePermission):
 
     def has_permission(self, request, view) -> bool:
         user = request.user
-        return bool(user and user.is_authenticated
-                    and has_permission(user, self.permission))
+        return bool(user and user.is_authenticated and has_permission(user, self.permission))
 
 
 def _refusal(exc) -> Response:
@@ -103,7 +103,9 @@ class LiveSessionViewSet(viewsets.ViewSet):
 
     def get_queryset(self):
         return LiveSession.objects.select_related(
-            "course_offering__course", "provider", "deployment",
+            "course_offering__course",
+            "provider",
+            "deployment",
         ).all()
 
     def list(self, request):
@@ -123,18 +125,19 @@ class LiveSessionViewSet(viewsets.ViewSet):
         user = request.user
         if not (user.is_staff or has_permission(user, Permission.LIVE_SESSION_MANAGE)):
             qs = qs.filter(
-                Q(course_offering__enrollments__student=user)
-                | Q(course_offering__instructor=user)
+                Q(course_offering__enrollments__student=user) | Q(course_offering__instructor=user)
             ).distinct()
         # The rows carry instants; the zone they are read in is the campus's,
         # reported with them so a client does not format on the reader's laptop.
         from operations.services.classrooms import campus_timezone
 
-        return Response({
-            "count": qs.count(),
-            "timezone": campus_timezone(),
-            "results": [session_view(s) for s in qs[:100]],
-        })
+        return Response(
+            {
+                "count": qs.count(),
+                "timezone": campus_timezone(),
+                "results": [session_view(s) for s in qs[:100]],
+            }
+        )
 
     def retrieve(self, request, pk=None):
         session = get_object_or_404(self.get_queryset(), pk=pk)
@@ -150,22 +153,27 @@ class LiveSessionViewSet(viewsets.ViewSet):
         see a course should not be able to type its id into a form either —
         the list and the check have to agree, or the form lies.
         """
-        from academic.models import CourseOffering
-        from academic.models.teaching import TeachingAssignment
         from django.db.models import Q
+
+        from academic.models import CourseOffering
 
         user = request.user
         qs = CourseOffering.objects.select_related("course", "instructor")
         if not (user.is_staff or has_permission(user, Permission.CLASSROOM_MANAGE)):
-            qs = qs.filter(
-                Q(instructor=user)
-                | Q(teaching_assignments__user=user)
-            ).distinct()
-        return Response({"results": [
-            {"id": o.pk, "course": getattr(o.course, "title", ""),
-             "code": getattr(o.course, "code", ""), "section": o.section}
-            for o in qs.order_by("course__code", "section")[:100]
-        ]})
+            qs = qs.filter(Q(instructor=user) | Q(teaching_assignments__user=user)).distinct()
+        return Response(
+            {
+                "results": [
+                    {
+                        "id": o.pk,
+                        "course": getattr(o.course, "title", ""),
+                        "code": getattr(o.course, "code", ""),
+                        "section": o.section,
+                    }
+                    for o in qs.order_by("course__code", "section")[:100]
+                ]
+            }
+        )
 
     def create(self, request):
         body = ScheduleSessionSerializer(data=request.data)
@@ -178,14 +186,14 @@ class LiveSessionViewSet(viewsets.ViewSet):
         )
         try:
             session = schedule(
-                actor=request.user, offering=offering,
+                actor=request.user,
+                offering=offering,
                 provider_key=body.validated_data["provider"],
                 title=body.validated_data["title"],
                 starts_at=body.validated_data["starts_at"],
                 duration_minutes=body.validated_data["duration_minutes"],
                 agenda=body.validated_data.get("agenda", ""),
-                student_recording_access=body.validated_data.get(
-                    "student_recording_access", False),
+                student_recording_access=body.validated_data.get("student_recording_access", False),
             )
         except (LiveRefused, LiveForbidden) as exc:
             return _refusal(exc)
@@ -214,8 +222,9 @@ class LiveSessionViewSet(viewsets.ViewSet):
     def cancel(self, request, pk=None):
         session = get_object_or_404(self.get_queryset(), pk=pk)
         try:
-            session = cancel(actor=request.user, session=session,
-                             reason=str(request.data.get("reason", "")))
+            session = cancel(
+                actor=request.user, session=session, reason=str(request.data.get("reason", ""))
+            )
         except (LiveRefused, LiveForbidden) as exc:
             return _refusal(exc)
         return Response(session_view(session))
@@ -242,10 +251,10 @@ class LiveSessionViewSet(viewsets.ViewSet):
         body.is_valid(raise_exception=True)
         try:
             recording = add_recording(
-                actor=request.user, session=session,
+                actor=request.user,
+                session=session,
                 title=body.validated_data.get("title", ""),
-                provider_recording_id=body.validated_data.get(
-                    "provider_recording_id", ""),
+                provider_recording_id=body.validated_data.get("provider_recording_id", ""),
                 file=body.validated_data.get("file"),
                 duration_seconds=body.validated_data.get("duration_seconds", 0),
                 available_at=body.validated_data.get("available_at"),
@@ -253,8 +262,12 @@ class LiveSessionViewSet(viewsets.ViewSet):
         except (LiveRefused, LiveForbidden) as exc:
             return _refusal(exc)
         return Response(
-            {"id": recording.pk, "title": recording.title,
-             "state": recording.state, "is_playable": recording.is_playable},
+            {
+                "id": recording.pk,
+                "title": recording.title,
+                "state": recording.state,
+                "is_playable": recording.is_playable,
+            },
             status=status.HTTP_201_CREATED,
         )
 
@@ -273,22 +286,26 @@ class LiveSessionViewSet(viewsets.ViewSet):
         session = get_object_or_404(self.get_queryset(), pk=pk)
         recording = get_object_or_404(
             LiveRecording.objects.select_related(
-                "session__course_offering", "session__provider",
+                "session__course_offering",
+                "session__provider",
             ),
-            pk=recording_id, session=session,
+            pk=recording_id,
+            session=session,
         )
         allowed, why = can_play(request.user, recording)
         if not allowed:
             # 403 for a policy refusal, 404 would hide that the file exists.
-            return Response({"code": "recording_unavailable", "detail": why},
-                            status=status.HTTP_403_FORBIDDEN)
+            return Response(
+                {"code": "recording_unavailable", "detail": why}, status=status.HTTP_403_FORBIDDEN
+            )
         if not recording.file:
             return Response(
                 {"code": "no_file", "detail": "This recording has no stored file yet."},
                 status=status.HTTP_409_CONFLICT,
             )
-        response = FileResponse(recording.file.open("rb"),
-                                content_type=recording.mime_type or "video/mp4")
+        response = FileResponse(
+            recording.file.open("rb"), content_type=recording.mime_type or "video/mp4"
+        )
         response["Content-Disposition"] = f'inline; filename="{recording.title}.mp4"'
         return response
 

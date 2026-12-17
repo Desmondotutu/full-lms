@@ -2,6 +2,7 @@
 Calculation columns (row #67), course activity report (row #51), and
 student preview (row #41) API.
 """
+
 import logging
 
 from django.core.exceptions import ValidationError
@@ -9,10 +10,9 @@ from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from academic.models import CalculationColumn, CourseOffering
 from core_platform.audit import AuditLogger
 from core_platform.rbac import Permission, require_perm
-from academic.models import CalculationColumn, CourseOffering
-from academic.services.gradebook_formula import safe_eval
 
 logger = logging.getLogger(__name__)
 
@@ -21,16 +21,19 @@ class CalculationColumnSerializer(serializers.ModelSerializer):
     class Meta:
         model = CalculationColumn
         fields = [
-            "id", "offering", "name", "formula", "is_published",
-            "created_at", "updated_at",
+            "id",
+            "offering",
+            "name",
+            "formula",
+            "is_published",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def validate(self, attrs):
         column = CalculationColumn(
-            offering=attrs.get("offering") or (
-                self.instance.offering if self.instance else None
-            ),
+            offering=attrs.get("offering") or (self.instance.offering if self.instance else None),
             formula=attrs.get("formula", ""),
         )
         try:
@@ -48,8 +51,10 @@ def _is_staff(user, offering) -> bool:
     if user.id == offering.instructor_id:
         return True
     from academic.models.teaching import TeachingAssignment
+
     return TeachingAssignment.objects.filter(
-        offering=offering, user=user,
+        offering=offering,
+        user=user,
     ).exists()
 
 
@@ -72,9 +77,11 @@ class CalculationColumnViewSet(viewsets.ModelViewSet):
             qs = qs.filter(offering_id=offering_id)
         if user.role != "institution_admin":
             from academic.models.teaching import TeachingAssignment
+
             ids = set(user.courses_taught.values_list("id", flat=True)) | set(
                 TeachingAssignment.objects.filter(user=user).values_list(
-                    "offering_id", flat=True,
+                    "offering_id",
+                    flat=True,
                 )
             )
             qs = qs.filter(offering_id__in=ids)
@@ -106,8 +113,7 @@ class CalculationColumnViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         column = serializer.save(created_by=self.request.user)
-        _audit(self.request.user, "gradecalc.created", column,
-               {"formula": column.formula})
+        _audit(self.request.user, "gradecalc.created", column, {"formula": column.formula})
 
     @require_perm(Permission.GRADEBOOK_VIEW)
     @action(detail=True, methods=["get"])
@@ -125,11 +131,13 @@ class CalculationColumnViewSet(viewsets.ModelViewSet):
                 value = column.compute_for_student(enrollment.student)
             except ValidationError:
                 value = None
-            rows.append({
-                "enrollment_id": enrollment.id,
-                "student_name": enrollment.student.get_full_name(),
-                "value": value,
-            })
+            rows.append(
+                {
+                    "enrollment_id": enrollment.id,
+                    "student_name": enrollment.student.get_full_name(),
+                    "value": value,
+                }
+            )
         return Response({"column": column.name, "rows": rows})
 
 

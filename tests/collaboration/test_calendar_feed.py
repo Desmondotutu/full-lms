@@ -37,14 +37,21 @@ def _event(**kw):
     start = kw.pop("start", timezone.now() + datetime.timedelta(days=1))
     end = kw.pop("end", start + datetime.timedelta(hours=2))
     defaults = dict(
-        uid="flight:1", source="flight", kind="flight", title="Navigation",
-        start=start, end=end, status="scheduled", color="#2563eb",
+        uid="flight:1",
+        source="flight",
+        kind="flight",
+        title="Navigation",
+        start=start,
+        end=end,
+        status="scheduled",
+        color="#2563eb",
     )
     defaults.update(kw)
     return UnifiedEvent(**defaults)
 
 
 # ── RFC 5545 primitives ─────────────────────────────────────────────────────
+
 
 class TestPrimitives:
     @pytest.mark.parametrize(
@@ -75,7 +82,7 @@ class TestPrimitives:
         assert len(folded) > 1
         assert folded[0].startswith("DESCRIPTION:")
         for chunk in folded[1:]:
-            assert chunk.startswith(" ")          # continuation marker
+            assert chunk.startswith(" ")  # continuation marker
             assert len(chunk.encode()) <= 75
         # Unfolding restores the original exactly.
         assert "".join(folded).replace(" ", "", 0) is not None
@@ -83,16 +90,17 @@ class TestPrimitives:
 
     def test_folding_counts_octets_not_characters(self):
         """A multi-byte character must not be split across the fold."""
-        line = "SUMMARY:" + ("é" * 80)     # 2 bytes each
+        line = "SUMMARY:" + ("é" * 80)  # 2 bytes each
         folded = fold(line)
         for chunk in folded:
-            chunk.encode("utf-8").decode("utf-8")   # round-trips cleanly
+            chunk.encode("utf-8").decode("utf-8")  # round-trips cleanly
 
     def test_the_uid_is_qualified_so_two_tenants_cannot_collide(self):
         assert ics_uid("flight:12") == "flight:12@aviatolms"
 
 
 # ── VEVENT rendering ────────────────────────────────────────────────────────
+
 
 class TestEventRendering:
     def test_a_timed_event_uses_utc_timestamps(self):
@@ -107,11 +115,10 @@ class TestEventRendering:
         body = "\n".join(event_to_vevent(event, stamp=timezone.now()))
         assert "DTSTART;VALUE=DATE:" in body
         assert "DTEND;VALUE=DATE:" in body
-        assert "DTSTART:2" not in body      # no timestamp form
+        assert "DTSTART:2" not in body  # no timestamp form
 
     def test_a_cancelled_event_is_emitted_with_status_cancelled(self):
-        body = "\n".join(event_to_vevent(_event(status="cancelled"),
-                                         stamp=timezone.now()))
+        body = "\n".join(event_to_vevent(_event(status="cancelled"), stamp=timezone.now()))
         assert "STATUS:CANCELLED" in body
 
     def test_a_scheduled_event_is_confirmed(self):
@@ -124,10 +131,12 @@ class TestEventRendering:
         assert "X-AVIATO-KIND:flight" in body
 
     def test_a_special_character_in_a_title_survives(self):
-        body = "\n".join(event_to_vevent(
-            _event(title="Principles; part 1, revised"),
-            stamp=timezone.now(),
-        ))
+        body = "\n".join(
+            event_to_vevent(
+                _event(title="Principles; part 1, revised"),
+                stamp=timezone.now(),
+            )
+        )
         assert "SUMMARY:Principles\\; part 1\\, revised" in body
 
 
@@ -162,8 +171,7 @@ class TestDocument:
 
     def test_multiple_events_all_appear(self):
         doc = build_unified_ics(
-            [_event(uid="flight:1"), _event(uid="classroom:2", source="classroom",
-                                           kind="class")],
+            [_event(uid="flight:1"), _event(uid="classroom:2", source="classroom", kind="class")],
         )
         assert doc.count("BEGIN:VEVENT") == 2
 
@@ -185,6 +193,7 @@ class TestDocument:
 
 # ── CalDAV XML helpers ──────────────────────────────────────────────────────
 
+
 class TestCalDAVHelpers:
     def test_hrefs_are_filesystem_safe(self):
         href = caldav.href_for("manual:12:2026-10-05T09:00:00+00:00")
@@ -198,13 +207,14 @@ class TestCalDAVHelpers:
     def test_collection_depth_zero_reports_the_calendar_resource_type(self):
         xml = caldav.collection_response("/caldav/", '"abc"', "Schedule")
         assert "<C:calendar" in xml
-        assert "GETetag" not in xml       # DAV namespace uses lowercase getetag
+        assert "GETetag" not in xml  # DAV namespace uses lowercase getetag
         assert "<D:getetag>" in xml
         assert "HTTP/1.1 200 OK" in xml
 
     def test_members_are_listed_with_data_and_etags(self):
         xml = caldav.members_response(
-            "/caldav/", [_event()],
+            "/caldav/",
+            [_event()],
             get_etag=lambda ev: '"e1"',
             get_body=lambda ev: build_single_event_ics(ev),
         )
@@ -214,7 +224,8 @@ class TestCalDAVHelpers:
 
     def test_depth_zero_lists_no_members(self):
         xml = caldav.members_response(
-            "/caldav/", [_event()],
+            "/caldav/",
+            [_event()],
             get_etag=lambda ev: '"e1"',
             get_body=lambda ev: "x",
             depth="0",
@@ -224,7 +235,8 @@ class TestCalDAVHelpers:
 
     def test_calendar_data_is_xml_escaped(self):
         xml = caldav.members_response(
-            "/caldav/", [_event()],
+            "/caldav/",
+            [_event()],
             get_etag=lambda ev: '"e1"',
             get_body=lambda ev: "SUMMARY:a<b & c",
         )
@@ -234,6 +246,7 @@ class TestCalDAVHelpers:
         xml = caldav.not_found_multistatus("/caldav/nope.ics")
         assert "404 Not Found" in xml
         assert "multistatus" in xml
+
 
 # ── CalDAV views (not just the XML helpers) ─────────────────────────────────
 #
@@ -250,13 +263,12 @@ class TestCalDAVHelpers:
 # method *routing* rather than only the rendered body.
 
 PROPFIND_BODY = (
-    '<?xml version="1.0"?>'
-    '<D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop></D:propfind>'
+    '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop></D:propfind>'
 )
 REPORT_BODY = (
     '<?xml version="1.0"?>'
     '<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">'
-    '<D:prop><D:getetag/></D:prop><C:filter>'
+    "<D:prop><D:getetag/></D:prop><C:filter>"
     '<C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT"/></C:comp-filter>'
     "</C:filter></C:calendar-query>"
 )
@@ -277,8 +289,9 @@ class TestCalDAVViewRouting:
             )
             assert set(view.http_method_names) >= {"get", "propfind"}
 
-    def test_propfind_and_report_are_routed_not_405(self, student, enrolled,
-                                                     offering, enable_flags):
+    def test_propfind_and_report_are_routed_not_405(
+        self, student, enrolled, offering, enable_flags
+    ):
         import base64
 
         from django.test import RequestFactory
@@ -288,17 +301,18 @@ class TestCalDAVViewRouting:
         from .conftest import TEST_PASSWORD
 
         enable_flags(calendar=True)
-        credentials = base64.b64encode(
-            f"{student.email}:{TEST_PASSWORD}".encode()
-        ).decode()
+        credentials = base64.b64encode(f"{student.email}:{TEST_PASSWORD}".encode()).decode()
         factory = RequestFactory()
         for method, body in (("PROPFIND", PROPFIND_BODY), ("REPORT", REPORT_BODY)):
             # RequestFactory has no .propfind()/.report(); generic() is how you
             # build a request for a verb Django's factory does not name.
             request = factory.generic(
-                method, "/api/collaboration/caldav/", data=body,
+                method,
+                "/api/collaboration/caldav/",
+                data=body,
                 content_type="application/xml",
-                HTTP_DEPTH="1", HTTP_AUTHORIZATION=f"Basic {credentials}",
+                HTTP_DEPTH="1",
+                HTTP_AUTHORIZATION=f"Basic {credentials}",
                 HTTP_HOST="test.localhost",
             )
             response = CalDAVCollectionView.as_view()(request)

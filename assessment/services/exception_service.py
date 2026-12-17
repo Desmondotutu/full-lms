@@ -11,6 +11,7 @@ Integration points (thin, so views stay readable):
 - results_visible_to(assessment, student)     → (bool, reason)
 - bulk_message_non_starters(offering, ...)    → summary dict
 """
+
 from django.utils import timezone
 
 
@@ -20,7 +21,8 @@ def effective_max_attempts(assessment, student) -> int:
 
     base = assessment.max_attempts  # 0 = unlimited
     exception = AssessmentException.objects.filter(
-        assessment=assessment, student=student,
+        assessment=assessment,
+        student=student,
     ).first()
     if exception and exception.extra_attempts:
         return base + exception.extra_attempts if base else 0  # unlimited stays unlimited
@@ -48,7 +50,8 @@ def results_visible_to(assessment, student) -> tuple[bool, str]:
     from assessment.models import AssessmentException
 
     exception = AssessmentException.objects.filter(
-        assessment=assessment, student=student,
+        assessment=assessment,
+        student=student,
     ).first()
     now = timezone.now()
 
@@ -64,6 +67,7 @@ def results_visible_to(assessment, student) -> tuple[bool, str]:
 # ---------------------------------------------------------------------------
 # Bulk message non-starters (row #50)
 # ---------------------------------------------------------------------------
+
 
 def non_starters(offering) -> list:
     """
@@ -88,6 +92,7 @@ def bulk_message_non_starters(*, offering, actor, subject: str, body: str) -> di
     in the offering. Returns a summary for the API response.
     """
     from django.core.exceptions import ValidationError
+
     from communications.models import InAppNotification
 
     if not (body or "").strip():

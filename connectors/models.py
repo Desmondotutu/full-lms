@@ -2,7 +2,6 @@
 Phase 4 Sprint 22 — connector framework & Monday.com.
 """
 
-from django.conf import settings
 from django.db import models
 
 
@@ -49,8 +48,7 @@ class ExternalConnector(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["system"],
-                                    name="uniq_external_connector_per_system"),
+            models.UniqueConstraint(fields=["system"], name="uniq_external_connector_per_system"),
         ]
 
     def __str__(self):
@@ -67,10 +65,11 @@ class SyncMapping(models.Model):
     """
 
     connector = models.ForeignKey(
-        ExternalConnector, on_delete=models.CASCADE, related_name="mappings")
-    external_entity = models.CharField(max_length=80)   # e.g. board / object
+        ExternalConnector, on_delete=models.CASCADE, related_name="mappings"
+    )
+    external_entity = models.CharField(max_length=80)  # e.g. board / object
     external_field = models.CharField(max_length=80)
-    platform_entity = models.CharField(max_length=80)   # course|offering|certificate…
+    platform_entity = models.CharField(max_length=80)  # course|offering|certificate…
     platform_field = models.CharField(max_length=80)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -78,7 +77,8 @@ class SyncMapping(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["connector", "external_entity", "external_field"],
-                name="uniq_mapping_per_external_field"),
+                name="uniq_mapping_per_external_field",
+            ),
         ]
 
 
@@ -94,8 +94,8 @@ class SyncedExternalItem(models.Model):
     """
 
     connector = models.ForeignKey(
-        ExternalConnector, on_delete=models.CASCADE,
-        related_name="synced_items")
+        ExternalConnector, on_delete=models.CASCADE, related_name="synced_items"
+    )
     external_id = models.CharField(max_length=120)
     entity = models.CharField(max_length=80)
     fields = models.JSONField(default=dict)
@@ -105,8 +105,8 @@ class SyncedExternalItem(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["connector", "external_id", "entity"],
-                name="uniq_synced_item"),
+                fields=["connector", "external_id", "entity"], name="uniq_synced_item"
+            ),
         ]
 
     def __str__(self):
@@ -123,7 +123,8 @@ class IncomingWebhook(models.Model):
     """
 
     connector = models.ForeignKey(
-        ExternalConnector, on_delete=models.CASCADE, related_name="webhooks")
+        ExternalConnector, on_delete=models.CASCADE, related_name="webhooks"
+    )
     delivery_id = models.CharField(max_length=120, db_index=True)
     event_type = models.CharField(max_length=80)
     payload = models.JSONField(default=dict)
@@ -133,8 +134,9 @@ class IncomingWebhook(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["connector", "delivery_id"],
-                                    name="uniq_webhook_delivery"),
+            models.UniqueConstraint(
+                fields=["connector", "delivery_id"], name="uniq_webhook_delivery"
+            ),
         ]
 
 
@@ -184,7 +186,9 @@ class WebhookSubscription(models.Model):
     #: ``Basic <credentials>``, or any value prefixed with a header name
     #: (``X-API-Key: …``). Stored verbatim, never displayed.
     auth_header = models.CharField(
-        max_length=500, blank=True, default="",
+        max_length=500,
+        blank=True,
+        default="",
         help_text="Optional auth header line(s), e.g. 'Bearer tok' or 'X-API-Key: k'.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -192,8 +196,7 @@ class WebhookSubscription(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["event_key", "url"],
-                                    name="uniq_webhook_subscription"),
+            models.UniqueConstraint(fields=["event_key", "url"], name="uniq_webhook_subscription"),
         ]
 
     def __str__(self):
@@ -230,13 +233,12 @@ class OutboundWebhookDelivery(models.Model):
         DEAD_LETTER = "dead_letter", "Dead letter"
 
     subscription = models.ForeignKey(
-        WebhookSubscription, on_delete=models.CASCADE,
-        related_name="deliveries")
+        WebhookSubscription, on_delete=models.CASCADE, related_name="deliveries"
+    )
     event_key = models.CharField(max_length=80, db_index=True)
     event_id = models.CharField(max_length=128)
     payload = models.JSONField(default=dict)
-    status = models.CharField(
-        max_length=16, choices=Status.choices, default=Status.PENDING)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     attempt = models.PositiveIntegerField(default=0)
     max_attempts = models.PositiveIntegerField(default=5)
     next_attempt_at = models.DateTimeField(null=True, blank=True)
@@ -249,12 +251,12 @@ class OutboundWebhookDelivery(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["subscription", "event_id"],
-                                    name="uniq_outbound_delivery"),
+            models.UniqueConstraint(
+                fields=["subscription", "event_id"], name="uniq_outbound_delivery"
+            ),
         ]
         indexes = [
-            models.Index(fields=["status", "next_attempt_at"],
-                         name="idx_delivery_due"),
+            models.Index(fields=["status", "next_attempt_at"], name="idx_delivery_due"),
         ]
 
     def __str__(self):

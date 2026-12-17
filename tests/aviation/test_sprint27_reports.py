@@ -62,20 +62,19 @@ def _clean_own_rows(db):
 
     ours = Institution.objects.filter(name__startswith="Report Academy")
     SimulatorSession.objects.filter(simulator__institution__in=ours).delete()
-    FlightLogEntry.objects.filter(
-        aircraft_type__institution__in=ours).delete()
+    FlightLogEntry.objects.filter(aircraft_type__institution__in=ours).delete()
     ResourceBooking.objects.filter(institution__in=ours).delete()
     Simulator.objects.filter(institution__in=ours).delete()
     AircraftType.objects.filter(institution__in=ours).delete()
     ours.delete()
-    PilotLicense.objects.filter(
-        pilot__email__startswith="rpt").delete()
-    MedicalCertificate.objects.filter(
-        pilot__email__startswith="rpt").delete()
-    AuditEvent.objects.filter(action__in=[
-        "aviation.simulator_usage_reported",
-        "aviation.regulatory_compliance_reported",
-    ]).delete()
+    PilotLicense.objects.filter(pilot__email__startswith="rpt").delete()
+    MedicalCertificate.objects.filter(pilot__email__startswith="rpt").delete()
+    AuditEvent.objects.filter(
+        action__in=[
+            "aviation.simulator_usage_reported",
+            "aviation.regulatory_compliance_reported",
+        ]
+    ).delete()
 
 
 @pytest.fixture
@@ -93,7 +92,8 @@ def c172(institution):
     from aviation.models import AircraftType
 
     return AircraftType.objects.create(
-        institution=institution, code=f"C172-{uuid.uuid4().hex[:4]}",
+        institution=institution,
+        code=f"C172-{uuid.uuid4().hex[:4]}",
         manufacturer="Cessna",
     )
 
@@ -103,8 +103,10 @@ def fnpt(institution):
     from aviation.models import AircraftType
 
     return AircraftType.objects.create(
-        institution=institution, code=f"FNPT-{uuid.uuid4().hex[:4]}",
-        manufacturer="CAE", simulator_only=True,
+        institution=institution,
+        code=f"FNPT-{uuid.uuid4().hex[:4]}",
+        manufacturer="CAE",
+        simulator_only=True,
     )
 
 
@@ -113,9 +115,14 @@ def unit(institution, fnpt):
     from aviation.simulator_models import Simulator
 
     return Simulator.objects.create(
-        institution=institution, code=f"RPT-{uuid.uuid4().hex[:4]}",
-        name="Report bay", aircraft_type=fnpt, manufacturer="CAE",
-        model="FNPT II", qualification_level="fnpt", location="Hall",
+        institution=institution,
+        code=f"RPT-{uuid.uuid4().hex[:4]}",
+        name="Report bay",
+        aircraft_type=fnpt,
+        manufacturer="CAE",
+        model="FNPT II",
+        qualification_level="fnpt",
+        location="Hall",
     )
 
 
@@ -144,12 +151,13 @@ def compliance_officer(db):
     return _user("rptcomp", "compliance_officer")
 
 
-def _log(student, *, minutes=60, kind="flight", day_offset=0,
-         aircraft=None):
+def _log(student, *, minutes=60, kind="flight", day_offset=0, aircraft=None):
     from aviation.models import FlightLogEntry
 
     return FlightLogEntry.objects.create(
-        student=student, aircraft_type=aircraft, kind=kind,
+        student=student,
+        aircraft_type=aircraft,
+        kind=kind,
         duration_minutes=minutes,
         date=timezone.localdate() + datetime.timedelta(days=day_offset),
     )
@@ -199,7 +207,10 @@ class TestFlightHoursReport:
         assert len(r.data["series"]) == 3
 
     def test_a_student_cannot_chart_another_pilots_hours(
-        self, student, other_student, c172,
+        self,
+        student,
+        other_student,
+        c172,
     ):
         """Students hold enrollment.view for their own enrolments —
         that must not leak into reading someone else's flight log."""
@@ -209,7 +220,10 @@ class TestFlightHoursReport:
         assert r.status_code == 403
 
     def test_an_instructor_can_chart_a_students_hours(
-        self, instructor, student, c172,
+        self,
+        instructor,
+        student,
+        c172,
     ):
         _log(student, minutes=60, aircraft=c172)
 
@@ -233,7 +247,9 @@ class TestFlightHoursReport:
         assert r.status_code == 404
 
     def test_csv_export_carries_the_series_and_a_total(
-        self, student, c172,
+        self,
+        student,
+        c172,
     ):
         _log(student, minutes=90, aircraft=c172)
 
@@ -265,15 +281,24 @@ class TestSimulatorUsageReport:
 
         start = timezone.now() + datetime.timedelta(days=day_offset)
         booking = ResourceBooking.objects.create(
-            institution=unit.institution, booking_type="simulator",
-            student=student, start_at=start,
+            institution=unit.institution,
+            booking_type="simulator",
+            student=student,
+            start_at=start,
             end_at=start + datetime.timedelta(minutes=minutes),
             purpose="Sim session",
         )
-        entry = _log(student, minutes=minutes, kind="simulator",
-                     day_offset=day_offset, aircraft=unit.aircraft_type)
+        entry = _log(
+            student,
+            minutes=minutes,
+            kind="simulator",
+            day_offset=day_offset,
+            aircraft=unit.aircraft_type,
+        )
         return SimulatorSession.objects.create(
-            booking=booking, simulator=unit, log_entry=entry,
+            booking=booking,
+            simulator=unit,
+            log_entry=entry,
         )
 
     def test_a_student_cannot_read_fleet_usage(self, student, unit):
@@ -285,15 +310,17 @@ class TestSimulatorUsageReport:
         assert _client(instructor).get(SIM_USAGE).status_code == 403
 
     def test_a_coordinator_reads_sessions_and_hours(
-        self, coordinator, student, unit,
+        self,
+        coordinator,
+        student,
+        unit,
     ):
         self._deliver(student, unit, minutes=60, day_offset=0)
         self._deliver(student, unit, minutes=90, day_offset=0)
 
         r = _client(coordinator).get(SIM_USAGE)
         assert r.status_code == 200
-        rows = [row for row in r.data["series"]
-                if row["simulator"] == unit.code]
+        rows = [row for row in r.data["series"] if row["simulator"] == unit.code]
         assert len(rows) == 1  # both sessions are in the same month
         assert rows[0]["sessions"] == 2
         assert rows[0]["hours"] == 2.5
@@ -314,7 +341,10 @@ class TestSimulatorUsageReport:
         assert unit.code in r.content.decode()
 
     def test_both_formats_write_the_audit_line(
-        self, coordinator, student, unit,
+        self,
+        coordinator,
+        student,
+        unit,
     ):
         from communications.models import AuditEvent
 
@@ -327,8 +357,7 @@ class TestSimulatorUsageReport:
 
         # The CSV export is the same tenant-wide read — it must not be
         # an audit blind spot just because the bytes leave as a file.
-        assert _client(coordinator).get(
-            f"{SIM_USAGE}?as=csv").status_code == 200
+        assert _client(coordinator).get(f"{SIM_USAGE}?as=csv").status_code == 200
         assert AuditEvent.objects.filter(action=action).count() == before + 2
 
 
@@ -345,9 +374,12 @@ class TestRegulatoryComplianceDashboard:
         from aviation.licensing_models import MedicalCertificate
 
         MedicalCertificate.objects.create(
-            pilot=pilot, certificate_number=f"MED-{uuid.uuid4().hex[:6]}",
-            medical_class="class1", authority="FAA",
-            issued_on=_days(-400), expires_on=_days(-5),
+            pilot=pilot,
+            certificate_number=f"MED-{uuid.uuid4().hex[:6]}",
+            medical_class="class1",
+            authority="FAA",
+            issued_on=_days(-400),
+            expires_on=_days(-5),
             recorded_by=instructor,
         )
         return pilot
@@ -361,7 +393,9 @@ class TestRegulatoryComplianceDashboard:
         assert _client(coordinator).get(COMPLIANCE).status_code == 403
 
     def test_a_compliance_officer_reads_the_dashboard(
-        self, compliance_officer, expired_pilot,
+        self,
+        compliance_officer,
+        expired_pilot,
     ):
         r = _client(compliance_officer).get(COMPLIANCE)
         assert r.status_code == 200
@@ -376,8 +410,7 @@ class TestRegulatoryComplianceDashboard:
 
     def test_horizon_days_is_validated(self, compliance_officer):
         for bad in ("-1", "366", "soon"):
-            r = _client(compliance_officer).get(
-                f"{COMPLIANCE}?horizon_days={bad}")
+            r = _client(compliance_officer).get(f"{COMPLIANCE}?horizon_days={bad}")
             assert r.status_code == 400, bad
             assert "horizon_days" in r.data["detail"]
 
@@ -386,17 +419,20 @@ class TestRegulatoryComplianceDashboard:
 
         pilot = _user("rptsoon", "student")
         MedicalCertificate.objects.create(
-            pilot=pilot, certificate_number=f"MED-{uuid.uuid4().hex[:6]}",
-            medical_class="class1", authority="FAA",
-            issued_on=_days(-300), expires_on=_days(45),
+            pilot=pilot,
+            certificate_number=f"MED-{uuid.uuid4().hex[:6]}",
+            medical_class="class1",
+            authority="FAA",
+            issued_on=_days(-300),
+            expires_on=_days(45),
         )
-        far = _client(compliance_officer).get(
-            f"{COMPLIANCE}?horizon_days=60").data
-        near = _client(compliance_officer).get(
-            f"{COMPLIANCE}?horizon_days=7").data
+        far = _client(compliance_officer).get(f"{COMPLIANCE}?horizon_days=60").data
+        near = _client(compliance_officer).get(f"{COMPLIANCE}?horizon_days=7").data
         assert far["credentials"]["medical"]["expiring"] >= 1
-        assert near["credentials"]["medical"].get("expiring", 0) < \
-            far["credentials"]["medical"]["expiring"]
+        assert (
+            near["credentials"]["medical"].get("expiring", 0)
+            < far["credentials"]["medical"]["expiring"]
+        )
 
     def test_unknown_authority_is_a_loud_400(self, compliance_officer):
         r = _client(compliance_officer).get(f"{COMPLIANCE}?authority=XYZ")
@@ -407,8 +443,7 @@ class TestRegulatoryComplianceDashboard:
     def test_authority_filter_narrows_readiness(self, compliance_officer):
         all_rows = _client(compliance_officer).get(COMPLIANCE).data
         # The uppercase spelling a regulator types is accepted too.
-        one = _client(compliance_officer).get(
-            f"{COMPLIANCE}?authority=FAA").data
+        one = _client(compliance_officer).get(f"{COMPLIANCE}?authority=FAA").data
         assert len(all_rows["readiness"]) == 8
         assert len(one["readiness"]) == 1
         assert one["readiness"][0]["code"] == "faa"
@@ -427,21 +462,19 @@ class TestRegulatoryComplianceDashboard:
         action = "aviation.regulatory_compliance_reported"
         before = AuditEvent.objects.filter(action=action).count()
 
-        assert _client(compliance_officer).get(
-            COMPLIANCE).status_code == 200
+        assert _client(compliance_officer).get(COMPLIANCE).status_code == 200
         assert AuditEvent.objects.filter(action=action).count() == before + 1
 
-        assert _client(compliance_officer).get(
-            f"{COMPLIANCE}?as=csv").status_code == 200
+        assert _client(compliance_officer).get(f"{COMPLIANCE}?as=csv").status_code == 200
         assert AuditEvent.objects.filter(action=action).count() == before + 2
 
     def test_failed_validation_writes_no_audit_line(
-        self, compliance_officer,
+        self,
+        compliance_officer,
     ):
         from communications.models import AuditEvent
 
         action = "aviation.regulatory_compliance_reported"
         before = AuditEvent.objects.filter(action=action).count()
-        assert _client(compliance_officer).get(
-            f"{COMPLIANCE}?authority=XYZ").status_code == 400
+        assert _client(compliance_officer).get(f"{COMPLIANCE}?authority=XYZ").status_code == 400
         assert AuditEvent.objects.filter(action=action).count() == before

@@ -17,10 +17,11 @@ Two checks, both needed:
     (and wrong) answer, and would let a client silently render an
     unauthorized view.
 """
+
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any
 
 from rest_framework.permissions import BasePermission
 
@@ -36,9 +37,10 @@ logger = logging.getLogger(__name__)
 
 # ── Resolving "which course is this request about?" ────────────────────────
 
+
 #: Query params that name a course, in the order a request is likely to
 #: carry them. Each maps to a resolver returning a course id or None.
-def _course_id_from_params(params: dict) -> Optional[int]:
+def _course_id_from_params(params: dict) -> int | None:
     course_id = params.get("course_id") or params.get("course")
     if course_id:
         try:
@@ -47,8 +49,7 @@ def _course_id_from_params(params: dict) -> Optional[int]:
             return None
 
     offering_id = (
-        params.get("offering_id") or params.get("course_offering")
-        or params.get("offering")
+        params.get("offering_id") or params.get("course_offering") or params.get("offering")
     )
     if offering_id:
         try:
@@ -60,11 +61,7 @@ def _course_id_from_params(params: dict) -> Optional[int]:
     if module_id:
         from academic.models.course import CourseModule
 
-        return (
-            CourseModule.objects.filter(id=module_id)
-            .values_list("course_id", flat=True)
-            .first()
-        )
+        return CourseModule.objects.filter(id=module_id).values_list("course_id", flat=True).first()
 
     # Scores name no offering or module, only the graded component. Without
     # this a POST /api/score-entries/ {"component": N} could not be resolved
@@ -81,7 +78,7 @@ def _course_id_from_params(params: dict) -> Optional[int]:
     return None
 
 
-def _course_id_from_body(request) -> Optional[int]:
+def _course_id_from_body(request) -> int | None:
     """Resolve the course a write targets from the request payload.
 
     Only for unsafe methods, and only when the serializer field is present:
@@ -96,7 +93,7 @@ def _course_id_from_body(request) -> Optional[int]:
     return _course_id_from_params(data)
 
 
-def _course_id_from_object(obj: Any) -> Optional[int]:
+def _course_id_from_object(obj: Any) -> int | None:
     """Best-effort: find the course a model instance belongs to.
 
     Walks the shapes the gated viewsets actually use rather than guessing at
@@ -207,17 +204,20 @@ def require_course_perm(*permissions):
                 course_id = _course_id_from_object(obj)
             if course_id is None:
                 return JsonResponse(
-                    {"error": "forbidden",
-                     "detail": "Could not determine which course this "
-                               "request targets."},
+                    {
+                        "error": "forbidden",
+                        "detail": "Could not determine which course this request targets.",
+                    },
                     status=403,
                 )
             access = course_access(request.user, course_id)
             if not any(access.can(p) for p in permissions):
                 return JsonResponse(
-                    {"error": "forbidden",
-                     "detail": "Your role in this course does not grant "
-                               f"{[p.value for p in permissions]}."},
+                    {
+                        "error": "forbidden",
+                        "detail": "Your role in this course does not grant "
+                        f"{[p.value for p in permissions]}.",
+                    },
                     status=403,
                 )
             return func(view, request, *args, **kwargs)
@@ -228,6 +228,7 @@ def require_course_perm(*permissions):
 
 
 # ── Course-scoped permission checks for the finer-grained tabs ─────────────
+
 
 def require_course_permission(request, course_id: int, permission) -> bool:
     """Does the requester hold ``permission`` *for this course*?

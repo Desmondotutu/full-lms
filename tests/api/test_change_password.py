@@ -8,6 +8,7 @@ Uses SERVER_NAME=test.localhost so every request carries the same known
 host as the rest of the suite (host-sensitive middleware and absolute-URL
 building) — mirroring tests/smoke/test_critical_path.py.
 """
+
 import uuid
 
 import pytest

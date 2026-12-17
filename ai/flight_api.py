@@ -26,8 +26,7 @@ from . import flight_ops
 def _refused_response(exc: flight_ops.FlightAIRefused) -> Response:
     http_status = exc.status or status.HTTP_409_CONFLICT
     return Response(
-        {"code": exc.code, "detail": exc.detail,
-         "remediation": exc.remediation or {}},
+        {"code": exc.code, "detail": exc.detail, "remediation": exc.remediation or {}},
         status=http_status,
     )
 
@@ -85,10 +84,11 @@ class FlightDebriefGenerateView(APIView):
         flight_log = request.data.get("flight_log")
         if not flight_log:
             return Response(
-                {"code": "no_flight_log",
-                 "detail": "Name the flight log entry to debrief "
-                           "('flight_log').",
-                 "remediation": {}},
+                {
+                    "code": "no_flight_log",
+                    "detail": "Name the flight log entry to debrief ('flight_log').",
+                    "remediation": {},
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
@@ -137,8 +137,8 @@ class FlightDocumentListView(APIView):
             "model_name": draft.model_name,
             "provider_name": draft.provider_name,
             "is_ai_generated": draft.is_ai_generated,
-            "approved_by": (
-                f"{draft.approved_by.first_name} {draft.approved_by.last_name}"
-            ).strip() if draft.approved_by else "",
+            "approved_by": (f"{draft.approved_by.first_name} {draft.approved_by.last_name}").strip()
+            if draft.approved_by
+            else "",
             "published_at": draft.published_at,
         }

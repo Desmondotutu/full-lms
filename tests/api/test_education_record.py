@@ -16,6 +16,7 @@ Covers:
   * Printable PDF — ?format=pdf on both GET endpoints
     (reportlab renderer), with the same FERPA controls
 """
+
 import datetime
 import json
 import re
@@ -74,25 +75,27 @@ def other_student(db):
 @pytest.fixture
 def env(db, instructor, student, other_student):
     """Offering + enrollment + grade + attempt/receipt + attendance."""
+    from academic.models.attendance import AttendanceMeeting, AttendanceRecord
     from academic.models.course import Course, CourseOffering
     from academic.models.enrollment import Enrollment
-    from academic.models.institution import Institution, AcademicSession, Term
     from academic.models.gradebook import GradeRecord
-    from academic.models.attendance import AttendanceMeeting, AttendanceRecord
+    from academic.models.institution import AcademicSession, Institution, Term
     from assessment.models.assessment_config import Assessment
     from assessment.models.attempt import AssessmentAttempt, SubmissionReceipt
 
     suffix = uuid.uuid4().hex[:6]
-    inst = Institution.objects.create(
-        name=f"ER Inst {suffix}", short_name=f"ER{suffix}"
-    )
+    inst = Institution.objects.create(name=f"ER Inst {suffix}", short_name=f"ER{suffix}")
     session = AcademicSession.objects.create(
-        institution=inst, name="2026",
+        institution=inst,
+        name="2026",
         start_date=datetime.date(2026, 1, 1),
-        end_date=datetime.date(2026, 12, 31), is_current=True,
+        end_date=datetime.date(2026, 12, 31),
+        is_current=True,
     )
     term = Term.objects.create(
-        session=session, name="Fall 2026", code=f"ER{suffix}",
+        session=session,
+        name="Fall 2026",
+        code=f"ER{suffix}",
         start_date=datetime.date(2026, 9, 1),
         end_date=datetime.date(2026, 12, 20),
         registration_open=datetime.date(2026, 8, 1),
@@ -102,48 +105,69 @@ def env(db, instructor, student, other_student):
         grade_submission_deadline=datetime.date(2026, 12, 20),
     )
     course = Course.objects.create(
-        code=f"ER{suffix}", title="Records 101",
-        institution=inst, credits=3,
+        code=f"ER{suffix}",
+        title="Records 101",
+        institution=inst,
+        credits=3,
     )
     off = CourseOffering.objects.create(
-        course=course, term=term, section="01", instructor=instructor,
-        status="open", capacity=30,
+        course=course,
+        term=term,
+        section="01",
+        instructor=instructor,
+        status="open",
+        capacity=30,
     )
     enrollment = Enrollment.objects.create(
-        student=student, course_offering=off, status="active",
+        student=student,
+        course_offering=off,
+        status="active",
         enrollment_source="test",
     )
 
     # Published grade (latest version wins in the transcript)
     GradeRecord.objects.create(
-        student=student, course_offering=off,
-        total_score=Decimal("88.50"), letter_grade="B+",
-        state="draft", version=1,
+        student=student,
+        course_offering=off,
+        total_score=Decimal("88.50"),
+        letter_grade="B+",
+        state="draft",
+        version=1,
     )
     GradeRecord.objects.create(
-        student=student, course_offering=off,
-        total_score=Decimal("91.00"), letter_grade="A-",
-        state="published", version=2,
+        student=student,
+        course_offering=off,
+        total_score=Decimal("91.00"),
+        letter_grade="A-",
+        state="published",
+        version=2,
         published_at=datetime.datetime(2026, 12, 15, 12, 0),
     )
 
     # Submitted assessment attempt + submission receipt
     assessment = Assessment.objects.create(
-        course_offering=off, title="Midterm Exam",
+        course_offering=off,
+        title="Midterm Exam",
         total_points=Decimal("100.00"),
     )
     attempt = AssessmentAttempt.objects.create(
-        assessment=assessment, student=student, attempt_number=1,
+        assessment=assessment,
+        student=student,
+        attempt_number=1,
         status="submitted",
         deadline_at=datetime.datetime(2026, 11, 1, 23, 59),
         submitted_at=datetime.datetime(2026, 10, 30, 10, 30),
-        total_score=Decimal("76.00"), percentage=Decimal("76.00"),
-        passed=True, accumulated_time_seconds=2760,
+        total_score=Decimal("76.00"),
+        percentage=Decimal("76.00"),
+        passed=True,
+        accumulated_time_seconds=2760,
     )
     SubmissionReceipt.objects.create(
         attempt=attempt,
-        sections_completed=2, total_questions=20,
-        questions_answered=20, questions_flagged=1,
+        sections_completed=2,
+        total_questions=20,
+        questions_answered=20,
+        questions_flagged=1,
         time_spent_total_seconds=2760,
     )
 
@@ -154,16 +178,24 @@ def env(db, instructor, student, other_student):
         (datetime.date(2026, 9, 18), "absent"),
     ]:
         meeting = AttendanceMeeting.objects.create(
-            offering=off, meeting_date=date, topic=f"Week of {date}",
+            offering=off,
+            meeting_date=date,
+            topic=f"Week of {date}",
         )
         AttendanceRecord.objects.create(
-            meeting=meeting, enrollment=enrollment, status=status,
+            meeting=meeting,
+            enrollment=enrollment,
+            status=status,
         )
 
     return {
-        "institution": inst, "term": term, "course": course,
-        "offering": off, "enrollment": enrollment,
-        "assessment": assessment, "attempt": attempt,
+        "institution": inst,
+        "term": term,
+        "course": course,
+        "offering": off,
+        "enrollment": enrollment,
+        "assessment": assessment,
+        "attempt": attempt,
     }
 
 
@@ -257,12 +289,14 @@ class TestBuildEducationRecord:
         assert doc["transcript"] == []
 
     def test_in_progress_attempts_excluded(self, env, student):
-        from assessment.models.attempt import AssessmentAttempt
         from academic.services import education_record_service as ers
+        from assessment.models.attempt import AssessmentAttempt
 
         AssessmentAttempt.objects.create(
-            assessment=env["assessment"], student=student,
-            attempt_number=2, status="in_progress",
+            assessment=env["assessment"],
+            student=student,
+            attempt_number=2,
+            status="in_progress",
             deadline_at=datetime.datetime(2030, 1, 1),
         )
         doc = ers.build_education_record(student)
@@ -270,8 +304,7 @@ class TestBuildEducationRecord:
 
 
 class TestExportEducationRecord:
-    def test_writes_json_file_and_summary(self, env, student, tmp_path,
-                                          monkeypatch):
+    def test_writes_json_file_and_summary(self, env, student, tmp_path, monkeypatch):
         monkeypatch.setattr(settings, "BASE_DIR", str(tmp_path))
         from academic.services import education_record_service as ers
 
@@ -297,8 +330,12 @@ class TestSelfService:
         data = response.data
         assert data["student"]["id"] == student.id
         assert {k for k in data} >= {
-            "transcript", "grade_records", "assessment_submissions",
-            "attendance", "receipts", "gpa",
+            "transcript",
+            "grade_records",
+            "assessment_submissions",
+            "attendance",
+            "receipts",
+            "gpa",
         }
         assert data["transcript"][0]["course_title"] == "Records 101"
 
@@ -313,8 +350,7 @@ class TestSelfService:
         assert event.metadata["record_type"] == "education_record"
         assert event.metadata["scope"] == "self"
 
-    def test_post_generates_audited_export(self, env, student, tmp_path,
-                                           monkeypatch):
+    def test_post_generates_audited_export(self, env, student, tmp_path, monkeypatch):
         monkeypatch.setattr(settings, "BASE_DIR", str(tmp_path))
         client = _client(student)
 
@@ -323,8 +359,7 @@ class TestSelfService:
         assert response.status_code == 201
         assert response.data["courses"] == 1
         assert response.data["attendance_meetings"] == 3
-        assert (tmp_path / "privacy_exports" /
-                response.data["path"]).exists()
+        assert (tmp_path / "privacy_exports" / response.data["path"]).exists()
 
         event = AuditEvent.objects.filter(
             action="education_record.exported",
@@ -334,12 +369,12 @@ class TestSelfService:
         assert event.actor_id == student.id
         assert event.metadata["courses"] == 1
 
-    def test_student_cannot_export_for_another(self, env, student,
-                                               other_student):
+    def test_student_cannot_export_for_another(self, env, student, other_student):
         # The self endpoint only ever exports the caller's record —
         # no student_id parameter exists to abuse.
         response = _client(student).post(
-            SELF_URL, {"student_id": other_student.id},
+            SELF_URL,
+            {"student_id": other_student.id},
         )
         assert response.status_code == 201
         assert response.data["courses"] == 1
@@ -362,8 +397,7 @@ class TestStaffScope:
         assert event.actor_id == instructor.id
         assert event.metadata["scope"] == "staff"
 
-    def test_institution_admin_sees_student_record(self, env, institution_admin,
-                                              student):
+    def test_institution_admin_sees_student_record(self, env, institution_admin, student):
         response = _client(institution_admin).get(
             STAFF_URL.format(student_id=student.id),
         )
@@ -407,8 +441,7 @@ class TestRateLimiting:
     """Every education-record endpoint is rate-limited before
     any record data is assembled (core_platform.api buckets)."""
 
-    def test_self_read_429_when_bucket_exhausted(self, env, student,
-                                                  monkeypatch):
+    def test_self_read_429_when_bucket_exhausted(self, env, student, monkeypatch):
         from academic.api import education_record_views as views
 
         def deny(request, limit_key):
@@ -425,8 +458,7 @@ class TestRateLimiting:
         assert body["title"] == "Rate Limit Exceeded"
         assert "education_record_read" in body["detail"]
 
-    def test_self_export_429_when_bucket_exhausted(self, env, student,
-                                                    monkeypatch):
+    def test_self_export_429_when_bucket_exhausted(self, env, student, monkeypatch):
         from academic.api import education_record_views as views
 
         def deny(request, limit_key):
@@ -440,8 +472,7 @@ class TestRateLimiting:
         assert response.status_code == 429
         assert response.get("Retry-After") == "3600"
 
-    def test_staff_read_429_before_record_lookup(self, env, instructor,
-                                                  monkeypatch):
+    def test_staff_read_429_before_record_lookup(self, env, instructor, monkeypatch):
         # The rate check runs before get_object_or_404, so an
         # exhausted bucket 429s even for an unknown student —
         # no record metadata leaks past the limiter.
@@ -453,14 +484,12 @@ class TestRateLimiting:
 
         monkeypatch.setattr(views, "check_rate_limit", deny)
 
-        response = _client(instructor).get(
-            STAFF_URL.format(student_id=999999))
+        response = _client(instructor).get(STAFF_URL.format(student_id=999999))
 
         assert response.status_code == 429
         assert response.get("Retry-After") == "30"
 
-    def test_self_read_bucket_enforced_end_to_end(self, env, student,
-                                                   frozen_rate_limit_clock):
+    def test_self_read_bucket_enforced_end_to_end(self, env, student, frozen_rate_limit_clock):
         # 30 reads/60s on the real fixed-window counter.
         client = _client(student)
         for _ in range(30):
@@ -471,21 +500,17 @@ class TestRateLimiting:
         assert limited.status_code == 429
         assert limited.get("Retry-After")
 
-    def test_staff_bucket_spans_all_students(self, env, institution_admin,
-                                              student, other_student,
-                                              frozen_rate_limit_clock):
+    def test_staff_bucket_spans_all_students(
+        self, env, institution_admin, student, other_student, frozen_rate_limit_clock
+    ):
         # per_endpoint=False: one bucket across the whole
         # endpoint, so rotating students cannot bypass the
         # per-official limit.
         client = _client(institution_admin)
         statuses = [
-            client.get(STAFF_URL.format(
-                student_id=student.id)).status_code
-            for _ in range(30)
+            client.get(STAFF_URL.format(student_id=student.id)).status_code for _ in range(30)
         ] + [
-            client.get(STAFF_URL.format(
-                student_id=other_student.id)).status_code
-            for _ in range(31)
+            client.get(STAFF_URL.format(student_id=other_student.id)).status_code for _ in range(31)
         ]
         assert statuses[:60] == [200] * 60
         assert statuses[60] == 429
@@ -519,17 +544,12 @@ class TestAccessFrequencyLogging:
             target_id=str(student.id),
         ).order_by("created_at")
         assert events.count() == 2
-        assert (events[0].metadata["access_frequency"]
-                ["actor_accesses"] == 1)
-        assert (events[1].metadata["access_frequency"]
-                ["actor_accesses"] == 2)
-        assert (events[1].metadata["access_frequency"]
-                ["pair_accesses"] == 2)
+        assert events[0].metadata["access_frequency"]["actor_accesses"] == 1
+        assert events[1].metadata["access_frequency"]["actor_accesses"] == 2
+        assert events[1].metadata["access_frequency"]["pair_accesses"] == 2
 
-    def test_staff_access_carries_frequency(self, env, instructor,
-                                             student):
-        _client(instructor).get(
-            STAFF_URL.format(student_id=student.id))
+    def test_staff_access_carries_frequency(self, env, instructor, student):
+        _client(instructor).get(STAFF_URL.format(student_id=student.id))
 
         event = AuditEvent.objects.filter(
             action="user.record_accessed",
@@ -540,8 +560,7 @@ class TestAccessFrequencyLogging:
         assert freq["actor_accesses"] == 1
         assert freq["student_accesses"] == 1
 
-    def test_export_carries_frequency(self, env, student, tmp_path,
-                                       monkeypatch):
+    def test_export_carries_frequency(self, env, student, tmp_path, monkeypatch):
         monkeypatch.setattr(settings, "BASE_DIR", str(tmp_path))
         _client(student).post(SELF_URL)
 
@@ -566,11 +585,10 @@ class TestBurstAlerts:
     def _allow_all(request, limit_key):
         return True, 0
 
-    def test_actor_read_burst_raises_warning_alert(self, env, student,
-                                                    monkeypatch):
+    def test_actor_read_burst_raises_warning_alert(self, env, student, monkeypatch):
         from academic.api import education_record_views as views
-        monkeypatch.setattr(
-            views, "check_rate_limit", self._allow_all)
+
+        monkeypatch.setattr(views, "check_rate_limit", self._allow_all)
 
         client = _client(student)
         for _ in range(ferpa_guard.ACCESS_BURST_THRESHOLD):
@@ -579,28 +597,22 @@ class TestBurstAlerts:
         # Reading one's own record 50x trips the actor's
         # budget — and, on the self endpoint, the record's
         # budget too (same student). One alert per kind.
-        alerts = AuditEvent.objects.filter(
-            action="education_record.burst_alert")
+        alerts = AuditEvent.objects.filter(action="education_record.burst_alert")
         assert alerts.count() == 2
-        assert {a.metadata["kind"] for a in alerts} == {
-            "read_actor", "read_student"}
+        assert {a.metadata["kind"] for a in alerts} == {"read_actor", "read_student"}
         alert = alerts.get(metadata__kind="read_actor")
         assert alert.severity == "warning"
         assert alert.actor_id == student.id
         assert alert.target_id == str(student.id)
-        assert (alert.metadata["count"]
-                == ferpa_guard.ACCESS_BURST_THRESHOLD)
-        assert (alert.metadata["threshold"]
-                == ferpa_guard.ACCESS_BURST_THRESHOLD)
-        assert (alert.metadata["window_seconds"]
-                == ferpa_guard.ACCESS_WINDOW)
+        assert alert.metadata["count"] == ferpa_guard.ACCESS_BURST_THRESHOLD
+        assert alert.metadata["threshold"] == ferpa_guard.ACCESS_BURST_THRESHOLD
+        assert alert.metadata["window_seconds"] == ferpa_guard.ACCESS_WINDOW
         assert "runbook" in alert.metadata
 
-    def test_alert_latched_once_per_window(self, env, student,
-                                            monkeypatch):
+    def test_alert_latched_once_per_window(self, env, student, monkeypatch):
         from academic.api import education_record_views as views
-        monkeypatch.setattr(
-            views, "check_rate_limit", self._allow_all)
+
+        monkeypatch.setattr(views, "check_rate_limit", self._allow_all)
 
         client = _client(student)
         for _ in range(ferpa_guard.ACCESS_BURST_THRESHOLD + 5):
@@ -608,11 +620,9 @@ class TestBurstAlerts:
 
         # One burst — one alert per kind, not one per
         # request (55 reads would otherwise alert ~55x).
-        alerts = AuditEvent.objects.filter(
-            action="education_record.burst_alert")
+        alerts = AuditEvent.objects.filter(action="education_record.burst_alert")
         assert alerts.count() == 2
-        assert {a.metadata["kind"] for a in alerts} == {
-            "read_actor", "read_student"}
+        assert {a.metadata["kind"] for a in alerts} == {"read_actor", "read_student"}
 
     def test_student_read_burst_raises_alert(self, env, student):
         # Many distinct officials reading one student's record
@@ -623,37 +633,37 @@ class TestBurstAlerts:
             for i in range(ferpa_guard.STUDENT_ACCESS_BURST_THRESHOLD)
         ]
         for admin in admins:
-            assert _client(admin).get(
-                STAFF_URL.format(student_id=student.id),
-            ).status_code == 200
+            assert (
+                _client(admin)
+                .get(
+                    STAFF_URL.format(student_id=student.id),
+                )
+                .status_code
+                == 200
+            )
 
-        alerts = AuditEvent.objects.filter(
-            action="education_record.burst_alert")
+        alerts = AuditEvent.objects.filter(action="education_record.burst_alert")
         assert alerts.count() == 1
         alert = alerts.first()
         assert alert.metadata["kind"] == "read_student"
         assert alert.target_id == str(student.id)
-        assert (alert.metadata["count"]
-                == ferpa_guard.STUDENT_ACCESS_BURST_THRESHOLD)
+        assert alert.metadata["count"] == ferpa_guard.STUDENT_ACCESS_BURST_THRESHOLD
 
-    def test_export_burst_raises_alert(self, env, student, tmp_path,
-                                        monkeypatch):
+    def test_export_burst_raises_alert(self, env, student, tmp_path, monkeypatch):
         from academic.api import education_record_views as views
+
         monkeypatch.setattr(settings, "BASE_DIR", str(tmp_path))
-        monkeypatch.setattr(
-            views, "check_rate_limit", self._allow_all)
+        monkeypatch.setattr(views, "check_rate_limit", self._allow_all)
 
         client = _client(student)
         for _ in range(ferpa_guard.EXPORT_BURST_THRESHOLD):
             assert client.post(SELF_URL).status_code == 201
 
-        alerts = AuditEvent.objects.filter(
-            action="education_record.burst_alert")
+        alerts = AuditEvent.objects.filter(action="education_record.burst_alert")
         assert alerts.count() == 1
         alert = alerts.first()
         assert alert.metadata["kind"] == "export"
-        assert (alert.metadata["count"]
-                == ferpa_guard.EXPORT_BURST_THRESHOLD)
+        assert alert.metadata["count"] == ferpa_guard.EXPORT_BURST_THRESHOLD
 
 
 # ── Printable PDF (?format=pdf, reportlab) ───────
@@ -685,8 +695,7 @@ class TestPdfFormat:
         assert event.metadata["scope"] == "self"
         assert event.metadata["format"] == "pdf"
 
-    def test_pdf_read_is_rate_limited(self, env, student,
-                                            monkeypatch):
+    def test_pdf_read_is_rate_limited(self, env, student, monkeypatch):
         from academic.api import education_record_views as views
 
         def deny(request, limit_key):
@@ -700,24 +709,19 @@ class TestPdfFormat:
         assert response.status_code == 429
         assert response.get("Retry-After") == "60"
 
-    def test_pdf_read_burst_still_alerts(self, env, student,
-                                                monkeypatch):
+    def test_pdf_read_burst_still_alerts(self, env, student, monkeypatch):
         from academic.api import education_record_views as views
-        monkeypatch.setattr(
-            views, "check_rate_limit", lambda r, k: (True, 0))
+
+        monkeypatch.setattr(views, "check_rate_limit", lambda r, k: (True, 0))
 
         client = _client(student)
         for _ in range(ferpa_guard.ACCESS_BURST_THRESHOLD):
-            assert client.get(
-                SELF_URL, {"format": "pdf"}).status_code == 200
+            assert client.get(SELF_URL, {"format": "pdf"}).status_code == 200
 
-        alerts = AuditEvent.objects.filter(
-            action="education_record.burst_alert")
-        assert {a.metadata["kind"] for a in alerts} == {
-            "read_actor", "read_student"}
+        alerts = AuditEvent.objects.filter(action="education_record.burst_alert")
+        assert {a.metadata["kind"] for a in alerts} == {"read_actor", "read_student"}
 
-    def test_staff_pdf_served_and_logged(self, env, instructor,
-                                               student):
+    def test_staff_pdf_served_and_logged(self, env, instructor, student):
         response = _client(instructor).get(
             STAFF_URL.format(student_id=student.id),
             {"format": "pdf"},
@@ -733,8 +737,7 @@ class TestPdfFormat:
         assert event.metadata["format"] == "pdf"
         assert event.actor_id == instructor.id
 
-    def test_staff_pdf_scope_enforced(self, env, student,
-                                            other_student):
+    def test_staff_pdf_scope_enforced(self, env, student, other_student):
         response = _client(other_student).get(
             STAFF_URL.format(student_id=student.id),
             {"format": "pdf"},
@@ -749,8 +752,7 @@ class TestPdfFormat:
         response = _client(student).get(SELF_URL)
 
         assert response.status_code == 200
-        assert response["Content-Type"].startswith(
-            "application/json")
+        assert response["Content-Type"].startswith("application/json")
         assert response.data["student"]["id"] == student.id
 
 
@@ -761,10 +763,12 @@ class TestPdfRenderer:
 
     @staticmethod
     def _render(document):
-        from academic.services.education_record_pdf import (
-            NumberedCanvas, render_education_record_pdf,
-        )
         from reportlab.pdfgen import canvas as pdf_canvas
+
+        from academic.services.education_record_pdf import (
+            NumberedCanvas,
+            render_education_record_pdf,
+        )
 
         class PlainCanvas(NumberedCanvas):
             def __init__(self, *args, **kwargs):
@@ -772,8 +776,7 @@ class TestPdfRenderer:
                 self.setPageCompression(0)
 
         assert issubclass(PlainCanvas, pdf_canvas.Canvas)
-        return render_education_record_pdf(
-            document, canvasmaker=PlainCanvas)
+        return render_education_record_pdf(document, canvasmaker=PlainCanvas)
 
     @staticmethod
     def _drawn_text(pdf: bytes) -> bytes:
@@ -787,13 +790,13 @@ class TestPdfRenderer:
         """
         import re
 
-        shown = re.findall(
-            rb"\((?:[^()\\]|\\.)*\)\s*Tj", pdf)
-        return b"".join(
-            chunk[1:chunk.rindex(b")")]
-            for chunk in shown
-        ).replace(b"\\(", b"(").replace(
-            b"\\)", b")").replace(b"\\\\", b"\\")
+        shown = re.findall(rb"\((?:[^()\\]|\\.)*\)\s*Tj", pdf)
+        return (
+            b"".join(chunk[1 : chunk.rindex(b")")] for chunk in shown)
+            .replace(b"\\(", b"(")
+            .replace(b"\\)", b")")
+            .replace(b"\\\\", b"\\")
+        )
 
     def test_renders_all_sections(self, env, student):
         from academic.services import education_record_service as ers
@@ -845,21 +848,33 @@ class TestPdfRenderer:
         document = {
             "generated_at": "2026-10-30T10:30:00",
             "student": {
-                "id": "s-1", "email": "s@example.com",
-                "first_name": "Ada", "last_name": "Lovelace",
-                "full_name": "Ada Lovelace", "role": "student",
+                "id": "s-1",
+                "email": "s@example.com",
+                "first_name": "Ada",
+                "last_name": "Lovelace",
+                "full_name": "Ada Lovelace",
+                "role": "student",
                 "staff_id": None,
             },
-            "transcript": [{
-                "course_code": "X&Y", "course_title": "R&D <Adv>",
-                "section": "01", "term": "Fall 2026", "credits": 3,
-                "total_score": "95.00", "letter_grade": "A",
-                "grading_scale": "standard",
-                "published_at": None, "completion_date": None,
-                "instructor": "Dr. <Script> & Co",
-            }],
-            "gpa": "4.00", "credits_earned": 3,
-            "grade_records": [], "assessment_submissions": [],
+            "transcript": [
+                {
+                    "course_code": "X&Y",
+                    "course_title": "R&D <Adv>",
+                    "section": "01",
+                    "term": "Fall 2026",
+                    "credits": 3,
+                    "total_score": "95.00",
+                    "letter_grade": "A",
+                    "grading_scale": "standard",
+                    "published_at": None,
+                    "completion_date": None,
+                    "instructor": "Dr. <Script> & Co",
+                }
+            ],
+            "gpa": "4.00",
+            "credits_earned": 3,
+            "grade_records": [],
+            "assessment_submissions": [],
             "attendance": {"summary": [], "sessions": []},
             "receipts": [],
         }

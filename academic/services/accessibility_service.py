@@ -25,6 +25,7 @@ Scoring: 100 minus 15 per error, 5 per warning, 2 per info (floor 0).
 Reports are immutable once saved; re-checking creates a new
 ``ContentAccessibilityReport`` row (see the model docstring).
 """
+
 from __future__ import annotations
 
 import io
@@ -77,24 +78,46 @@ def _compute_score(issues):
 # ---------------------------------------------------------------------------
 
 _NAMED_COLORS = {
-    "black": (0, 0, 0), "white": (255, 255, 255), "red": (255, 0, 0),
-    "green": (0, 128, 0), "blue": (0, 0, 255), "yellow": (255, 255, 0),
-    "gray": (128, 128, 128), "grey": (128, 128, 128),
-    "silver": (192, 192, 192), "maroon": (128, 0, 0),
-    "purple": (128, 0, 128), "fuchsia": (255, 0, 255),
-    "lime": (0, 255, 0), "olive": (128, 128, 0), "navy": (0, 0, 128),
-    "teal": (0, 128, 128), "aqua": (0, 255, 255), "cyan": (0, 255, 255),
-    "magenta": (255, 0, 255), "orange": (255, 165, 0),
-    "pink": (255, 192, 203), "brown": (165, 42, 42),
-    "gold": (255, 215, 0), "beige": (245, 245, 220),
-    "ivory": (255, 255, 240), "khaki": (240, 230, 140),
-    "lightgray": (211, 211, 211), "lightgrey": (211, 211, 211),
-    "darkgray": (169, 169, 169), "darkgrey": (169, 169, 169),
-    "lightblue": (173, 216, 230), "lightgreen": (144, 238, 144),
-    "lightyellow": (255, 255, 224), "darkblue": (0, 0, 139),
-    "darkgreen": (0, 100, 0), "darkred": (139, 0, 0),
-    "darkorange": (255, 140, 0), "darkslategray": (47, 79, 79),
-    "whitesmoke": (245, 245, 245), "snow": (255, 250, 250),
+    "black": (0, 0, 0),
+    "white": (255, 255, 255),
+    "red": (255, 0, 0),
+    "green": (0, 128, 0),
+    "blue": (0, 0, 255),
+    "yellow": (255, 255, 0),
+    "gray": (128, 128, 128),
+    "grey": (128, 128, 128),
+    "silver": (192, 192, 192),
+    "maroon": (128, 0, 0),
+    "purple": (128, 0, 128),
+    "fuchsia": (255, 0, 255),
+    "lime": (0, 255, 0),
+    "olive": (128, 128, 0),
+    "navy": (0, 0, 128),
+    "teal": (0, 128, 128),
+    "aqua": (0, 255, 255),
+    "cyan": (0, 255, 255),
+    "magenta": (255, 0, 255),
+    "orange": (255, 165, 0),
+    "pink": (255, 192, 203),
+    "brown": (165, 42, 42),
+    "gold": (255, 215, 0),
+    "beige": (245, 245, 220),
+    "ivory": (255, 255, 240),
+    "khaki": (240, 230, 140),
+    "lightgray": (211, 211, 211),
+    "lightgrey": (211, 211, 211),
+    "darkgray": (169, 169, 169),
+    "darkgrey": (169, 169, 169),
+    "lightblue": (173, 216, 230),
+    "lightgreen": (144, 238, 144),
+    "lightyellow": (255, 255, 224),
+    "darkblue": (0, 0, 139),
+    "darkgreen": (0, 100, 0),
+    "darkred": (139, 0, 0),
+    "darkorange": (255, 140, 0),
+    "darkslategray": (47, 79, 79),
+    "whitesmoke": (245, 245, 245),
+    "snow": (255, 250, 250),
 }
 
 
@@ -112,11 +135,12 @@ def _parse_color(token):
                 return None
         if len(hexs) == 6:
             try:
-                return tuple(int(hexs[i:i + 2], 16) for i in (0, 2, 4))
+                return tuple(int(hexs[i : i + 2], 16) for i in (0, 2, 4))
             except ValueError:
                 return None
     m = re.match(
-        r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})", token,
+        r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})",
+        token,
     )
     if m:
         rgb = tuple(int(m.group(i)) for i in (1, 2, 3))
@@ -147,8 +171,16 @@ def _contrast_ratio(rgb1, rgb2):
 
 _HEADING_TAGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 _VAGUE_LINK_TEXT = {
-    "click here", "here", "read more", "more", "link", "this",
-    "learn more", "click", "go", "continue",
+    "click here",
+    "here",
+    "read more",
+    "more",
+    "link",
+    "this",
+    "learn more",
+    "click",
+    "go",
+    "continue",
 }
 _LONG_MEDIA_MINUTES = 20
 
@@ -158,17 +190,17 @@ class _HTMLAccessibilityParser(HTMLParser):
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.images = []        # (has_alt, line, src)
-        self.headings = []      # (level, text, line)
-        self.tables = []        # dicts finalized on </table>
-        self.iframes = []       # (has_title, line, src)
-        self.links = []         # (text, has_img, line, href)
-        self.media = []         # (kind, has_captions, line)
-        self.color_pairs = []   # (severity, ratio, tag, line)
+        self.images = []  # (has_alt, line, src)
+        self.headings = []  # (level, text, line)
+        self.tables = []  # dicts finalized on </table>
+        self.iframes = []  # (has_title, line, src)
+        self.links = []  # (text, has_img, line, href)
+        self.media = []  # (kind, has_captions, line)
+        self.color_pairs = []  # (severity, ratio, tag, line)
         self._table_stack = []
-        self._link_stack = []   # [text_parts, has_img, line, href]
+        self._link_stack = []  # [text_parts, has_img, line, href]
         self._media_stack = []  # [kind, has_captions, line]
-        self._heading = None    # [level, parts, line]
+        self._heading = None  # [level, parts, line]
 
     # -- start tags ------------------------------------------------------
 
@@ -183,13 +215,16 @@ class _HTMLAccessibilityParser(HTMLParser):
         elif tag in _HEADING_TAGS:
             self._heading = [int(tag[1]), [], line]
         elif tag == "table":
-            self._table_stack.append({
-                "th": 0, "td": 0, "th_no_scope": 0,
-                "caption": False, "labeled": bool(
-                    a.get("aria-label") or a.get("aria-labelledby")
-                ),
-                "line": line,
-            })
+            self._table_stack.append(
+                {
+                    "th": 0,
+                    "td": 0,
+                    "th_no_scope": 0,
+                    "caption": False,
+                    "labeled": bool(a.get("aria-label") or a.get("aria-labelledby")),
+                    "line": line,
+                }
+            )
         elif tag == "th":
             if self._table_stack:
                 t = self._table_stack[-1]
@@ -208,7 +243,8 @@ class _HTMLAccessibilityParser(HTMLParser):
             self._media_stack.append([tag, False, line])
         elif tag == "track":
             if self._media_stack and a.get("kind", "subtitles") in (
-                "captions", "subtitles",
+                "captions",
+                "subtitles",
             ):
                 self._media_stack[-1][1] = True
         elif tag == "iframe":
@@ -270,31 +306,41 @@ def _heading_issues(headings):
     if not headings:
         return issues
     if all(level > 1 for level, _, _ in headings):
-        issues.append(_issue(
-            "info", "missing-h1",
-            "Content does not start with a top-level heading (h1).",
-            fix="Add an h1 that names the page or topic, then nest "
-                "sub-headings beneath it.",
-        ))
+        issues.append(
+            _issue(
+                "info",
+                "missing-h1",
+                "Content does not start with a top-level heading (h1).",
+                fix="Add an h1 that names the page or topic, then nest sub-headings beneath it.",
+            )
+        )
     prev = None
     for level, text, line in headings:
         if not text.strip():
-            issues.append(_issue(
-                "warning", "empty-heading",
-                "Empty heading found — screen readers announce it as "
-                "navigation with no destination.",
-                selector=f"h{level}", line=line,
-                fix="Add text to the heading or remove it.",
-            ))
+            issues.append(
+                _issue(
+                    "warning",
+                    "empty-heading",
+                    "Empty heading found — screen readers announce it as "
+                    "navigation with no destination.",
+                    selector=f"h{level}",
+                    line=line,
+                    fix="Add text to the heading or remove it.",
+                )
+            )
         if prev is not None and level > prev + 1:
-            issues.append(_issue(
-                "warning", "heading-level-skipped",
-                f"Heading level skipped (h{prev} → h{level}); the outline "
-                "jumps and is harder to navigate.",
-                selector=f"h{level}", line=line,
-                fix=f"Use h{prev + 1} here, or insert an intermediate "
+            issues.append(
+                _issue(
+                    "warning",
+                    "heading-level-skipped",
+                    f"Heading level skipped (h{prev} → h{level}); the outline "
+                    "jumps and is harder to navigate.",
+                    selector=f"h{level}",
+                    line=line,
+                    fix=f"Use h{prev + 1} here, or insert an intermediate "
                     f"h{prev + 1} section first.",
-            ))
+                )
+            )
         prev = level
     return issues
 
@@ -304,11 +350,14 @@ def check_html(body, duration_minutes=None, content_type=None):
     issues = []
     body = body or ""
     if not body.strip():
-        issues.append(_issue(
-            "info", "empty-body",
-            "This content item has no rich-text body to check.",
-            fix="Add content, or attach a document or video instead.",
-        ))
+        issues.append(
+            _issue(
+                "info",
+                "empty-body",
+                "This content item has no rich-text body to check.",
+                fix="Add content, or attach a document or video instead.",
+            )
+        )
         return issues
 
     parser = _HTMLAccessibilityParser()
@@ -318,22 +367,28 @@ def check_html(body, duration_minutes=None, content_type=None):
     except Exception:
         # Malformed HTML should never crash the check — HTMLParser is
         # lenient, but guard anyway and report what was collected.
-        issues.append(_issue(
-            "info", "parse-degraded",
-            "The HTML could not be fully parsed; results may be partial.",
-        ))
+        issues.append(
+            _issue(
+                "info",
+                "parse-degraded",
+                "The HTML could not be fully parsed; results may be partial.",
+            )
+        )
 
     # Alt text (WCAG 1.1.1)
-    for has_alt, line, src in parser.images:
+    for has_alt, line, _src in parser.images:
         if not has_alt:
-            issues.append(_issue(
-                "error", "missing-alt-text",
-                "Image is missing alternative text; screen readers cannot "
-                "convey its purpose.",
-                selector="img", line=line,
-                fix="Add a concise alt attribute describing the image, or "
-                    "alt=\"\" if it is purely decorative.",
-            ))
+            issues.append(
+                _issue(
+                    "error",
+                    "missing-alt-text",
+                    "Image is missing alternative text; screen readers cannot convey its purpose.",
+                    selector="img",
+                    line=line,
+                    fix="Add a concise alt attribute describing the image, or "
+                    'alt="" if it is purely decorative.',
+                )
+            )
 
     # Heading hierarchy (WCAG 1.3.1)
     issues.extend(_heading_issues(parser.headings))
@@ -341,98 +396,133 @@ def check_html(body, duration_minutes=None, content_type=None):
     # Table header structures (WCAG 1.3.1)
     for t in parser.tables:
         if t["td"] > 0 and t["th"] == 0:
-            issues.append(_issue(
-                "error", "table-missing-headers",
-                "Data table has no header cells (<th>); screen readers "
-                "cannot announce row/column context.",
-                selector="table", line=t["line"],
-                fix="Mark the header row/column cells with <th scope=\"col\"> "
-                    "or <th scope=\"row\">.",
-            ))
+            issues.append(
+                _issue(
+                    "error",
+                    "table-missing-headers",
+                    "Data table has no header cells (<th>); screen readers "
+                    "cannot announce row/column context.",
+                    selector="table",
+                    line=t["line"],
+                    fix='Mark the header row/column cells with <th scope="col"> '
+                    'or <th scope="row">.',
+                )
+            )
         elif t["th"] > 0 and t["th_no_scope"] == t["th"]:
-            issues.append(_issue(
-                "warning", "table-th-missing-scope",
-                "Table header cells lack a scope attribute.",
-                selector="th", line=t["line"],
-                fix="Add scope=\"col\" or scope=\"row\" to every <th>.",
-            ))
+            issues.append(
+                _issue(
+                    "warning",
+                    "table-th-missing-scope",
+                    "Table header cells lack a scope attribute.",
+                    selector="th",
+                    line=t["line"],
+                    fix='Add scope="col" or scope="row" to every <th>.',
+                )
+            )
         if not t["caption"] and not t["labeled"] and (t["th"] or t["td"]):
-            issues.append(_issue(
-                "info", "table-missing-caption",
-                "Table has no caption or aria-label; its purpose is not "
-                "programmatically associated.",
-                selector="table", line=t["line"],
-                fix="Add a <caption> or aria-label describing the table.",
-            ))
+            issues.append(
+                _issue(
+                    "info",
+                    "table-missing-caption",
+                    "Table has no caption or aria-label; its purpose is not "
+                    "programmatically associated.",
+                    selector="table",
+                    line=t["line"],
+                    fix="Add a <caption> or aria-label describing the table.",
+                )
+            )
 
     # Iframe titles (WCAG 4.1.2)
-    for has_title, line, src in parser.iframes:
+    for has_title, line, _src in parser.iframes:
         if not has_title:
-            issues.append(_issue(
-                "error", "iframe-missing-title",
-                "Embedded frame has no title; assistive tech cannot identify "
-                "its content.",
-                selector="iframe", line=line,
-                fix="Add a title attribute naming the embedded content.",
-            ))
+            issues.append(
+                _issue(
+                    "error",
+                    "iframe-missing-title",
+                    "Embedded frame has no title; assistive tech cannot identify its content.",
+                    selector="iframe",
+                    line=line,
+                    fix="Add a title attribute naming the embedded content.",
+                )
+            )
 
     # Link text quality (WCAG 2.4.4)
-    for text, has_img, line, href in parser.links:
+    for text, has_img, line, _href in parser.links:
         if not text and not has_img:
-            issues.append(_issue(
-                "error", "empty-link-text",
-                "Link has no accessible text.",
-                selector="a", line=line,
-                fix="Add descriptive text inside the <a> element.",
-            ))
+            issues.append(
+                _issue(
+                    "error",
+                    "empty-link-text",
+                    "Link has no accessible text.",
+                    selector="a",
+                    line=line,
+                    fix="Add descriptive text inside the <a> element.",
+                )
+            )
         elif text.lower() in _VAGUE_LINK_TEXT:
-            issues.append(_issue(
-                "warning", "vague-link-text",
-                f'Link text "{text}" does not describe its destination.',
-                selector="a", line=line,
-                fix="Rewrite the link text to name the target, e.g. "
+            issues.append(
+                _issue(
+                    "warning",
+                    "vague-link-text",
+                    f'Link text "{text}" does not describe its destination.',
+                    selector="a",
+                    line=line,
+                    fix="Rewrite the link text to name the target, e.g. "
                     '"Download the syllabus (PDF)".',
-            ))
+                )
+            )
 
     # Media captions + duration warnings
     has_media = bool(parser.media)
     for kind, has_caps, line in parser.media:
         if not has_caps:
-            issues.append(_issue(
-                "warning", "media-missing-captions",
-                f"{kind.title()} has no captions/subtitles track.",
-                selector=kind, line=line,
-                fix="Add a <track kind=\"captions\"> element or provide a "
+            issues.append(
+                _issue(
+                    "warning",
+                    "media-missing-captions",
+                    f"{kind.title()} has no captions/subtitles track.",
+                    selector=kind,
+                    line=line,
+                    fix='Add a <track kind="captions"> element or provide a '
                     "caption file alongside the media.",
-            ))
+                )
+            )
     if has_media or content_type in ("video_embed", "video_link"):
         if duration_minutes is None:
-            issues.append(_issue(
-                "info", "duration-missing",
-                "Estimated duration is not set for this media content.",
-                fix="Set the item's estimated duration so learners can "
-                    "plan their time.",
-            ))
+            issues.append(
+                _issue(
+                    "info",
+                    "duration-missing",
+                    "Estimated duration is not set for this media content.",
+                    fix="Set the item's estimated duration so learners can plan their time.",
+                )
+            )
         elif duration_minutes > _LONG_MEDIA_MINUTES:
-            issues.append(_issue(
-                "warning", "duration-too-long",
-                f"Media is long ({duration_minutes} min) without an "
-                "indication of captions or chaptering.",
-                fix="Add captions and consider splitting into shorter, "
-                    "chaptered segments.",
-            ))
+            issues.append(
+                _issue(
+                    "warning",
+                    "duration-too-long",
+                    f"Media is long ({duration_minutes} min) without an "
+                    "indication of captions or chaptering.",
+                    fix="Add captions and consider splitting into shorter, chaptered segments.",
+                )
+            )
 
     # Low-contrast inline patterns (WCAG 1.4.3)
     for sev, ratio, tag, line in parser.color_pairs:
-        issues.append(_issue(
-            sev, "low-contrast",
-            f"Inline color combination on <{tag}> has a contrast ratio of "
-            f"{ratio:.2f}:1 (minimum 4.5:1 for normal text, 3:1 for "
-            "large text).",
-            selector=tag, line=line,
-            fix="Darken the text color or lighten the background until the "
+        issues.append(
+            _issue(
+                sev,
+                "low-contrast",
+                f"Inline color combination on <{tag}> has a contrast ratio of "
+                f"{ratio:.2f}:1 (minimum 4.5:1 for normal text, 3:1 for "
+                "large text).",
+                selector=tag,
+                line=line,
+                fix="Darken the text color or lighten the background until the "
                 "ratio reaches at least 4.5:1.",
-        ))
+            )
+        )
 
     return issues
 
@@ -460,23 +550,27 @@ def _check_docx(data):
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             names = set(zf.namelist())
             if "word/document.xml" not in names:
-                return [_issue(
-                    "error", "docx-invalid",
-                    "The .docx package is missing word/document.xml.",
-                    fix="Re-export the document from Word.",
-                )]
+                return [
+                    _issue(
+                        "error",
+                        "docx-invalid",
+                        "The .docx package is missing word/document.xml.",
+                        fix="Re-export the document from Word.",
+                    )
+                ]
             root = ElementTree.fromstring(zf.read("word/document.xml"))
 
             # Text presence
-            full_text = "".join(
-                (t.text or "") for t in root.iter(_W + "t")
-            ).strip()
+            full_text = "".join((t.text or "") for t in root.iter(_W + "t")).strip()
             if not full_text:
-                issues.append(_issue(
-                    "warning", "document-empty-text",
-                    "Document contains no extractable text.",
-                    fix="Add text content, or run OCR if this is a scan.",
-                ))
+                issues.append(
+                    _issue(
+                        "warning",
+                        "document-empty-text",
+                        "Document contains no extractable text.",
+                        fix="Add text content, or run OCR if this is a scan.",
+                    )
+                )
 
             # Heading structure
             headings = []
@@ -497,9 +591,7 @@ def _check_docx(data):
                     if outline is not None:
                         level = int(outline.get(_W + "val", "0")) + 1
                 if level:
-                    text = "".join(
-                        (t.text or "") for t in p.iter(_W + "t")
-                    )
+                    text = "".join((t.text or "") for t in p.iter(_W + "t"))
                     headings.append((level, text, idx))
             issues.extend(_heading_issues(headings))
 
@@ -508,13 +600,16 @@ def _check_docx(data):
                 descr = (doc_pr.get("descr") or "").strip()
                 title = (doc_pr.get("title") or "").strip()
                 if not descr and not title:
-                    issues.append(_issue(
-                        "error", "missing-alt-text",
-                        "Embedded image has no alt text (missing "
-                        "description in the drawing properties).",
-                        fix="Right-click the image → Edit Alt Text and add "
+                    issues.append(
+                        _issue(
+                            "error",
+                            "missing-alt-text",
+                            "Embedded image has no alt text (missing "
+                            "description in the drawing properties).",
+                            fix="Right-click the image → Edit Alt Text and add "
                             "a description (or mark it decorative).",
-                    ))
+                        )
+                    )
 
             # Tables without a marked header row
             for tbl in root.iter(_W + "tbl"):
@@ -525,18 +620,24 @@ def _check_docx(data):
                     if trPr is not None and trPr.find(_W + "tblHeader") is not None:
                         marked = True
                 if not marked:
-                    issues.append(_issue(
-                        "warning", "table-missing-headers",
-                        "Table has no header row marked as repeating headers.",
-                        fix="Select the first row → Table Properties → Row → "
+                    issues.append(
+                        _issue(
+                            "warning",
+                            "table-missing-headers",
+                            "Table has no header row marked as repeating headers.",
+                            fix="Select the first row → Table Properties → Row → "
                             '"Repeat as header row at the top of each page".',
-                    ))
+                        )
+                    )
     except (zipfile.BadZipFile, ElementTree.ParseError):
-        issues.append(_issue(
-            "error", "docx-invalid",
-            "The file is not a valid .docx (ZIP/XML) package.",
-            fix="Re-export the document from Word.",
-        ))
+        issues.append(
+            _issue(
+                "error",
+                "docx-invalid",
+                "The file is not a valid .docx (ZIP/XML) package.",
+                fix="Re-export the document from Word.",
+            )
+        )
     return issues
 
 
@@ -545,51 +646,56 @@ def _check_xlsx(data):
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             names = zf.namelist()
-            sheets = [
-                n for n in names
-                if re.match(r"xl/worksheets/sheet\d+\.xml$", n)
-            ]
+            sheets = [n for n in names if re.match(r"xl/worksheets/sheet\d+\.xml$", n)]
             if not sheets:
-                issues.append(_issue(
-                    "error", "xlsx-invalid",
-                    "Workbook contains no worksheets.",
-                    fix="Open the file in Excel and verify it saved correctly.",
-                ))
+                issues.append(
+                    _issue(
+                        "error",
+                        "xlsx-invalid",
+                        "Workbook contains no worksheets.",
+                        fix="Open the file in Excel and verify it saved correctly.",
+                    )
+                )
                 return issues
 
             text_parts = []
             if "xl/sharedStrings.xml" in names:
                 try:
                     ss = ElementTree.fromstring(zf.read("xl/sharedStrings.xml"))
-                    text_parts = [
-                        (t.text or "") for t in ss.iter(_S + "t")
-                    ]
+                    text_parts = [(t.text or "") for t in ss.iter(_S + "t")]
                 except ElementTree.ParseError:
                     pass
             has_text = any(s.strip() for s in text_parts)
             if not has_text:
-                issues.append(_issue(
-                    "warning", "document-empty-text",
-                    "Workbook contains no extractable text in its shared "
-                    "strings.",
-                    fix="Add labels and headers so cells are not bare numbers.",
-                ))
+                issues.append(
+                    _issue(
+                        "warning",
+                        "document-empty-text",
+                        "Workbook contains no extractable text in its shared strings.",
+                        fix="Add labels and headers so cells are not bare numbers.",
+                    )
+                )
 
             media = [n for n in names if n.startswith("xl/media/")]
             if media:
-                issues.append(_issue(
-                    "info", "images-unverified",
-                    f"Workbook embeds {len(media)} image(s); alt text cannot "
-                    "be verified automatically for spreadsheet drawings.",
-                    fix="Add alt text to each image (Format Picture → Alt "
-                        "Text).",
-                ))
+                issues.append(
+                    _issue(
+                        "info",
+                        "images-unverified",
+                        f"Workbook embeds {len(media)} image(s); alt text cannot "
+                        "be verified automatically for spreadsheet drawings.",
+                        fix="Add alt text to each image (Format Picture → Alt Text).",
+                    )
+                )
     except (zipfile.BadZipFile, ElementTree.ParseError):
-        issues.append(_issue(
-            "error", "xlsx-invalid",
-            "The file is not a valid .xlsx (ZIP/XML) package.",
-            fix="Re-save the workbook from Excel.",
-        ))
+        issues.append(
+            _issue(
+                "error",
+                "xlsx-invalid",
+                "The file is not a valid .xlsx (ZIP/XML) package.",
+                fix="Re-save the workbook from Excel.",
+            )
+        )
     return issues
 
 
@@ -603,12 +709,14 @@ def _check_pptx(data):
                 key=lambda n: int(re.search(r"(\d+)", n).group(1)),
             )
             if not slides:
-                issues.append(_issue(
-                    "error", "pptx-invalid",
-                    "Presentation contains no slides.",
-                    fix="Open the file in PowerPoint and verify it saved "
-                        "correctly.",
-                ))
+                issues.append(
+                    _issue(
+                        "error",
+                        "pptx-invalid",
+                        "Presentation contains no slides.",
+                        fix="Open the file in PowerPoint and verify it saved correctly.",
+                    )
+                )
                 return issues
 
             for slide_name in slides:
@@ -619,58 +727,73 @@ def _check_pptx(data):
                 for sp in root.iter(_P + "sp"):
                     ph = sp.find(f"{_P}nvSpPr/{_P}ph")
                     if ph is not None and ph.get("type", "title") == "title":
-                        text = "".join(
-                            (t.text or "") for t in sp.iter(_A + "t")
-                        ).strip()
+                        text = "".join((t.text or "") for t in sp.iter(_A + "t")).strip()
                         if text:
                             titled = True
                 if not titled:
-                    issues.append(_issue(
-                        "warning", "missing-slide-title",
-                        f"Slide {slide_no} has no title placeholder text; "
-                        "screen reader users navigate by slide titles.",
-                        line=slide_no,
-                        fix="Add a title in the slide's title placeholder.",
-                    ))
+                    issues.append(
+                        _issue(
+                            "warning",
+                            "missing-slide-title",
+                            f"Slide {slide_no} has no title placeholder text; "
+                            "screen reader users navigate by slide titles.",
+                            line=slide_no,
+                            fix="Add a title in the slide's title placeholder.",
+                        )
+                    )
                 # Images without alt text
                 for cnv in root.iter(_A + "cNvPr"):
                     descr = (cnv.get("descr") or "").strip()
                     title = (cnv.get("title") or "").strip()
-                    if not descr and not title and cnv.get("name", "").lower().startswith("picture"):
-                        issues.append(_issue(
-                            "error", "missing-alt-text",
-                            f"Slide {slide_no} contains an image without "
-                            "alt text.",
-                            line=slide_no,
-                            fix="Right-click the image → Edit Alt Text and "
-                                "add a description.",
-                        ))
+                    if (
+                        not descr
+                        and not title
+                        and cnv.get("name", "").lower().startswith("picture")
+                    ):
+                        issues.append(
+                            _issue(
+                                "error",
+                                "missing-alt-text",
+                                f"Slide {slide_no} contains an image without alt text.",
+                                line=slide_no,
+                                fix="Right-click the image → Edit Alt Text and add a description.",
+                            )
+                        )
     except (zipfile.BadZipFile, ElementTree.ParseError):
-        issues.append(_issue(
-            "error", "pptx-invalid",
-            "The file is not a valid .pptx (ZIP/XML) package.",
-            fix="Re-save the presentation from PowerPoint.",
-        ))
+        issues.append(
+            _issue(
+                "error",
+                "pptx-invalid",
+                "The file is not a valid .pptx (ZIP/XML) package.",
+                fix="Re-save the presentation from PowerPoint.",
+            )
+        )
     return issues
 
 
 def _check_pdf(data):
     issues = []
     if not data.startswith(b"%PDF"):
-        issues.append(_issue(
-            "error", "pdf-invalid",
-            "File does not appear to be a PDF.",
-            fix="Upload a PDF file.",
-        ))
+        issues.append(
+            _issue(
+                "error",
+                "pdf-invalid",
+                "File does not appear to be a PDF.",
+                fix="Upload a PDF file.",
+            )
+        )
         return issues
 
     page_count = len(re.findall(rb"/Type\s*/Page[^s]", data))
     if page_count == 0:
-        issues.append(_issue(
-            "error", "pdf-invalid",
-            "PDF contains no pages.",
-            fix="Re-export the document.",
-        ))
+        issues.append(
+            _issue(
+                "error",
+                "pdf-invalid",
+                "PDF contains no pages.",
+                fix="Re-export the document.",
+            )
+        )
 
     # Raw text extraction: inflate streams and look for text-showing ops
     text_found = False
@@ -684,21 +807,27 @@ def _check_pdf(data):
             text_found = True
             break
     if not text_found:
-        issues.append(_issue(
-            "warning", "pdf-no-extractable-text",
-            "No extractable text found — this appears to be a scanned or "
-            "image-only PDF; screen readers cannot read it.",
-            fix="Run OCR (e.g. Adobe Acrobat's Recognize Text) and re-upload "
+        issues.append(
+            _issue(
+                "warning",
+                "pdf-no-extractable-text",
+                "No extractable text found — this appears to be a scanned or "
+                "image-only PDF; screen readers cannot read it.",
+                fix="Run OCR (e.g. Adobe Acrobat's Recognize Text) and re-upload "
                 "the searchable version.",
-        ))
+            )
+        )
 
     if b"/Title" not in data:
-        issues.append(_issue(
-            "info", "pdf-missing-title-metadata",
-            "PDF lacks a /Title document property.",
-            fix="Set the document title in File → Properties so assistive "
+        issues.append(
+            _issue(
+                "info",
+                "pdf-missing-title-metadata",
+                "PDF lacks a /Title document property.",
+                fix="Set the document title in File → Properties so assistive "
                 "tech announces it correctly.",
-        ))
+            )
+        )
     return issues
 
 
@@ -709,17 +838,23 @@ def _check_plain_text(data):
         try:
             text = data.decode("latin-1")
         except UnicodeDecodeError:
-            return [_issue(
-                "info", "text-encoding",
-                "Plain-text file uses an unrecognized encoding.",
-                fix="Re-save the file as UTF-8.",
-            )]
+            return [
+                _issue(
+                    "info",
+                    "text-encoding",
+                    "Plain-text file uses an unrecognized encoding.",
+                    fix="Re-save the file as UTF-8.",
+                )
+            ]
     if not text.strip():
-        return [_issue(
-            "warning", "document-empty-text",
-            "File contains no text.",
-            fix="Add content to the file.",
-        )]
+        return [
+            _issue(
+                "warning",
+                "document-empty-text",
+                "File contains no text.",
+                fix="Add content to the file.",
+            )
+        ]
     return []
 
 
@@ -737,24 +872,33 @@ def check_document(document_field):
         with storage.open(name, "rb") as fh:
             data = fh.read()
     except Exception:
-        return [_issue(
-            "error", "document-unreadable",
-            "The uploaded document could not be read from storage.",
-            fix="Re-upload the file.",
-        )]
+        return [
+            _issue(
+                "error",
+                "document-unreadable",
+                "The uploaded document could not be read from storage.",
+                fix="Re-upload the file.",
+            )
+        ]
 
     if not data:
-        return [_issue(
-            "error", "document-empty",
-            "The uploaded document is empty.",
-            fix="Upload a non-empty file.",
-        )]
+        return [
+            _issue(
+                "error",
+                "document-empty",
+                "The uploaded document is empty.",
+                fix="Upload a non-empty file.",
+            )
+        ]
     if len(data) > _MAX_DOCUMENT_BYTES:
-        return [_issue(
-            "info", "document-too-large",
-            "File is larger than 25 MB; deep scanning was skipped.",
-            fix="Review the document manually, or split it into smaller files.",
-        )]
+        return [
+            _issue(
+                "info",
+                "document-too-large",
+                "File is larger than 25 MB; deep scanning was skipped.",
+                fix="Review the document manually, or split it into smaller files.",
+            )
+        ]
 
     handlers = {
         "docx": _check_docx,
@@ -766,19 +910,22 @@ def check_document(document_field):
     }
     handler = handlers.get(ext)
     if handler is None:
-        return [_issue(
-            "info", "unsupported-format",
-            f'".{ext or "unknown"}" files cannot be automatically checked '
-            "for accessibility.",
-            fix="Review the document manually against WCAG 2.2 AA, or export "
+        return [
+            _issue(
+                "info",
+                "unsupported-format",
+                f'".{ext or "unknown"}" files cannot be automatically checked for accessibility.',
+                fix="Review the document manually against WCAG 2.2 AA, or export "
                 "it as PDF/DOCX for an automatic check.",
-        )]
+            )
+        ]
     return handler(data)
 
 
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def check_content_item(item, check_type=None):
     """
@@ -792,11 +939,14 @@ def check_content_item(item, check_type=None):
 
     if check_type == "document":
         if not item.document:
-            issues = [_issue(
-                "error", "document-missing",
-                "Document check requested but the item has no uploaded file.",
-                fix="Upload a document, or run an HTML check instead.",
-            )]
+            issues = [
+                _issue(
+                    "error",
+                    "document-missing",
+                    "Document check requested but the item has no uploaded file.",
+                    fix="Upload a document, or run an HTML check instead.",
+                )
+            ]
         else:
             issues = check_document(item.document)
     else:
@@ -820,6 +970,7 @@ def check_content_item(item, check_type=None):
 # Ally-style alternative formats
 # ---------------------------------------------------------------------------
 
+
 def alternative_formats(item):
     """
     Inventory of Ally-style alternative formats for a content item.
@@ -840,45 +991,62 @@ def alternative_formats(item):
     ct = item.content_type
 
     if ct in ("video_embed", "video_link"):
-        add("transcript", "Text transcript", False,
-            "Requires an automatic transcription service.")
-        add("audio_description", "Audio description", False,
-            "Requires an audio-description pipeline.")
+        add("transcript", "Text transcript", False, "Requires an automatic transcription service.")
+        add(
+            "audio_description",
+            "Audio description",
+            False,
+            "Requires an audio-description pipeline.",
+        )
         if item.duration_minutes and item.duration_minutes > _LONG_MEDIA_MINUTES:
-            add("chapter_markers", "Chapter markers", False,
-                "Long media — recommend splitting into chaptered segments.")
+            add(
+                "chapter_markers",
+                "Chapter markers",
+                False,
+                "Long media — recommend splitting into chaptered segments.",
+            )
         return formats
 
     if ct == "rich_text":
         add("semantic_html", "Semantic HTML", True)
         add("plain_text", "Plain text", True)
         add("epub", "ePub", False, "Requires an ePub generation service.")
-        add("tagged_pdf", "Tagged PDF", False,
-            "Requires a tagged-PDF generation service.")
-        add("electronic_braille", "Electronic Braille", False,
-            "Requires a braille translation service.")
-        add("audio", "Audio (MP3)", False,
-            "Requires a text-to-speech service.")
-        add("translated_version", "Translated version", False,
-            "Requires a machine-translation service.")
+        add("tagged_pdf", "Tagged PDF", False, "Requires a tagged-PDF generation service.")
+        add(
+            "electronic_braille",
+            "Electronic Braille",
+            False,
+            "Requires a braille translation service.",
+        )
+        add("audio", "Audio (MP3)", False, "Requires a text-to-speech service.")
+        add(
+            "translated_version",
+            "Translated version",
+            False,
+            "Requires a machine-translation service.",
+        )
         return formats
 
     if ct == "document":
         add("original_download", "Original file", bool(item.document))
-        ext = (item.document.name.rsplit(".", 1)[-1].lower()
-               if item.document and "." in item.document.name else "")
+        ext = (
+            item.document.name.rsplit(".", 1)[-1].lower()
+            if item.document and "." in item.document.name
+            else ""
+        )
         if ext in ("pdf", "docx", "xlsx", "pptx", "txt", "md"):
             add("plain_text", "Plain text", True)
         else:
-            add("plain_text", "Plain text", False,
-                "No plain-text extractor for this file type.")
+            add("plain_text", "Plain text", False, "No plain-text extractor for this file type.")
         if ext == "pdf":
-            add("ocr_pdf", "OCR'd PDF", False,
-                "Only needed for scanned PDFs; requires an OCR service.")
-        add("tagged_pdf", "Tagged PDF", False,
-            "Requires a tagged-PDF generation service.")
-        add("audio", "Audio (MP3)", False,
-            "Requires a text-to-speech service.")
+            add(
+                "ocr_pdf",
+                "OCR'd PDF",
+                False,
+                "Only needed for scanned PDFs; requires an OCR service.",
+            )
+        add("tagged_pdf", "Tagged PDF", False, "Requires a tagged-PDF generation service.")
+        add("audio", "Audio (MP3)", False, "Requires a text-to-speech service.")
         return formats
 
     if ct == "link":
@@ -886,6 +1054,10 @@ def alternative_formats(item):
         return formats
 
     # activity placeholders and anything else
-    add("none", "No alternative formats", True,
-        "This content type does not have alternative formats yet.")
+    add(
+        "none",
+        "No alternative formats",
+        True,
+        "This content type does not have alternative formats yet.",
+    )
     return formats

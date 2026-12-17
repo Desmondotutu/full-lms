@@ -40,8 +40,8 @@ import pytest
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import CustomUser
 from academic.models.institution import Institution
+from accounts.models import CustomUser
 from operations.classroom_models import Classroom, ClassroomBooking
 from operations.instructor_models import (
     ClassroomInstructorAssignment,
@@ -88,9 +88,7 @@ def _client(user):
 def _at(days: int, hour: int, minutes: int = 0):
     """An aware datetime ``days`` from today at ``hour``."""
     day = timezone.localdate() + datetime.timedelta(days=days)
-    return timezone.make_aware(
-        datetime.datetime.combine(day, datetime.time(hour, minutes))
-    )
+    return timezone.make_aware(datetime.datetime.combine(day, datetime.time(hour, minutes)))
 
 
 def _next_monday() -> datetime.date:
@@ -109,9 +107,7 @@ def _next_monday() -> datetime.date:
 def _next_week(days_ahead: int, hour: int, minutes: int = 0):
     """A datetime ``days_ahead`` from next Monday, at ``hour``."""
     day = _next_monday() + datetime.timedelta(days=days_ahead)
-    return timezone.make_aware(
-        datetime.datetime.combine(day, datetime.time(hour, minutes))
-    )
+    return timezone.make_aware(datetime.datetime.combine(day, datetime.time(hour, minutes)))
 
 
 @pytest.fixture(autouse=True)
@@ -123,7 +119,7 @@ def empty_roster(db):
     availability, staffing *and* aviation bookings, and a leftover row would
     silently satisfy (or contradict) the assertions below.
     """
-    from aviation.models import AircraftType, ResourceBooking
+    from aviation.models import ResourceBooking
 
     ResourceBooking.objects.all().delete()
     ClassroomInstructorAssignment.objects.all().delete()
@@ -159,8 +155,12 @@ def second_instructor(db):
 @pytest.fixture
 def room(institution):
     return Classroom.objects.create(
-        institution=institution, code="B-101", name="Lecture Hall A",
-        room_type="physical", location="Building B", capacity=120,
+        institution=institution,
+        code="B-101",
+        name="Lecture Hall A",
+        room_type="physical",
+        location="Building B",
+        capacity=120,
     )
 
 
@@ -169,8 +169,12 @@ def second_room(institution):
     """A clash on the *person* needs two rooms: one room cannot hold two
     overlapping sessions at all (Sprint 13 refuses that first)."""
     return Classroom.objects.create(
-        institution=institution, code="C-301", name="Accessible Teaching Room",
-        room_type="physical", location="Building C", capacity=30,
+        institution=institution,
+        code="C-301",
+        name="Accessible Teaching Room",
+        room_type="physical",
+        location="Building C",
+        capacity=30,
     )
 
 
@@ -275,8 +279,7 @@ class TestDeclaredAvailability:
         client = _client(student)
         response = client.post(
             AVAILABILITY,
-            {"instructor": instructor.pk, "weekday": 1,
-             "start_time": "09:00", "end_time": "16:00"},
+            {"instructor": instructor.pk, "weekday": 1, "start_time": "09:00", "end_time": "16:00"},
             format="json",
         )
         assert response.status_code == 403
@@ -285,8 +288,7 @@ class TestDeclaredAvailability:
         client = _client(coordinator)
         response = client.post(
             AVAILABILITY,
-            {"instructor": instructor.pk, "weekday": 1,
-             "start_time": "16:00", "end_time": "09:00"},
+            {"instructor": instructor.pk, "weekday": 1, "start_time": "16:00", "end_time": "09:00"},
             format="json",
         )
         assert response.status_code == 400
@@ -296,8 +298,12 @@ class TestDeclaredAvailability:
         client = _client(coordinator)
         response = client.post(
             AVAILABILITY,
-            {"instructor": instructor.pk, "weekday": "Caturday",
-             "start_time": "09:00", "end_time": "16:00"},
+            {
+                "instructor": instructor.pk,
+                "weekday": "Caturday",
+                "start_time": "09:00",
+                "end_time": "16:00",
+            },
             format="json",
         )
         assert response.status_code == 400
@@ -307,8 +313,12 @@ class TestDeclaredAvailability:
         client = _client(coordinator)
         response = client.post(
             AVAILABILITY,
-            {"instructor": instructor.pk, "weekday": "Tuesday",
-             "start_time": "09:00", "end_time": "16:00"},
+            {
+                "instructor": instructor.pk,
+                "weekday": "Tuesday",
+                "start_time": "09:00",
+                "end_time": "16:00",
+            },
             format="json",
         )
         assert response.status_code == 201
@@ -317,8 +327,14 @@ class TestDeclaredAvailability:
     def test_effective_dates_bound_a_window(self, instructor, coordinator):
         """Last year's declaration must not authorise this year's timetable."""
         last_year = timezone.localdate() - datetime.timedelta(days=365)
-        _declare(instructor, 1, 9, 16, effective_from=last_year,
-                 effective_to=last_year + datetime.timedelta(days=30))
+        _declare(
+            instructor,
+            1,
+            9,
+            16,
+            effective_from=last_year,
+            effective_to=last_year + datetime.timedelta(days=30),
+        )
         assert instructor.availability_windows.count() == 1
 
         from operations.services.instructors import is_declared_free
@@ -361,8 +377,10 @@ class TestLiveStatus:
 
         now = timezone.now()
         InstructorAbsence.objects.create(
-            instructor=instructor, start_at=now - datetime.timedelta(hours=2),
-            end_at=now + datetime.timedelta(days=2), category="leave",
+            instructor=instructor,
+            start_at=now - datetime.timedelta(hours=2),
+            end_at=now + datetime.timedelta(days=2),
+            category="leave",
             status="approved",
         )
         status = live_status(instructor)
@@ -377,8 +395,10 @@ class TestLiveStatus:
         _declare_all_day(instructor, today)
         now = timezone.now()
         InstructorAbsence.objects.create(
-            instructor=instructor, start_at=now - datetime.timedelta(hours=2),
-            end_at=now + datetime.timedelta(days=2), status="pending",
+            instructor=instructor,
+            start_at=now - datetime.timedelta(hours=2),
+            end_at=now + datetime.timedelta(days=2),
+            status="pending",
         )
         assert live_status(instructor)["status"] == "available"
 
@@ -391,22 +411,26 @@ class TestLiveStatus:
 
         now = timezone.now()
         InstructorAbsence.objects.create(
-            instructor=instructor, start_at=now - datetime.timedelta(hours=2),
-            end_at=now + datetime.timedelta(days=2), status="approved",
+            instructor=instructor,
+            start_at=now - datetime.timedelta(hours=2),
+            end_at=now + datetime.timedelta(days=2),
+            status="approved",
         )
         # A booking covering "now", created directly to dodge the past-booking
         # guard that a real API call would apply.
         ClassroomBooking.objects.create(
-            classroom=room, title="In session", start_at=now - datetime.timedelta(minutes=10),
-            end_at=now + datetime.timedelta(minutes=50), status="scheduled",
+            classroom=room,
+            title="In session",
+            start_at=now - datetime.timedelta(minutes=10),
+            end_at=now + datetime.timedelta(minutes=50),
+            status="scheduled",
             instructor=instructor,
         )
         status = live_status(instructor)
         assert status["status"] == "in_session"
         assert "In session" in status["detail"]
 
-    def test_the_board_sorts_exceptions_first(self, instructor, second_instructor,
-                                             coordinator):
+    def test_the_board_sorts_exceptions_first(self, instructor, second_instructor, coordinator):
         """A board sorted alphabetically makes you read to find the problem."""
         from operations.services.instructors import board
 
@@ -420,7 +444,8 @@ class TestLiveStatus:
         InstructorAbsence.objects.create(
             instructor=second_instructor,
             start_at=now - datetime.timedelta(hours=1),
-            end_at=now + datetime.timedelta(days=1), status="approved",
+            end_at=now + datetime.timedelta(days=1),
+            status="approved",
         )
         rows = board()["rows"]
         statuses = [row["status"] for row in rows]
@@ -446,8 +471,7 @@ class TestLiveStatus:
 
 
 class TestAssignmentConflicts:
-    def test_a_teaching_assignment_succeeds_when_free(self, coordinator, instructor,
-                                                      room):
+    def test_a_teaching_assignment_succeeds_when_free(self, coordinator, instructor, room):
         client = _client(coordinator)
         created = _book(client, room, _at(1, 9), _at(1, 11))
         response = client.post(
@@ -458,20 +482,26 @@ class TestAssignmentConflicts:
         assert response.status_code == 201, response.data
         assert response.data["instructor_name"] == instructor.get_full_name()
 
-    def test_a_room_clash_is_refused(self, coordinator, instructor, second_instructor,
-                                     room, second_room):
+    def test_a_room_clash_is_refused(
+        self, coordinator, instructor, second_instructor, room, second_room
+    ):
         """Two room sessions at once — the case Sprint 13 could already see."""
         client = _client(coordinator)
         first = _book(client, room, _at(1, 9), _at(1, 11))
-        assert client.post(
-            f"{API}/classroom-bookings/{first.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
-        ).status_code == 201
+        assert (
+            client.post(
+                f"{API}/classroom-bookings/{first.data['id']}/assign/",
+                {"instructor": instructor.pk},
+                format="json",
+            ).status_code
+            == 201
+        )
 
         second = _book(client, second_room, _at(1, 10), _at(1, 12), title="Navigation")
         response = client.post(
             f"{API}/classroom-bookings/{second.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
         assert response.status_code == 409
         assert response.data["code"] == "assignment_refused"
@@ -489,7 +519,8 @@ class TestAssignmentConflicts:
         created = _book(client, room, _at(1, 10), _at(1, 12))
         response = client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
         assert response.status_code == 409
         assert response.data["clashes"][0]["source"] == "flight"
@@ -504,32 +535,35 @@ class TestAssignmentConflicts:
         created = _book(client, room, _at(1, 11), _at(1, 12))
         response = client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
         assert response.status_code == 201, response.data
 
-    def test_an_assistant_assignment_also_blocks_a_clash(self, coordinator, instructor,
-                                                         second_instructor, room,
-                                                         second_room):
+    def test_an_assistant_assignment_also_blocks_a_clash(
+        self, coordinator, instructor, second_instructor, room, second_room
+    ):
         """Reading only the nominal teacher would leave an assistant free to
         be double-booked."""
         client = _client(coordinator)
         first = _book(client, room, _at(1, 9), _at(1, 11))
         client.post(
             f"{API}/classroom-bookings/{first.data['id']}/assign/",
-            {"instructor": instructor.pk, "role": "lead"}, format="json",
+            {"instructor": instructor.pk, "role": "lead"},
+            format="json",
         )
 
         second = _book(client, second_room, _at(1, 10), _at(1, 12), title="Navigation")
         response = client.post(
             f"{API}/classroom-bookings/{second.data['id']}/assign/",
-            {"instructor": instructor.pk, "role": "assistant"}, format="json",
+            {"instructor": instructor.pk, "role": "assistant"},
+            format="json",
         )
         assert response.status_code == 409
 
-    def test_the_refusal_lists_who_else_is_free(self, coordinator, instructor,
-                                               second_instructor, room,
-                                               second_room):
+    def test_the_refusal_lists_who_else_is_free(
+        self, coordinator, instructor, second_instructor, room, second_room
+    ):
         """
         "You cannot assign Bob" is not an answer a coordinator can act on, so
         the 409 carries the people who are actually free.
@@ -541,14 +575,15 @@ class TestAssignmentConflicts:
         first = _book(client, room, _at(1, 9), _at(1, 11))
         client.post(
             f"{API}/classroom-bookings/{first.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
-        second = _book(client, second_room, _at(1, 10), _at(1, 12),
-                       title="Navigation")
+        second = _book(client, second_room, _at(1, 10), _at(1, 12), title="Navigation")
 
         response = client.post(
             f"{API}/classroom-bookings/{second.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
         assert response.status_code == 409
         names = [alt["name"] for alt in response.data["alternatives"]]
@@ -564,28 +599,34 @@ class TestAssignmentConflicts:
         assert client.post(url, body, format="json").status_code == 201
         assert ClassroomInstructorAssignment.objects.count() == 1
 
-    def test_unstaffing_releases_the_instructor(self, coordinator, instructor, room,
-                                              second_room):
+    def test_unstaffing_releases_the_instructor(self, coordinator, instructor, room, second_room):
         client = _client(coordinator)
         created = _book(client, room, _at(1, 9), _at(1, 11))
         assignment = client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         ).data
 
         later = _book(client, second_room, _at(1, 10), _at(1, 12), title="Navigation")
-        assert client.post(
-            f"{API}/classroom-bookings/{later.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
-        ).status_code == 409
+        assert (
+            client.post(
+                f"{API}/classroom-bookings/{later.data['id']}/assign/",
+                {"instructor": instructor.pk},
+                format="json",
+            ).status_code
+            == 409
+        )
 
-        assert client.delete(
-            f"{API}/classroom-assignments/{assignment['id']}/"
-        ).status_code == 204
-        assert client.post(
-            f"{API}/classroom-bookings/{later.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
-        ).status_code == 201
+        assert client.delete(f"{API}/classroom-assignments/{assignment['id']}/").status_code == 204
+        assert (
+            client.post(
+                f"{API}/classroom-bookings/{later.data['id']}/assign/",
+                {"instructor": instructor.pk},
+                format="json",
+            ).status_code
+            == 201
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -601,7 +642,9 @@ class TestRosterOnTheBooking:
     """
 
     def test_the_roster_is_empty_before_anyone_is_staffed(
-        self, coordinator, room,
+        self,
+        coordinator,
+        room,
     ):
         client = _client(coordinator)
         created = _book(client, room, _at(1, 9), _at(1, 11))
@@ -614,11 +657,15 @@ class TestRosterOnTheBooking:
         created = _book(client, room, _at(1, 9), _at(1, 11))
         url = f"{API}/classroom-bookings/{created.data['id']}/assign/"
         lead = client.post(
-            url, {"instructor": instructor.pk, "role": "lead"}, format="json",
+            url,
+            {"instructor": instructor.pk, "role": "lead"},
+            format="json",
         )
         assistant = _user("insassist", "instructor")
         client.post(
-            url, {"instructor": assistant.pk, "role": "assistant"}, format="json",
+            url,
+            {"instructor": assistant.pk, "role": "assistant"},
+            format="json",
         )
 
         detail = client.get(f"{API}/classroom-bookings/{created.data['id']}/").data
@@ -636,7 +683,8 @@ class TestRosterOnTheBooking:
         created = _book(client, room, _at(1, 9), _at(1, 11))
         client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
 
         rows = client.get(f"{API}/classroom-bookings/").data["results"]
@@ -649,22 +697,23 @@ class TestRosterOnTheBooking:
         created = _book(client, room, _at(1, 9), _at(1, 11))
         assignment = client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         ).data
-        assert client.delete(
-            f"{API}/classroom-assignments/{assignment['id']}/"
-        ).status_code == 204
+        assert client.delete(f"{API}/classroom-assignments/{assignment['id']}/").status_code == 204
 
         detail = client.get(f"{API}/classroom-bookings/{created.data['id']}/").data
         assert detail["assignments"] == []
 
     def test_the_nominal_instructor_is_not_also_on_the_roster(
-        self, coordinator, instructor, room,
+        self,
+        coordinator,
+        instructor,
+        room,
     ):
         """`instructor` and the roster are complementary, not duplicates."""
         client = _client(coordinator)
-        created = _book(client, room, _at(1, 9), _at(1, 11),
-                     instructor_id=instructor.pk)
+        created = _book(client, room, _at(1, 9), _at(1, 11), instructor_id=instructor.pk)
         detail = client.get(f"{API}/classroom-bookings/{created.data['id']}/").data
         assert detail["instructor_name"]
         assert detail["assignments"] == []
@@ -678,14 +727,19 @@ class TestRosterOnTheBooking:
 class TestAbsence:
     def test_an_approved_absence_blocks_assignment(self, coordinator, instructor, room):
         InstructorAbsence.objects.create(
-            instructor=instructor, start_at=_at(1, 8), end_at=_at(1, 18),
-            category="sick", status="approved", reason="Flu",
+            instructor=instructor,
+            start_at=_at(1, 8),
+            end_at=_at(1, 18),
+            category="sick",
+            status="approved",
+            reason="Flu",
         )
         client = _client(coordinator)
         created = _book(client, room, _at(1, 9), _at(1, 11))
         response = client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
         assert response.status_code == 409
         assert response.data["absence"]["category"] == "sick"
@@ -693,63 +747,93 @@ class TestAbsence:
 
     def test_a_pending_absence_does_not_block(self, coordinator, instructor, room):
         InstructorAbsence.objects.create(
-            instructor=instructor, start_at=_at(1, 8), end_at=_at(1, 18),
+            instructor=instructor,
+            start_at=_at(1, 8),
+            end_at=_at(1, 18),
             status="pending",
         )
         client = _client(coordinator)
         created = _book(client, room, _at(1, 9), _at(1, 11))
         response = client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
         assert response.status_code == 201, response.data
 
-    def test_the_substitute_is_named_in_the_refusal(self, coordinator, instructor,
-                                                     second_instructor, room):
+    def test_the_substitute_is_named_in_the_refusal(
+        self, coordinator, instructor, second_instructor, room
+    ):
         InstructorAbsence.objects.create(
-            instructor=instructor, start_at=_at(1, 8), end_at=_at(1, 18),
-            category="leave", status="approved", substitute=second_instructor,
+            instructor=instructor,
+            start_at=_at(1, 8),
+            end_at=_at(1, 18),
+            category="leave",
+            status="approved",
+            substitute=second_instructor,
         )
         client = _client(coordinator)
         created = _book(client, room, _at(1, 9), _at(1, 11))
         response = client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
         assert response.status_code == 409
         assert response.data["absence"]["substitute"] == second_instructor.get_full_name()
 
     def test_approval_is_a_409_the_second_time(self, coordinator, instructor):
         absence = InstructorAbsence.objects.create(
-            instructor=instructor, start_at=_at(1, 8), end_at=_at(1, 18),
+            instructor=instructor,
+            start_at=_at(1, 8),
+            end_at=_at(1, 18),
             status="pending",
         )
         client = _client(coordinator)
-        assert client.post(
-            f"{ABSENCES}{absence.pk}/approve/", {}, format="json",
-        ).status_code == 200
+        assert (
+            client.post(
+                f"{ABSENCES}{absence.pk}/approve/",
+                {},
+                format="json",
+            ).status_code
+            == 200
+        )
         second = client.post(f"{ABSENCES}{absence.pk}/approve/", {}, format="json")
         assert second.status_code == 409
         assert second.data["code"] == "already_approved"
 
     def test_an_instructor_cannot_approve_their_own(self, instructor):
         absence = InstructorAbsence.objects.create(
-            instructor=instructor, start_at=_at(1, 8), end_at=_at(1, 18),
+            instructor=instructor,
+            start_at=_at(1, 8),
+            end_at=_at(1, 18),
             status="pending",
         )
-        assert _client(instructor).post(
-            f"{ABSENCES}{absence.pk}/approve/", {}, format="json",
-        ).status_code == 403
+        assert (
+            _client(instructor)
+            .post(
+                f"{ABSENCES}{absence.pk}/approve/",
+                {},
+                format="json",
+            )
+            .status_code
+            == 403
+        )
 
     def test_the_instructor_is_notified(self, coordinator, instructor):
         from communications.models import InAppNotification
 
         absence = InstructorAbsence.objects.create(
-            instructor=instructor, start_at=_at(1, 8), end_at=_at(1, 18),
-            status="pending", category="training",
+            instructor=instructor,
+            start_at=_at(1, 8),
+            end_at=_at(1, 18),
+            status="pending",
+            category="training",
         )
         _client(coordinator).post(
-            f"{ABSENCES}{absence.pk}/approve/", {}, format="json",
+            f"{ABSENCES}{absence.pk}/approve/",
+            {},
+            format="json",
         )
         note = InAppNotification.objects.filter(recipient=instructor).first()
         assert note is not None
@@ -758,8 +842,11 @@ class TestAbsence:
     def test_an_absence_must_end_after_it_starts(self, coordinator, instructor):
         response = _client(coordinator).post(
             ABSENCES,
-            {"instructor": instructor.pk,
-             "start_at": _at(1, 18).isoformat(), "end_at": _at(1, 9).isoformat()},
+            {
+                "instructor": instructor.pk,
+                "start_at": _at(1, 18).isoformat(),
+                "end_at": _at(1, 9).isoformat(),
+            },
             format="json",
         )
         assert response.status_code == 400
@@ -782,9 +869,13 @@ class TestDutyIntegration:
         DutyTimePolicy.objects.all().delete()
         DutyTimePolicy.objects.create(
             institution=Institution.objects.first(),
-            name="FAA 8h/day", authority="FAA",
-            max_flight_hours_day=8, max_flight_hours_week=30,
-            max_consecutive_days=6, warn_at_percent=80, hard_block=False,
+            name="FAA 8h/day",
+            authority="FAA",
+            max_flight_hours_day=8,
+            max_flight_hours_week=30,
+            max_consecutive_days=6,
+            warn_at_percent=80,
+            hard_block=False,
             is_active=True,
         )
         student = _user("insstudent", "student")
@@ -794,14 +885,19 @@ class TestDutyIntegration:
         created = _book(client, room, _at(1, 13), _at(1, 15))
         response = client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
         assert response.status_code == 201, response.data
 
-        commitments = _client(coordinator).get(
-            f"{API}/instructors/{instructor.pk}/commitments/"
-            f"?from={_at(1, 0).isoformat()}&to={_at(2, 0).isoformat()}"
-        ).data
+        commitments = (
+            _client(coordinator)
+            .get(
+                f"{API}/instructors/{instructor.pk}/commitments/"
+                f"?from={_at(1, 0).isoformat()}&to={_at(2, 0).isoformat()}"
+            )
+            .data
+        )
         assert commitments["duty_warnings"], "the approaching limit must be visible"
 
     def test_a_hard_block_refuses(self, coordinator, instructor, room):
@@ -810,9 +906,13 @@ class TestDutyIntegration:
         DutyTimePolicy.objects.all().delete()
         DutyTimePolicy.objects.create(
             institution=Institution.objects.first(),
-            name="EASA hard", authority="EASA",
-            max_flight_hours_day=8, max_flight_hours_week=30,
-            max_consecutive_days=6, warn_at_percent=80, hard_block=True,
+            name="EASA hard",
+            authority="EASA",
+            max_flight_hours_day=8,
+            max_flight_hours_week=30,
+            max_consecutive_days=6,
+            warn_at_percent=80,
+            hard_block=True,
             is_active=True,
         )
         student = _user("insstudent", "student")
@@ -822,7 +922,8 @@ class TestDutyIntegration:
         created = _book(client, room, _at(1, 14), _at(1, 16))
         response = client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
         assert response.status_code == 409
         assert response.data["duty_warnings"]
@@ -835,20 +936,19 @@ class TestDutyIntegration:
 
 
 class TestWorkload:
-    def test_workload_merges_both_booking_tables(self, coordinator, instructor, room,
-                                                 institution):
+    def test_workload_merges_both_booking_tables(self, coordinator, instructor, room, institution):
         student = _user("insstudent", "student")
-        _flight(instructor, student, _next_week(1, 9), _next_week(1, 12))   # 3h flight
+        _flight(instructor, student, _next_week(1, 9), _next_week(1, 12))  # 3h flight
         client = _client(coordinator)
         created = _book(client, room, _next_week(2, 14), _next_week(2, 16))  # 2h room
         client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
 
         response = _client(coordinator).get(
-            f"{API}/instructors/{instructor.pk}/workload/"
-            f"?week_of={_next_monday().isoformat()}"
+            f"{API}/instructors/{instructor.pk}/workload/?week_of={_next_monday().isoformat()}"
         )
         assert response.status_code == 200
         teaching = response.data["teaching"]
@@ -859,24 +959,33 @@ class TestWorkload:
         assert teaching["total_hours"] == 5.0
         assert len(response.data["days"]) == 2
 
-    def test_an_instructor_may_read_only_their_own_workload(self, coordinator,
-                                                             instructor, second_instructor):
-        assert _client(instructor).get(
-            f"{API}/instructors/{second_instructor.pk}/workload/"
-        ).status_code == 403
-        assert _client(coordinator).get(
-            f"{API}/instructors/{second_instructor.pk}/workload/"
-        ).status_code == 200
+    def test_an_instructor_may_read_only_their_own_workload(
+        self, coordinator, instructor, second_instructor
+    ):
+        assert (
+            _client(instructor)
+            .get(f"{API}/instructors/{second_instructor.pk}/workload/")
+            .status_code
+            == 403
+        )
+        assert (
+            _client(coordinator)
+            .get(f"{API}/instructors/{second_instructor.pk}/workload/")
+            .status_code
+            == 200
+        )
 
-    def test_the_commitments_view_spans_both_engines(self, coordinator, instructor,
-                                                     room, institution):
+    def test_the_commitments_view_spans_both_engines(
+        self, coordinator, instructor, room, institution
+    ):
         student = _user("insstudent", "student")
         _flight(instructor, student, _at(1, 9), _at(1, 11))
         client = _client(coordinator)
         created = _book(client, room, _at(1, 14), _at(1, 16))
         client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
 
         response = client.get(
@@ -895,8 +1004,7 @@ class TestWorkload:
 
 
 class TestUnifiedCalendar:
-    def test_rooms_and_aircraft_feed_one_calendar(self, coordinator, instructor, room,
-                                                   institution):
+    def test_rooms_and_aircraft_feed_one_calendar(self, coordinator, instructor, room, institution):
         student = _user("insstudent", "student")
         _flight(instructor, student, _at(1, 9), _at(1, 11))
         _book(_client(coordinator), room, _at(2, 14), _at(2, 16))
@@ -912,7 +1020,9 @@ class TestUnifiedCalendar:
         created = _book(client, room, _at(1, 9), _at(1, 11))
         assert client.get(UNIFIED).data["count"] == 1
         client.post(
-            f"{API}/classroom-bookings/{created.data['id']}/cancel/", {}, format="json",
+            f"{API}/classroom-bookings/{created.data['id']}/cancel/",
+            {},
+            format="json",
         )
         assert client.get(UNIFIED).data["count"] == 0
 
@@ -927,16 +1037,16 @@ class TestCoverageGaps:
         _declare(instructor, 0, 9, 16, preference="available")  # next Monday
 
         response = _client(coordinator).get(
-            f"{GAPS}?from={_next_week(0, 0).isoformat()}"
-            f"&to={_next_week(0, 23).isoformat()}"
+            f"{GAPS}?from={_next_week(0, 0).isoformat()}&to={_next_week(0, 23).isoformat()}"
         )
         assert response.status_code == 200
         assert response.data["count"] >= 1
         names = [g["free_instructors"][0]["name"] for g in response.data["gaps"]]
         assert instructor.get_full_name() in names
         # Every hour of the declaration is open, and each is named.
-        gap = next(g for g in response.data["gaps"]
-                   if g["free_instructors"][0]["user_id"] == instructor.pk)
+        gap = next(
+            g for g in response.data["gaps"] if g["free_instructors"][0]["user_id"] == instructor.pk
+        )
         assert gap["hours"][:3] == ["09:00", "10:00", "11:00"]
 
     def test_a_staffed_window_is_not_a_gap(self, instructor, coordinator, room):
@@ -945,12 +1055,12 @@ class TestCoverageGaps:
         created = _book(client, room, _next_week(0, 9), _next_week(0, 11))
         client.post(
             f"{API}/classroom-bookings/{created.data['id']}/assign/",
-            {"instructor": instructor.pk}, format="json",
+            {"instructor": instructor.pk},
+            format="json",
         )
 
         response = client.get(
-            f"{GAPS}?from={_next_week(0, 0).isoformat()}"
-            f"&to={_next_week(0, 23).isoformat()}"
+            f"{GAPS}?from={_next_week(0, 0).isoformat()}&to={_next_week(0, 23).isoformat()}"
         )
         # The window is partly staffed: the afternoon is still a gap, but the
         # hours they are actually teaching must not be listed as open.

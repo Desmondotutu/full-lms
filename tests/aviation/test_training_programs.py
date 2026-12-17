@@ -13,6 +13,7 @@ Each test asserts both directions where it matters (a coordinator can act, a
 student cannot) because a test that only checks denial passes trivially when
 the endpoint is simply broken.
 """
+
 import datetime
 import uuid
 
@@ -84,8 +85,10 @@ def syllabus(db, institution):
     from aviation.models import Syllabus
 
     return Syllabus.objects.create(
-        institution=institution, code=f"PPL{uuid.uuid4().hex[:4]}",
-        title="Private Pilot Licence", authority="easa",
+        institution=institution,
+        code=f"PPL{uuid.uuid4().hex[:4]}",
+        title="Private Pilot Licence",
+        authority="easa",
     )
 
 
@@ -97,10 +100,17 @@ def syllabus(db, institution):
 @pytest.mark.django_db
 class TestSyllabusVersioning:
     def test_coordinator_creates_syllabus_student_cannot(
-        self, coordinator, student, institution,
+        self,
+        coordinator,
+        student,
+        institution,
     ):
-        payload = {"institution": institution.id, "code": "CPL1",
-                   "title": "Commercial Licence", "authority": "easa"}
+        payload = {
+            "institution": institution.id,
+            "code": "CPL1",
+            "title": "Commercial Licence",
+            "authority": "easa",
+        }
         r = _client(coordinator).post(f"{API}/syllabi/", payload, format="json")
         assert r.status_code == 201, r.content
 
@@ -108,13 +118,17 @@ class TestSyllabusVersioning:
         assert r2.status_code == 403
 
     def test_workflow_requires_submit_then_approve_then_publish(
-        self, coordinator, second_coordinator, syllabus,
+        self,
+        coordinator,
+        second_coordinator,
+        syllabus,
     ):
         from aviation.models import SyllabusVersion
 
         c = _client(coordinator)
         v = SyllabusVersion.objects.create(
-            syllabus=syllabus, version_number=1,
+            syllabus=syllabus,
+            version_number=1,
             effective_from=datetime.date(2026, 1, 1),
             content={"hours": {"dual": 45}},
         )
@@ -140,20 +154,27 @@ class TestSyllabusVersioning:
         assert r.data["state"] == "published"
 
     def test_publishing_supersedes_not_deletes(
-        self, coordinator, second_coordinator, syllabus,
+        self,
+        coordinator,
+        second_coordinator,
+        syllabus,
     ):
         from aviation.models import SyllabusVersion
 
         c = _client(coordinator)
         v1 = SyllabusVersion.objects.create(
-            syllabus=syllabus, version_number=1, effective_from=datetime.date(2026, 1, 1),
+            syllabus=syllabus,
+            version_number=1,
+            effective_from=datetime.date(2026, 1, 1),
         )
         c.post(f"{API}/syllabus-versions/{v1.id}/submit/")
         _client(second_coordinator).post(f"{API}/syllabus-versions/{v1.id}/approve/")
         c.post(f"{API}/syllabus-versions/{v1.id}/publish/")
 
         v2 = SyllabusVersion.objects.create(
-            syllabus=syllabus, version_number=2, effective_from=datetime.date(2026, 7, 1),
+            syllabus=syllabus,
+            version_number=2,
+            effective_from=datetime.date(2026, 7, 1),
             content={"hours": {"dual": 50}},
         )
         c.post(f"{API}/syllabus-versions/{v2.id}/submit/")
@@ -172,25 +193,32 @@ class TestSyllabusVersioning:
         from aviation.models import SyllabusVersion
 
         v = SyllabusVersion.objects.create(
-            syllabus=syllabus, version_number=1,
-            effective_from=datetime.date(2026, 1, 1), state="published",
+            syllabus=syllabus,
+            version_number=1,
+            effective_from=datetime.date(2026, 1, 1),
+            state="published",
         )
         r = _client(coordinator).patch(
             f"{API}/syllabus-versions/{v.id}/",
-            {"content": {"hours": {"dual": 999}}}, format="json",
+            {"content": {"hours": {"dual": 999}}},
+            format="json",
         )
         assert r.status_code == 400, r.content
         v.refresh_from_db()
         assert v.content == {}
 
     def test_current_version_respects_effective_date(
-        self, coordinator, instructor, syllabus,
+        self,
+        coordinator,
+        instructor,
+        syllabus,
     ):
         from aviation.models import SyllabusVersion
 
         c = _client(coordinator)
         v = SyllabusVersion.objects.create(
-            syllabus=syllabus, version_number=1,
+            syllabus=syllabus,
+            version_number=1,
             # Not yet in force: published but effective in the future.
             effective_from=datetime.date(2099, 1, 1),
         )
@@ -198,9 +226,9 @@ class TestSyllabusVersioning:
         _client(instructor).post(f"{API}/syllabus-versions/{v.id}/approve/")
         c.post(f"{API}/syllabus-versions/{v.id}/publish/")
 
-        assert syllabus.current_version is None, (
-            "a published version effective in the future is not yet in force"
-        )
+        assert (
+            syllabus.current_version is None
+        ), "a published version effective in the future is not yet in force"
 
 
 # ---------------------------------------------------------------------------
@@ -212,7 +240,10 @@ def _stage(syllabus, code, order, prereqs=()):
     from aviation.models import TrainingStage
 
     stage = TrainingStage.objects.create(
-        syllabus=syllabus, code=code, title=f"Stage {order}", order=order,
+        syllabus=syllabus,
+        code=code,
+        title=f"Stage {order}",
+        order=order,
     )
     if prereqs:
         stage.prerequisites.set(prereqs)
@@ -222,7 +253,10 @@ def _stage(syllabus, code, order, prereqs=()):
 @pytest.mark.django_db
 class TestProgression:
     def test_unmet_prerequisite_blocks_entry(
-        self, coordinator, student, syllabus,
+        self,
+        coordinator,
+        student,
+        syllabus,
     ):
         from aviation.services.progression import PrerequisiteError, enter_stage
 
@@ -236,21 +270,28 @@ class TestProgression:
         assert student.training_progression.count() == 0
 
     def test_entry_endpoint_blocks_with_409_and_unmet_list(
-        self, coordinator, student, syllabus,
+        self,
+        coordinator,
+        student,
+        syllabus,
     ):
         s1 = _stage(syllabus, "S1", 1)
         s2 = _stage(syllabus, "S2", 2, prereqs=[s1])
 
         r = _client(coordinator).post(
             f"{API}/progressions/enter/",
-            {"student": student.id, "stage": s2.id}, format="json",
+            {"student": student.id, "stage": s2.id},
+            format="json",
         )
         assert r.status_code == 409, r.content
         assert r.data["waiver_required"] is True
         assert len(r.data["unmet"]) == 1
 
     def test_completing_prerequisite_unlocks_next_stage(
-        self, coordinator, student, syllabus,
+        self,
+        coordinator,
+        student,
+        syllabus,
     ):
         from aviation.services.progression import complete_stage, enter_stage
 
@@ -269,7 +310,10 @@ class TestProgression:
         assert r.data["satisfied"] is True
 
     def test_entry_without_completing_is_not_enough(
-        self, coordinator, student, syllabus,
+        self,
+        coordinator,
+        student,
+        syllabus,
     ):
         from aviation.services.progression import PrerequisiteError, enter_stage
 
@@ -282,7 +326,10 @@ class TestProgression:
             enter_stage(student=student, stage=s2, actor=coordinator)
 
     def test_waiver_path_records_evidence_on_the_row(
-        self, coordinator, student, syllabus,
+        self,
+        coordinator,
+        student,
+        syllabus,
     ):
         from aviation.models import StageWaiver
         from aviation.services.progression import enter_stage
@@ -291,12 +338,12 @@ class TestProgression:
         s2 = _stage(syllabus, "S2", 2, prereqs=[s1])
 
         waiver = StageWaiver.objects.create(
-            student=student, stage=s2,
+            student=student,
+            stage=s2,
             reason="Prior EASA Part-FCL credit recognised.",
             approved_by=coordinator,
         )
-        record = enter_stage(student=student, stage=s2, actor=coordinator,
-                             waiver=waiver)
+        record = enter_stage(student=student, stage=s2, actor=coordinator, waiver=waiver)
         assert record.entered_via == "waived"
         assert record.waiver_id == waiver.id
 
@@ -308,17 +355,21 @@ class TestProgression:
         s2 = _stage(syllabus, "S2", 2, prereqs=[s1])
 
         expired = StageWaiver.objects.create(
-            student=student, stage=s2, reason="Legacy credit.",
+            student=student,
+            stage=s2,
+            reason="Legacy credit.",
             approved_by=coordinator,
             expires_at=datetime.date(2020, 1, 1),
         )
         with pytest.raises(PrerequisiteError) as exc:
-            enter_stage(student=student, stage=s2, actor=coordinator,
-                        waiver=expired)
+            enter_stage(student=student, stage=s2, actor=coordinator, waiver=expired)
         assert "expired" in str(exc.value)
 
     def test_waiver_for_wrong_stage_is_rejected(
-        self, coordinator, student, syllabus,
+        self,
+        coordinator,
+        student,
+        syllabus,
     ):
         from aviation.models import StageWaiver
         from aviation.services.progression import PrerequisiteError, enter_stage
@@ -328,36 +379,45 @@ class TestProgression:
         s3 = _stage(syllabus, "S3", 3, prereqs=[s2])
 
         waiver = StageWaiver.objects.create(
-            student=student, stage=s3,  # wrong stage
-            reason="Mismatched waiver.", approved_by=coordinator,
+            student=student,
+            stage=s3,  # wrong stage
+            reason="Mismatched waiver.",
+            approved_by=coordinator,
         )
         with pytest.raises(PrerequisiteError) as exc:
-            enter_stage(student=student, stage=s2, actor=coordinator,
-                        waiver=waiver)
+            enter_stage(student=student, stage=s2, actor=coordinator, waiver=waiver)
         assert "different stage" in str(exc.value)
 
     def test_non_staff_cannot_approve_waiver(self, instructor, student, syllabus):
         """Only training staff may approve. An instructor IS training staff
         (they run the stage); a student approving their own waiver is the
         abuse the rule exists to prevent."""
-        from aviation.models import StageWaiver
         from django.core.exceptions import ValidationError
+
+        from aviation.models import StageWaiver
 
         s1 = _stage(syllabus, "S1", 1)
         with pytest.raises(ValidationError):
             StageWaiver(
-                student=student, stage=s1, reason="Self-approved.",
+                student=student,
+                stage=s1,
+                reason="Self-approved.",
                 approved_by=student,
             ).clean()
 
         # An instructor IS training staff and may approve.
-        w = StageWaiver(student=student, stage=s1, reason="Credit transfer.",
-                        approved_by=instructor)
+        w = StageWaiver(
+            student=student, stage=s1, reason="Credit transfer.", approved_by=instructor
+        )
         w.full_clean(exclude=["expires_at"])
         w.save()
 
     def test_waiver_api_rejects_non_approver(
-        self, db, instructor, student, syllabus,
+        self,
+        db,
+        instructor,
+        student,
+        syllabus,
     ):
         s1 = _stage(syllabus, "S1", 1)
         r = _client(student).post(
@@ -368,7 +428,10 @@ class TestProgression:
         assert r.status_code == 403
 
     def test_direct_enforced_write_is_rejected_no_silent_bypass(
-        self, coordinator, student, syllabus,
+        self,
+        coordinator,
+        student,
+        syllabus,
     ):
         """Direct POST /progressions/ writes are the waiver path only — a
         hand-crafted enforced row would be an unaudited bypass of the
@@ -378,8 +441,7 @@ class TestProgression:
         s1 = _stage(syllabus, "S1", 1)
         r = _client(coordinator).post(
             f"{API}/progressions/",
-            {"student": student.id, "stage": s1.id,
-             "entered_via": "enforced"},
+            {"student": student.id, "stage": s1.id, "entered_via": "enforced"},
             format="json",
         )
         assert r.status_code in (400, 405), r.content

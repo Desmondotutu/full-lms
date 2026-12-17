@@ -29,19 +29,18 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def runtime12(package, enrolled, student):
-    return scorm_api.open_runtime(
-        package=package, student=student, version=cmi.SCORM_12)
+    return scorm_api.open_runtime(package=package, student=student, version=cmi.SCORM_12)
 
 
 @pytest.fixture
 def runtime2004(package_2004, offering, student, enrolled):
     # `enrolled` is requested for its side effect and ignored: the same student
     # and offering as `runtime12`, and enrolment is unique on that pair.
-    return scorm_api.open_runtime(
-        package=package_2004, student=student, version=cmi.SCORM_2004)
+    return scorm_api.open_runtime(package=package_2004, student=student, version=cmi.SCORM_2004)
 
 
 # ── the data model registry ─────────────────────────────────────────────────
+
 
 class TestDataModel:
     def test_each_field_exists_only_in_the_versions_that_declare_it(self):
@@ -66,9 +65,9 @@ class TestDataModel:
 
 # ── GetValue ────────────────────────────────────────────────────────────────
 
+
 class TestGetValue:
-    def test_reads_the_lesson_status_under_each_versions_own_name(self, runtime12,
-                                                                  runtime2004):
+    def test_reads_the_lesson_status_under_each_versions_own_name(self, runtime12, runtime2004):
         scorm_api.set_value(runtime12, "cmi.core.lesson_status", "completed")
         scorm_api.set_value(runtime2004, "cmi.completion_status", "completed")
         assert scorm_api.get_value(runtime12, "cmi.core.lesson_status") == "completed"
@@ -122,6 +121,7 @@ class TestGetValue:
 
 # ── SetValue ────────────────────────────────────────────────────────────────
 
+
 class TestSetValue:
     def test_a_read_only_element_is_403(self, runtime2004):
         scorm_api.set_value(runtime2004, "cmi.entry", "resume")
@@ -138,8 +138,7 @@ class TestSetValue:
         Content has a code to branch on and a fault to crash on; a malformed
         score must be the recoverable one.
         """
-        assert scorm_api.set_value(
-            runtime2004, "cmi.score.raw", "not-a-number") == ""
+        assert scorm_api.set_value(runtime2004, "cmi.score.raw", "not-a-number") == ""
         assert runtime2004.last_error == scorm_api.ERROR_INVALID_SET_VALUE
         assert runtime2004.score_raw is None
 
@@ -159,11 +158,11 @@ class TestSetValue:
         assert scorm_api.get_value(runtime12, "cmi.core.lesson_status") == "passed"
 
     def test_set_value_returns_true_on_success(self, runtime2004):
-        assert scorm_api.set_value(
-            runtime2004, "cmi.completion_status", "completed") == "true"
+        assert scorm_api.set_value(runtime2004, "cmi.completion_status", "completed") == "true"
 
 
 # ── interactions ────────────────────────────────────────────────────────────
+
 
 class TestInteractions:
     def test_1_2_uses_the_cmi_interactions_prefix(self, runtime12):
@@ -196,44 +195,47 @@ class TestInteractions:
 
 # ── lifecycle ───────────────────────────────────────────────────────────────
 
+
 class TestLifecycle:
     def test_reinitializing_resumes_rather_than_restarting(self, runtime12):
         scorm_api.set_value(runtime12, "cmi.suspend_data", "halfway")
         scorm_api.terminate(runtime12, "suspend")
 
-        again = scorm_api.open_runtime(package=runtime12.package,
-                                       student=runtime12.student)
+        again = scorm_api.open_runtime(package=runtime12.package, student=runtime12.student)
         assert again.pk == runtime12.pk
         assert again.entry == "resume"
         assert scorm_api.get_value(again, "cmi.suspend_data") == "halfway"
 
     def test_a_finished_attempt_opens_a_new_one(self, runtime12):
         scorm_api.terminate(runtime12, "normal")
-        second = scorm_api.open_runtime(package=runtime12.package,
-                                        student=runtime12.student)
+        second = scorm_api.open_runtime(package=runtime12.package, student=runtime12.student)
         assert second.pk != runtime12.pk
         assert second.attempt_number == 2
 
     def test_a_reattempt_keeps_the_first_attempts_history(self, runtime12):
         scorm_api.set_value(runtime12, "cmi.core.lesson_status", "failed")
         scorm_api.terminate(runtime12, "normal")
-        second = scorm_api.open_runtime(package=runtime12.package,
-                                        student=runtime12.student)
-        assert ScormRuntime.objects.filter(
-            package=runtime12.package, student=runtime12.student).count() == 2
-        assert ScormRuntime.objects.get(
-            pk=runtime12.pk).completion_status == "failed"
+        second = scorm_api.open_runtime(package=runtime12.package, student=runtime12.student)
+        assert (
+            ScormRuntime.objects.filter(
+                package=runtime12.package, student=runtime12.student
+            ).count()
+            == 2
+        )
+        assert ScormRuntime.objects.get(pk=runtime12.pk).completion_status == "failed"
         assert second.attempt_number == 2
 
     def test_relabelling_the_package_does_not_reinterpret_a_live_bookmark(
-        self, package, enrolled, student,
+        self,
+        package,
+        enrolled,
+        student,
     ):
         """
         A package re-uploaded as 2004 must not silently change the meaning of
         an in-flight attempt's stored state.
         """
-        runtime = scorm_api.open_runtime(
-            package=package, student=student, version=cmi.SCORM_12)
+        runtime = scorm_api.open_runtime(package=package, student=student, version=cmi.SCORM_12)
         scorm_api.set_value(runtime, "cmi.suspend_data", "old-vocabulary")
         package.version = "2004"
         package.save(update_fields=["version"])
@@ -245,18 +247,25 @@ class TestLifecycle:
 
 # ── durations ───────────────────────────────────────────────────────────────
 
+
 class TestDurations:
-    @pytest.mark.parametrize("text,seconds", [
-        ("PT0S", 0), ("PT1H", 3600), ("PT1H30M", 5400),
-        ("PT1H30M5S", 5405), ("P1DT2H", 93600), ("PT45M", 2700),
-    ])
+    @pytest.mark.parametrize(
+        "text,seconds",
+        [
+            ("PT0S", 0),
+            ("PT1H", 3600),
+            ("PT1H30M", 5400),
+            ("PT1H30M5S", 5405),
+            ("P1DT2H", 93600),
+            ("PT45M", 2700),
+        ],
+    )
     def test_parses_the_forms_content_actually_sends(self, text, seconds):
         assert scorm_api.parse_duration(text) == seconds
 
     def test_round_trips(self):
         for seconds in (0, 1, 59, 60, 3600, 5405, 93600):
-            assert scorm_api.parse_duration(
-                scorm_api.format_duration(seconds)) == seconds
+            assert scorm_api.parse_duration(scorm_api.format_duration(seconds)) == seconds
 
     def test_rejects_nonsense(self):
         with pytest.raises(ValidationError):
@@ -276,9 +285,9 @@ class TestDurations:
 
 # ── write-through to the existing rollup ────────────────────────────────────
 
+
 class TestWriteThrough:
-    def test_commit_updates_the_academic_scorm_attempt(self, runtime2004, package_2004,
-                                                      student):
+    def test_commit_updates_the_academic_scorm_attempt(self, runtime2004, package_2004, student):
         from academic.models.integrations import SCORMAttempt
         from standards import services
 
@@ -293,7 +302,10 @@ class TestWriteThrough:
         assert float(attempt.score_raw) == 88.0
 
     def test_a_score_is_normalised_to_the_gradebooks_zero_to_hundred(
-        self, runtime2004, package_2004, student,
+        self,
+        runtime2004,
+        package_2004,
+        student,
     ):
         """
         SCORM's score.min/max are content-declared. A module scoring 0-10 must
@@ -311,7 +323,10 @@ class TestWriteThrough:
         assert float(attempt.score_raw) == 80.0
 
     def test_the_rollup_reports_the_best_attempt_not_the_last(
-        self, runtime2004, package_2004, student,
+        self,
+        runtime2004,
+        package_2004,
+        student,
     ):
         from academic.models.integrations import SCORMAttempt
         from standards import services
@@ -333,11 +348,11 @@ class TestWriteThrough:
 
 # ── cmi5 ────────────────────────────────────────────────────────────────────
 
+
 class TestCmi5:
     @pytest.fixture
     def cmi5(self, package_cmi5, offering, student, enrolled):
-        return scorm_api.open_runtime(
-            package=package_cmi5, student=student, version=cmi.CMI5)
+        return scorm_api.open_runtime(package=package_cmi5, student=student, version=cmi.CMI5)
 
     def test_the_adlcp_prefix_is_what_cmi5_content_uses(self, cmi5):
         scorm_api.set_value(cmi5, "adlcp:completion_status", "completed")
@@ -351,10 +366,8 @@ class TestCmi5:
     def test_an_activity_tree_round_trips(self, cmi5):
         scorm_api.set_value(cmi5, "cmi.activities.sub1.completion_status", "completed")
         scorm_api.set_value(cmi5, "cmi.activities.sub1.success_status", "passed")
-        assert scorm_api.get_value(
-            cmi5, "cmi.activities.sub1.completion_status") == "completed"
-        assert scorm_api.get_value(
-            cmi5, "cmi.activities.sub1.success_status") == "passed"
+        assert scorm_api.get_value(cmi5, "cmi.activities.sub1.completion_status") == "completed"
+        assert scorm_api.get_value(cmi5, "cmi.activities.sub1.success_status") == "passed"
 
     def test_an_activity_without_a_leaf_may_not_have_children(self, cmi5):
         scorm_api.set_value(cmi5, "cmi.activities.sub1", "x")

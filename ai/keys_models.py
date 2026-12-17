@@ -22,14 +22,13 @@ class ProviderKey(models.Model):
     label = models.CharField(max_length=80, blank=True)
     _ciphertext = models.BinaryField(db_column="ciphertext")
     fingerprint = models.CharField(max_length=20)
-    status = models.CharField(
-        max_length=20, choices=Status.choices, default=Status.ACTIVE)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
     #: Load balancing: keys are tried in ``priority`` order, then round-robin
     #: within the same priority. A key with priority 0 sits out.
     priority = models.PositiveIntegerField(default=1)
     created_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True,
-        related_name="ai_provider_keys")
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, related_name="ai_provider_keys"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     rotated_at = models.DateTimeField(null=True, blank=True)
 
@@ -37,8 +36,8 @@ class ProviderKey(models.Model):
         ordering = ["provider", "priority", "id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["provider", "fingerprint"],
-                name="uniq_provider_key_fingerprint"),
+                fields=["provider", "fingerprint"], name="uniq_provider_key_fingerprint"
+            ),
         ]
 
     def __str__(self):
@@ -50,17 +49,13 @@ class KeyRotationEvent(models.Model):
     request failed in the window. Zero failed requests is the gate."""
 
     provider = models.CharField(max_length=40, db_index=True)
-    old_key = models.ForeignKey(
-        ProviderKey, on_delete=models.SET_NULL, null=True,
-        related_name="+")
-    new_key = models.ForeignKey(
-        ProviderKey, on_delete=models.SET_NULL, null=True,
-        related_name="+")
+    old_key = models.ForeignKey(ProviderKey, on_delete=models.SET_NULL, null=True, related_name="+")
+    new_key = models.ForeignKey(ProviderKey, on_delete=models.SET_NULL, null=True, related_name="+")
     trigger = models.CharField(max_length=40, default="scheduled")
     failed_requests = models.PositiveIntegerField(default=0)
     performed_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True,
-        related_name="ai_key_rotations")
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, related_name="ai_key_rotations"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

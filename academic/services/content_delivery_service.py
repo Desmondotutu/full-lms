@@ -30,10 +30,10 @@ from academic.models import (
     Enrollment,
 )
 
-
 # ---------------------------------------------------------------------------
 # Staff resolution
 # ---------------------------------------------------------------------------
+
 
 def is_course_staff(user, course) -> bool:
     """Primary instructors, teaching staff, and tenant admins bypass rules."""
@@ -44,6 +44,7 @@ def is_course_staff(user, course) -> bool:
     if user.courses_taught.filter(course=course).exists():
         return True
     from academic.models.teaching import TeachingAssignment
+
     return TeachingAssignment.objects.filter(
         offering__course=course,
         user=user,
@@ -54,8 +55,7 @@ def is_course_staff(user, course) -> bool:
 def _active_enrollment(user, course):
     """The user's active enrollment in an offering of this course, if any."""
     return (
-        Enrollment.objects
-        .filter(
+        Enrollment.objects.filter(
             student=user,
             course_offering__course=course,
             status="active",
@@ -68,6 +68,7 @@ def _active_enrollment(user, course):
 # ---------------------------------------------------------------------------
 # Rule evaluation
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class AvailabilityState:
@@ -84,9 +85,7 @@ def _is_date_open(obj, at: datetime) -> bool:
     hide_at = getattr(obj, "hide_at", None)
     if release_at and at < release_at:
         return False
-    if hide_at and at >= hide_at:
-        return False
-    return True
+    return not (hide_at and at >= hide_at)
 
 
 def evaluate_rule(rule: ContentAvailabilityRule, user, enrollment) -> tuple[bool, str]:
@@ -127,22 +126,29 @@ def evaluate_rule(rule: ContentAvailabilityRule, user, enrollment) -> tuple[bool
         if not enrollment:
             return False, "Requires an assessment score."
         from academic.models.gradebook import AssessmentComponent, ScoreEntry
+
         offering = enrollment.course_offering
         component = (
             AssessmentComponent.objects.filter(
-                course_offering=offering, name=component_ref,
+                course_offering=offering,
+                name=component_ref,
             ).first()
             or AssessmentComponent.objects.filter(
-                course_offering__course=offering.course, name=component_ref,
+                course_offering__course=offering.course,
+                name=component_ref,
             ).first()
         )
         if component is None:
             return False, "Requires an assessment score."
-        entry = ScoreEntry.objects.filter(
-            student_id=enrollment.student_id,
-            component=component,
-            status__in=["graded", "late"],
-        ).order_by("-graded_at").first()
+        entry = (
+            ScoreEntry.objects.filter(
+                student_id=enrollment.student_id,
+                component=component,
+                status__in=["graded", "late"],
+            )
+            .order_by("-graded_at")
+            .first()
+        )
         if entry is None or entry.earned_score is None:
             return False, "Requires an assessment score."
         min_score = params.get("min_score")
@@ -165,8 +171,10 @@ def evaluate_rule(rule: ContentAvailabilityRule, user, enrollment) -> tuple[bool
         if not enrollment:
             return False, "Not released to your group."
         from academic.models.course_groups import GroupMembership
+
         if GroupMembership.objects.filter(
-            enrollment=enrollment, group_id__in=group_ids,
+            enrollment=enrollment,
+            group_id__in=group_ids,
         ).exists():
             return True, ""
         return False, "Not released to your group."
@@ -222,11 +230,9 @@ def evaluate_rule(rule: ContentAvailabilityRule, user, enrollment) -> tuple[bool
             "proficiency_check": "proficiency check",
         }
         label = labels.get(credential, credential)
-        items = [i for i in currency_items(user, 0)
-                 if i["kind"] == credential]
+        items = [i for i in currency_items(user, 0) if i["kind"] == credential]
         if not items:
-            return False, params_reg.get("reason") or (
-                f"Requires a current {label}.")
+            return False, params_reg.get("reason") or (f"Requires a current {label}.")
         try:
             margin = int(params_reg.get("require_days_valid") or 0)
         except (TypeError, ValueError):
@@ -236,17 +242,14 @@ def evaluate_rule(rule: ContentAvailabilityRule, user, enrollment) -> tuple[bool
             if item["state"] in BLOCKING_STATES:
                 return False
             days = item.get("days_until_expiry")
-            if margin and days is not None and days < margin:
-                return False
-            return True
+            return not (margin and days is not None and days < margin)
 
         if not any(_usable(item) for item in items):
             worst = min(items, key=lambda i: i.get("days_until_expiry") or 0)
             if worst["state"] == "expired":
                 detail = f"Your {label} has expired."
             elif margin and (worst.get("days_until_expiry") or 0) < margin:
-                detail = (
-                    f"Your {label} needs at least {margin} valid days left.")
+                detail = f"Your {label} needs at least {margin} valid days left."
             else:
                 detail = f"Requires a current {label}."
             return False, params_reg.get("reason") or detail
@@ -273,6 +276,7 @@ def _parse_dt(value):
 # ---------------------------------------------------------------------------
 # Visibility states (learner view)
 # ---------------------------------------------------------------------------
+
 
 def _rule_state(item: ContentItem, user, enrollment) -> tuple[bool, list]:
     failures = []
@@ -372,38 +376,44 @@ def visible_content_for_user(course, user) -> dict:
             if not i_state.available:
                 # Students see locked items inline (Blackboard behaviour)
                 # with the reason; staff see everything.
-                items_out.append({
+                items_out.append(
+                    {
+                        "id": item.id,
+                        "title": item.title,
+                        "content_type": item.content_type,
+                        "order": item.order,
+                        "is_formative": item.is_formative,
+                        "locked": True,
+                        "lock_reason": "; ".join(i_state.reasons) or "Unavailable.",
+                        "progress_status": progress_map.get(item.id, "not_started"),
+                    }
+                )
+                continue
+            items_out.append(
+                {
                     "id": item.id,
                     "title": item.title,
                     "content_type": item.content_type,
                     "order": item.order,
                     "is_formative": item.is_formative,
-                    "locked": True,
-                    "lock_reason": "; ".join(i_state.reasons) or "Unavailable.",
+                    "locked": False,
+                    "lock_reason": "",
                     "progress_status": progress_map.get(item.id, "not_started"),
-                })
-                continue
-            items_out.append({
-                "id": item.id,
-                "title": item.title,
-                "content_type": item.content_type,
-                "order": item.order,
-                "is_formative": item.is_formative,
+                }
+            )
+        modules_out.append(
+            {
+                "id": mod.id,
+                "title": mod.title,
+                "order": mod.order,
+                "description": mod.description,
+                "appearance": mod.appearance or "",
+                "is_required": mod.is_required,
                 "locked": False,
                 "lock_reason": "",
-                "progress_status": progress_map.get(item.id, "not_started"),
-            })
-        modules_out.append({
-            "id": mod.id,
-            "title": mod.title,
-            "order": mod.order,
-            "description": mod.description,
-            "appearance": mod.appearance or "",
-            "is_required": mod.is_required,
-            "locked": False,
-            "lock_reason": "",
-            "content_items": items_out,
-        })
+                "content_items": items_out,
+            }
+        )
     return {"modules": modules_out, "is_staff": staff}
 
 
@@ -411,10 +421,12 @@ def visible_content_for_user(course, user) -> dict:
 # Progress tracking
 # ---------------------------------------------------------------------------
 
+
 def mark_started(*, item: ContentItem, user) -> ContentProgress:
     enrollment = _require_learner_enrollment(item, user)
     progress, _ = ContentProgress.objects.get_or_create(
-        enrollment=enrollment, content_item=item,
+        enrollment=enrollment,
+        content_item=item,
     )
     if progress.started_at is None:
         progress.started_at = timezone.now()
@@ -425,7 +437,8 @@ def mark_started(*, item: ContentItem, user) -> ContentProgress:
 def mark_completed(*, item: ContentItem, user) -> ContentProgress:
     enrollment = _require_learner_enrollment(item, user)
     progress, _ = ContentProgress.objects.get_or_create(
-        enrollment=enrollment, content_item=item,
+        enrollment=enrollment,
+        content_item=item,
     )
     now = timezone.now()
     changed = False
@@ -456,9 +469,7 @@ def mark_completed(*, item: ContentItem, user) -> ContentProgress:
 def _require_learner_enrollment(item: ContentItem, user) -> Enrollment:
     enrollment = _active_enrollment(user, item.module.course)
     if enrollment is None:
-        raise ValidationError(
-            "Progress can only be tracked for actively enrolled students."
-        )
+        raise ValidationError("Progress can only be tracked for actively enrolled students.")
     return enrollment
 
 
@@ -466,23 +477,30 @@ def _require_learner_enrollment(item: ContentItem, user) -> Enrollment:
 # Instructor reports
 # ---------------------------------------------------------------------------
 
+
 def progress_matrix(offering) -> dict:
     """
     Student × content-item progress grid for one offering
     (Blackboard "Student progress" tab, row #49).
     """
-    from academic.models.course import CourseModule
 
     course = offering.course
     enrollments = list(
         Enrollment.objects.filter(
-            course_offering=offering, status="active",
-        ).select_related("student").order_by("student__last_name")
+            course_offering=offering,
+            status="active",
+        )
+        .select_related("student")
+        .order_by("student__last_name")
     )
     items = list(
         ContentItem.objects.filter(
-            module__course=course, module__is_published=True, is_published=True,
-        ).select_related("module").order_by("module__order", "order")
+            module__course=course,
+            module__is_published=True,
+            is_published=True,
+        )
+        .select_related("module")
+        .order_by("module__order", "order")
     )
     progress = {
         (p.enrollment_id, p.content_item_id): p.status
@@ -492,24 +510,20 @@ def progress_matrix(offering) -> dict:
     }
     rows = []
     for e in enrollments:
-        cells = [
-            progress.get((e.id, item.id), "not_started")
-            for item in items
-        ]
+        cells = [progress.get((e.id, item.id), "not_started") for item in items]
         completed = sum(1 for c in cells if c == "completed")
-        rows.append({
-            "enrollment_id": e.id,
-            "student_id": e.student_id,
-            "student_name": e.student.get_full_name(),
-            "cells": cells,
-            "completed": completed,
-            "total": len(items),
-        })
+        rows.append(
+            {
+                "enrollment_id": e.id,
+                "student_id": e.student_id,
+                "student_name": e.student.get_full_name(),
+                "cells": cells,
+                "completed": completed,
+                "total": len(items),
+            }
+        )
     return {
         "offering_id": offering.id,
-        "items": [
-            {"id": i.id, "title": i.title, "module": i.module.title}
-            for i in items
-        ],
+        "items": [{"id": i.id, "title": i.title, "module": i.module.title} for i in items],
         "rows": rows,
     }

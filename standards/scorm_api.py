@@ -133,9 +133,11 @@ def _score(raw):
 
 # ── Runtime lifecycle ───────────────────────────────────────────────────────
 
+
 @transaction.atomic
-def open_runtime(*, package, student, version: str | None = None,
-                 attempt_number: int | None = None) -> ScormRuntime:
+def open_runtime(
+    *, package, student, version: str | None = None, attempt_number: int | None = None
+) -> ScormRuntime:
     """
     ``Initialize``: resume the learner's in-flight attempt, or open a new one.
 
@@ -166,13 +168,19 @@ def open_runtime(*, package, student, version: str | None = None,
         existing.exit_choice = ""
         existing.initialized = True
         existing.last_error = ERROR_GENERAL
-        existing.save(update_fields=["mode", "entry", "exit_choice", "initialized",
-                                     "last_error", "updated_at"])
+        existing.save(
+            update_fields=[
+                "mode",
+                "entry",
+                "exit_choice",
+                "initialized",
+                "last_error",
+                "updated_at",
+            ]
+        )
         return existing
 
-    number = attempt_number or (
-        (existing.attempt_number + 1) if existing is not None else 1
-    )
+    number = attempt_number or ((existing.attempt_number + 1) if existing is not None else 1)
     return ScormRuntime.objects.create(
         package=package,
         student=student,
@@ -243,7 +251,7 @@ def _get_value(runtime: ScormRuntime, key: str) -> str:
 
     # ── cmi5 activities ────────────────────────────────────────────────────
     if key.startswith(cmi.activity_prefix(runtime.version)):
-        activity_id, _, suffix = key[len(cmi.activity_prefix(runtime.version)):].partition(".")
+        activity_id, _, suffix = key[len(cmi.activity_prefix(runtime.version)) :].partition(".")
         if not activity_id:
             raise _ScormError(ERROR_ELEMENT_CANNOT_HAVE_CHILDREN, key)
         node = (runtime.extra.get("activities") or {}).get(activity_id) or {}
@@ -260,8 +268,7 @@ def _get_value(runtime: ScormRuntime, key: str) -> str:
 
 def _render(runtime: ScormRuntime, key: str) -> str:
     version = runtime.version
-    if key in ("cmi.core.lesson_status", "cmi.completion_status",
-               "adlcp:completion_status"):
+    if key in ("cmi.core.lesson_status", "cmi.completion_status", "adlcp:completion_status"):
         if version == cmi.SCORM_12:
             # 1.2 has one field: completion folded together with success.
             return cmi.success_for(runtime.completion_status, version)
@@ -314,8 +321,7 @@ def set_value(runtime: ScormRuntime, key: str, value: str) -> str:
     """``SetValue``. Same error discipline as :func:`get_value`."""
     _reset_error(runtime)
     try:
-        _set_value(runtime, key, (value or "").strip() if isinstance(value, str)
-                   else value)
+        _set_value(runtime, key, (value or "").strip() if isinstance(value, str) else value)
     except _ScormError as exc:
         _set_error(runtime, exc.code)
         return ""
@@ -344,7 +350,7 @@ def _set_value(runtime: ScormRuntime, key: str, value) -> None:
 
     prefix = cmi.activity_prefix(runtime.version)
     if key.startswith(prefix):
-        rest = key[len(prefix):]
+        rest = key[len(prefix) :]
         activity_id, _, suffix = rest.partition(".")
         if not activity_id or not suffix:
             raise _ScormError(ERROR_ELEMENT_CANNOT_HAVE_CHILDREN, key)
@@ -366,11 +372,8 @@ def _apply(runtime: ScormRuntime, key: str, value) -> None:
     version = runtime.version
     dirty = []
 
-    if key in ("cmi.core.lesson_status", "cmi.completion_status",
-               "adlcp:completion_status"):
-        allowed = (
-            cmi.LESSON_STATUS_12 if version == cmi.SCORM_12 else cmi.COMPLETION_2004
-        )
+    if key in ("cmi.core.lesson_status", "cmi.completion_status", "adlcp:completion_status"):
+        allowed = cmi.LESSON_STATUS_12 if version == cmi.SCORM_12 else cmi.COMPLETION_2004
         if value.lower() not in allowed:
             raise _ScormError(ERROR_INVALID_SET_VALUE, value)
         normalised = cmi.translate_status(value, version, cmi.SCORM_2004)
@@ -480,17 +483,18 @@ def _set_interaction(runtime: ScormRuntime, index: int, suffix: str, value) -> N
     if suffix not in cmi.INTERACTION_SUFFIXES:
         raise _ScormError(ERROR_NOT_IMPLEMENTED, suffix)
     row, _ = ScormInteraction.objects.get_or_create(
-        runtime=runtime, index=index,
+        runtime=runtime,
+        index=index,
         defaults={"identifier": str(value or "") if suffix == "id" else ""},
     )
     if suffix == "result":
         allowed = (
-            cmi.INTERACTION_RESULT_12 if runtime.version == cmi.SCORM_12
+            cmi.INTERACTION_RESULT_12
+            if runtime.version == cmi.SCORM_12
             else cmi.INTERACTION_RESULT_2004
         )
         if value and not (
-            value in [v for v in allowed if isinstance(v, str)]
-            or _is_result_number(value, allowed)
+            value in [v for v in allowed if isinstance(v, str)] or _is_result_number(value, allowed)
         ):
             raise _ScormError(ERROR_INVALID_SET_VALUE, value)
         row.result = str(value)
@@ -512,12 +516,11 @@ def _is_result_number(value, allowed) -> bool:
         number = float(value)
     except (TypeError, ValueError):
         return False
-    return any(
-        isinstance(v, tuple) and float(v[0]) <= number <= float(v[1]) for v in allowed
-    )
+    return any(isinstance(v, tuple) and float(v[0]) <= number <= float(v[1]) for v in allowed)
 
 
 # ── error plumbing ──────────────────────────────────────────────────────────
+
 
 class _ScormError(Exception):
     def __init__(self, code: str, detail: str = ""):
@@ -534,6 +537,7 @@ def _reset_error(runtime: ScormRuntime) -> None:
 def _set_error(runtime: ScormRuntime, code: str) -> None:
     runtime.last_error = code
     from django.utils import timezone
+
     runtime.last_error_at = timezone.now()
     runtime.save(update_fields=["last_error", "last_error_at"])
 
@@ -546,5 +550,7 @@ def error_string(runtime: ScormRuntime) -> str:
 def diagnostic(runtime: ScormRuntime) -> str:
     """``GetDiagnostic`` — vendor-specific detail; ours names the failing key."""
     from django.utils import timezone
-    return (f"lastError={runtime.last_error} at "
-            f"{runtime.last_error_at or timezone.now().isoformat()}")
+
+    return (
+        f"lastError={runtime.last_error} at {runtime.last_error_at or timezone.now().isoformat()}"
+    )

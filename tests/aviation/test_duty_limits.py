@@ -75,7 +75,9 @@ def aircraft(institution):
     from aviation.models import AircraftType
 
     return AircraftType.objects.create(
-        institution=institution, code="C172", manufacturer="Cessna",
+        institution=institution,
+        code="C172",
+        manufacturer="Cessna",
     )
 
 
@@ -105,7 +107,9 @@ def _log(*, student=None, aircraft=None, minutes=60, kind="flight", day_offset=0
     from aviation.models import FlightLogEntry
 
     return FlightLogEntry.objects.create(
-        student=student, aircraft_type=aircraft, kind=kind,
+        student=student,
+        aircraft_type=aircraft,
+        kind=kind,
         duration_minutes=minutes,
         date=timezone.localdate() + datetime.timedelta(days=day_offset),
     )
@@ -129,18 +133,23 @@ class TestLimitWindows:
         assert _window(windows, "week").limit == 35.0
         assert _window(windows, "consecutive_days").limit == 6.0
 
-    def test_logged_and_booked_hours_are_both_duty(self, pilot, policy, institution,
-                                                 aircraft):
+    def test_logged_and_booked_hours_are_both_duty(self, pilot, policy, institution, aircraft):
         """A booked-but-not-flown hour counts now; its log copy does not."""
         from aviation.models import ResourceBooking
 
-        start = timezone.make_aware(datetime.datetime.combine(
-            timezone.localdate(), datetime.time(9),
-        ))
+        start = timezone.make_aware(
+            datetime.datetime.combine(
+                timezone.localdate(),
+                datetime.time(9),
+            )
+        )
         ResourceBooking.objects.create(
-            institution=institution, booking_type="flight",
-            aircraft_type=aircraft, student=pilot,
-            start_at=start, end_at=start + datetime.timedelta(hours=2),
+            institution=institution,
+            booking_type="flight",
+            aircraft_type=aircraft,
+            student=pilot,
+            start_at=start,
+            end_at=start + datetime.timedelta(hours=2),
             status="scheduled",
         )
         _log(student=pilot, aircraft=aircraft, minutes=180)  # 3h flown
@@ -151,12 +160,16 @@ class TestLimitWindows:
 
     def test_a_candidate_booking_is_projected(self, pilot, policy, aircraft):
         _log(student=pilot, aircraft=aircraft, minutes=420)  # 7h of 8h
-        start = timezone.make_aware(datetime.datetime.combine(
-            timezone.localdate(), datetime.time(14),
-        ))
+        timezone.make_aware(
+            datetime.datetime.combine(
+                timezone.localdate(),
+                datetime.time(14),
+            )
+        )
         standing = _window(limit_windows(pilot), "day")
         projected = _window(
-            limit_windows(pilot, candidate=2.0), "day",
+            limit_windows(pilot, candidate=2.0),
+            "day",
         )
         assert standing.used == projected.used == 7.0
         assert standing.projected == 7.0
@@ -177,8 +190,12 @@ class TestSeverity:
 
     def _window(self, **overrides):
         base = dict(
-            name="day", unit="hours", used=7.0, limit=8.0,
-            warn_at_percent=80.0, hard_block=True,
+            name="day",
+            unit="hours",
+            used=7.0,
+            limit=8.0,
+            warn_at_percent=80.0,
+            hard_block=True,
         )
         base.update(overrides)
         return LimitWindow(**base)
@@ -221,11 +238,16 @@ class TestSeverity:
 class TestProjection:
     def test_a_breach_is_blocked_with_the_limit_named(self, pilot, policy, aircraft):
         _log(student=pilot, aircraft=aircraft, minutes=420)  # 7h, +2h proposed = 9 of 8
-        start = timezone.make_aware(datetime.datetime.combine(
-            timezone.localdate(), datetime.time(14),
-        ))
+        start = timezone.make_aware(
+            datetime.datetime.combine(
+                timezone.localdate(),
+                datetime.time(14),
+            )
+        )
         issues = duty_issues(
-            pilot, start=start, end=start + datetime.timedelta(hours=2),
+            pilot,
+            start=start,
+            end=start + datetime.timedelta(hours=2),
         )
         day = next(i for i in issues if i.window == "day")
         assert day.severity == "blocked"
@@ -234,15 +256,23 @@ class TestProjection:
         assert "daily limit" in day.message
 
     def test_a_candidate_makes_its_own_day_count_towards_the_streak(
-        self, pilot, institution, aircraft,
+        self,
+        pilot,
+        institution,
+        aircraft,
     ):
         _make_policy(institution, max_consecutive_days=2, warn_at_percent=100)
         _log(student=pilot, aircraft=aircraft, minutes=30, day_offset=-1)
-        start = timezone.make_aware(datetime.datetime.combine(
-            timezone.localdate(), datetime.time(9),
-        ))
+        start = timezone.make_aware(
+            datetime.datetime.combine(
+                timezone.localdate(),
+                datetime.time(9),
+            )
+        )
         issues = duty_issues(
-            pilot, start=start, end=start + datetime.timedelta(hours=1),
+            pilot,
+            start=start,
+            end=start + datetime.timedelta(hours=1),
         )
         streak = next(i for i in issues if i.window == "consecutive_days")
         assert streak.used_hours == 2.0
@@ -254,18 +284,29 @@ class TestProjection:
         assert standing.used == 0.0
 
     def test_healthy_people_get_nothing(self, pilot, policy, aircraft):
-        start = timezone.make_aware(datetime.datetime.combine(
-            timezone.localdate(), datetime.time(9),
-        ))
+        start = timezone.make_aware(
+            datetime.datetime.combine(
+                timezone.localdate(),
+                datetime.time(9),
+            )
+        )
         assert duty_issues(pilot, start=start, end=start) == []
 
     def test_no_policy_means_nothing_to_enforce(self, pilot, aircraft):
-        start = timezone.make_aware(datetime.datetime.combine(
-            timezone.localdate(), datetime.time(9),
-        ))
-        assert duty_issues(
-            pilot, start=start, end=start + datetime.timedelta(hours=9),
-        ) == []
+        start = timezone.make_aware(
+            datetime.datetime.combine(
+                timezone.localdate(),
+                datetime.time(9),
+            )
+        )
+        assert (
+            duty_issues(
+                pilot,
+                start=start,
+                end=start + datetime.timedelta(hours=9),
+            )
+            == []
+        )
 
 
 class TestStatus:
@@ -311,16 +352,22 @@ class TestSingleSourceOfTruth:
         from aviation.services.scheduling import check_duty
 
         _log(student=pilot, aircraft=aircraft, minutes=420)
-        start = timezone.make_aware(datetime.datetime.combine(
-            timezone.localdate(), datetime.time(14),
-        ))
+        start = timezone.make_aware(
+            datetime.datetime.combine(
+                timezone.localdate(),
+                datetime.time(14),
+            )
+        )
         end = start + datetime.timedelta(hours=2)
         through_gate = check_duty([pilot], start=start, end=end)
         direct = duty_issues(pilot, start=start, end=end)
         assert [i.as_dict() for i in through_gate] == [i.as_dict() for i in direct]
 
     def test_the_workload_reads_the_ledger_rather_than_reparsing_it(
-        self, pilot, policy, aircraft,
+        self,
+        pilot,
+        policy,
+        aircraft,
     ):
         """
         The bug this consolidation exists to prevent.
@@ -359,6 +406,6 @@ class TestSingleSourceOfTruth:
         assert warnings, "a week at 87.5% of the daily limit must say so"
         for issue in warnings:
             assert issue["projected_hours"] == issue["used_hours"]
-            assert issue["projected_hours"] <= 8.0, (
-                "a week of teaching must not be projected as one booking"
-            )
+            assert (
+                issue["projected_hours"] <= 8.0
+            ), "a week of teaching must not be projected as one booking"

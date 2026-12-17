@@ -55,11 +55,13 @@ class ScormRuntime(models.Model):
         EMPTY = "", "Empty"
 
     package = models.ForeignKey(
-        "academic.SCORMPackage", on_delete=models.CASCADE,
+        "academic.SCORMPackage",
+        on_delete=models.CASCADE,
         related_name="runtimes",
     )
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
         related_name="scorm_runtimes",
     )
     attempt_number = models.PositiveIntegerField(default=1)
@@ -67,11 +69,15 @@ class ScormRuntime(models.Model):
     #: Which vocabulary this attempt is exposed through. Denormalised from the
     #: package so an attempt taken against 1.2 content keeps 1.2 semantics even
     #: if the package row is later re-labelled.
-    version = models.CharField(max_length=10, choices=[
-        (cmi.SCORM_12, "SCORM 1.2"),
-        (cmi.SCORM_2004, "SCORM 2004"),
-        (cmi.CMI5, "cmi5"),
-    ], default=cmi.SCORM_12)
+    version = models.CharField(
+        max_length=10,
+        choices=[
+            (cmi.SCORM_12, "SCORM 1.2"),
+            (cmi.SCORM_2004, "SCORM 2004"),
+            (cmi.CMI5, "cmi5"),
+        ],
+        default=cmi.SCORM_12,
+    )
 
     #: ── the CMI record, version-neutral ──────────────────────────────────
     completion_status = models.CharField(max_length=20, default="unknown")
@@ -80,9 +86,9 @@ class ScormRuntime(models.Model):
     score_min = models.DecimalField(max_digits=8, decimal_places=3, null=True, blank=True)
     score_max = models.DecimalField(max_digits=8, decimal_places=3, null=True, blank=True)
     completion_threshold = models.DecimalField(
-        max_digits=6, decimal_places=4, null=True, blank=True)
-    progress_measure = models.DecimalField(
-        max_digits=6, decimal_places=4, null=True, blank=True)
+        max_digits=6, decimal_places=4, null=True, blank=True
+    )
+    progress_measure = models.DecimalField(max_digits=6, decimal_places=4, null=True, blank=True)
     location = models.CharField(max_length=1000, blank=True)
     suspend_data = models.TextField(blank=True)
     credit = models.CharField(max_length=10, default="credit")
@@ -126,8 +132,10 @@ class ScormRuntime(models.Model):
         ]
 
     def __str__(self):
-        return (f"{self.student} @ {self.package_id} "
-                f"attempt {self.attempt_number} ({self.completion_status})")
+        return (
+            f"{self.student} @ {self.package_id} "
+            f"attempt {self.attempt_number} ({self.completion_status})"
+        )
 
     # ── convenience ────────────────────────────────────────────────────────
 
@@ -159,7 +167,9 @@ class ScormInteraction(models.Model):
         NEUTRAL = "neutral", "Neutral"
 
     runtime = models.ForeignKey(
-        ScormRuntime, on_delete=models.CASCADE, related_name="interactions",
+        ScormRuntime,
+        on_delete=models.CASCADE,
+        related_name="interactions",
     )
     index = models.PositiveIntegerField()
     identifier = models.CharField(max_length=255, blank=True)
@@ -174,7 +184,8 @@ class ScormInteraction(models.Model):
         ordering = ["runtime", "index"]
         constraints = [
             models.UniqueConstraint(
-                fields=["runtime", "index"], name="uniq_scorm_interaction_index",
+                fields=["runtime", "index"],
+                name="uniq_scorm_interaction_index",
             ),
         ]
 
@@ -183,6 +194,7 @@ class ScormInteraction(models.Model):
 
 
 # ── AICC ────────────────────────────────────────────────────────────────────
+
 
 class AiccAttempt(models.Model):
     """
@@ -212,11 +224,13 @@ class AiccAttempt(models.Model):
         RESERVED = "R", "Reserved"
 
     package = models.ForeignKey(
-        "academic.SCORMPackage", on_delete=models.CASCADE,
+        "academic.SCORMPackage",
+        on_delete=models.CASCADE,
         related_name="aicc_attempts",
     )
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
         related_name="aicc_attempts",
     )
     attempt_number = models.PositiveIntegerField(default=1)
@@ -224,11 +238,10 @@ class AiccAttempt(models.Model):
     #: The raw C/L/R string exactly as content set it, e.g. "CI" or "CRL".
     #: Kept verbatim because AICC content reads it back and compares literally.
     lesson_status = models.CharField(max_length=10, default="")
-    completion = models.CharField(max_length=2, blank=True)      # C
+    completion = models.CharField(max_length=2, blank=True)  # C
     location_status = models.CharField(max_length=2, blank=True)  # L
-    success_status = models.CharField(max_length=2, blank=True)   # S / R
-    score_raw = models.DecimalField(
-        max_digits=8, decimal_places=3, null=True, blank=True)
+    success_status = models.CharField(max_length=2, blank=True)  # S / R
+    score_raw = models.DecimalField(max_digits=8, decimal_places=3, null=True, blank=True)
     lesson_location = models.CharField(max_length=1000, blank=True)
     #: The LMS-to-content channel. Reserved by the standard for the LMS, and
     #: the reason AICC is not merely SCORM-with-renamed-fields.
@@ -261,6 +274,7 @@ class AiccAttempt(models.Model):
 
 # ── xAPI ────────────────────────────────────────────────────────────────────
 
+
 class XapiActor(models.Model):
     """
     An xAPI actor, by ``objectType``: Agent, Group, or Anonymous.
@@ -275,8 +289,9 @@ class XapiActor(models.Model):
         GROUP = "Group", "Group"
         ANONYMOUS = "Anonymous", "Anonymous"
 
-    object_type = models.CharField(max_length=12, choices=ObjectType.choices,
-                                   default=ObjectType.AGENT)
+    object_type = models.CharField(
+        max_length=12, choices=ObjectType.choices, default=ObjectType.AGENT
+    )
     #: Inverse-FQDN for an Agent; an opaque uuid for a Group.
     name = models.CharField(max_length=255, db_index=True)
     #: Display name, when the statement carried one.
@@ -286,15 +301,17 @@ class XapiActor(models.Model):
     #: The platform user this actor maps to, when it maps to one. Statements
     #: from outside (a simulator POSTing directly) have no such link.
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="xapi_actors",
     )
 
     class Meta:
         ordering = ["object_type", "name"]
         constraints = [
-            models.UniqueConstraint(fields=["object_type", "name"],
-                                    name="uniq_xapi_actor"),
+            models.UniqueConstraint(fields=["object_type", "name"], name="uniq_xapi_actor"),
         ]
 
     def __str__(self):
@@ -327,7 +344,10 @@ class XapiActivity(models.Model):
     #: Platform course this activity belongs to, for reporting. Optional: xAPI
     #: allows activities that belong to no course.
     course = models.ForeignKey(
-        "academic.Course", on_delete=models.SET_NULL, null=True, blank=True,
+        "academic.Course",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="xapi_activities",
     )
     definition = models.JSONField(default=dict, blank=True)
@@ -355,13 +375,19 @@ class XapiStatement(models.Model):
 
     statement_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     actor = models.ForeignKey(
-        XapiActor, on_delete=models.PROTECT, related_name="statements",
+        XapiActor,
+        on_delete=models.PROTECT,
+        related_name="statements",
     )
     verb = models.ForeignKey(
-        XapiVerb, on_delete=models.PROTECT, related_name="statements",
+        XapiVerb,
+        on_delete=models.PROTECT,
+        related_name="statements",
     )
     activity = models.ForeignKey(
-        XapiActivity, on_delete=models.PROTECT, related_name="statements",
+        XapiActivity,
+        on_delete=models.PROTECT,
+        related_name="statements",
     )
     timestamp = models.DateTimeField(default=timezone.now)
     #: Set for statements targeting a Sub-Statement or Agent.
@@ -407,13 +433,15 @@ class ToolConnector(models.Model):
 
     provider_key = models.CharField(max_length=40, db_index=True)
     label = models.CharField(max_length=100, blank=True)
-    kind = models.CharField(max_length=20, choices=Kind.choices,
-                            default=Kind.DOCUMENT_LIBRARY)
+    kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.DOCUMENT_LIBRARY)
     #: Set by the admin who completed the grant. Never stores a token.
     is_authorised = models.BooleanField(default=False)
     authorised_at = models.DateTimeField(null=True, blank=True)
     authorised_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="tool_connectors_authorised",
     )
     #: Non-secret configuration only — a Drive folder id, a Panopto playlist.
@@ -425,8 +453,7 @@ class ToolConnector(models.Model):
     class Meta:
         ordering = ["provider_key"]
         constraints = [
-            models.UniqueConstraint(fields=["provider_key"],
-                                    name="uniq_tool_connector_per_tenant"),
+            models.UniqueConstraint(fields=["provider_key"], name="uniq_tool_connector_per_tenant"),
         ]
 
     def __str__(self):
@@ -435,6 +462,7 @@ class ToolConnector(models.Model):
 
     def mark_used(self) -> None:
         from django.utils import timezone
+
         self.last_used_at = timezone.now()
         self.save(update_fields=["last_used_at", "updated_at"])
 
@@ -452,10 +480,13 @@ class ToolConnectorLink(models.Model):
     """Which offerings a connector may be used from."""
 
     connector = models.ForeignKey(
-        ToolConnector, on_delete=models.CASCADE, related_name="offerings",
+        ToolConnector,
+        on_delete=models.CASCADE,
+        related_name="offerings",
     )
     course_offering = models.ForeignKey(
-        "academic.CourseOffering", on_delete=models.CASCADE,
+        "academic.CourseOffering",
+        on_delete=models.CASCADE,
         related_name="tool_connector_links",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -463,8 +494,9 @@ class ToolConnectorLink(models.Model):
     class Meta:
         ordering = ["connector", "course_offering"]
         constraints = [
-            models.UniqueConstraint(fields=["connector", "course_offering"],
-                                    name="uniq_tool_connector_link"),
+            models.UniqueConstraint(
+                fields=["connector", "course_offering"], name="uniq_tool_connector_link"
+            ),
         ]
 
     def __str__(self):
@@ -475,10 +507,14 @@ class XapiStateDocument(models.Model):
     """A State API document (activity state), keyed by stateId + activity."""
 
     actor = models.ForeignKey(
-        XapiActor, on_delete=models.CASCADE, related_name="states",
+        XapiActor,
+        on_delete=models.CASCADE,
+        related_name="states",
     )
     activity = models.ForeignKey(
-        XapiActivity, on_delete=models.CASCADE, related_name="states",
+        XapiActivity,
+        on_delete=models.CASCADE,
+        related_name="states",
     )
     state_id = models.CharField(max_length=255)
     document = models.TextField(blank=True)
@@ -488,7 +524,8 @@ class XapiStateDocument(models.Model):
         ordering = ["activity", "state_id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["actor", "activity", "state_id"], name="uniq_xapi_state",
+                fields=["actor", "activity", "state_id"],
+                name="uniq_xapi_state",
             ),
         ]
 

@@ -20,8 +20,8 @@ duplicated from core_platform.rbac / accounts.models.custom_user rather than
 imported. The companion assertion in tests/security/test_role_model.py keeps
 the duplication honest.
 """
-from django.db import migrations
 
+from django.db import migrations
 
 #: Forward mapping of old slug -> new slug (role column values).
 ROLE_SLUG_RENAME = {
@@ -67,8 +67,7 @@ def restore_roles(apps, schema_editor):
     # rename is a bijection on the affected rows (there is exactly one Role
     # row for the slug, and the user/customrole updates are symmetric).
     for new_slug, (old_slug, old_name) in {
-        new: (old, old_name)
-        for old, (new, old_name) in ROLE_CATALOGUE_RENAME.items()
+        new: (old, old_name) for old, (new, old_name) in ROLE_CATALOGUE_RENAME.items()
     }.items():
         Role.objects.filter(slug=new_slug, name__startswith="Institution Admin").update(
             slug=old_slug,
@@ -88,7 +87,6 @@ def restore_roles(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("accounts", "0019_alter_languagepackrequest_unique_together_and_more"),
     ]

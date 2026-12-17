@@ -5,23 +5,25 @@ Tenant admins can create tenant-wide announcements. Instructors can create
 course-level announcements for courses they teach. All authenticated users
 can list/view their visible announcements.
 """
-from rest_framework import viewsets, status, filters
+
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework import filters, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from django.db.models import Q
-from django.utils import timezone
 
-from academic.models import Announcement
-from core_platform.rbac import require_perm, Permission
-from academic.services.course_access import accessible_course_ids
 from academic.api.course_access_permissions import IsCourseMember
+from academic.models import Announcement
+from academic.services.course_access import accessible_course_ids
+from core_platform.rbac import Permission, require_perm
 
 from .announcement_serializers import AnnouncementSerializer
 
 
 class AnnouncementViewSet(viewsets.ModelViewSet):
     """CRUD for Announcements with publish/unpublish workflow."""
+
     queryset = Announcement.objects.select_related("author", "course_offering__course").all()
     serializer_class = AnnouncementSerializer
     permission_classes = [IsAuthenticated, IsCourseMember]
@@ -57,9 +59,7 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         user = self.request.user
         ids = accessible_course_ids(user)
         if ids is not None:
-            qs = qs.filter(
-                Q(tenant_wide=True) | Q(course_offering__course_id__in=ids)
-            )
+            qs = qs.filter(Q(tenant_wide=True) | Q(course_offering__course_id__in=ids))
         return qs
 
     @require_perm(Permission.COURSE_VIEW)

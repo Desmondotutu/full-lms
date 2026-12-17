@@ -15,6 +15,7 @@ Endpoint wiring is covered in
 tests/api/test_education_record.py and
 tests/api/test_attendance_report.py.
 """
+
 import uuid
 
 from accounts.models.custom_user import CustomUser
@@ -28,8 +29,10 @@ def _user(prefix, role="instructor"):
     return CustomUser.objects.create_user(
         email=f"{prefix}_{uuid.uuid4().hex[:8]}@aviatolms.com",
         password="TestPass123!",
-        first_name=prefix.title(), last_name="Guard",
-        role=role, is_active=True,
+        first_name=prefix.title(),
+        last_name="Guard",
+        role=role,
+        is_active=True,
     )
 
 
@@ -67,18 +70,14 @@ class TestAccessCounters:
         # Freeze the clock on one fixed window, then roll
         # into the next — the counter starts from zero.
         base = ferpa_guard.ACCESS_WINDOW * 100_000
-        monkeypatch.setattr(
-            ferpa_guard.time, "time", lambda: float(base))
-        assert ferpa_guard.guard_record_access(
-            actor, student)["actor_accesses"] == 1
-        assert ferpa_guard.guard_record_access(
-            actor, student)["actor_accesses"] == 2
+        monkeypatch.setattr(ferpa_guard.time, "time", lambda: float(base))
+        assert ferpa_guard.guard_record_access(actor, student)["actor_accesses"] == 1
+        assert ferpa_guard.guard_record_access(actor, student)["actor_accesses"] == 2
 
         monkeypatch.setattr(
-            ferpa_guard.time, "time",
-            lambda: float(base + ferpa_guard.ACCESS_WINDOW))
-        assert ferpa_guard.guard_record_access(
-            actor, student)["actor_accesses"] == 1
+            ferpa_guard.time, "time", lambda: float(base + ferpa_guard.ACCESS_WINDOW)
+        )
+        assert ferpa_guard.guard_record_access(actor, student)["actor_accesses"] == 1
 
     def test_export_counter_increments(self, db):
         actor = _user("fpactor")
@@ -102,8 +101,7 @@ class TestBurstAlerts:
             student = _user("fpstudent", "student")
             ferpa_guard.guard_record_access(actor, student)
 
-        assert not AuditEvent.objects.filter(
-            action=BURST_ACTION).exists()
+        assert not AuditEvent.objects.filter(action=BURST_ACTION).exists()
 
     def test_actor_burst_alert_is_warning(self, db):
         actor = _user("fpactor")
@@ -125,15 +123,13 @@ class TestBurstAlerts:
         assert alert.metadata["window_seconds"] == ferpa_guard.ACCESS_WINDOW
         assert "runbook" in alert.metadata
 
-    def test_alert_escalates_to_critical_at_triple_threshold(
-            self, db, monkeypatch):
+    def test_alert_escalates_to_critical_at_triple_threshold(self, db, monkeypatch):
         actor = _user("fpactor")
         student = _user("fpstudent", "student")
 
         def fake_bucket(scope, *parts):
             if scope == "actor_read":
-                return (ferpa_guard.ACCESS_BURST_THRESHOLD
-                        * ferpa_guard.CRITICAL_MULTIPLE)
+                return ferpa_guard.ACCESS_BURST_THRESHOLD * ferpa_guard.CRITICAL_MULTIPLE
             return 1
 
         monkeypatch.setattr(ferpa_guard, "_bucket", fake_bucket)
@@ -142,26 +138,22 @@ class TestBurstAlerts:
         alert = AuditEvent.objects.get(action=BURST_ACTION)
         assert alert.severity == "critical"
         assert alert.metadata["count"] == (
-            ferpa_guard.ACCESS_BURST_THRESHOLD
-            * ferpa_guard.CRITICAL_MULTIPLE)
+            ferpa_guard.ACCESS_BURST_THRESHOLD * ferpa_guard.CRITICAL_MULTIPLE
+        )
 
     def test_student_burst_alert(self, db):
         # Distinct actors, one student — the snooping
         # pattern. No single actor crosses their own
         # threshold; the student's does.
         student = _user("fpstudent", "student")
-        actors = [
-            _user(f"fpviewer{i}")
-            for i in range(ferpa_guard.STUDENT_ACCESS_BURST_THRESHOLD)
-        ]
+        actors = [_user(f"fpviewer{i}") for i in range(ferpa_guard.STUDENT_ACCESS_BURST_THRESHOLD)]
         for actor in actors:
             ferpa_guard.guard_record_access(actor, student)
 
         alert = AuditEvent.objects.get(action=BURST_ACTION)
         assert alert.metadata["kind"] == "read_student"
         assert alert.target_id == str(student.id)
-        assert alert.metadata["count"] == (
-            ferpa_guard.STUDENT_ACCESS_BURST_THRESHOLD)
+        assert alert.metadata["count"] == (ferpa_guard.STUDENT_ACCESS_BURST_THRESHOLD)
 
     def test_export_burst_alert(self, db):
         actor = _user("fpactor")
@@ -183,29 +175,26 @@ class TestBurstAlerts:
             ferpa_guard.guard_record_access(actor, student)
 
         # One burst — one alert, not one per request.
-        assert AuditEvent.objects.filter(
-            action=BURST_ACTION).count() == 1
+        assert AuditEvent.objects.filter(action=BURST_ACTION).count() == 1
 
     def test_latch_resets_on_window_rollover(self, db, monkeypatch):
         actor = _user("fpactor")
         base = ferpa_guard.ACCESS_WINDOW * 100_000
 
-        monkeypatch.setattr(
-            ferpa_guard.time, "time", lambda: float(base))
+        monkeypatch.setattr(ferpa_guard.time, "time", lambda: float(base))
         for _ in range(ferpa_guard.ACCESS_BURST_THRESHOLD):
             student = _user("fpstudent", "student")
             ferpa_guard.guard_record_access(actor, student)
 
         monkeypatch.setattr(
-            ferpa_guard.time, "time",
-            lambda: float(base + ferpa_guard.ACCESS_WINDOW))
+            ferpa_guard.time, "time", lambda: float(base + ferpa_guard.ACCESS_WINDOW)
+        )
         for _ in range(ferpa_guard.ACCESS_BURST_THRESHOLD):
             student = _user("fpstudent", "student")
             ferpa_guard.guard_record_access(actor, student)
 
         # A new window may alert again.
-        assert AuditEvent.objects.filter(
-            action=BURST_ACTION).count() == 2
+        assert AuditEvent.objects.filter(action=BURST_ACTION).count() == 2
 
 
 # ── Fail-open ──────────────────────────────────────────
@@ -222,11 +211,9 @@ class TestFailOpen:
         assert counts["student_accesses"] == 1
         assert counts["pair_accesses"] == 1
         # No alert storm while the cache is down.
-        assert not AuditEvent.objects.filter(
-            action=BURST_ACTION).exists()
+        assert not AuditEvent.objects.filter(action=BURST_ACTION).exists()
 
-    def test_export_guard_fails_open_when_cache_down(
-            self, db, monkeypatch):
+    def test_export_guard_fails_open_when_cache_down(self, db, monkeypatch):
         actor = _user("fpactor")
         student = _user("fpstudent", "student")
         monkeypatch.setattr(ferpa_guard, "cache", _DeadCache())
@@ -234,8 +221,7 @@ class TestFailOpen:
         burst = ferpa_guard.guard_record_export(actor, student)
 
         assert burst["actor_exports"] == 1
-        assert not AuditEvent.objects.filter(
-            action=BURST_ACTION).exists()
+        assert not AuditEvent.objects.filter(action=BURST_ACTION).exists()
 
 
 # ── Bulk-read guard ───────────────────────────────
@@ -255,21 +241,17 @@ class TestBulkAccessCounters:
         assert second["actor_accesses"] == 2
         assert first["window_seconds"] == ferpa_guard.ACCESS_WINDOW
 
-    def test_bulk_counters_reset_on_window_rollover(
-            self, db, monkeypatch):
+    def test_bulk_counters_reset_on_window_rollover(self, db, monkeypatch):
         actor = _user("fpactor")
 
         base = ferpa_guard.ACCESS_WINDOW * 100_000
-        monkeypatch.setattr(
-            ferpa_guard.time, "time", lambda: float(base))
-        assert ferpa_guard.guard_record_bulk_access(
-            actor)["actor_accesses"] == 1
+        monkeypatch.setattr(ferpa_guard.time, "time", lambda: float(base))
+        assert ferpa_guard.guard_record_bulk_access(actor)["actor_accesses"] == 1
 
         monkeypatch.setattr(
-            ferpa_guard.time, "time",
-            lambda: float(base + ferpa_guard.ACCESS_WINDOW))
-        assert ferpa_guard.guard_record_bulk_access(
-            actor)["actor_accesses"] == 1
+            ferpa_guard.time, "time", lambda: float(base + ferpa_guard.ACCESS_WINDOW)
+        )
+        assert ferpa_guard.guard_record_bulk_access(actor)["actor_accesses"] == 1
 
 
 class TestBulkBurstAlerts:
@@ -291,8 +273,7 @@ class TestBulkBurstAlerts:
         assert alert.metadata["window_seconds"] == ferpa_guard.ACCESS_WINDOW
         assert "runbook" in alert.metadata
 
-    def test_bulk_budget_is_shared_with_per_student_reads(
-            self, db):
+    def test_bulk_budget_is_shared_with_per_student_reads(self, db):
         # Rotating endpoints cannot dilute a burst: the
         # bulk counter bucket is the same actor_read
         # bucket the per-student guard draws on. Half
@@ -307,8 +288,7 @@ class TestBulkBurstAlerts:
         for _ in range(half):
             ferpa_guard.guard_record_bulk_access(actor)
 
-        assert AuditEvent.objects.filter(
-            action=BURST_ACTION).exists()
+        assert AuditEvent.objects.filter(action=BURST_ACTION).exists()
 
     def test_bulk_burst_latched_once_per_window(self, db):
         actor = _user("fpactor")
@@ -317,13 +297,11 @@ class TestBulkBurstAlerts:
             ferpa_guard.guard_record_bulk_access(actor)
 
         # One burst — one alert, not one per request.
-        assert AuditEvent.objects.filter(
-            action=BURST_ACTION).count() == 1
+        assert AuditEvent.objects.filter(action=BURST_ACTION).count() == 1
 
 
 class TestBulkFailOpen:
-    def test_bulk_guard_fails_open_when_cache_down(
-            self, db, monkeypatch):
+    def test_bulk_guard_fails_open_when_cache_down(self, db, monkeypatch):
         actor = _user("fpactor")
         monkeypatch.setattr(ferpa_guard, "cache", _DeadCache())
 
@@ -333,8 +311,7 @@ class TestBulkFailOpen:
         assert counts["actor_accesses"] == 1
         assert counts["window_seconds"] == ferpa_guard.ACCESS_WINDOW
         # No alert storm while the cache is down.
-        assert not AuditEvent.objects.filter(
-            action=BURST_ACTION).exists()
+        assert not AuditEvent.objects.filter(action=BURST_ACTION).exists()
 
 
 # ── Bulk-export guard ───────────────────────────
@@ -356,21 +333,17 @@ class TestBulkExportCounters:
         assert first["students_in_document"] == 30
         assert first["window_seconds"] == ferpa_guard.ACCESS_WINDOW
 
-    def test_bulk_export_counters_reset_on_window_rollover(
-            self, db, monkeypatch):
+    def test_bulk_export_counters_reset_on_window_rollover(self, db, monkeypatch):
         actor = _user("fpactor")
         base = ferpa_guard.ACCESS_WINDOW * 100_000
 
-        monkeypatch.setattr(
-            ferpa_guard.time, "time", lambda: float(base))
-        assert ferpa_guard.guard_record_bulk_export(
-            actor)["actor_exports"] == 1
+        monkeypatch.setattr(ferpa_guard.time, "time", lambda: float(base))
+        assert ferpa_guard.guard_record_bulk_export(actor)["actor_exports"] == 1
 
         monkeypatch.setattr(
-            ferpa_guard.time, "time",
-            lambda: float(base + ferpa_guard.ACCESS_WINDOW))
-        assert ferpa_guard.guard_record_bulk_export(
-            actor)["actor_exports"] == 1
+            ferpa_guard.time, "time", lambda: float(base + ferpa_guard.ACCESS_WINDOW)
+        )
+        assert ferpa_guard.guard_record_bulk_export(actor)["actor_exports"] == 1
 
     def test_no_alert_below_threshold(self, db):
         actor = _user("fpactor")
@@ -378,8 +351,7 @@ class TestBulkExportCounters:
         for _ in range(ferpa_guard.EXPORT_BURST_THRESHOLD - 1):
             ferpa_guard.guard_record_bulk_export(actor, 5)
 
-        assert not AuditEvent.objects.filter(
-            action=BURST_ACTION).exists()
+        assert not AuditEvent.objects.filter(action=BURST_ACTION).exists()
 
 
 class TestBulkExportAlerts:
@@ -396,16 +368,13 @@ class TestBulkExportAlerts:
         # the actor themselves.
         assert alert.target_id == str(actor.id)
         assert alert.metadata["kind"] == "export"
-        assert alert.metadata["count"] == (
-            ferpa_guard.EXPORT_BURST_THRESHOLD)
-        assert alert.metadata["threshold"] == (
-            ferpa_guard.EXPORT_BURST_THRESHOLD)
+        assert alert.metadata["count"] == (ferpa_guard.EXPORT_BURST_THRESHOLD)
+        assert alert.metadata["threshold"] == (ferpa_guard.EXPORT_BURST_THRESHOLD)
         # Blast radius on the alert: how many records one run took.
         assert alert.metadata["students_in_document"] == 12
         assert "runbook" in alert.metadata
 
-    def test_bulk_export_budget_is_shared_with_single_exports(
-            self, db):
+    def test_bulk_export_budget_is_shared_with_single_exports(self, db):
         # The same dilution guard as bulk reads, on the export
         # side: roster exports and single-record exports draw one
         # actor budget, so alternating cannot dodge the burst.
@@ -421,18 +390,19 @@ class TestBulkExportAlerts:
         alerts = AuditEvent.objects.filter(action=BURST_ACTION)
         assert alerts.count() == 1
         assert alerts.first().metadata["kind"] == "export"
-        assert alerts.first().metadata["count"] == (
-            ferpa_guard.EXPORT_BURST_THRESHOLD)
+        assert alerts.first().metadata["count"] == (ferpa_guard.EXPORT_BURST_THRESHOLD)
 
-    def test_bulk_export_alert_escalates_to_critical(
-            self, db, monkeypatch):
+    def test_bulk_export_alert_escalates_to_critical(self, db, monkeypatch):
         actor = _user("fpactor")
         monkeypatch.setattr(
-            ferpa_guard, "_bucket",
+            ferpa_guard,
+            "_bucket",
             lambda scope, *parts: (
-                ferpa_guard.EXPORT_BURST_THRESHOLD
-                * ferpa_guard.CRITICAL_MULTIPLE
-                if scope == "actor_export" else 1))
+                ferpa_guard.EXPORT_BURST_THRESHOLD * ferpa_guard.CRITICAL_MULTIPLE
+                if scope == "actor_export"
+                else 1
+            ),
+        )
 
         ferpa_guard.guard_record_bulk_export(actor, 40)
 
@@ -445,13 +415,11 @@ class TestBulkExportAlerts:
         for _ in range(ferpa_guard.EXPORT_BURST_THRESHOLD + 10):
             ferpa_guard.guard_record_bulk_export(actor, 1)
 
-        assert AuditEvent.objects.filter(
-            action=BURST_ACTION).count() == 1
+        assert AuditEvent.objects.filter(action=BURST_ACTION).count() == 1
 
 
 class TestBulkExportFailOpen:
-    def test_bulk_export_guard_fails_open_when_cache_down(
-            self, db, monkeypatch):
+    def test_bulk_export_guard_fails_open_when_cache_down(self, db, monkeypatch):
         actor = _user("fpactor")
         monkeypatch.setattr(ferpa_guard, "cache", _DeadCache())
 
@@ -459,5 +427,4 @@ class TestBulkExportFailOpen:
 
         assert counts["actor_exports"] == 1
         assert counts["students_in_document"] == 25
-        assert not AuditEvent.objects.filter(
-            action=BURST_ACTION).exists()
+        assert not AuditEvent.objects.filter(action=BURST_ACTION).exists()

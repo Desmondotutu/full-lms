@@ -19,8 +19,8 @@ compatibility; TeachingAssignment rows are additive and audited.
 """
 
 from django.conf import settings
-from django.db import models
 from django.core.exceptions import ValidationError
+from django.db import models
 
 
 class TeachingAssignment(models.Model):
@@ -59,9 +59,14 @@ class TeachingAssignment(models.Model):
         # course_access.assignable_teaching_roles().
         limit_choices_to={
             "role__in": [
-                "platform_admin", "institution_admin", "instructor",
-                "chief_flight_instructor", "course_admin",
-                "training_coordinator", "examiner", "student",
+                "platform_admin",
+                "institution_admin",
+                "instructor",
+                "chief_flight_instructor",
+                "course_admin",
+                "training_coordinator",
+                "examiner",
+                "student",
             ]
         },
         help_text="User holding this course-level role.",
@@ -86,13 +91,8 @@ class TeachingAssignment(models.Model):
     def clean(self):
         # The primary instructor implicitly holds the instructor role; a
         # duplicate explicit row would be redundant.
-        if (
-            self.role == "instructor"
-            and self.offering.instructor_id == self.user_id
-        ):
-            raise ValidationError(
-                "This user is already the primary instructor of the offering."
-            )
+        if self.role == "instructor" and self.offering.instructor_id == self.user_id:
+            raise ValidationError("This user is already the primary instructor of the offering.")
 
         # One course role per user per *course*. unique_together already
         # restricts one row per (offering, user), but a Course can run

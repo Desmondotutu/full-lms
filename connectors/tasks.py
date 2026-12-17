@@ -7,6 +7,7 @@ by ``dispatch.retry_due_deliveries`` until it either lands (delivered)
 or exhausts ``max_attempts`` and is parked in the DLQ for a human's
 manual replay. Beat schedule: flexicash/settings.py CELERY_BEAT_SCHEDULE.
 """
+
 import logging
 
 from celery import shared_task

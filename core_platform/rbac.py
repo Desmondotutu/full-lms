@@ -11,30 +11,32 @@ Design principles:
 3. Permissions can be checked at tenant, organization, or object level
 4. The policy engine is testable in isolation
 """
+
 from __future__ import annotations
 
 import functools
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Callable, Optional
-
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Permission definitions — extend as new modules come online
 # ---------------------------------------------------------------------------
 
+
 class Permission(Enum):
     """Canonical permission set for AviatoLMS."""
 
     # Platform-level
-    PLATFORM_MANAGE = "platform.manage"                # Manage platform settings
-    PLATFORM_VIEW_TENANTS = "platform.view_tenants"     # List/view orgs (legacy "tenants" codename)
-    PLATFORM_MANAGE_TENANTS = "platform.manage_tenants" # Provision/suspend orgs (legacy codename)
+    PLATFORM_MANAGE = "platform.manage"  # Manage platform settings
+    PLATFORM_VIEW_TENANTS = "platform.view_tenants"  # List/view orgs (legacy "tenants" codename)
+    PLATFORM_MANAGE_TENANTS = "platform.manage_tenants"  # Provision/suspend orgs (legacy codename)
 
     # Tenant admin
-    TENANT_MANAGE = "tenant.manage"                     # Manage tenant settings
-    TENANT_VIEW_USERS = "tenant.view_users"             # List users in tenant
-    TENANT_MANAGE_USERS = "tenant.manage_users"         # Invite/deactivate users
+    TENANT_MANAGE = "tenant.manage"  # Manage tenant settings
+    TENANT_VIEW_USERS = "tenant.view_users"  # List users in tenant
+    TENANT_MANAGE_USERS = "tenant.manage_users"  # Invite/deactivate users
     TENANT_VIEW_ANALYTICS = "tenant.view_analytics"
 
     # Courses & Content
@@ -67,14 +69,14 @@ class Permission(Enum):
     AUDIT_EXPORT = "audit.export"
 
     # Certificates & examination (Unified Upgrade Sprint 1 — additive only)
-    CERTIFICATE_VIEW = "certificate.view"          # View certificates
-    CERTIFICATE_REQUEST = "certificate.request"    # Initiate a certificate run
+    CERTIFICATE_VIEW = "certificate.view"  # View certificates
+    CERTIFICATE_REQUEST = "certificate.request"  # Initiate a certificate run
     CERTIFICATE_RECORD_RESULTS = "certificate.record_results"  # Examiner: record final results
-    CERTIFICATE_APPROVE = "certificate.approve"    # Admin-only: release/approve certificates
+    CERTIFICATE_APPROVE = "certificate.approve"  # Admin-only: release/approve certificates
 
     # Platform configuration (Unified Upgrade Sprint 1 — additive only)
-    AI_PROVIDERS_MANAGE = "ai.providers.manage"    # Admin AI provider registry (keys, toggles)
-    FEATURE_FLAGS_MANAGE = "flags.manage"          # Create/enable/disable capability flags
+    AI_PROVIDERS_MANAGE = "ai.providers.manage"  # Admin AI provider registry (keys, toggles)
+    FEATURE_FLAGS_MANAGE = "flags.manage"  # Create/enable/disable capability flags
     SYSTEM_SETTINGS_MANAGE = "system.settings.manage"  # Manage system settings
 
     # Role model alignment (docs/role_extract_for_reference.txt Part VII).
@@ -82,20 +84,20 @@ class Permission(Enum):
     # code or tenant custom role referencing the above keeps working.
     #
     # Transcript Officer — "generates and verifies official transcripts".
-    TRANSCRIPT_GENERATE = "transcript.generate"    # Issue an official transcript
-    TRANSCRIPT_VERIFY = "transcript.verify"        # Verify a transcript's authenticity
+    TRANSCRIPT_GENERATE = "transcript.generate"  # Issue an official transcript
+    TRANSCRIPT_VERIFY = "transcript.verify"  # Verify a transcript's authenticity
     # AI Administrator — providers, budgets and audit (providers use the
     # existing AI_PROVIDERS_MANAGE).
-    AI_BUDGET_MANAGE = "ai.budget.manage"          # Set token/cost limits per tenant
-    AI_AUDIT_VIEW = "ai.audit.view"                # Read AI usage/audit log
+    AI_BUDGET_MANAGE = "ai.budget.manage"  # Set token/cost limits per tenant
+    AI_AUDIT_VIEW = "ai.audit.view"  # Read AI usage/audit log
     # Training Coordinator — classrooms, instructors, simulators, schedules.
     CLASSROOM_MANAGE = "classroom.manage"
     SIMULATOR_MANAGE = "simulator.manage"
     INSTRUCTOR_AVAILABILITY_MANAGE = "instructor.availability.manage"
     SCHEDULE_MANAGE = "schedule.manage"
     # Course-level capabilities that the per-course role layer grants.
-    CONTENT_BUILD = "course.content.build"         # Edit modules/content, no grades
-    GRADE_MARK = "course.grade.mark"               # Grade submissions, no content edits
+    CONTENT_BUILD = "course.content.build"  # Edit modules/content, no grades
+    GRADE_MARK = "course.grade.mark"  # Grade submissions, no content edits
     DISCUSSION_MODERATE = "course.discussion.moderate"
     LIVE_SESSION_MANAGE = "course.live_session.manage"
 
@@ -460,15 +462,16 @@ COURSE_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
 # Policy engine
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class AuthContext:
     """The full context against which an authorization decision is made."""
 
-    user: Any                        # CustomUser instance
-    organization_id: Optional[int] = None   # Optional org-scoped check
-    object_owner_id: Optional[int] = None   # Optional object-level check
-    tenant: Any = None               # Optional tenant instance
-    tenant_schema: Optional[str] = None     # Optional tenant schema name
+    user: Any  # CustomUser instance
+    organization_id: int | None = None  # Optional org-scoped check
+    object_owner_id: int | None = None  # Optional object-level check
+    tenant: Any = None  # Optional tenant instance
+    tenant_schema: str | None = None  # Optional tenant schema name
 
 
 class PolicyViolation(Exception):
@@ -478,10 +481,7 @@ class PolicyViolation(Exception):
         self.permission = permission
         self.context = context
         self.reason = reason
-        super().__init__(
-            f"Access denied: {permission.value} for "
-            f"{context.user.email}. {reason}"
-        )
+        super().__init__(f"Access denied: {permission.value} for {context.user.email}. {reason}")
 
 
 def effective_system_roles(user: Any) -> list[str]:
@@ -502,9 +502,7 @@ def effective_system_roles(user: Any) -> list[str]:
         # than falling off the map to an empty permission set.
         roles.append(resolve_role_slug(primary))
     try:
-        roles.extend(
-            slug for (slug,) in user.roles.values_list("slug")
-        )
+        roles.extend(slug for (slug,) in user.roles.values_list("slug"))
     except Exception:
         # No M2M on this object (a lightweight test double), or the join
         # table does not exist yet (pre-migration schema). Degrading to
@@ -528,7 +526,8 @@ def course_role_permissions(user: Any, offering_id: int) -> set[Permission]:
         from academic.models.teaching import TeachingAssignment
 
         rows = TeachingAssignment.objects.filter(
-            offering_id=offering_id, user_id=getattr(user, "id", None),
+            offering_id=offering_id,
+            user_id=getattr(user, "id", None),
         ).values_list("role", flat=True)
     except Exception:
         # Table missing (pre-migration) or wrong schema → deny.
@@ -540,7 +539,9 @@ def course_role_permissions(user: Any, offering_id: int) -> set[Permission]:
 
 
 def has_course_permission(
-    user: Any, permission: Permission, offering_id: int,
+    user: Any,
+    permission: Permission,
+    offering_id: int,
 ) -> bool:
     """Course-scoped check: does this user hold ``permission`` *in this
     offering*, via their course role or their system role?
@@ -553,8 +554,7 @@ def has_course_permission(
     if permission in course_role_permissions(user, offering_id):
         return True
     return any(
-        permission in ROLE_PERMISSIONS.get(role, set())
-        for role in effective_system_roles(user)
+        permission in ROLE_PERMISSIONS.get(role, set()) for role in effective_system_roles(user)
     )
 
 
@@ -605,7 +605,7 @@ def authorize(
     context: AuthContext,
     *,
     allow_same_user: bool = False,
-    target_user_id: Optional[int] = None,
+    target_user_id: int | None = None,
 ) -> bool:
     """
     Full authorization check: role permission + scope + optional object-level.
@@ -633,6 +633,7 @@ def authorize(
         # INSTRUCTOR_COURSE_CREATION_ENABLED, allow COURSE_CREATE even
         # though it is not in the default instructor permission set.
         from django.conf import settings as django_settings
+
         if (
             getattr(django_settings, "INSTRUCTOR_COURSE_CREATION_ENABLED", False)
             and context.user.role == "instructor"
@@ -641,17 +642,18 @@ def authorize(
             pass  # permitted via deployment feature flag
         else:
             raise PolicyViolation(
-                permission, context,
+                permission,
+                context,
                 reason=f"Role '{context.user.role}' does not grant '{permission.value}'.",
             )
 
     # 4. Object-level ownership check (optional)
-    if context.object_owner_id is not None:
-        if context.object_owner_id != context.user.id:
-            raise PolicyViolation(
-                permission, context,
-                reason="User is not the owner of this resource.",
-            )
+    if context.object_owner_id is not None and context.object_owner_id != context.user.id:
+        raise PolicyViolation(
+            permission,
+            context,
+            reason="User is not the owner of this resource.",
+        )
 
     return True
 
@@ -668,6 +670,7 @@ def require_perm(permission: Permission):
     The decorator reads the authenticated user from request.user. Returns a
     403 JSON response on denial rather than raising an unhandled exception.
     """
+
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
         def wrapper(view, request, *args, **kwargs):
@@ -682,7 +685,9 @@ def require_perm(permission: Permission):
                     status=403,
                 )
             return func(view, request, *args, **kwargs)
+
         return wrapper
+
     return decorator
 
 
@@ -724,12 +729,14 @@ def require_any_perm(*permissions: Permission):
             )
 
         return wrapper
+
     return decorator
 
 
 # ---------------------------------------------------------------------------
 # Authorization test harness helpers
 # ---------------------------------------------------------------------------
+
 
 def permission_matrix() -> dict[str, set[str]]:
     """
@@ -738,10 +745,7 @@ def permission_matrix() -> dict[str, set[str]]:
     Returns:
         {role_name: {"course.create", "course.edit", ...}}
     """
-    return {
-        role: {p.value for p in perms}
-        for role, perms in ROLE_PERMISSIONS.items()
-    }
+    return {role: {p.value for p in perms} for role, perms in ROLE_PERMISSIONS.items()}
 
 
 def assert_deny_by_default(user: Any, permission: Permission) -> None:

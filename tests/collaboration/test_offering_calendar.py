@@ -24,6 +24,7 @@ pytestmark = pytest.mark.django_db
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
 
+
 def _query(**overrides):
     """A window the view accepts: 21 days, well inside the 62-day cap."""
     start = timezone.now() - datetime.timedelta(days=1)
@@ -36,9 +37,7 @@ def _query(**overrides):
 
 
 def _get(api_client, user, offering, **overrides):
-    return api_client(user).get(
-        f"/api/offerings/{offering.pk}/calendar/?{_query(**overrides)}"
-    )
+    return api_client(user).get(f"/api/offerings/{offering.pk}/calendar/?{_query(**overrides)}")
 
 
 def _by_uid(payload, uid):
@@ -49,11 +48,15 @@ def _by_uid(payload, uid):
 
 # ── Rows authored against the offering ──────────────────────────────────────
 
+
 @pytest.fixture
 def authored_event(offering, instructor):
     """A class event this section's staff wrote — the editable case."""
     start = (timezone.now() + datetime.timedelta(days=3)).replace(
-        hour=10, minute=0, second=0, microsecond=0,
+        hour=10,
+        minute=0,
+        second=0,
+        microsecond=0,
     )
     return CalendarEvent.objects.create(
         course_offering=offering,
@@ -70,7 +73,10 @@ def authored_event(offering, instructor):
 def tenant_event():
     """An institution-wide holiday — visible here, but not this course's to edit."""
     start = (timezone.now() + datetime.timedelta(days=4)).replace(
-        hour=0, minute=0, second=0, microsecond=0,
+        hour=0,
+        minute=0,
+        second=0,
+        microsecond=0,
     )
     return CalendarEvent.objects.create(
         tenant_wide=True,
@@ -84,9 +90,13 @@ def tenant_event():
 
 # ── The timetable source ────────────────────────────────────────────────────
 
+
 class TestPublishedTimetable:
     def test_a_compact_timetable_code_reaches_the_course_calendar(
-        self, api_client, instructor, offering,
+        self,
+        api_client,
+        instructor,
+        offering,
     ):
         """
         ``slots="MWF"`` is how the timetable is seeded, and the parser could
@@ -106,6 +116,7 @@ class TestPublishedTimetable:
 
 # ── One clock ──────────────────────────────────────────────────────────────
 
+
 class TestCampusTime:
     """
     Every instant on the tab is read in one zone: the campus, which the payload
@@ -115,34 +126,45 @@ class TestCampusTime:
     """
 
     def test_the_payload_names_the_zone_its_instants_are_read_in(
-        self, api_client, instructor, offering,
+        self,
+        api_client,
+        instructor,
+        offering,
     ):
         payload = _get(api_client, instructor, offering).json()
 
         assert payload["timezone"] == settings.TIME_ZONE
 
     def test_a_ten_oclock_class_is_ten_oclock_in_that_zone(
-        self, api_client, instructor, offering,
+        self,
+        api_client,
+        instructor,
+        offering,
     ):
         offering.schedule_days = "Mon Tue Wed Thu Fri"
         offering.schedule_start_time = datetime.time(10, 0)
         offering.schedule_end_time = datetime.time(11, 0)
-        offering.save(update_fields=[
-            "schedule_days", "schedule_start_time", "schedule_end_time",
-        ])
+        offering.save(
+            update_fields=[
+                "schedule_days",
+                "schedule_start_time",
+                "schedule_end_time",
+            ]
+        )
 
         payload = _get(api_client, instructor, offering).json()
 
         classes = [e for e in payload["events"] if e["source"] == "schedule"]
         assert classes, "the published timetable must appear"
-        start = datetime.datetime.fromisoformat(
-            classes[0]["start"].replace("Z", "+00:00")
-        )
+        start = datetime.datetime.fromisoformat(classes[0]["start"].replace("Z", "+00:00"))
         campus = start.astimezone(ZoneInfo(payload["timezone"]))
         assert (campus.hour, campus.minute) == (10, 0)
 
     def test_an_authored_event_keeps_its_wall_clock(
-        self, api_client, instructor, offering,
+        self,
+        api_client,
+        instructor,
+        offering,
     ):
         """The form writes the picked wall clock; the calendar reads it back."""
         from academic.models.calendar import CalendarEvent
@@ -172,9 +194,14 @@ class TestCampusTime:
 
 # ── The sources parameter ───────────────────────────────────────────────────
 
+
 class TestSourcesParameter:
     def test_it_narrows_the_calendar_to_the_named_sources(
-        self, api_client, instructor, offering, authored_event,
+        self,
+        api_client,
+        instructor,
+        offering,
+        authored_event,
     ):
         payload = _get(api_client, instructor, offering, sources="manual").json()
 
@@ -184,7 +211,10 @@ class TestSourcesParameter:
         assert _by_uid(payload, f"manual:{authored_event.pk}")["title"] == "Mid-term review"
 
     def test_a_source_this_calendar_does_not_show_is_ignored(
-        self, api_client, instructor, offering,
+        self,
+        api_client,
+        instructor,
+        offering,
     ):
         """``flight`` is a personal booking; asking for it here is not an error."""
         payload = _get(api_client, instructor, offering, sources="flight,deadline").json()
@@ -194,9 +224,14 @@ class TestSourcesParameter:
 
 # ── Degradation ─────────────────────────────────────────────────────────────
 
+
 class TestDegradedSource:
     def test_one_failing_adapter_degrades_instead_of_failing(
-        self, api_client, instructor, offering, monkeypatch,
+        self,
+        api_client,
+        instructor,
+        offering,
+        monkeypatch,
     ):
         def boom(**_):
             raise RuntimeError("exam office is down")
@@ -205,8 +240,10 @@ class TestDegradedSource:
             REGISTRY,
             "deadline",
             SourceSpec(
-                key="deadline", label="Exam & term deadlines",
-                collect=boom, default_color="#dc2626",
+                key="deadline",
+                label="Exam & term deadlines",
+                collect=boom,
+                default_color="#dc2626",
             ),
         )
 
@@ -224,6 +261,7 @@ class TestDegradedSource:
 
 # ── Which section is the viewer's ───────────────────────────────────────────
 
+
 class TestViewerSection:
     """
     ``viewer_role`` on the offerings list — what the tab opens by default.
@@ -233,12 +271,15 @@ class TestViewerSection:
     """
 
     def test_each_section_reports_the_callers_own_role(
-        self, api_client, student, enrolled, offering, instructor,
+        self,
+        api_client,
+        student,
+        enrolled,
+        offering,
+        instructor,
     ):
         def roles(user):
-            payload = api_client(user).get(
-                f"/api/offerings/?course_id={offering.course_id}"
-            ).json()
+            payload = api_client(user).get(f"/api/offerings/?course_id={offering.course_id}").json()
             rows = payload.get("results", payload) if isinstance(payload, dict) else payload
             return {row["id"]: row["viewer_role"] for row in rows}
 
@@ -248,9 +289,15 @@ class TestViewerSection:
 
 # ── The editable flag ───────────────────────────────────────────────────────
 
+
 class TestEditableFlag:
     def test_staff_may_edit_this_sections_events_but_not_the_tenants(
-        self, api_client, instructor, offering, authored_event, tenant_event,
+        self,
+        api_client,
+        instructor,
+        offering,
+        authored_event,
+        tenant_event,
     ):
         payload = _get(api_client, instructor, offering).json()
 
@@ -265,7 +312,12 @@ class TestEditableFlag:
         assert holiday["editable"] is False, "a tenant-wide holiday is not this course's"
 
     def test_a_learner_reads_the_calendar_but_edits_nothing(
-        self, api_client, student, enrolled, offering, authored_event,
+        self,
+        api_client,
+        student,
+        enrolled,
+        offering,
+        authored_event,
     ):
         payload = _get(api_client, student, offering).json()
 
@@ -274,7 +326,12 @@ class TestEditableFlag:
         assert mine["editable"] is False
 
     def test_teaching_one_section_does_not_staff_another(
-        self, api_client, instructor, offering, course, term,
+        self,
+        api_client,
+        instructor,
+        offering,
+        course,
+        term,
     ):
         """Section A's instructor is not section B's staff.
 
@@ -285,7 +342,10 @@ class TestEditableFlag:
         from academic.models.course import CourseOffering
 
         other_section = CourseOffering.objects.create(
-            course=course, term=term, section="B", instructor=None,
+            course=course,
+            term=term,
+            section="B",
+            instructor=None,
             status="published",
         )
 
@@ -297,6 +357,7 @@ class TestEditableFlag:
 
 
 # ── The subscription feed ───────────────────────────────────────────────────
+
 
 class TestSubscriptionFeed:
     """
@@ -317,7 +378,10 @@ class TestSubscriptionFeed:
         return f"{base}?token={self._token(user)}" if user is not None else base
 
     def test_the_payload_offers_a_token_carrying_feed_url(
-        self, api_client, instructor, offering,
+        self,
+        api_client,
+        instructor,
+        offering,
     ):
         payload = _get(api_client, instructor, offering).json()
 
@@ -327,7 +391,9 @@ class TestSubscriptionFeed:
         )
 
     def test_a_subscriber_gets_the_sections_timetable(
-        self, instructor, offering,
+        self,
+        instructor,
+        offering,
     ):
         from django.test import Client
 
@@ -353,7 +419,9 @@ class TestSubscriptionFeed:
         assert again.content == b""
 
     def test_a_token_holder_who_left_the_course_is_refused(
-        self, other_student, offering,
+        self,
+        other_student,
+        offering,
     ):
         from django.test import Client
 
@@ -370,7 +438,10 @@ class TestSubscriptionFeed:
         assert "Basic" in response["WWW-Authenticate"]
 
     def test_the_role_permission_is_required_as_well_as_membership(
-        self, instructor, offering, monkeypatch,
+        self,
+        instructor,
+        offering,
+        monkeypatch,
     ):
         """A token outlives a role change, so the feed checks the same
         ``COURSE_VIEW`` gate the JSON view's decorator applies."""
@@ -385,7 +456,10 @@ class TestSubscriptionFeed:
         assert response.status_code == 403
 
     def test_a_degraded_source_is_named_on_the_feed(
-        self, instructor, offering, monkeypatch,
+        self,
+        instructor,
+        offering,
+        monkeypatch,
     ):
         """An ICS body cannot carry ``sources_degraded``; a silent gap would
         read as 'nothing scheduled', so the failure rides a header."""
@@ -400,8 +474,10 @@ class TestSubscriptionFeed:
             REGISTRY,
             "deadline",
             SourceSpec(
-                key="deadline", label="Exam & term deadlines",
-                collect=boom, default_color="#dc2626",
+                key="deadline",
+                label="Exam & term deadlines",
+                collect=boom,
+                default_color="#dc2626",
             ),
         )
 

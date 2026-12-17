@@ -7,14 +7,15 @@ randomization policies, and immutable attempt snapshots.
 Institution-scoped at the data level (course/institution FKs), inside the
 single 'public' schema.
 """
-from django.db import models
-from django.core.exceptions import ValidationError
-from django.utils import timezone
 
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.utils import timezone
 
 # ---------------------------------------------------------------------------
 # Question Category (hierarchical taxonomy)
 # ---------------------------------------------------------------------------
+
 
 class QuestionCategory(models.Model):
     """Hierarchical category tree for organizing questions (e.g., Math > Algebra > Quadratics)."""
@@ -22,7 +23,10 @@ class QuestionCategory(models.Model):
     name = models.CharField(max_length=255)
     code = models.CharField(max_length=50, help_text="Unique slug-like code within parent scope.")
     parent = models.ForeignKey(
-        "self", on_delete=models.CASCADE, null=True, blank=True,
+        "self",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
         related_name="children",
     )
     description = models.TextField(blank=True)
@@ -53,6 +57,7 @@ class QuestionCategory(models.Model):
 # ---------------------------------------------------------------------------
 # Question
 # ---------------------------------------------------------------------------
+
 
 class Question(models.Model):
     """
@@ -106,12 +111,15 @@ class Question(models.Model):
 
     # Categorization
     categories = models.ManyToManyField(
-        QuestionCategory, blank=True, related_name="questions",
+        QuestionCategory,
+        blank=True,
+        related_name="questions",
     )
 
     # Language support
     language = models.CharField(
-        max_length=10, default="en",
+        max_length=10,
+        default="en",
         help_text="ISO 639-1 language code, e.g. 'en', 'fr', 'es'.",
     )
 
@@ -121,7 +129,10 @@ class Question(models.Model):
 
     # Ownership
     owner = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="questions_owned",
     )
 
@@ -166,6 +177,7 @@ class Question(models.Model):
 # Question Version (immutable content snapshot)
 # ---------------------------------------------------------------------------
 
+
 class QuestionVersion(models.Model):
     """
     Immutable snapshot of a question's content at a specific version.
@@ -175,7 +187,9 @@ class QuestionVersion(models.Model):
     """
 
     question = models.ForeignKey(
-        Question, on_delete=models.CASCADE, related_name="versions",
+        Question,
+        on_delete=models.CASCADE,
+        related_name="versions",
     )
     version_number = models.PositiveIntegerField()
 
@@ -201,13 +215,18 @@ class QuestionVersion(models.Model):
         help_text="Deduct points for incorrect answers.",
     )
     negative_marking_penalty = models.DecimalField(
-        max_digits=5, decimal_places=2, default=0,
+        max_digits=5,
+        decimal_places=2,
+        default=0,
         help_text="Points deducted for wrong answer.",
     )
 
     # Audit
     published_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="question_versions_published",
     )
     published_at = models.DateTimeField(default=timezone.now)
@@ -227,6 +246,7 @@ class QuestionVersion(models.Model):
 # Question Media
 # ---------------------------------------------------------------------------
 
+
 class QuestionMedia(models.Model):
     """Media attachments for question stems or options (images, audio clips, diagrams)."""
 
@@ -239,18 +259,24 @@ class QuestionMedia(models.Model):
     ]
 
     question = models.ForeignKey(
-        Question, on_delete=models.CASCADE, related_name="media",
+        Question,
+        on_delete=models.CASCADE,
+        related_name="media",
     )
     media_type = models.CharField(max_length=20, choices=MEDIA_TYPES)
     file_key = models.CharField(
-        max_length=500, help_text="S3 object key for the media file.",
+        max_length=500,
+        help_text="S3 object key for the media file.",
     )
     original_filename = models.CharField(max_length=500)
     alt_text = models.CharField(max_length=500, blank=True, help_text="Accessibility description.")
     sort_order = models.PositiveSmallIntegerField(default=0)
 
     uploaded_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="question_media_uploaded",
     )
     created_at = models.DateTimeField(auto_now_add=True)

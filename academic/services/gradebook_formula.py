@@ -14,6 +14,7 @@ Examples:
     "[Midterm] * 0.4 + [Final] * 0.6"
     "([Quiz 1] + [Quiz 2]) / 2 * 0.3"
 """
+
 import ast
 import operator
 import re
@@ -77,9 +78,7 @@ def safe_eval(formula: str, values: dict) -> float:
                 for original, var in columns.items():
                     if var == node.id:
                         if original not in values:
-                            raise ValidationError(
-                                f"No score value for column '{original}'."
-                            )
+                            raise ValidationError(f"No score value for column '{original}'.")
                         return float(values[original])
             raise ValidationError(f"Unknown identifier '{node.id}'.")
         if isinstance(node, ast.BinOp) and type(node.op) in _ALLOWED_BINOPS:

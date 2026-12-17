@@ -18,6 +18,7 @@ needs ``schedule.manage`` — coordinators, course admins and admins. A clash
 is a **409** carrying the overlapping session *and* one-click alternatives;
 a room too small or a booking in the past is a 400.
 """
+
 from __future__ import annotations
 
 import datetime
@@ -59,8 +60,11 @@ def _audit(action: str, target_type: str, target_id, actor, **metadata) -> None:
         from core_platform.audit import AuditLogger
 
         AuditLogger().log(
-            actor=actor, action=action, target_type=target_type,
-            target_id=target_id, metadata=metadata,
+            actor=actor,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            metadata=metadata,
         )
     except Exception:
         pass
@@ -74,8 +78,7 @@ class RoomBooker(BasePermission):
     """Writing the estate needs schedule.manage; reading does not."""
 
     message = (
-        "Only training coordinators, course admins or administrators may "
-        "book or change classrooms."
+        "Only training coordinators, course admins or administrators may book or change classrooms."
     )
 
     def has_permission(self, request, view) -> bool:
@@ -88,13 +91,17 @@ def _room_counts():
     """Total and upcoming booking counts per room, in two queries."""
     now = timezone.now()
     totals = dict(
-        Classroom.objects.annotate(booking_count=Count("bookings", distinct=True))
-        .values_list("id", "booking_count")
+        Classroom.objects.annotate(booking_count=Count("bookings", distinct=True)).values_list(
+            "id", "booking_count"
+        )
     )
     upcoming = dict(
         Classroom.objects.filter(
-            bookings__status="scheduled", bookings__start_at__gte=now,
-        ).annotate(n=Count("bookings")).values_list("id", "n")
+            bookings__status="scheduled",
+            bookings__start_at__gte=now,
+        )
+        .annotate(n=Count("bookings"))
+        .values_list("id", "n")
     )
     return totals, upcoming
 
@@ -151,24 +158,38 @@ class ClassroomViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         institution = serializer.validated_data.get("institution") or _default_institution()
         room = serializer.save(institution=institution)
-        _audit("operations.classroom_created", "classroom", room.id,
-               self.request.user, code=room.code, capacity=room.capacity)
+        _audit(
+            "operations.classroom_created",
+            "classroom",
+            room.id,
+            self.request.user,
+            code=room.code,
+            capacity=room.capacity,
+        )
 
     def perform_update(self, serializer):
         room = serializer.save()
-        _audit("operations.classroom_updated", "classroom", room.id,
-               self.request.user, code=room.code)
+        _audit(
+            "operations.classroom_updated", "classroom", room.id, self.request.user, code=room.code
+        )
 
     def perform_destroy(self, instance):
         if instance.bookings.filter(status="scheduled").exists():
             from rest_framework.exceptions import ValidationError
 
             raise ValidationError(
-                {"detail": f"{instance.code} still has scheduled bookings; cancel "
-                           "or move them before retiring the room."}
+                {
+                    "detail": f"{instance.code} still has scheduled bookings; cancel "
+                    "or move them before retiring the room."
+                }
             )
-        _audit("operations.classroom_deleted", "classroom", instance.id,
-               self.request.user, code=instance.code)
+        _audit(
+            "operations.classroom_deleted",
+            "classroom",
+            instance.id,
+            self.request.user,
+            code=instance.code,
+        )
         instance.delete()
 
     @action(detail=True, methods=["get"])
@@ -176,11 +197,7 @@ class ClassroomViewSet(viewsets.ModelViewSet):
         """GET /classrooms/{id}/availability/?date=YYYY-MM-DD"""
         room = self.get_object()
         raw = request.query_params.get("date")
-        day = (
-            datetime.date.fromisoformat(raw)
-            if raw
-            else timezone.localdate()
-        )
+        day = datetime.date.fromisoformat(raw) if raw else timezone.localdate()
         return Response(availability(room, day))
 
 
@@ -193,18 +210,26 @@ class ClassroomBookingViewSet(viewsets.ModelViewSet):
     alternatives. The plain ``create/`` stays available for imports.
     """
 
-    queryset = ClassroomBooking.objects.select_related(
-        "classroom", "instructor", "course_offering", "created_by",
-    ).prefetch_related(
-        # The roster rides along with the booking, and each assignment's
-        # start/end are properties that reach back through its booking.
-        Prefetch(
-            "assignments",
-            queryset=ClassroomInstructorAssignment.objects.select_related(
-                "instructor", "booking",
+    queryset = (
+        ClassroomBooking.objects.select_related(
+            "classroom",
+            "instructor",
+            "course_offering",
+            "created_by",
+        )
+        .prefetch_related(
+            # The roster rides along with the booking, and each assignment's
+            # start/end are properties that reach back through its booking.
+            Prefetch(
+                "assignments",
+                queryset=ClassroomInstructorAssignment.objects.select_related(
+                    "instructor",
+                    "booking",
+                ),
             ),
-        ),
-    ).all()
+        )
+        .all()
+    )
     serializer_class = ClassroomBookingSerializer
     permission_classes = [IsAuthenticated, RoomBooker]
 
@@ -227,9 +252,15 @@ class ClassroomBookingViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         booking = serializer.save(created_by=self.request.user)
-        _audit("operations.classroom_booking_created", "classroom_booking",
-               booking.id, self.request.user, classroom=booking.classroom.code,
-               title=booking.title, start_at=booking.start_at.isoformat())
+        _audit(
+            "operations.classroom_booking_created",
+            "classroom_booking",
+            booking.id,
+            self.request.user,
+            classroom=booking.classroom.code,
+            title=booking.title,
+            start_at=booking.start_at.isoformat(),
+        )
         notify_booking_change(booking, self.request.user)
 
     @action(detail=False, methods=["post"])
@@ -245,7 +276,9 @@ class ClassroomBookingViewSet(viewsets.ModelViewSet):
         data = payload.validated_data
 
         classroom = get_object_or_404(
-            Classroom, pk=data["classroom_id"], is_active=True,
+            Classroom,
+            pk=data["classroom_id"],
+            is_active=True,
         )
         instructor = None
         if data.get("instructor_id"):
@@ -280,9 +313,15 @@ class ClassroomBookingViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        _audit("operations.classroom_booking_created", "classroom_booking",
-               booking.id, request.user, classroom=classroom.code,
-               title=booking.title, start_at=booking.start_at.isoformat())
+        _audit(
+            "operations.classroom_booking_created",
+            "classroom_booking",
+            booking.id,
+            request.user,
+            classroom=classroom.code,
+            title=booking.title,
+            start_at=booking.start_at.isoformat(),
+        )
         notify_booking_change(booking, request.user)
         return Response(
             ClassroomBookingSerializer(booking).data,
@@ -295,16 +334,20 @@ class ClassroomBookingViewSet(viewsets.ModelViewSet):
         booking = self.get_object()
         if booking.status == "cancelled":
             return Response(
-                {"code": "already_cancelled",
-                 "detail": f"“{booking.title}” is already cancelled."},
+                {"code": "already_cancelled", "detail": f"“{booking.title}” is already cancelled."},
                 status=status.HTTP_409_CONFLICT,
             )
         payload = CancelBookingSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         booking.cancel(request.user, payload.validated_data.get("reason", ""))
-        _audit("operations.classroom_booking_cancelled", "classroom_booking",
-               booking.id, request.user, classroom=booking.classroom.code,
-               reason=payload.validated_data.get("reason", ""))
+        _audit(
+            "operations.classroom_booking_cancelled",
+            "classroom_booking",
+            booking.id,
+            request.user,
+            classroom=booking.classroom.code,
+            reason=payload.validated_data.get("reason", ""),
+        )
         notify_booking_change(booking, request.user, cancelled=True)
         return Response(ClassroomBookingSerializer(booking).data)
 
@@ -314,15 +357,22 @@ class ClassroomBookingViewSet(viewsets.ModelViewSet):
         booking = self.get_object()
         if booking.status != "scheduled":
             return Response(
-                {"code": "not_scheduled",
-                 "detail": f"“{booking.title}” is {booking.status}; only a "
-                           "scheduled booking can be completed."},
+                {
+                    "code": "not_scheduled",
+                    "detail": f"“{booking.title}” is {booking.status}; only a "
+                    "scheduled booking can be completed.",
+                },
                 status=status.HTTP_409_CONFLICT,
             )
         booking.status = "completed"
         booking.save(update_fields=["status", "updated_at"])
-        _audit("operations.classroom_booking_completed", "classroom_booking",
-               booking.id, request.user, classroom=booking.classroom.code)
+        _audit(
+            "operations.classroom_booking_completed",
+            "classroom_booking",
+            booking.id,
+            request.user,
+            classroom=booking.classroom.code,
+        )
         return Response(ClassroomBookingSerializer(booking).data)
 
 
@@ -335,9 +385,7 @@ class ClassroomAvailabilityView(APIView):
         room = get_object_or_404(Classroom, pk=classroom_id)
         raw = request.query_params.get("date")
         day = datetime.date.fromisoformat(raw) if raw else timezone.localdate()
-        return Response(
-            AvailabilitySerializer(availability(room, day)).data
-        )
+        return Response(AvailabilitySerializer(availability(room, day)).data)
 
 
 class ClassroomConflictView(APIView):
@@ -376,9 +424,11 @@ class RoomCalendarView(APIView):
             days = 30
         days = max(1, min(days, 365))
         feed = calendar_feed(days)
-        return Response({
-            "days": days,
-            "timezone": campus_timezone(),
-            "entries": feed,
-            "count": len(feed),
-        })
+        return Response(
+            {
+                "days": days,
+                "timezone": campus_timezone(),
+                "entries": feed,
+                "count": len(feed),
+            }
+        )

@@ -32,28 +32,36 @@ router.register(
 
 urlpatterns = [
     # ── unified calendar ────────────────────────────────────────────────────
-    path("calendar/unified/", calendar_views.UnifiedCalendarView.as_view(),
-         name="collaboration-calendar-unified"),
-    path("calendar/sources/", calendar_views.CalendarSourceListView.as_view(),
-         name="collaboration-calendar-sources"),
-    path("calendar/unified.ics", calendar_views.UnifiedICSFeedView.as_view(),
-         name="collaboration-calendar-ics"),
-
+    path(
+        "calendar/unified/",
+        calendar_views.UnifiedCalendarView.as_view(),
+        name="collaboration-calendar-unified",
+    ),
+    path(
+        "calendar/sources/",
+        calendar_views.CalendarSourceListView.as_view(),
+        name="collaboration-calendar-sources",
+    ),
+    path(
+        "calendar/unified.ics",
+        calendar_views.UnifiedICSFeedView.as_view(),
+        name="collaboration-calendar-ics",
+    ),
     # ── CalDAV collection + object resources ────────────────────────────────
-    path("caldav/", calendar_views.CalDAVCollectionView.as_view(),
-         name="collaboration-caldav"),
-    path("caldav/<str:leaf>", calendar_views.CalDAVObjectView.as_view(),
-         name="collaboration-caldav-object"),
-
+    path("caldav/", calendar_views.CalDAVCollectionView.as_view(), name="collaboration-caldav"),
+    path(
+        "caldav/<str:leaf>",
+        calendar_views.CalDAVObjectView.as_view(),
+        name="collaboration-caldav-object",
+    ),
     # ── communications suite, calendar subscriptions, push devices ─────────
     path("", include(router.urls)),
-
     # ── notification preferences ────────────────────────────────────────────
-    path("notification-preferences/",
-         NotificationPreferenceView.as_view(),
-         name="collaboration-notification-preferences"),
-
+    path(
+        "notification-preferences/",
+        NotificationPreferenceView.as_view(),
+        name="collaboration-notification-preferences",
+    ),
     # ── MCP tool surface ────────────────────────────────────────────────────
-    path("agent-tools/", AgentToolView.as_view(),
-         name="collaboration-agent-tools"),
+    path("agent-tools/", AgentToolView.as_view(), name="collaboration-agent-tools"),
 ]

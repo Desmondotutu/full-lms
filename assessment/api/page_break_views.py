@@ -6,8 +6,8 @@ attempt player renders that many page boundaries between the section's
 questions. Sections are natural pages already (one page per section by
 default); page_breaks splits a section across multiple pages.
 """
+
 from django.shortcuts import get_object_or_404
-from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -40,7 +40,7 @@ def compute_pages(section: AssessmentSection) -> list[list[dict]]:
 
     pages = []
     for start in range(0, len(questions), per_page):
-        pages.append(questions[start:start + per_page])
+        pages.append(questions[start : start + per_page])
     return pages or [[]]
 
 
@@ -54,8 +54,10 @@ def section_pages(request, section_id: int):
     "pages": [[question, ...], ...]}.
     """
     section = get_object_or_404(AssessmentSection, pk=section_id)
-    return Response({
-        "section": section.id,
-        "page_breaks": section.page_breaks,
-        "pages": compute_pages(section),
-    })
+    return Response(
+        {
+            "section": section.id,
+            "page_breaks": section.page_breaks,
+            "pages": compute_pages(section),
+        }
+    )

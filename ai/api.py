@@ -13,25 +13,28 @@ Both viewsets are permission-gated through the canonical RBAC engine
 (ai.providers.manage / flags.manage — institution_admin + platform_admin only)
 and write audit events for every mutation (non-negotiable #6).
 """
+
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from core_platform.audit import AuditLogger, AuditEventSeverity
-from core_platform.rbac import require_perm, Permission
+from core_platform.audit import AuditEventSeverity, AuditLogger
+from core_platform.rbac import Permission, require_perm
 
 from .flags import flag_decision
 from .models import AIProviderCredential, FeatureFlag
 
-
 # ── Serializers ──────────────────────────────────────────────────────────────
+
 
 class AIProviderCredentialSerializer(serializers.ModelSerializer):
     """Write-only key handling: 'api_key' in → fingerprint out, never back."""
 
     api_key = serializers.CharField(
-        write_only=True, required=False, allow_blank=True,
+        write_only=True,
+        required=False,
+        allow_blank=True,
         style={"input_type": "password"},
         help_text="Set/rotate the provider API key. Never returned after saving.",
     )
@@ -41,14 +44,28 @@ class AIProviderCredentialSerializer(serializers.ModelSerializer):
     class Meta:
         model = AIProviderCredential
         fields = [
-            "id", "provider_type", "display_name", "base_url", "default_model",
-            "enabled", "api_key", "api_key_fingerprint", "key_configured",
-            "key_set_at", "last_checked_at", "last_check_ok", "last_check_message",
-            "created_at", "updated_at",
+            "id",
+            "provider_type",
+            "display_name",
+            "base_url",
+            "default_model",
+            "enabled",
+            "api_key",
+            "api_key_fingerprint",
+            "key_configured",
+            "key_set_at",
+            "last_checked_at",
+            "last_check_ok",
+            "last_check_message",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = [
-            "api_key_fingerprint", "key_set_at",
-            "last_checked_at", "last_check_ok", "last_check_message",
+            "api_key_fingerprint",
+            "key_set_at",
+            "last_checked_at",
+            "last_check_ok",
+            "last_check_message",
         ]
 
     def validate_provider_type(self, value: str) -> str:
@@ -84,8 +101,16 @@ class FeatureFlagSerializer(serializers.ModelSerializer):
     class Meta:
         model = FeatureFlag
         fields = [
-            "id", "key", "scope", "scope_id", "enabled", "rollout_percentage",
-            "roles", "description", "created_at", "updated_at",
+            "id",
+            "key",
+            "scope",
+            "scope_id",
+            "enabled",
+            "rollout_percentage",
+            "roles",
+            "description",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
 
@@ -116,7 +141,9 @@ class FeatureFlagSerializer(serializers.ModelSerializer):
         # IntegrityError/500 later — answer a clear 400 here instead.
         if not self.instance:
             duplicate = FeatureFlag.objects.filter(
-                key=attrs.get("key"), scope=scope, scope_id=scope_id,
+                key=attrs.get("key"),
+                scope=scope,
+                scope_id=scope_id,
             ).exists()
             if duplicate:
                 raise serializers.ValidationError(
@@ -137,6 +164,7 @@ class FeatureFlagSerializer(serializers.ModelSerializer):
 
 
 # ── ViewSets ─────────────────────────────────────────────────────────────────
+
 
 class AIProviderCredentialViewSet(viewsets.ModelViewSet):
     """
@@ -295,18 +323,21 @@ class FeatureFlagViewSet(viewsets.ModelViewSet):
         """
         key = request.query_params.get("key", "")
         if not key:
-            return Response({"detail": "key query parameter is required."},
-                            status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "key query parameter is required."}, status=status.HTTP_400_BAD_REQUEST
+            )
         decision = flag_decision(
             key,
             user=request.user if request.user.is_authenticated else None,
             tenant=getattr(request, "tenant", None),
         )
-        return Response({
-            "key": decision.key,
-            "enabled": decision.enabled,
-            "reason": decision.reason,
-            "matched_scope": decision.matched_scope,
-            "role_allowed": decision.role_allowed,
-            "percentage_bucket": decision.percentage_bucket,
-        })
+        return Response(
+            {
+                "key": decision.key,
+                "enabled": decision.enabled,
+                "reason": decision.reason,
+                "matched_scope": decision.matched_scope,
+                "role_allowed": decision.role_allowed,
+                "percentage_bucket": decision.percentage_bucket,
+            }
+        )

@@ -1,7 +1,7 @@
 # Gitleaks configuration for AviatoLMS
 # Phase 4 TG-4.3: Detect secrets committed to the repository.
 
-title: AviatoLMS Gitleaks Config
+title = "AviatoLMS Gitleaks Config"
 
 [[rules]]
 id = "generic-api-key"

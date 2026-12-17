@@ -30,9 +30,10 @@ authorization failure.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
-from typing import Any, Iterable, Optional
+from typing import Any
 
 from django.db.models import Q
 from django.utils import timezone
@@ -63,8 +64,7 @@ _ALTERNATIVE_HORIZON_DAYS = 4
 class SchedulingRefusal(Exception):
     """A scheduling rule refused the request. ``code`` is machine-readable."""
 
-    def __init__(self, code: str, detail: str,
-                 alternatives: Optional[list[dict]] = None):
+    def __init__(self, code: str, detail: str, alternatives: list[dict] | None = None):
         self.code = code
         self.detail = detail
         self.alternatives = alternatives or []
@@ -80,10 +80,10 @@ class SchedulingRefusal(Exception):
 class Conflict:
     """One resource that is already busy in the requested window."""
 
-    resource: str          # "aircraft" | "instructor" | "student"
-    label: str             # human name of the busy resource
+    resource: str  # "aircraft" | "instructor" | "student"
+    label: str  # human name of the busy resource
     booking: ResourceBooking
-    reason: str            # why this counts as a clash
+    reason: str  # why this counts as a clash
 
     @property
     def detail(self) -> str:
@@ -91,9 +91,7 @@ class Conflict:
         return (
             f"{self.label} is already booked "
             f"{b.start_at:%H:%M}–{b.end_at:%H:%M} on {b.start_at:%Y-%m-%d} "
-            f"(booking #{b.id}"
-            + (f", {b.purpose}" if b.purpose else "")
-            + ")."
+            f"(booking #{b.id}" + (f", {b.purpose}" if b.purpose else "") + ")."
         )
 
 
@@ -101,31 +99,28 @@ class Conflict:
 class Busy:
     """Busy intervals per resource over one time horizon, loaded once."""
 
-    aircraft: list[tuple[datetime, datetime, ResourceBooking]] = field(
-        default_factory=list
-    )
-    instructor: list[tuple[datetime, datetime, ResourceBooking]] = field(
-        default_factory=list
-    )
-    student: list[tuple[datetime, datetime, ResourceBooking]] = field(
-        default_factory=list
-    )
+    aircraft: list[tuple[datetime, datetime, ResourceBooking]] = field(default_factory=list)
+    instructor: list[tuple[datetime, datetime, ResourceBooking]] = field(default_factory=list)
+    student: list[tuple[datetime, datetime, ResourceBooking]] = field(default_factory=list)
 
     @staticmethod
-    def _overlaps(b_start: datetime, b_end: datetime,
-                  start: datetime, end: datetime) -> bool:
+    def _overlaps(b_start: datetime, b_end: datetime, start: datetime, end: datetime) -> bool:
         return b_start < end and start < b_end
 
-    def conflicts(self, *, start: datetime, end: datetime,
-                  aircraft_type: Any = None, tail_number: str = "",
-                  instructor: Any = None, student: Any = None) -> list[Conflict]:
+    def conflicts(
+        self,
+        *,
+        start: datetime,
+        end: datetime,
+        aircraft_type: Any = None,
+        tail_number: str = "",
+        instructor: Any = None,
+        student: Any = None,
+    ) -> list[Conflict]:
         hits: list[Conflict] = []
 
         def overlaps_any(intervals):
-            return [
-                (bs, be, b) for (bs, be, b) in intervals
-                if self._overlaps(bs, be, start, end)
-            ]
+            return [(bs, be, b) for (bs, be, b) in intervals if self._overlaps(bs, be, start, end)]
 
         if aircraft_type is not None:
             code = getattr(aircraft_type, "code", str(aircraft_type))
@@ -134,32 +129,42 @@ class Busy:
                 if b.aircraft_type_id != aircraft_type.id:
                     continue
                 same_tail = (
-                    (b.tail_number or "").lower() == tail_number.lower()
-                    if tail_number
-                    else True
+                    (b.tail_number or "").lower() == tail_number.lower() if tail_number else True
                 )
                 if tail_number and b.tail_number and not same_tail:
                     continue  # different airframe of the same type
-                hits.append(Conflict(
-                    resource="aircraft", label=label_tail, booking=b,
-                    reason="aircraft already booked",
-                ))
+                hits.append(
+                    Conflict(
+                        resource="aircraft",
+                        label=label_tail,
+                        booking=b,
+                        reason="aircraft already booked",
+                    )
+                )
         if instructor is not None and instructor.id is not None:
             name = _display_name(instructor)
             for _, _, b in overlaps_any(self.instructor):
                 if b.instructor_id == instructor.id:
-                    hits.append(Conflict(
-                        resource="instructor", label=f"instructor {name}",
-                        booking=b, reason="instructor already booked",
-                    ))
+                    hits.append(
+                        Conflict(
+                            resource="instructor",
+                            label=f"instructor {name}",
+                            booking=b,
+                            reason="instructor already booked",
+                        )
+                    )
         if student is not None and student.id is not None:
             name = _display_name(student)
             for _, _, b in overlaps_any(self.student):
                 if b.student_id == student.id:
-                    hits.append(Conflict(
-                        resource="student", label=f"student {name}",
-                        booking=b, reason="student already booked",
-                    ))
+                    hits.append(
+                        Conflict(
+                            resource="student",
+                            label=f"student {name}",
+                            booking=b,
+                            reason="student already booked",
+                        )
+                    )
         return hits
 
 
@@ -168,8 +173,7 @@ def _display_name(user: Any) -> str:
     return full or getattr(user, "email", str(user))
 
 
-def _aircraft_rule_ok(candidate_tail: str, booking: ResourceBooking,
-                      aircraft_type_id: int) -> bool:
+def _aircraft_rule_ok(candidate_tail: str, booking: ResourceBooking, aircraft_type_id: int) -> bool:
     """Does ``booking`` hold an airframe the candidate wants?
 
     - Candidate names a tail: conflicts with the same tail (iexact) and
@@ -180,17 +184,20 @@ def _aircraft_rule_ok(candidate_tail: str, booking: ResourceBooking,
     if booking.aircraft_type_id != aircraft_type_id:
         return False
     if candidate_tail:
-        return (
-            not booking.tail_number
-            or booking.tail_number.lower() == candidate_tail.lower()
-        )
+        return not booking.tail_number or booking.tail_number.lower() == candidate_tail.lower()
     return True
 
 
-def load_busy(bounds_start: datetime, bounds_end: datetime, *,
-              aircraft_type: Any = None, tail_number: str = "",
-              instructor: Any = None, student: Any = None,
-              exclude_pk: Optional[int] = None) -> Busy:
+def load_busy(
+    bounds_start: datetime,
+    bounds_end: datetime,
+    *,
+    aircraft_type: Any = None,
+    tail_number: str = "",
+    instructor: Any = None,
+    student: Any = None,
+    exclude_pk: int | None = None,
+) -> Busy:
     """Fetch every slot-holding booking touching ``bounds`` for the
     resources involved, bucketed per resource. One query per resource."""
     qs = ResourceBooking.objects.filter(
@@ -221,18 +228,33 @@ def load_busy(bounds_start: datetime, bounds_end: datetime, *,
     return busy
 
 
-def find_conflicts(*, start: datetime, end: datetime,
-                   aircraft_type: Any = None, tail_number: str = "",
-                   instructor: Any = None, student: Any = None,
-                   exclude_pk: Optional[int] = None) -> list[Conflict]:
+def find_conflicts(
+    *,
+    start: datetime,
+    end: datetime,
+    aircraft_type: Any = None,
+    tail_number: str = "",
+    instructor: Any = None,
+    student: Any = None,
+    exclude_pk: int | None = None,
+) -> list[Conflict]:
     """Resource clashes for the requested window (DB-backed, one shot)."""
     busy = load_busy(
-        start, end, aircraft_type=aircraft_type, tail_number=tail_number,
-        instructor=instructor, student=student, exclude_pk=exclude_pk,
+        start,
+        end,
+        aircraft_type=aircraft_type,
+        tail_number=tail_number,
+        instructor=instructor,
+        student=student,
+        exclude_pk=exclude_pk,
     )
     return busy.conflicts(
-        start=start, end=end, aircraft_type=aircraft_type,
-        tail_number=tail_number, instructor=instructor, student=student,
+        start=start,
+        end=end,
+        aircraft_type=aircraft_type,
+        tail_number=tail_number,
+        instructor=instructor,
+        student=student,
     )
 
 
@@ -241,11 +263,17 @@ def find_conflicts(*, start: datetime, end: datetime,
 # ---------------------------------------------------------------------------
 
 
-def find_alternatives(*, start: datetime, end: datetime,
-                      aircraft_type: Any = None, tail_number: str = "",
-                      instructor: Any = None, student: Any = None,
-                      exclude_pk: Optional[int] = None,
-                      limit: int = 3) -> list[dict]:
+def find_alternatives(
+    *,
+    start: datetime,
+    end: datetime,
+    aircraft_type: Any = None,
+    tail_number: str = "",
+    instructor: Any = None,
+    student: Any = None,
+    exclude_pk: int | None = None,
+    limit: int = 3,
+) -> list[dict]:
     """Up to ``limit`` slots of the same duration that are free for every
     resource involved, scanned over the next few days 06:00–20:00 in
     30-minute steps. The busy set is loaded once and scanned in memory —
@@ -253,8 +281,12 @@ def find_alternatives(*, start: datetime, end: datetime,
     duration = end - start
     horizon_end = start + timedelta(days=_ALTERNATIVE_HORIZON_DAYS)
     busy = load_busy(
-        start, horizon_end, aircraft_type=aircraft_type,
-        tail_number=tail_number, instructor=instructor, student=student,
+        start,
+        horizon_end,
+        aircraft_type=aircraft_type,
+        tail_number=tail_number,
+        instructor=instructor,
+        student=student,
         exclude_pk=exclude_pk,
     )
 
@@ -267,15 +299,20 @@ def find_alternatives(*, start: datetime, end: datetime,
         while slot + duration <= day_end and len(alternatives) < limit:
             slot_end = slot + duration
             clashes = busy.conflicts(
-                start=slot, end=slot_end, aircraft_type=aircraft_type,
-                tail_number=tail_number, instructor=instructor,
+                start=slot,
+                end=slot_end,
+                aircraft_type=aircraft_type,
+                tail_number=tail_number,
+                instructor=instructor,
                 student=student,
             )
             if not clashes and slot != start:
-                alternatives.append({
-                    "start_at": slot.isoformat(),
-                    "end_at": slot_end.isoformat(),
-                })
+                alternatives.append(
+                    {
+                        "start_at": slot.isoformat(),
+                        "end_at": slot_end.isoformat(),
+                    }
+                )
                 break  # one suggestion per day keeps the list spread out
             slot += timedelta(minutes=_SLOT_STEP_MINUTES)
         day += timedelta(days=1)
@@ -287,14 +324,19 @@ def find_alternatives(*, start: datetime, end: datetime,
 # ---------------------------------------------------------------------------
 
 
-def active_policy() -> Optional[DutyTimePolicy]:
+def active_policy() -> DutyTimePolicy | None:
     """The one policy governing scheduling right now (tenant-scoped)."""
     return limits.active_policy()
 
 
-def check_duty(users: Iterable[Any], *, start: datetime, end: datetime,
-               policy: Optional[DutyTimePolicy] = None,
-               exclude_pk: Optional[int] = None) -> list[DutyIssue]:
+def check_duty(
+    users: Iterable[Any],
+    *,
+    start: datetime,
+    end: datetime,
+    policy: DutyTimePolicy | None = None,
+    exclude_pk: int | None = None,
+) -> list[DutyIssue]:
     """Project a candidate booking against the duty policy for every
     participant. Returns issues; a ``blocked`` one means the policy
     hard-blocks. Empty list + no policy = nothing to enforce.
@@ -306,7 +348,11 @@ def check_duty(users: Iterable[Any], *, start: datetime, end: datetime,
     *participants* rather than one person.
     """
     return limits.duty_issues_for(
-        users, start=start, end=end, exclude_pk=exclude_pk, policy=policy,
+        users,
+        start=start,
+        end=end,
+        exclude_pk=exclude_pk,
+        policy=policy,
     )
 
 
@@ -320,22 +366,30 @@ def _waiver_covers(student: Any, stage) -> bool:
     failing closed, like progression does: no visible waiver, no override."""
     if student is None or stage is None:
         return False
-    return StageWaiver.objects.filter(
-        student=student, stage=stage,
-        approved_by__role__in=APPROVER_ROLES,
-    ).filter(
-        Q(expires_at__isnull=True) | Q(expires_at__gte=timezone.localdate())
-    ).exists()
+    return (
+        StageWaiver.objects.filter(
+            student=student,
+            stage=stage,
+            approved_by__role__in=APPROVER_ROLES,
+        )
+        .filter(Q(expires_at__isnull=True) | Q(expires_at__gte=timezone.localdate()))
+        .exists()
+    )
 
 
-def validate_booking(*, start: datetime, end: datetime,
-                     booking_type: str = "flight",
-                     aircraft_type: Any = None, tail_number: str = "",
-                     student: Any = None, instructor: Any = None,
-                     stage: Any = None,
-                     exclude_pk: Optional[int] = None,
-                     policy: Optional[DutyTimePolicy] = None,
-                     ) -> list[DutyIssue]:
+def validate_booking(
+    *,
+    start: datetime,
+    end: datetime,
+    booking_type: str = "flight",
+    aircraft_type: Any = None,
+    tail_number: str = "",
+    student: Any = None,
+    instructor: Any = None,
+    stage: Any = None,
+    exclude_pk: int | None = None,
+    policy: DutyTimePolicy | None = None,
+) -> list[DutyIssue]:
     """Run every scheduling gate for a (candidate) booking.
 
     Order matters: certify the people first (cheapest, most actionable),
@@ -350,15 +404,16 @@ def validate_booking(*, start: datetime, end: datetime,
     can_act endpoint for dispatcher review.
     """
     # 1. Type-certificate gate (Sprint 7 task 3, consumed here).
-    if student is not None and aircraft_type is not None and booking_type in (
-        "flight", "simulator"
+    if (
+        student is not None
+        and aircraft_type is not None
+        and booking_type in ("flight", "simulator")
     ):
         ok, reason = can_act_on_type(student, aircraft_type)
         if not ok:
             raise SchedulingRefusal(
                 "type_certificate",
-                f"{_display_name(student)} may not be scheduled on "
-                f"{aircraft_type.code}: {reason}.",
+                f"{_display_name(student)} may not be scheduled on {aircraft_type.code}: {reason}.",
             )
 
     # 2. Stage prerequisite gate (Sprint 7 task 2 — same answer as entry).
@@ -375,36 +430,50 @@ def validate_booking(*, start: datetime, end: datetime,
 
     # 3. Resource conflicts — with alternatives, per the acceptance criteria.
     conflicts = find_conflicts(
-        start=start, end=end, aircraft_type=aircraft_type,
-        tail_number=tail_number, instructor=instructor, student=student,
+        start=start,
+        end=end,
+        aircraft_type=aircraft_type,
+        tail_number=tail_number,
+        instructor=instructor,
+        student=student,
         exclude_pk=exclude_pk,
     )
     if conflicts:
         first = conflicts[0]
         detail = first.detail
         if len(conflicts) > 1:
-            others = ", ".join(
-                sorted({c.label for c in conflicts[1:]})
-            )
+            others = ", ".join(sorted({c.label for c in conflicts[1:]}))
             detail += f" Also busy: {others}."
         alternatives = find_alternatives(
-            start=start, end=end, aircraft_type=aircraft_type,
-            tail_number=tail_number, instructor=instructor,
-            student=student, exclude_pk=exclude_pk,
+            start=start,
+            end=end,
+            aircraft_type=aircraft_type,
+            tail_number=tail_number,
+            instructor=instructor,
+            student=student,
+            exclude_pk=exclude_pk,
         )
         raise SchedulingRefusal("conflict", detail, alternatives=alternatives)
 
     # 4. Duty time — warnings before breach, hard blocks per policy.
     issues = check_duty(
-        [student, instructor], start=start, end=end, policy=policy,
+        [student, instructor],
+        start=start,
+        end=end,
+        policy=policy,
         exclude_pk=exclude_pk,
     )
     blockers = [i for i in issues if i.severity == "blocked"]
     if blockers:
         alternatives = _duty_alternatives(
-            start=start, end=end, aircraft_type=aircraft_type,
-            tail_number=tail_number, instructor=instructor,
-            student=student, exclude_pk=exclude_pk, policy=policy,
+            start=start,
+            end=end,
+            aircraft_type=aircraft_type,
+            tail_number=tail_number,
+            instructor=instructor,
+            student=student,
+            exclude_pk=exclude_pk,
+            policy=policy,
         )
         raise SchedulingRefusal(
             "duty",
@@ -414,9 +483,17 @@ def validate_booking(*, start: datetime, end: datetime,
     return issues
 
 
-def _duty_alternatives(*, start, end, aircraft_type, tail_number,
-                       instructor, student, exclude_pk,
-                       policy: Optional[DutyTimePolicy]) -> list[dict]:
+def _duty_alternatives(
+    *,
+    start,
+    end,
+    aircraft_type,
+    tail_number,
+    instructor,
+    student,
+    exclude_pk,
+    policy: DutyTimePolicy | None,
+) -> list[dict]:
     """Next-day slots where neither conflicts nor duty block the booking."""
     duration = end - start
     alternatives: list[dict] = []
@@ -427,18 +504,24 @@ def _duty_alternatives(*, start, end, aircraft_type, tail_number,
         candidate_end = candidate + duration
         try:
             validate_booking(
-                start=candidate, end=candidate_end,
+                start=candidate,
+                end=candidate_end,
                 booking_type="flight" if aircraft_type else "ground",
-                aircraft_type=aircraft_type, tail_number=tail_number,
-                student=student, instructor=instructor,
-                exclude_pk=exclude_pk, policy=policy,
+                aircraft_type=aircraft_type,
+                tail_number=tail_number,
+                student=student,
+                instructor=instructor,
+                exclude_pk=exclude_pk,
+                policy=policy,
             )
         except SchedulingRefusal:
             day += timedelta(days=1)
             continue
-        alternatives.append({
-            "start_at": candidate.isoformat(),
-            "end_at": candidate_end.isoformat(),
-        })
+        alternatives.append(
+            {
+                "start_at": candidate.isoformat(),
+                "end_at": candidate_end.isoformat(),
+            }
+        )
         day += timedelta(days=1)
     return alternatives

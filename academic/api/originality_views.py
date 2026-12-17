@@ -5,6 +5,7 @@ Own module so the ``originality`` plugin can gate its routes (Phase 2.2).
 - POST /api/originality/check_attempt/  run a check for an attempt
 - GET  /api/originality/?attempt=…      list reports
 """
+
 from django.core.exceptions import ValidationError
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -37,18 +38,22 @@ class OriginalityViewSet(viewsets.ViewSet):
         try:
             report = check_attempt(attempt, provider_name=provider)
         except ValidationError as exc:
-            return Response(
-                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST
-            )
-        _audit(request.user, "originality.checked", attempt,
-               {"provider": provider, "score": str(report.similarity_score)})
-        return Response({
-            "id": report.id,
-            "provider": report.provider,
-            "status": report.status,
-            "similarity_score": report.similarity_score,
-            "matches": report.matches,
-        })
+            return Response({"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST)
+        _audit(
+            request.user,
+            "originality.checked",
+            attempt,
+            {"provider": provider, "score": str(report.similarity_score)},
+        )
+        return Response(
+            {
+                "id": report.id,
+                "provider": report.provider,
+                "status": report.status,
+                "similarity_score": report.similarity_score,
+                "matches": report.matches,
+            }
+        )
 
     @require_perm(Permission.GRADEBOOK_VIEW)
     def list(self, request):
@@ -61,11 +66,16 @@ class OriginalityViewSet(viewsets.ViewSet):
             qs = qs.filter(
                 attempt__assessment__course_offering__instructor=request.user,
             ) | qs.filter(attempt__student=request.user)
-        return Response([{
-            "id": r.id,
-            "attempt": r.attempt_id,
-            "provider": r.provider,
-            "status": r.status,
-            "similarity_score": r.similarity_score,
-            "report_url": r.report_url,
-        } for r in qs[:100]])
+        return Response(
+            [
+                {
+                    "id": r.id,
+                    "attempt": r.attempt_id,
+                    "provider": r.provider,
+                    "status": r.status,
+                    "similarity_score": r.similarity_score,
+                    "report_url": r.report_url,
+                }
+                for r in qs[:100]
+            ]
+        )

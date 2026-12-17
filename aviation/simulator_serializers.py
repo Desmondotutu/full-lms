@@ -15,9 +15,9 @@ are shaped for the dashboard rather than for the table: the live state is
 derived server-side because a stored status goes stale the moment the
 timetable moves.
 """
+
 from __future__ import annotations
 
-from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from aviation.simulator_models import Simulator, SimulatorMaintenance
@@ -27,23 +27,39 @@ class SimulatorSerializer(serializers.ModelSerializer):
     """The registry row. Writes need ``schedule.manage``."""
 
     aircraft_type_code = serializers.CharField(
-        source="aircraft_type.code", read_only=True,
+        source="aircraft_type.code",
+        read_only=True,
     )
     qualification_level_display = serializers.CharField(
-        source="get_qualification_level_display", read_only=True,
+        source="get_qualification_level_display",
+        read_only=True,
     )
     status_display = serializers.CharField(
-        source="get_status_display", read_only=True,
+        source="get_status_display",
+        read_only=True,
     )
 
     class Meta:
         model = Simulator
         fields = [
-            "id", "institution", "code", "name", "aircraft_type",
-            "aircraft_type_code", "manufacturer", "model", "serial_number",
-            "qualification_level", "qualification_level_display", "location",
-            "status", "status_display", "notes", "is_active",
-            "created_at", "updated_at",
+            "id",
+            "institution",
+            "code",
+            "name",
+            "aircraft_type",
+            "aircraft_type_code",
+            "manufacturer",
+            "model",
+            "serial_number",
+            "qualification_level",
+            "qualification_level_display",
+            "location",
+            "status",
+            "status_display",
+            "notes",
+            "is_active",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["id", "institution", "created_at", "updated_at"]
 
@@ -58,7 +74,8 @@ class SimulatorSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         status = attrs.get("status") or getattr(self.instance, "status", "available")
         is_active = attrs.get(
-            "is_active", getattr(self.instance, "is_active", True),
+            "is_active",
+            getattr(self.instance, "is_active", True),
         )
         if status == "retired" and is_active:
             raise serializers.ValidationError(
@@ -79,13 +96,16 @@ class SimulatorSerializer(serializers.ModelSerializer):
         if not code:
             return
         aircraft_type = attrs.get("aircraft_type") or getattr(
-            self.instance, "aircraft_type", None,
+            self.instance,
+            "aircraft_type",
+            None,
         )
         institution = getattr(aircraft_type, "institution", None)
         if institution is None:
             return
         clash = Simulator.objects.filter(
-            institution=institution, code__iexact=code,
+            institution=institution,
+            code__iexact=code,
         ).exclude(pk=getattr(self.instance, "pk", None))
         if clash.exists():
             raise serializers.ValidationError(
@@ -97,28 +117,46 @@ class SimulatorMaintenanceSerializer(serializers.ModelSerializer):
     """One inspection, calibration, repair or qualification check."""
 
     kind_display = serializers.CharField(
-        source="get_kind_display", read_only=True,
+        source="get_kind_display",
+        read_only=True,
     )
     status_display = serializers.CharField(
-        source="get_status_display", read_only=True,
+        source="get_status_display",
+        read_only=True,
     )
     simulator_code = serializers.CharField(
-        source="simulator.code", read_only=True,
+        source="simulator.code",
+        read_only=True,
     )
     performed_by_name = serializers.SerializerMethodField()
     is_open = serializers.SerializerMethodField()
     is_out_of_service = serializers.BooleanField(
-        source="blocks_booking", read_only=True,
+        source="blocks_booking",
+        read_only=True,
     )
 
     class Meta:
         model = SimulatorMaintenance
         fields = [
-            "id", "simulator", "simulator_code", "kind", "kind_display",
-            "status", "status_display", "scheduled_for", "completed_at",
-            "next_due", "duration_minutes", "reference", "performed_by",
-            "performed_by_name", "notes", "is_open", "is_out_of_service",
-            "created_at", "updated_at",
+            "id",
+            "simulator",
+            "simulator_code",
+            "kind",
+            "kind_display",
+            "status",
+            "status_display",
+            "scheduled_for",
+            "completed_at",
+            "next_due",
+            "duration_minutes",
+            "reference",
+            "performed_by",
+            "performed_by_name",
+            "notes",
+            "is_open",
+            "is_out_of_service",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -138,7 +176,8 @@ class SimulatorMaintenanceSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         status = attrs.get("status") or getattr(self.instance, "status", "scheduled")
         completed = attrs.get(
-            "completed_at", getattr(self.instance, "completed_at", None),
+            "completed_at",
+            getattr(self.instance, "completed_at", None),
         )
         if status == "completed" and not completed:
             raise serializers.ValidationError(
@@ -149,7 +188,8 @@ class SimulatorMaintenanceSerializer(serializers.ModelSerializer):
                 {"status": "Only a completed record carries a completion time."}
             )
         scheduled = attrs.get(
-            "scheduled_for", getattr(self.instance, "scheduled_for", None),
+            "scheduled_for",
+            getattr(self.instance, "scheduled_for", None),
         )
         next_due = attrs.get("next_due", getattr(self.instance, "next_due", None))
         if scheduled and next_due and next_due < scheduled:
@@ -178,9 +218,7 @@ class SimulatorBookingRequestSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         if attrs["end_at"] <= attrs["start_at"]:
-            raise serializers.ValidationError(
-                {"end_at": "A session must end after it starts."}
-            )
+            raise serializers.ValidationError({"end_at": "A session must end after it starts."})
         if attrs.get("student") is None and attrs.get("instructor") is None:
             raise serializers.ValidationError(
                 "A simulator session needs a student or an instructor — a "
@@ -201,7 +239,8 @@ class SimulatorSessionLogSerializer(serializers.Serializer):
     scenario = serializers.CharField(required=False, allow_blank=True, default="")
     remarks = serializers.CharField(required=False, allow_blank=True, default="")
     role = serializers.ChoiceField(
-        choices=["dual", "pic", "instruction", "other"], default="dual",
+        choices=["dual", "pic", "instruction", "other"],
+        default="dual",
     )
 
 
@@ -248,9 +287,20 @@ class SimulatorSessionSerializer(serializers.ModelSerializer):
 
         model = SimulatorSession
         fields = [
-            "id", "booking", "simulator", "simulator_code", "log_entry",
-            "date", "start_at", "end_at", "duration_minutes", "scenario",
-            "student_name", "instructor_name", "logged_by", "logged_at",
+            "id",
+            "booking",
+            "simulator",
+            "simulator_code",
+            "log_entry",
+            "date",
+            "start_at",
+            "end_at",
+            "duration_minutes",
+            "scenario",
+            "student_name",
+            "instructor_name",
+            "logged_by",
+            "logged_at",
         ]
         read_only_fields = fields
 

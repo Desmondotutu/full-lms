@@ -13,6 +13,7 @@ public_key stores the raw COSE key bytes returned by the webauthn library's
 verify_registration_response; verify_authentication_response consumes the
 same bytes, so we never need to convert to/from SPKI.
 """
+
 from django.conf import settings
 from django.db import models
 
@@ -26,7 +27,8 @@ class PasskeyCredential(models.Model):
         related_name="passkey_credentials",
     )
     name = models.CharField(
-        max_length=100, default="Passkey",
+        max_length=100,
+        default="Passkey",
         help_text="User-chosen label, e.g. 'MacBook Touch ID'.",
     )
     # base64url-encoded credential ID (raw IDs are ≤1023 bytes per spec)

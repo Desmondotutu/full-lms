@@ -29,8 +29,8 @@ unit-tested and reused by Celery tasks.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Iterable, Optional
 
 # ── Regions ────────────────────────────────────────────────────────────────
 
@@ -112,7 +112,7 @@ class DataPolicy:
         return set(self.allowed_regions) >= set(ALL_REGIONS)
 
     @classmethod
-    def permissive(cls) -> "DataPolicy":
+    def permissive(cls) -> DataPolicy:
         return cls(allowed_regions=tuple(ALL_REGIONS))
 
 
@@ -129,19 +129,20 @@ _PII_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("email", re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")),
     ("iban", re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")),
     ("card", re.compile(r"\b(?:\d[ -]?){13,19}\b")),
-    ("national_id", re.compile(
-        r"\b(?:\d{3}-\d{2}-\d{4}|\d{9,12}|[A-Z]{2}\d{6,9})\b")),
-    ("passport", re.compile(
-        r"(?i)\bpassport\s*(?:no\.?|number|#)?\s*[:#-]?\s*[A-Z0-9]{6,12}\b")),
-    ("phone", re.compile(
-        r"(?<![\w])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,4}\)[\s.-]?)?"
-        r"\d{2,5}(?:[\s.-]\d{2,6}){1,3}(?!\d)")),
+    ("national_id", re.compile(r"\b(?:\d{3}-\d{2}-\d{4}|\d{9,12}|[A-Z]{2}\d{6,9})\b")),
+    ("passport", re.compile(r"(?i)\bpassport\s*(?:no\.?|number|#)?\s*[:#-]?\s*[A-Z0-9]{6,12}\b")),
+    (
+        "phone",
+        re.compile(
+            r"(?<![\w])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,4}\)[\s.-]?)?"
+            r"\d{2,5}(?:[\s.-]\d{2,6}){1,3}(?!\d)"
+        ),
+    ),
     ("ipv4", re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")),
 ]
 
 
-_DATE_LIKE = re.compile(
-    r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$|^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$")
+_DATE_LIKE = re.compile(r"^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$|^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$")
 
 
 def _is_luhn_valid(digits: str) -> bool:
@@ -202,6 +203,7 @@ def redact_pii(text: str) -> RedactionResult:
     findings: dict[str, int] = {}
     result = text
     for label, pattern in _PII_PATTERNS:
+
         def _replace(match: re.Match) -> str:
             matched = match.group(0)
             if label == "card" and not _is_luhn_valid(matched):
@@ -263,7 +265,7 @@ class PreparedCall:
         }
 
 
-def assert_region_allowed(provider: str, policy: Optional[DataPolicy] = None) -> str:
+def assert_region_allowed(provider: str, policy: DataPolicy | None = None) -> str:
     """Return the provider's region, or raise :class:`RegionRefusal`."""
     policy = policy or DEFAULT_POLICY
     region = PROVIDER_REGIONS.get(provider)
@@ -284,7 +286,7 @@ def prepare_call(
     model: str,
     prompt: str,
     input_content: str,
-    policy: Optional[DataPolicy] = None,
+    policy: DataPolicy | None = None,
 ) -> PreparedCall:
     """Run region pinning + PII redaction + zero-retention before a call."""
     policy = policy or DEFAULT_POLICY

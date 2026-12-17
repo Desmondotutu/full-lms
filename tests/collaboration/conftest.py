@@ -31,7 +31,6 @@ def clean_collaboration():
     modules that create them, since other suites own those tables.
     """
     from ai.models import FeatureFlag
-
     from collaboration.models import (
         CalendarSubscription,
         Conversation,
@@ -47,8 +46,12 @@ def clean_collaboration():
     # Flag rows too: they are global, and the demo seed enables some of them,
     # so a "flag is off" test would inherit the demo's setting.
     FeatureFlag.objects.filter(
-        key__in=["calendar.unified", "communications.suite",
-                 "notifications.push", "agent.conversational_tools"],
+        key__in=[
+            "calendar.unified",
+            "communications.suite",
+            "notifications.push",
+            "agent.conversational_tools",
+        ],
     ).delete()
 
     for model in (
@@ -67,6 +70,7 @@ def clean_collaboration():
 
 
 # ── Users ───────────────────────────────────────────────────────────────────
+
 
 def make_user(prefix, role, **extra):
     from accounts.models.custom_user import CustomUser
@@ -103,6 +107,7 @@ def institution_admin():
 
 
 # ── Academic spine ──────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def institution():
@@ -189,11 +194,14 @@ def enrolled(student, offering):
     from academic.models.enrollment import Enrollment
 
     return Enrollment.objects.create(
-        student=student, course_offering=offering, status="active",
+        student=student,
+        course_offering=offering,
+        status="active",
     )
 
 
 # ── Schedule rows from other sprints' tables ────────────────────────────────
+
 
 @pytest.fixture
 def flight_booking(student, offering, institution):
@@ -247,7 +255,8 @@ def live_session(offering, instructor):
     # ``key`` is globally unique and the demo seed already registers Zoom, so
     # reuse whatever is there rather than colliding with it.
     provider, _ = LiveProvider.objects.get_or_create(
-        key="zoom", defaults={"name": "Zoom"},
+        key="zoom",
+        defaults={"name": "Zoom"},
     )
     start = timezone.now() + datetime.timedelta(days=2)
     start = start.replace(hour=11, minute=0, second=0, microsecond=0)
@@ -265,6 +274,7 @@ def live_session(offering, instructor):
 
 # ── Feature flags ───────────────────────────────────────────────────────────
 
+
 @pytest.fixture
 def enable_flags():
     """
@@ -275,7 +285,6 @@ def enable_flags():
     "flag off" half of the Definition of Done testable rather than asserted.
     """
     from ai.models import FeatureFlag
-
     from collaboration.permissions import (
         FLAG_AGENT_TOOLS,
         FLAG_CALENDAR,

@@ -7,6 +7,7 @@ same time, and the refusal carries alternative rooms and free slots — the
 same "a dispatcher cannot act on 'no' alone" stance as the aviation
 scheduling engine (Sprint 10).
 """
+
 from __future__ import annotations
 
 import logging
@@ -23,6 +24,7 @@ def can_use_virtual_classroom() -> bool:
     """Check if virtual classrooms are enabled (D8 decision)."""
     try:
         from core_platform.models import get_setting
+
         setting = get_setting("virtual_classroom_enabled", {"enabled": False})
         return setting.get("enabled", False)
     except Exception:
@@ -43,28 +45,37 @@ class Classroom(models.Model):
     ]
 
     institution = models.ForeignKey(
-        "academic.Institution", on_delete=models.CASCADE,
+        "academic.Institution",
+        on_delete=models.CASCADE,
         related_name="classrooms",
     )
     code = models.CharField(
-        max_length=20, help_text="Room code as it appears on the door, e.g. B-204.",
+        max_length=20,
+        help_text="Room code as it appears on the door, e.g. B-204.",
     )
     name = models.CharField(max_length=120)
     room_type = models.CharField(
-        max_length=12, choices=ROOM_TYPE_CHOICES, default="physical",
+        max_length=12,
+        choices=ROOM_TYPE_CHOICES,
+        default="physical",
     )
     location = models.CharField(
-        max_length=160, blank=True, help_text="Building, floor, campus.",
+        max_length=160,
+        blank=True,
+        help_text="Building, floor, campus.",
     )
     capacity = models.PositiveIntegerField(
-        default=20, help_text="Seats. Zero for a virtual room.",
+        default=20,
+        help_text="Seats. Zero for a virtual room.",
     )
     equipment = models.JSONField(
-        default=list, blank=True,
+        default=list,
+        blank=True,
         help_text="e.g. ['projector', 'whiteboard', 'hearing_loop'].",
     )
     accessibility_features = models.JSONField(
-        default=list, blank=True,
+        default=list,
+        blank=True,
         help_text="e.g. ['wheelchair_ramp', 'accessible_desk', 'induction_loop'].",
     )
     is_active = models.BooleanField(default=True)
@@ -77,7 +88,8 @@ class Classroom(models.Model):
         ordering = ["code", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["institution", "code"], name="uniq_classroom_code_per_institution",
+                fields=["institution", "code"],
+                name="uniq_classroom_code_per_institution",
             ),
         ]
 
@@ -90,9 +102,7 @@ class Classroom(models.Model):
 
     def can_be_booked(self) -> bool:
         """Virtual classrooms can only be booked if D8 allows them."""
-        if self.is_virtual and not can_use_virtual_classroom():
-            return False
-        return True
+        return not (self.is_virtual and not can_use_virtual_classroom())
 
     def fits(self, headcount: int) -> bool:
         """A virtual room fits anyone; a physical one has seats."""
@@ -129,41 +139,60 @@ class ClassroomBooking(models.Model):
     ]
 
     classroom = models.ForeignKey(
-        Classroom, on_delete=models.CASCADE, related_name="bookings",
+        Classroom,
+        on_delete=models.CASCADE,
+        related_name="bookings",
     )
     title = models.CharField(max_length=200)
     session_type = models.CharField(
-        max_length=20, choices=SESSION_TYPE_CHOICES, default="lecture",
+        max_length=20,
+        choices=SESSION_TYPE_CHOICES,
+        default="lecture",
     )
     start_at = models.DateTimeField()
     end_at = models.DateTimeField()
 
     course_offering = models.ForeignKey(
-        "academic.CourseOffering", on_delete=models.SET_NULL, null=True, blank=True,
+        "academic.CourseOffering",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="classroom_bookings",
     )
     instructor = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="classroom_bookings_taught",
     )
     expected_attendance = models.PositiveIntegerField(default=0)
     meeting_url = models.URLField(
-        blank=True, help_text="For live online / hybrid sessions.",
+        blank=True,
+        help_text="For live online / hybrid sessions.",
     )
     status = models.CharField(
-        max_length=12, choices=STATUS_CHOICES, default="scheduled",
+        max_length=12,
+        choices=STATUS_CHOICES,
+        default="scheduled",
     )
     notes = models.TextField(blank=True)
 
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="classroom_bookings_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancelled_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="classroom_bookings_cancelled",
     )
     cancellation_reason = models.TextField(blank=True)
@@ -187,7 +216,7 @@ class ClassroomBooking(models.Model):
     def is_active(self) -> bool:
         return self.status == "scheduled"
 
-    def overlaps(self, other: "ClassroomBooking") -> bool:
+    def overlaps(self, other: ClassroomBooking) -> bool:
         """Half-open intervals: 10:00–11:00 and 11:00–12:00 do not clash."""
         return self.start_at < other.end_at and other.start_at < self.end_at
 
@@ -209,10 +238,15 @@ class ClassroomBooking(models.Model):
         self.cancelled_at = timezone.now()
         self.cancelled_by = actor
         self.cancellation_reason = reason
-        self.save(update_fields=[
-            "status", "cancelled_at", "cancelled_by", "cancellation_reason",
-            "updated_at",
-        ])
+        self.save(
+            update_fields=[
+                "status",
+                "cancelled_at",
+                "cancelled_by",
+                "cancellation_reason",
+                "updated_at",
+            ]
+        )
         _emit_cancelled(self)
 
 
@@ -222,24 +256,24 @@ def _emit_cancelled(booking: ClassroomBooking) -> None:
     try:
         from connectors.dispatch import emit
 
-        emit("booking.cancelled", {
-            "booking_id": booking.pk,
-            "resource": booking.classroom.code,
-            "title": booking.title,
-            "start_at": booking.start_at.isoformat(),
-            "end_at": booking.end_at.isoformat(),
-            "instructor": (
-                booking.instructor.get_full_name()
-                if booking.instructor_id else ""),
-            "expected_attendance": booking.expected_attendance,
-            "status": booking.status,
-            "cancellation_reason": booking.cancellation_reason,
-            "cancelled_at": (
-                booking.cancelled_at.isoformat()
-                if booking.cancelled_at else None),
-            "cancelled_by": (
-                booking.cancelled_by.email
-                if booking.cancelled_by_id else None),
-        }, event_id=f"booking-cancelled-{booking.pk}")
+        emit(
+            "booking.cancelled",
+            {
+                "booking_id": booking.pk,
+                "resource": booking.classroom.code,
+                "title": booking.title,
+                "start_at": booking.start_at.isoformat(),
+                "end_at": booking.end_at.isoformat(),
+                "instructor": (booking.instructor.get_full_name() if booking.instructor_id else ""),
+                "expected_attendance": booking.expected_attendance,
+                "status": booking.status,
+                "cancellation_reason": booking.cancellation_reason,
+                "cancelled_at": (
+                    booking.cancelled_at.isoformat() if booking.cancelled_at else None
+                ),
+                "cancelled_by": (booking.cancelled_by.email if booking.cancelled_by_id else None),
+            },
+            event_id=f"booking-cancelled-{booking.pk}",
+        )
     except Exception:  # noqa: BLE001 — outbound side effects never crash the write
         logger.exception("booking cancellation webhook emit failed")

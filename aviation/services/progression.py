@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Optional
+from typing import Any
 
 from django.utils import timezone
 
@@ -34,27 +34,25 @@ logger = logging.getLogger(__name__)
 #: System roles that may approve a prerequisite waiver. Mirrored by the
 #: waiver serializer's validate() — one definition, imported there.
 APPROVER_ROLES = (
-    "institution_admin", "course_admin", "training_coordinator",
-    "chief_flight_instructor", "instructor",
+    "institution_admin",
+    "course_admin",
+    "training_coordinator",
+    "chief_flight_instructor",
+    "instructor",
 )
 
 
 class PrerequisiteError(Exception):
     """Raised when stage entry is refused. ``missing`` names the blockers."""
 
-    def __init__(self, stage: TrainingStage, missing: list[str],
-                 waiver_required: bool = False):
+    def __init__(self, stage: TrainingStage, missing: list[str], waiver_required: bool = False):
         self.stage = stage
         self.missing = missing
         self.waiver_required = waiver_required
         detail = "; ".join(missing) if missing else "unknown"
         super().__init__(
             f"Cannot enter stage '{stage}': unmet prerequisites — {detail}. "
-            + (
-                "A training-staff waiver is required to override this."
-                if waiver_required
-                else ""
-            )
+            + ("A training-staff waiver is required to override this." if waiver_required else "")
         )
 
 
@@ -71,8 +69,9 @@ class EntryCheck:
         return not self.unmet
 
 
-def check_prerequisites(student: Any, stage: TrainingStage,
-                        *, at: Optional[date] = None) -> EntryCheck:
+def check_prerequisites(
+    student: Any, stage: TrainingStage, *, at: date | None = None
+) -> EntryCheck:
     """Which of ``stage``'s prerequisites has this student completed?
 
     A prerequisite stage is *complete* when the student has a
@@ -83,7 +82,8 @@ def check_prerequisites(student: Any, stage: TrainingStage,
     check = EntryCheck(stage=stage)
     completed_stage_ids = set(
         ProgressionRecord.objects.filter(
-            student=student, completed_at__isnull=False,
+            student=student,
+            completed_at__isnull=False,
         ).values_list("stage_id", flat=True)
     )
     for prereq in stage.prerequisites.all().order_by("order"):
@@ -95,8 +95,7 @@ def check_prerequisites(student: Any, stage: TrainingStage,
     return check
 
 
-def _valid_waiver(student, stage: TrainingStage,
-                  waiver: Optional[StageWaiver]) -> StageWaiver:
+def _valid_waiver(student, stage: TrainingStage, waiver: StageWaiver | None) -> StageWaiver:
     """Return the waiver authorizing this entry, or raise PrerequisiteError.
 
     The override must be a *recorded* waiver: matching student and stage,
@@ -104,21 +103,26 @@ def _valid_waiver(student, stage: TrainingStage,
     because a waiver that cannot be shown to an auditor is not a waiver.
     """
     if waiver is None:
-        raise PrerequisiteError(stage, ["a waiver is required to override "
-                                        "prerequisites"], waiver_required=True)
+        raise PrerequisiteError(
+            stage, ["a waiver is required to override prerequisites"], waiver_required=True
+        )
     if waiver.student_id != getattr(student, "id", None):
         raise PrerequisiteError(
-            stage, ["the supplied waiver belongs to a different student"],
+            stage,
+            ["the supplied waiver belongs to a different student"],
             waiver_required=True,
         )
     if waiver.stage_id != stage.id:
         raise PrerequisiteError(
-            stage, ["the supplied waiver is for a different stage"],
+            stage,
+            ["the supplied waiver is for a different stage"],
             waiver_required=True,
         )
     if waiver.expires_at is not None and waiver.expires_at < timezone.localdate():
         raise PrerequisiteError(
-            stage, [f"waiver expired {waiver.expires_at}"], waiver_required=True,
+            stage,
+            [f"waiver expired {waiver.expires_at}"],
+            waiver_required=True,
         )
     return waiver
 
@@ -128,7 +132,7 @@ def enter_stage(
     student,
     stage: TrainingStage,
     actor=None,
-    waiver: Optional[StageWaiver] = None,
+    waiver: StageWaiver | None = None,
 ) -> ProgressionRecord:
     """Move a student into a training stage, enforcing prerequisites.
 
@@ -139,7 +143,8 @@ def enter_stage(
             the 409 body a dispatcher or admin UI renders.
     """
     existing = ProgressionRecord.objects.filter(
-        student=student, stage=stage,
+        student=student,
+        stage=stage,
     ).first()
     if existing is not None:
         # Idempotent by design: re-entering a stage you are already in is a
@@ -153,14 +158,19 @@ def enter_stage(
             # the waiver attached so the evidence lives on the row.
             _valid_waiver(student, stage, waiver)
             record = ProgressionRecord(
-                student=student, stage=stage, entered_via="waived",
-                waiver=waiver, entered_by=actor,
+                student=student,
+                stage=stage,
+                entered_via="waived",
+                waiver=waiver,
+                entered_by=actor,
             )
             record.full_clean(exclude=["waiver"])
             record.save()
             logger.info(
                 "training.stage_entered_waived student=%s stage=%s waiver=%s",
-                getattr(student, "id", None), stage.id, waiver.id,
+                getattr(student, "id", None),
+                stage.id,
+                waiver.id,
             )
             return record
         # No waiver: refuse with the *actual* unmet prerequisites. The
@@ -169,22 +179,26 @@ def enter_stage(
         raise PrerequisiteError(stage, check.unmet, waiver_required=True)
 
     record = ProgressionRecord(
-        student=student, stage=stage, entered_via="enforced", entered_by=actor,
+        student=student,
+        stage=stage,
+        entered_via="enforced",
+        entered_by=actor,
     )
     record.full_clean()
     record.save()
     logger.info(
         "training.stage_entered student=%s stage=%s",
-        getattr(student, "id", None), stage.id,
+        getattr(student, "id", None),
+        stage.id,
     )
     return record
 
 
-def complete_stage(*, student, stage: TrainingStage,
-                   actor=None) -> ProgressionRecord:
+def complete_stage(*, student, stage: TrainingStage, actor=None) -> ProgressionRecord:
     """Mark a stage completed (the prerequisite other stages wait on)."""
     record = ProgressionRecord.objects.filter(
-        student=student, stage=stage,
+        student=student,
+        stage=stage,
     ).first()
     if record is None:
         record = enter_stage(student=student, stage=stage, actor=actor)

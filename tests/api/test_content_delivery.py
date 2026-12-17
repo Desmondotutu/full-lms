@@ -11,9 +11,10 @@ matrix rows #16, #19, #21, #37, #48, #49):
 - Instructor progress matrix
 - Content title search
 """
+
+import uuid
 from datetime import timedelta
 from decimal import Decimal
-import uuid
 
 import pytest
 from django.utils import timezone
@@ -30,6 +31,7 @@ REPORT_URL = "/api/progress-reports/offering/"
 
 
 # ── Fixtures & helpers ───────────────────────────────────────────────────────
+
 
 def _user(email_prefix, role, **extra):
     suffix = uuid.uuid4().hex[:8]
@@ -67,20 +69,23 @@ def other_student(db):
 @pytest.fixture
 def setup(db, instructor, student, other_student):
     """Offering + enrollment + published module with three items."""
-    from academic.models.course import Course, CourseOffering, CourseModule, ContentItem
+    from academic.models.course import ContentItem, Course, CourseModule, CourseOffering
     from academic.models.enrollment import Enrollment
-    from academic.models.institution import Institution, AcademicSession, Term
+    from academic.models.institution import AcademicSession, Institution, Term
 
     suffix = uuid.uuid4().hex[:6]
-    inst = Institution.objects.create(
-        name=f"CD Inst {suffix}", short_name=f"CD{suffix}"
-    )
+    inst = Institution.objects.create(name=f"CD Inst {suffix}", short_name=f"CD{suffix}")
     session = AcademicSession.objects.create(
-        institution=inst, name="2026", start_date=__import__("datetime").date(2026, 1, 1),
-        end_date=__import__("datetime").date(2026, 12, 31), is_current=True,
+        institution=inst,
+        name="2026",
+        start_date=__import__("datetime").date(2026, 1, 1),
+        end_date=__import__("datetime").date(2026, 12, 31),
+        is_current=True,
     )
     term = Term.objects.create(
-        session=session, name="Fall 2026", code=f"FA{suffix}",
+        session=session,
+        name="Fall 2026",
+        code=f"FA{suffix}",
         start_date=__import__("datetime").date(2026, 9, 1),
         end_date=__import__("datetime").date(2026, 12, 20),
         registration_open=__import__("datetime").date(2026, 8, 1),
@@ -90,30 +95,55 @@ def setup(db, instructor, student, other_student):
         grade_submission_deadline=__import__("datetime").date(2026, 12, 20),
     )
     course = Course.objects.create(
-        code=f"CD{suffix}", title="Content Delivery 101", institution=inst, credits=3,
+        code=f"CD{suffix}",
+        title="Content Delivery 101",
+        institution=inst,
+        credits=3,
     )
     off = CourseOffering.objects.create(
-        course=course, term=term, section="01", instructor=instructor,
-        status="open", capacity=30,
+        course=course,
+        term=term,
+        section="01",
+        instructor=instructor,
+        status="open",
+        capacity=30,
     )
     Enrollment.objects.create(
-        student=student, course_offering=off, status="active",
+        student=student,
+        course_offering=off,
+        status="active",
         enrollment_source="test",
     )
     mod = CourseModule.objects.create(
-        course=course, title="Module 1", order=1, is_published=True,
+        course=course,
+        title="Module 1",
+        order=1,
+        is_published=True,
     )
     item_a = ContentItem.objects.create(
-        module=mod, title="Intro Reading", content_type="rich_text",
-        order=1, is_published=True, body="Welcome",
+        module=mod,
+        title="Intro Reading",
+        content_type="rich_text",
+        order=1,
+        is_published=True,
+        body="Welcome",
     )
     item_b = ContentItem.objects.create(
-        module=mod, title="Advanced Topic", content_type="rich_text",
-        order=2, is_published=True, body="Deep dive",
+        module=mod,
+        title="Advanced Topic",
+        content_type="rich_text",
+        order=2,
+        is_published=True,
+        body="Deep dive",
     )
     return {
-        "institution": inst, "term": term, "course": course, "offering": off,
-        "module": mod, "item_a": item_a, "item_b": item_b,
+        "institution": inst,
+        "term": term,
+        "course": course,
+        "offering": off,
+        "module": mod,
+        "item_a": item_a,
+        "item_b": item_b,
     }
 
 
@@ -124,6 +154,7 @@ def _client(user):
 
 
 # ── Date release windows ─────────────────────────────────────────────────────
+
 
 class TestDateWindows:
     def test_future_release_hides_item_from_student(self, setup, student):
@@ -162,6 +193,7 @@ class TestDateWindows:
 
     def test_module_window_hides_whole_module(self, setup, student):
         from academic.services.content_delivery_service import module_state
+
         setup["module"].release_at = timezone.now() + timedelta(days=1)
         setup["module"].save()
         result = cds_visible(setup, student)
@@ -175,13 +207,15 @@ class TestDateWindows:
 
 # ── Conditional rules ────────────────────────────────────────────────────────
 
+
 class TestConditionalRules:
     def test_sequence_rule_unlocks_after_prereq_completed(self, setup, student):
-        from academic.services import content_delivery_service as cds
         from academic.models.content_delivery import ContentProgress
+        from academic.services import content_delivery_service as cds
 
         rule = ContentAvailabilityRule_model(
-            content_item=setup["item_b"], rule_type="sequence",
+            content_item=setup["item_b"],
+            rule_type="sequence",
             params={"prerequisite_item_id": setup["item_a"].id},
         )
         rule.full_clean()
@@ -201,20 +235,24 @@ class TestConditionalRules:
         unlocked = [i for i in items if i["id"] == setup["item_b"].id][0]
         assert unlocked["locked"] is False
         assert ContentProgress.objects.filter(
-            enrollment=enrollment, content_item=setup["item_a"],
+            enrollment=enrollment,
+            content_item=setup["item_a"],
             completed_at__isnull=False,
         ).exists()
 
     def test_performance_rule_min_score(self, setup, student, instructor):
-        from academic.models.gradebook import AssessmentComponent, ScoreEntry
         from academic.models.content_delivery import ContentAvailabilityRule as M
+        from academic.models.gradebook import AssessmentComponent, ScoreEntry
 
         comp = AssessmentComponent.objects.create(
-            course_offering=setup["offering"], name="Quiz 1",
-            max_score=Decimal("10"), weight=Decimal("20"),
+            course_offering=setup["offering"],
+            name="Quiz 1",
+            max_score=Decimal("10"),
+            weight=Decimal("20"),
         )
         rule = M(
-            content_item=setup["item_b"], rule_type="performance",
+            content_item=setup["item_b"],
+            rule_type="performance",
             params={"component": "Quiz 1", "min_score": 7},
         )
         rule.full_clean()
@@ -229,8 +267,10 @@ class TestConditionalRules:
 
         # Low score → still locked
         ScoreEntry.objects.create(
-            student=student, component=comp,
-            earned_score=Decimal("5"), status="graded",
+            student=student,
+            component=comp,
+            earned_score=Decimal("5"),
+            status="graded",
         )
         result = cds_visible(setup, student)
         items = result["modules"][0]["content_items"]
@@ -251,11 +291,14 @@ class TestConditionalRules:
         from academic.models.enrollment import Enrollment
 
         Enrollment.objects.create(
-            student=other_student, course_offering=setup["offering"],
-            status="active", enrollment_source="test",
+            student=other_student,
+            course_offering=setup["offering"],
+            status="active",
+            enrollment_source="test",
         )
         M.objects.create(
-            content_item=setup["item_a"], rule_type="user",
+            content_item=setup["item_a"],
+            rule_type="user",
             params={"user_ids": [student.id]},
         )
         ok = cds_visible(setup, student)
@@ -275,20 +318,26 @@ class TestConditionalRules:
         from academic.models.enrollment import Enrollment
 
         Enrollment.objects.create(
-            student=other_student, course_offering=setup["offering"],
-            status="active", enrollment_source="test",
+            student=other_student,
+            course_offering=setup["offering"],
+            status="active",
+            enrollment_source="test",
         )
         group_set = GroupSet.objects.create(
-            offering=setup["offering"], name="Teams", enroll_type="manual",
+            offering=setup["offering"],
+            name="Teams",
+            enroll_type="manual",
         )
         group = CourseGroup.objects.create(group_set=group_set, name="Team A")
         student_enrollment = Enrollment.objects.get(
-            student=student, course_offering=setup["offering"],
+            student=student,
+            course_offering=setup["offering"],
         )
         GroupMembership.objects.create(group=group, enrollment=student_enrollment)
 
         M.objects.create(
-            content_item=setup["item_a"], rule_type="group",
+            content_item=setup["item_a"],
+            rule_type="group",
             params={"group_ids": [group.id]},
         )
         # Member → unlocked
@@ -304,30 +353,40 @@ class TestConditionalRules:
 
     def test_rule_validation_rejects_bad_params(self, setup, instructor):
         c = _client(instructor)
-        r = c.post(RULES_URL, {
-            "content_item": setup["item_b"].id,
-            "rule_type": "performance",
-            "params": {},
-        }, format="json")
+        r = c.post(
+            RULES_URL,
+            {
+                "content_item": setup["item_b"].id,
+                "rule_type": "performance",
+                "params": {},
+            },
+            format="json",
+        )
         assert r.status_code == 400
 
     def test_rule_crud_by_instructor(self, setup, instructor, institution_admin):
         c = _client(instructor)
-        r = c.post(RULES_URL, {
-            "content_item": setup["item_a"].id,
-            "rule_type": "date",
-            "params": {"release_at": "2099-01-01T00:00:00Z"},
-            "description": "Releases next century",
-        }, format="json")
+        r = c.post(
+            RULES_URL,
+            {
+                "content_item": setup["item_a"].id,
+                "rule_type": "date",
+                "params": {"release_at": "2099-01-01T00:00:00Z"},
+                "description": "Releases next century",
+            },
+            format="json",
+        )
         assert r.status_code == 201, r.data
         rule_id = r.data["id"]
 
         # List scoped: another instructor without access sees nothing
         stranger = _user("cdstranger", "instructor")
         r2 = _client(stranger).get(RULES_URL)
-        ids = [x["id"] for x in r2.data["results"] if x["id"] == rule_id] \
-            if isinstance(r2.data, dict) and "results" in r2.data \
+        ids = (
+            [x["id"] for x in r2.data["results"] if x["id"] == rule_id]
+            if isinstance(r2.data, dict) and "results" in r2.data
             else [x["id"] for x in r2.data if x["id"] == rule_id]
+        )
         assert ids == []
 
         # Delete by owner
@@ -337,11 +396,14 @@ class TestConditionalRules:
 
 # ── Learner view / my_courses integration ────────────────────────────────────
 
+
 class TestLearnerView:
     def test_my_courses_returns_availability_annotations(self, setup, student):
         from academic.models.content_delivery import ContentAvailabilityRule as M
+
         M.objects.create(
-            content_item=setup["item_b"], rule_type="sequence",
+            content_item=setup["item_b"],
+            rule_type="sequence",
             params={"prerequisite_item_id": setup["item_a"].id},
         )
         c = _client(student)
@@ -363,6 +425,7 @@ class TestLearnerView:
 
 
 # ── Progress tracking API ────────────────────────────────────────────────────
+
 
 class TestProgressTracking:
     def test_mark_started_then_completed(self, setup, student):
@@ -397,14 +460,17 @@ class TestProgressTracking:
 
 # ── Instructor progress matrix ───────────────────────────────────────────────
 
+
 class TestProgressMatrix:
     def test_matrix_shows_all_students_and_items(self, setup, student, other_student):
         from academic.models.enrollment import Enrollment
         from academic.services import content_delivery_service as cds
 
         Enrollment.objects.create(
-            student=other_student, course_offering=setup["offering"],
-            status="active", enrollment_source="test",
+            student=other_student,
+            course_offering=setup["offering"],
+            status="active",
+            enrollment_source="test",
         )
         cds.mark_completed(item=setup["item_a"], user=student)
 
@@ -413,8 +479,7 @@ class TestProgressMatrix:
         assert r.status_code == 200
         assert len(r.data["rows"]) == 2
         row_for_student = [
-            row for row in r.data["rows"]
-            if row["student_name"] == student.get_full_name()
+            row for row in r.data["rows"] if row["student_name"] == student.get_full_name()
         ][0]
         assert row_for_student["cells"] == ["completed", "not_started"]
         assert r.data["items"][0]["title"] == "Intro Reading"
@@ -431,6 +496,7 @@ class TestProgressMatrix:
 
 
 # ── Content title search ─────────────────────────────────────────────────────
+
 
 class TestContentSearch:
     def test_search_filters_by_title(self, setup, instructor):
@@ -451,24 +517,30 @@ class TestContentSearch:
 
 # ── Helpers used above ───────────────────────────────────────────────────────
 
+
 def cds_visible(setup, user):
     from academic.services.content_delivery_service import visible_content_for_user
+
     return visible_content_for_user(setup["course"], user)
 
 
 def _enrollment(setup, student):
     from academic.models.enrollment import Enrollment
+
     return Enrollment.objects.get(
-        student=student, course_offering=setup["offering"],
+        student=student,
+        course_offering=setup["offering"],
     )
 
 
 def ContentAvailabilityRule_model(**kwargs):
     from academic.models.content_delivery import ContentAvailabilityRule
+
     return ContentAvailabilityRule(**kwargs)
 
 
 # ── Offering 'complete' state ────────────────────────────────────────────────
+
 
 class TestCompleteStatus:
     def test_complete_offering_hidden_from_my_courses(self, setup, student):
@@ -492,15 +564,16 @@ class TestCompleteStatus:
 # express at all.
 
 
-def _issue_certificate(setup, enrollment, *, number="AV-2026-0001",
-                       revoked_at=None):
+def _issue_certificate(setup, enrollment, *, number="AV-2026-0001", revoked_at=None):
     from aviation.certificate_models import Certificate, CertificateRun
 
-    run = CertificateRun.objects.create(
-        enrollment=enrollment, institution=setup["institution"])
+    run = CertificateRun.objects.create(enrollment=enrollment, institution=setup["institution"])
     return Certificate.objects.create(
-        run=run, certificate_number=number,
-        verification_code=uuid.uuid4().hex, revoked_at=revoked_at)
+        run=run,
+        certificate_number=number,
+        verification_code=uuid.uuid4().hex,
+        revoked_at=revoked_at,
+    )
 
 
 def _medical(pilot, *, days_valid=365):
@@ -510,16 +583,20 @@ def _medical(pilot, *, days_valid=365):
 
     today = _dt.date.today()
     return MedicalCertificate.objects.create(
-        pilot=pilot, certificate_number=f"MED-{uuid.uuid4().hex[:8]}",
-        medical_class="class2", issued_on=today - _dt.timedelta(days=30),
+        pilot=pilot,
+        certificate_number=f"MED-{uuid.uuid4().hex[:8]}",
+        medical_class="class2",
+        issued_on=today - _dt.timedelta(days=30),
         expires_on=today + _dt.timedelta(days=days_valid),
-        authority="EASA")
+        authority="EASA",
+    )
 
 
 def _rule_for(setup, rule_type, params, item=None):
     rule = ContentAvailabilityRule_model(
         content_item=item or setup["item_b"],
-        rule_type=rule_type, params=params,
+        rule_type=rule_type,
+        params=params,
     )
     rule.full_clean()
     rule.save()
@@ -539,50 +616,48 @@ def _why(state) -> str:
 
 class TestCertificateGatedContent:
     def test_without_the_certificate_the_item_is_locked(self, setup, student):
-        _rule_for(setup, "certificate",
-                  {"course_code": setup["course"].code})
+        _rule_for(setup, "certificate", {"course_code": setup["course"].code})
         state = _item_state(setup, student, setup["item_b"])
         assert state.available is False
         assert setup["course"].code in _why(state)
 
     def test_holding_the_certificate_unlocks(self, setup, student):
-        _rule_for(setup, "certificate",
-                  {"course_code": setup["course"].code})
+        _rule_for(setup, "certificate", {"course_code": setup["course"].code})
         _issue_certificate(setup, _enrollment(setup, student))
         state = _item_state(setup, student, setup["item_b"])
         assert state.available is True
 
     def test_revoked_certificate_locks_again(self, setup, student):
-        _rule_for(setup, "certificate",
-                  {"course_code": setup["course"].code})
+        _rule_for(setup, "certificate", {"course_code": setup["course"].code})
         certificate = _issue_certificate(setup, _enrollment(setup, student))
         certificate.revoked_at = timezone.now()
         certificate.save(update_fields=["revoked_at"])
         state = _item_state(setup, student, setup["item_b"])
         assert state.available is False
 
-    def test_a_different_certificate_number_does_not_count(
-            self, setup, student):
-        _rule_for(setup, "certificate",
-                  {"certificate_number": "AV-2026-9999"})
-        _issue_certificate(setup, _enrollment(setup, student),
-                           number="AV-2026-0001")
+    def test_a_different_certificate_number_does_not_count(self, setup, student):
+        _rule_for(setup, "certificate", {"certificate_number": "AV-2026-9999"})
+        _issue_certificate(setup, _enrollment(setup, student), number="AV-2026-0001")
         state = _item_state(setup, student, setup["item_b"])
         assert state.available is False
 
     def test_staff_bypass_the_gate(self, setup, instructor):
-        _rule_for(setup, "certificate",
-                  {"course_code": setup["course"].code})
+        _rule_for(setup, "certificate", {"course_code": setup["course"].code})
         from academic.services.content_delivery_service import item_state
+
         state = item_state(setup["item_b"], instructor, None)
         assert state.available is True
 
     def test_rule_without_a_target_is_refused(self, setup, instructor):
-        response = _client(instructor).post(RULES_URL, {
-            "content_item": setup["item_b"].id,
-            "rule_type": "certificate",
-            "params": {},
-        }, format="json")
+        response = _client(instructor).post(
+            RULES_URL,
+            {
+                "content_item": setup["item_b"].id,
+                "rule_type": "certificate",
+                "params": {},
+            },
+            format="json",
+        )
         assert response.status_code == 400
         assert "certificate_number" in str(response.data)
 
@@ -608,40 +683,45 @@ class TestRegulatoryAccessRestriction:
         assert "expired" in _why(state)
 
     def test_margin_requires_valid_days_left(self, setup, student):
-        _rule_for(setup, "regulatory",
-                  {"credential": "medical", "require_days_valid": 30})
+        _rule_for(setup, "regulatory", {"credential": "medical", "require_days_valid": 30})
         _medical(student, days_valid=10)  # valid, but inside the margin
         state = _item_state(setup, student, setup["item_b"])
         assert state.available is False
         assert "30 valid days" in _why(state)
 
     def test_margin_accepts_a_fresh_medical(self, setup, student):
-        _rule_for(setup, "regulatory",
-                  {"credential": "medical", "require_days_valid": 30})
+        _rule_for(setup, "regulatory", {"credential": "medical", "require_days_valid": 30})
         _medical(student, days_valid=120)
         state = _item_state(setup, student, setup["item_b"])
         assert state.available is True
 
     def test_custom_reason_overrides_the_default(self, setup, student):
-        _rule_for(setup, "regulatory",
-                  {"credential": "medical",
-                   "reason": "Ops manual §4: medical required for this module."})
+        _rule_for(
+            setup,
+            "regulatory",
+            {"credential": "medical", "reason": "Ops manual §4: medical required for this module."},
+        )
         state = _item_state(setup, student, setup["item_b"])
         assert "Ops manual §4" in _why(state)
 
     def test_unknown_credential_is_refused(self, setup, instructor):
-        response = _client(instructor).post(RULES_URL, {
-            "content_item": setup["item_b"].id,
-            "rule_type": "regulatory",
-            "params": {"credential": "telepathy"},
-        }, format="json")
+        response = _client(instructor).post(
+            RULES_URL,
+            {
+                "content_item": setup["item_b"].id,
+                "rule_type": "regulatory",
+                "params": {"credential": "telepathy"},
+            },
+            format="json",
+        )
         assert response.status_code == 400
         assert "credential" in str(response.data)
 
     def test_unauthenticated_evaluation_fails_closed(self, setup, student):
         _rule_for(setup, "regulatory", {"credential": "medical"})
-        from academic.services.content_delivery_service import item_state
         from django.contrib.auth.models import AnonymousUser
+
+        from academic.services.content_delivery_service import item_state
 
         state = item_state(setup["item_b"], AnonymousUser(), None)
         assert state.available is False

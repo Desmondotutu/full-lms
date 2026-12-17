@@ -61,14 +61,22 @@ def term(institution):
     today = datetime.date.today()
     end = today.replace(year=today.year + 1)
     session = AcademicSession.objects.create(
-        institution=institution, name="Autumn 2026", code="AUT2026",
-        start_date=today, end_date=end,
+        institution=institution,
+        name="Autumn 2026",
+        code="AUT2026",
+        start_date=today,
+        end_date=end,
     )
     return Term.objects.create(
-        session=session, name="Term 1", code="T1",
-        start_date=today, end_date=end,
-        registration_open=today, registration_close=end,
-        add_deadline=today, drop_deadline=end,
+        session=session,
+        name="Term 1",
+        code="T1",
+        start_date=today,
+        end_date=end,
+        registration_open=today,
+        registration_close=end,
+        add_deadline=today,
+        drop_deadline=end,
         grade_submission_deadline=end,
     )
 
@@ -78,7 +86,9 @@ def course(institution):
     from academic.models.course import Course
 
     return Course.objects.create(
-        institution=institution, code="AV101", title="Avionics",
+        institution=institution,
+        code="AV101",
+        title="Avionics",
     )
 
 
@@ -87,7 +97,10 @@ def offering(course, term, instructor):
     from academic.models.course import CourseOffering
 
     return CourseOffering.objects.create(
-        course=course, term=term, section="A", instructor=instructor,
+        course=course,
+        term=term,
+        section="A",
+        instructor=instructor,
     )
 
 
@@ -96,7 +109,9 @@ def enrolled(student, offering):
     from academic.models.enrollment import Enrollment
 
     return Enrollment.objects.create(
-        student=student, course_offering=offering, status="active",
+        student=student,
+        course_offering=offering,
+        status="active",
     )
 
 
@@ -105,7 +120,9 @@ def package(course):
     from academic.models.integrations import SCORMPackage
 
     return SCORMPackage.objects.create(
-        course=course, title="Stall recognition", version="1.2",
+        course=course,
+        title="Stall recognition",
+        version="1.2",
         launch_file="index.html",
     )
 
@@ -115,7 +132,9 @@ def package_2004(course):
     from academic.models.integrations import SCORMPackage
 
     return SCORMPackage.objects.create(
-        course=course, title="Radio navigation (2004)", version="2004",
+        course=course,
+        title="Radio navigation (2004)",
+        version="2004",
         launch_file="index.html",
     )
 
@@ -125,7 +144,9 @@ def package_cmi5(course):
     from academic.models.integrations import SCORMPackage
 
     return SCORMPackage.objects.create(
-        course=course, title="Instrument scan (cmi5)", version="cmi5",
+        course=course,
+        title="Instrument scan (cmi5)",
+        version="cmi5",
         launch_file="index.html",
     )
 
@@ -158,16 +179,14 @@ def connector():
     def _make(provider_key="gdrive", *, authorised=True, kind=None, linked_to=None):
         from standards.models import ToolConnector, ToolConnectorLink
 
-        row, _ = ToolConnector.objects.get_or_create(
-            provider_key=provider_key)
+        row, _ = ToolConnector.objects.get_or_create(provider_key=provider_key)
         row.kind = kind or ToolConnector.Kind.DOCUMENT_LIBRARY
         row.is_authorised = authorised
         row.save(update_fields=["kind", "is_authorised", "updated_at"])
 
         row.offerings.all().delete()
         if linked_to is not None:
-            ToolConnectorLink.objects.create(
-                connector=row, course_offering=linked_to)
+            ToolConnectorLink.objects.create(connector=row, course_offering=linked_to)
         return row
 
     return _make
@@ -193,7 +212,8 @@ def enable_flags():
             if name not in flags:
                 continue
             FeatureFlag.objects.update_or_create(
-                key=key, scope="global",
+                key=key,
+                scope="global",
                 defaults={
                     "enabled": bool(flags[name]),
                     "rollout_percentage": 100,

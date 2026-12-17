@@ -12,8 +12,8 @@ Permission strings are validated against the canonical Permission enum so
 typos can't silently grant nothing (or worse, escalate).
 """
 
-from django.db import models
 from django.core.exceptions import ValidationError
+from django.db import models
 
 
 def validate_permission_string(value: str) -> None:

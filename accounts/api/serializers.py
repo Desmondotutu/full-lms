@@ -1,7 +1,9 @@
 """DRF serializers for auth endpoints."""
+
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
+
 from accounts.models.custom_user import CustomUser
 from accounts.models.custom_user_profile import Profile
 
@@ -14,19 +16,19 @@ class LoginSerializer(serializers.Serializer):
 def avatar_url_for_profile(profile) -> str:
     """Absolute URL of a Profile's photo ('' when unset) — cache-safe: callers
     holding a freshly saved Profile instance get the authoritative URL."""
-    if not profile or not getattr(profile, 'avatar', None):
-        return ''
+    if not profile or not getattr(profile, "avatar", None):
+        return ""
     try:
         return profile.avatar.url
     except Exception:
-        return ''
+        return ""
 
 
 def avatar_url_for(user) -> str:
     """Absolute URL of the user's profile photo ('' when unset)."""
-    if user is None or getattr(user, 'is_anonymous', False):
-        return ''
-    return avatar_url_for_profile(getattr(user, 'profile', None))
+    if user is None or getattr(user, "is_anonymous", False):
+        return ""
+    return avatar_url_for_profile(getattr(user, "profile", None))
 
 
 class UserMiniSerializer(serializers.Serializer):
@@ -72,37 +74,50 @@ class ProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = Profile
         fields = [
-            'avatar', 'bio', 'job_title', 'pronouns',
-            'phone_number_secondary', 'timezone',
-            'website_url', 'linkedin_url', 'office_location',
+            "avatar",
+            "bio",
+            "job_title",
+            "pronouns",
+            "phone_number_secondary",
+            "timezone",
+            "website_url",
+            "linkedin_url",
+            "office_location",
             # Global Views spec §2 — Additional / Contact / Job information
-            'pronunciation', 'gender', 'middle_name', 'education_level',
-            'business_fax', 'company', 'department', 'address',
-            'date_of_birth',
+            "pronunciation",
+            "gender",
+            "middle_name",
+            "education_level",
+            "business_fax",
+            "company",
+            "department",
+            "address",
+            "date_of_birth",
         ]
         read_only_fields = []
         extra_kwargs = {
-            'avatar': {'required': False, 'allow_null': True},
+            "avatar": {"required": False, "allow_null": True},
         }
 
     def validate_timezone(self, value: str) -> str:
-        if not value or value == 'UTC':
-            return value or 'UTC'
+        if not value or value == "UTC":
+            return value or "UTC"
         import zoneinfo
+
         try:
             zoneinfo.ZoneInfo(value)
         except Exception:
-            raise serializers.ValidationError('Unknown IANA timezone.')
+            raise serializers.ValidationError("Unknown IANA timezone.")
         return value
 
     def update(self, instance, validated_data):
         # Explicit photo removal: avatar=null clears the file.
-        if 'avatar' in validated_data and validated_data['avatar'] is None:
+        if "avatar" in validated_data and validated_data["avatar"] is None:
             if instance.avatar:
                 instance.avatar.delete(save=False)
             instance.avatar = None
-            validated_data.pop('avatar')
-        elif 'avatar' in validated_data and instance.avatar:
+            validated_data.pop("avatar")
+        elif "avatar" in validated_data and instance.avatar:
             # Replacing an existing photo: the new file is written during
             # save() below; once that succeeds, remove the orphaned old file
             # via storage directly — FieldFile.delete() would also null the
@@ -121,7 +136,7 @@ class UserUpdateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CustomUser
-        fields = ['first_name', 'last_name', 'middle_name', 'phone_number']
+        fields = ["first_name", "last_name", "middle_name", "phone_number"]
 
     def validate_phone_number(self, value):
         # Unique column that is commonly NULL/'' — blank out empties.
@@ -179,7 +194,8 @@ class LanguagePackRequestSerializer(serializers.ModelSerializer):
 
     offering_name = serializers.SerializerMethodField()
     requested_by_email = serializers.CharField(
-        source="requested_by.email", read_only=True,
+        source="requested_by.email",
+        read_only=True,
     )
     decided_by_email = serializers.SerializerMethodField()
 
@@ -188,13 +204,27 @@ class LanguagePackRequestSerializer(serializers.ModelSerializer):
 
         model = LanguagePackRequest
         fields = [
-            "id", "offering", "offering_name", "requested_by_email",
-            "language", "note", "status", "decided_by_email",
-            "decision_note", "decided_at", "created_at",
+            "id",
+            "offering",
+            "offering_name",
+            "requested_by_email",
+            "language",
+            "note",
+            "status",
+            "decided_by_email",
+            "decision_note",
+            "decided_at",
+            "created_at",
         ]
         read_only_fields = [
-            "id", "offering_name", "requested_by_email", "decided_by_email",
-            "status", "decided_by_email", "decision_note", "decided_at",
+            "id",
+            "offering_name",
+            "requested_by_email",
+            "decided_by_email",
+            "status",
+            "decided_by_email",
+            "decision_note",
+            "decided_at",
             "created_at",
         ]
 

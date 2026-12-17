@@ -53,6 +53,7 @@ with no marking reports ``marked: false`` and contributes to
 ``unmarked_objective_questions``, so the reader can see the total is
 authoritative while the per-question detail is partial.
 """
+
 from __future__ import annotations
 
 from django.utils import timezone
@@ -120,11 +121,11 @@ def _rubric_for_answer(answer, assessment) -> Rubric | None:
             question_version_id=answer.question_version_id,
             is_active=True,
         ).first()
-        if answer.question_version_id else None
+        if answer.question_version_id
+        else None
     )
     if rubric is None:
-        rubric = Rubric.objects.filter(
-            assessment=assessment, is_active=True).first()
+        rubric = Rubric.objects.filter(assessment=assessment, is_active=True).first()
     return rubric
 
 
@@ -146,11 +147,13 @@ def _breakdown_for(marking, criterion_map: dict) -> list[dict]:
         except (TypeError, ValueError):
             continue
         max_score = meta.get("max_score")
-        rows.append({
-            "criterion": meta.get("name") or f"criterion {criterion_id}",
-            "earned": round(earned, 2),
-            "max": round(float(max_score), 2) if max_score is not None else None,
-        })
+        rows.append(
+            {
+                "criterion": meta.get("name") or f"criterion {criterion_id}",
+                "earned": round(earned, 2),
+                "max": round(float(max_score), 2) if max_score is not None else None,
+            }
+        )
     return sorted(rows, key=lambda r: r["criterion"])
 
 
@@ -162,8 +165,7 @@ def _markings_for_attempt(attempt):
     silently averaged away.
     """
     markings = (
-        ManualMarking.objects
-        .filter(attempt_answer__attempt=attempt)
+        ManualMarking.objects.filter(attempt_answer__attempt=attempt)
         .select_related("marker", "attempt_answer")
         .order_by("attempt_answer_id", "is_secondary", "-created_at")
     )
@@ -177,11 +179,9 @@ def _markings_for_attempt(attempt):
 def _question_rows(attempt, assessment, primary, secondary) -> list[dict]:
     """Per-question result detail — score, feedback, rubric breakdown."""
     rows = []
-    answers = (
-        attempt.answers
-        .select_related("question_version", "question_version__question")
-        .order_by("section_order", "question_order", "id")
-    )
+    answers = attempt.answers.select_related(
+        "question_version", "question_version__question"
+    ).order_by("section_order", "question_order", "id")
     rubric_cache: dict[int, dict] = {}
 
     for answer in answers:
@@ -203,21 +203,15 @@ def _question_rows(attempt, assessment, primary, secondary) -> list[dict]:
             "marked": marking is not None,
             "auto_graded": False,
             "earned_score": (
-                str(marking.score)
-                if marking is not None and marking.score is not None
-                else None),
+                str(marking.score) if marking is not None and marking.score is not None else None
+            ),
             "max_score": str(marking.max_score) if marking else None,
-            "marker": (
-                marking.marker.get_full_name()
-                if marking and marking.marker else None),
-            "marked_at": (
-                marking.marked_at.isoformat() if marking else None),
+            "marker": (marking.marker.get_full_name() if marking and marking.marker else None),
+            "marked_at": (marking.marked_at.isoformat() if marking else None),
             "feedback": marking.general_comment if marking else "",
-            "inline_comments": (
-                marking.inline_comments or [] if marking else []),
+            "inline_comments": (marking.inline_comments or [] if marking else []),
             "rubric_breakdown": [],
-            "discrepancy_flagged": bool(
-                marking and marking.discrepancy_flagged),
+            "discrepancy_flagged": bool(marking and marking.discrepancy_flagged),
         }
 
         if marking is None and answer.score is not None:
@@ -233,15 +227,11 @@ def _question_rows(attempt, assessment, primary, secondary) -> list[dict]:
             if rubric is not None:
                 if rubric.id not in rubric_cache:
                     rubric_cache[rubric.id] = _criterion_names(rubric.id)
-                row["rubric_breakdown"] = _breakdown_for(
-                    marking, rubric_cache[rubric.id])
+                row["rubric_breakdown"] = _breakdown_for(marking, rubric_cache[rubric.id])
         if second is not None:
             row["secondary_marking"] = {
-                "earned_score": (
-                    str(second.score) if second.score is not None else None),
-                "marker": (
-                    second.marker.get_full_name()
-                    if second.marker else None),
+                "earned_score": (str(second.score) if second.score is not None else None),
+                "marker": (second.marker.get_full_name() if second.marker else None),
                 "discrepancy_flagged": bool(second.discrepancy_flagged),
             }
 
@@ -257,8 +247,7 @@ def _attempt_history(assessment, student) -> list[dict]:
             "attempt_number": a.attempt_number,
             "status": a.status,
             "started_at": a.started_at.isoformat(),
-            "submitted_at": (
-                a.submitted_at.isoformat() if a.submitted_at else None),
+            "submitted_at": (a.submitted_at.isoformat() if a.submitted_at else None),
             "deadline_at": a.deadline_at.isoformat(),
             "time_spent_seconds": a.accumulated_time_seconds,
             "total_score": str(a.total_score) if a.total_score is not None else None,
@@ -266,7 +255,8 @@ def _attempt_history(assessment, student) -> list[dict]:
             "passed": a.passed,
         }
         for a in AssessmentAttempt.objects.filter(
-            assessment=assessment, student=student,
+            assessment=assessment,
+            student=student,
         ).order_by("attempt_number")
     ]
 
@@ -291,10 +281,13 @@ def _moderation_history(markings) -> list[dict]:
         }
         for m in ModerationAction.objects.filter(
             manual_marking__in=markings,
-        ).select_related(
-            "moderator", "manual_marking",
+        )
+        .select_related(
+            "moderator",
+            "manual_marking",
             "manual_marking__attempt_answer",
-        ).order_by("-taken_at")
+        )
+        .order_by("-taken_at")
     ]
 
 
@@ -306,20 +299,19 @@ def _appeal_history(assessment, student) -> list[dict]:
             "appeal_id": a.id,
             "status": a.status,
             "reason": a.reason,
-            "original_score": (
-                str(a.original_score) if a.original_score is not None else None),
-            "revised_score": (
-                str(a.revised_score) if a.revised_score is not None else None),
-            "reviewed_by": (
-                a.reviewed_by.get_full_name() if a.reviewed_by else None),
+            "original_score": (str(a.original_score) if a.original_score is not None else None),
+            "revised_score": (str(a.revised_score) if a.revised_score is not None else None),
+            "reviewed_by": (a.reviewed_by.get_full_name() if a.reviewed_by else None),
             "review_notes": a.review_notes,
-            "reviewed_at": (
-                a.reviewed_at.isoformat() if a.reviewed_at else None),
+            "reviewed_at": (a.reviewed_at.isoformat() if a.reviewed_at else None),
             "created_at": a.created_at.isoformat(),
         }
         for a in GradeAppeal.objects.filter(
-            attempt__assessment=assessment, student=student,
-        ).select_related("reviewed_by").order_by("-created_at")
+            attempt__assessment=assessment,
+            student=student,
+        )
+        .select_related("reviewed_by")
+        .order_by("-created_at")
     ]
 
 
@@ -333,8 +325,7 @@ def _assessment_block(assessment) -> dict:
         "passing_score_pct": str(assessment.passing_score_pct),
         "time_limit_minutes": assessment.time_limit_minutes,
         "max_attempts": assessment.max_attempts,
-        "deadline": (
-            assessment.deadline.isoformat() if assessment.deadline else None),
+        "deadline": (assessment.deadline.isoformat() if assessment.deadline else None),
         "course_code": offering.course.code,
         "course_title": offering.course.title,
         "section": offering.section,
@@ -344,7 +335,11 @@ def _assessment_block(assessment) -> dict:
 
 
 def build_assessment_result(
-    *, assessment, student, requester, attempt=None,
+    *,
+    assessment,
+    student,
+    requester,
+    attempt=None,
 ) -> dict:
     """Assemble the §5.1 per-assessment result document.
 
@@ -355,8 +350,7 @@ def build_assessment_result(
     group = None
     if attempt is None:
         attempt = (
-            AssessmentAttempt.objects.filter(
-                assessment=assessment, student=student)
+            AssessmentAttempt.objects.filter(assessment=assessment, student=student)
             .order_by("-attempt_number")
             .first()
         )
@@ -368,6 +362,7 @@ def build_assessment_result(
                 group_for,
                 shared_attempt,
             )
+
             group = group_for(assessment, student)
             attempt = shared_attempt(assessment, group)
     if attempt is None:
@@ -381,6 +376,7 @@ def build_assessment_result(
         # membership here keeps a guessed attempt id from disclosing the
         # group's paper and score.
         from assessment.services.group_attempt_service import may_use_attempt
+
         if not may_use_attempt(attempt, student):
             raise LookupError("This attempt does not belong to that student.")
 
@@ -394,10 +390,7 @@ def build_assessment_result(
     history = _attempt_history(assessment, student)
     attempt_markings = list(primary.values()) + list(secondary.values())
 
-    unmarked = sum(
-        1 for q in questions
-        if not q["marked"] and not q.get("auto_graded")
-    )
+    unmarked = sum(1 for q in questions if not q["marked"] and not q.get("auto_graded"))
     return {
         "format": DOCUMENT_FORMAT,
         "generated_at": timezone.now().isoformat(),
@@ -418,25 +411,20 @@ def build_assessment_result(
                 "name": attempt.group.name,
                 "members": attempt.group.memberships.count(),
             }
-            if attempt.group_id else None
+            if attempt.group_id
+            else None
         ),
         "attempt": {
             "attempt_id": attempt.id,
             "attempt_number": attempt.attempt_number,
             "status": attempt.status,
             "started_at": attempt.started_at.isoformat(),
-            "submitted_at": (
-                attempt.submitted_at.isoformat()
-                if attempt.submitted_at else None),
+            "submitted_at": (attempt.submitted_at.isoformat() if attempt.submitted_at else None),
             "time_spent_seconds": attempt.accumulated_time_seconds,
         },
         "result": {
-            "total_score": (
-                str(attempt.total_score)
-                if attempt.total_score is not None else None),
-            "percentage": (
-                str(attempt.percentage)
-                if attempt.percentage is not None else None),
+            "total_score": (str(attempt.total_score) if attempt.total_score is not None else None),
+            "percentage": (str(attempt.percentage) if attempt.percentage is not None else None),
             "passed": attempt.passed,
             "questions": len(questions),
             "marked_questions": len(questions) - unmarked,

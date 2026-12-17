@@ -31,23 +31,35 @@ Answer shapes (mirrored between key and answer, per attempt.py docs):
 
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 ZERO = Decimal("0.00")
 
 #: Types this engine scores. Everything else (essay, passage_based) is a
 #: human's job and is reported as ``pending_manual``.
-AUTOGRADABLE_TYPES = frozenset({
-    "mcq_single", "mcq_multi", "true_false", "fill_blank",
-    "ordering", "matching",
-    # The three aviation types (Sprint 27) are single-correct by design.
-    "flight_scenario", "simulator_scenario", "regulatory_interpretation",
-})
+AUTOGRADABLE_TYPES = frozenset(
+    {
+        "mcq_single",
+        "mcq_multi",
+        "true_false",
+        "fill_blank",
+        "ordering",
+        "matching",
+        # The three aviation types (Sprint 27) are single-correct by design.
+        "flight_scenario",
+        "simulator_scenario",
+        "regulatory_interpretation",
+    }
+)
 
-SINGLE_SELECT_TYPES = frozenset({
-    "mcq_single", "flight_scenario", "simulator_scenario",
-    "regulatory_interpretation",
-})
+SINGLE_SELECT_TYPES = frozenset(
+    {
+        "mcq_single",
+        "flight_scenario",
+        "simulator_scenario",
+        "regulatory_interpretation",
+    }
+)
 
 
 def _norm_text(value: str) -> str:
@@ -77,8 +89,9 @@ def _ratio_single_select(answer: dict | None, key: dict) -> tuple[Decimal, bool]
     return (Decimal(1) if ok else ZERO), ok
 
 
-def _ratio_multi_select(answer: dict | None, key: dict,
-                        *, proportional: bool) -> tuple[Decimal, bool]:
+def _ratio_multi_select(
+    answer: dict | None, key: dict, *, proportional: bool
+) -> tuple[Decimal, bool]:
     expected = {str(v) for v in key.get("selected_option_ids", []) or []}
     given = {str(v) for v in (answer or {}).get("selected_option_ids", []) or []}
     if not expected:
@@ -113,7 +126,8 @@ def _ratio_fill_blank(answer: dict | None, key: dict) -> tuple[Decimal, bool]:
     for entry in (answer or {}).get("answers", []) or []:
         given[int(entry.get("blank_index", 0))] = _norm_text(entry.get("text", ""))
     hits = sum(
-        1 for index, variants in accepted.items()
+        1
+        for index, variants in accepted.items()
         if given.get(index, "") in variants and given.get(index, "") != ""
     )
     ratio = Decimal(hits) / Decimal(len(accepted))
@@ -141,17 +155,20 @@ def _ratio_matching(answer: dict | None, key: dict) -> tuple[Decimal, bool]:
     return (Decimal(1) if ok else ZERO), ok
 
 
-def score_answer(question_type: str, answer_data: dict | None,
-                 key: dict | None, *, partial_credit: bool = False,
-                 ) -> tuple[Decimal, bool] | None:
+def score_answer(
+    question_type: str,
+    answer_data: dict | None,
+    key: dict | None,
+    *,
+    partial_credit: bool = False,
+) -> tuple[Decimal, bool] | None:
     """Score one answer as a (ratio 0..1, correct) pair, or None when the
     type is a human's job or the question has no key."""
     if question_type not in AUTOGRADABLE_TYPES or key is None:
         return None
 
     if question_type == "mcq_multi":
-        ratio, ok = _ratio_multi_select(
-            answer_data, key, proportional=partial_credit)
+        ratio, ok = _ratio_multi_select(answer_data, key, proportional=partial_credit)
     elif question_type == "true_false":
         ratio, ok = _ratio_true_false(answer_data, key)
     elif question_type == "fill_blank":
@@ -186,15 +203,20 @@ def grade_attempt(attempt) -> dict:
     totals (or why there are none). Never raises for an individual
     question: a question without a key is a row in the report, not a 500.
     """
-    from assessment.models.scoring import ObjectiveAnswerKey
-    from assessment.models.scoring import ManualMarking
     from assessment.models.attempt import AttemptAnswer
+    from assessment.models.scoring import ManualMarking, ObjectiveAnswerKey
 
     questions = _snapshot_questions(attempt)
     if not questions:
-        return {"graded": 0, "pending_manual": 0, "unanswered": 0,
-                "total_score": None, "percentage": None, "passed": None,
-                "reason": "no_snapshot"}
+        return {
+            "graded": 0,
+            "pending_manual": 0,
+            "unanswered": 0,
+            "total_score": None,
+            "percentage": None,
+            "passed": None,
+            "reason": "no_snapshot",
+        }
 
     answers = {
         a.question_version_id: a
@@ -203,12 +225,12 @@ def grade_attempt(attempt) -> dict:
     keys = {
         k.question_version_id: k
         for k in ObjectiveAnswerKey.objects.filter(
-            question_version_id__in=[q["id"] for q in questions])
+            question_version_id__in=[q["id"] for q in questions]
+        )
     }
     markings = {
         m.attempt_answer_id: m
-        for m in ManualMarking.objects.filter(
-            attempt_answer__attempt=attempt, is_secondary=False)
+        for m in ManualMarking.objects.filter(attempt_answer__attempt=attempt, is_secondary=False)
         if m.score is not None
     }
 
@@ -256,13 +278,13 @@ def grade_attempt(attempt) -> dict:
             proportional = False
         else:
             rules = key.partial_credit_rules or {}
-            proportional = (
-                rules.get("multi_select") == "proportional"
-                or bool(getattr(version, "partial_credit", False))
+            proportional = rules.get("multi_select") == "proportional" or bool(
+                getattr(version, "partial_credit", False)
             )
 
         result = score_answer(
-            qtype, answer.answer_data,
+            qtype,
+            answer.answer_data,
             key.correct_answer if key is not None else None,
             partial_credit=proportional,
         )
@@ -277,26 +299,22 @@ def grade_attempt(attempt) -> dict:
             continue
 
         ratio, is_correct = result
-        answer.score = (points * ratio).quantize(
-            ZERO, rounding=ROUND_HALF_UP)
+        answer.score = (points * ratio).quantize(ZERO, rounding=ROUND_HALF_UP)
         answer.is_correct = is_correct
         to_save.append(answer)
         earned += answer.score
         graded += 1
 
     if to_save:
-        AttemptAnswer.objects.bulk_update(
-            to_save, ["score", "is_correct"])
+        AttemptAnswer.objects.bulk_update(to_save, ["score", "is_correct"])
 
     totals = {"total_score": None, "percentage": None, "passed": None}
     if all_scored and possible > 0:
-        percentage = (earned * 100 / possible).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP)
+        percentage = (earned * 100 / possible).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         passing = getattr(attempt.assessment, "passing_score_pct", None)
         attempt.total_score = earned.quantize(ZERO, rounding=ROUND_HALF_UP)
         attempt.percentage = percentage
-        attempt.passed = (
-            percentage >= passing if passing is not None else None)
+        attempt.passed = percentage >= passing if passing is not None else None
         attempt.save(update_fields=["total_score", "percentage", "passed"])
         totals = {
             "total_score": str(attempt.total_score),
@@ -330,7 +348,8 @@ def question_analysis(assessment) -> dict:
 
     attempts = list(
         AssessmentAttempt.objects.filter(
-            assessment=assessment, total_score__isnull=False,
+            assessment=assessment,
+            total_score__isnull=False,
         ).prefetch_related("answers")
     )
     question_rows: dict[int, dict] = {}
@@ -339,19 +358,20 @@ def question_analysis(assessment) -> dict:
         total_pct = float(attempt.percentage or 0)
         for question in _snapshot_questions(attempt):
             qid = question.get("id")
-            answer = next(
-                (a for a in attempt.answers.all()
-                 if a.question_version_id == qid), None)
+            answer = next((a for a in attempt.answers.all() if a.question_version_id == qid), None)
             points = float(question.get("points") or 0)
             if answer is None or answer.score is None or points <= 0:
                 continue
-            row = question_rows.setdefault(qid, {
-                "question_id": qid,
-                "question_type": question.get("question_type", ""),
-                "stem": question.get("stem", "")[:200],
-                "ratios": [],
-                "totals": [],
-            })
+            row = question_rows.setdefault(
+                qid,
+                {
+                    "question_id": qid,
+                    "question_type": question.get("question_type", ""),
+                    "stem": question.get("stem", "")[:200],
+                    "ratios": [],
+                    "totals": [],
+                },
+            )
             row["ratios"].append(float(answer.score) / points)
             row["totals"].append(total_pct)
 
@@ -381,26 +401,31 @@ def question_analysis(assessment) -> dict:
             else:
                 label = "poor"
 
-        rows.append({
-            "question_id": qid,
-            "question_type": row["question_type"],
-            "stem": row["stem"],
-            "attempts": n,
-            "difficulty_pct": difficulty_pct,
-            "difficulty": difficulty_label,
-            "discrimination": (
-                round(discrimination, 3)
-                if discrimination is not None else None),
-            "discrimination_label": label,
-        })
+        rows.append(
+            {
+                "question_id": qid,
+                "question_type": row["question_type"],
+                "stem": row["stem"],
+                "attempts": n,
+                "difficulty_pct": difficulty_pct,
+                "difficulty": difficulty_label,
+                "discrimination": (
+                    round(discrimination, 3) if discrimination is not None else None
+                ),
+                "discrimination_label": label,
+            }
+        )
 
     rows.sort(key=lambda r: r["question_id"])
     return {
         "assessment_id": assessment.id,
         "graded_attempts": len(attempts),
         "questions": rows,
-        "status": ("not_enough_data" if len(attempts) < 4
-                   else ("no_questions" if not rows else "completed")),
+        "status": (
+            "not_enough_data"
+            if len(attempts) < 4
+            else ("no_questions" if not rows else "completed")
+        ),
     }
 
 
@@ -410,11 +435,11 @@ def _pearson(xs: list[float], ys: list[float]) -> float | None:
         return None
     mean_x = sum(xs) / n
     mean_y = sum(ys) / n
-    cov = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+    cov = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys, strict=False))
     var_x = sum((x - mean_x) ** 2 for x in xs)
     var_y = sum((y - mean_y) ** 2 for y in ys)
     if var_x <= 0 or var_y <= 0:
         # A question nobody got right (or everyone did) cannot
         # discriminate — say so rather than dividing by zero.
         return None
-    return cov / (var_x ** 0.5 * var_y ** 0.5)
+    return cov / (var_x**0.5 * var_y**0.5)

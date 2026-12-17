@@ -7,6 +7,7 @@ writes a WARNING-severity audit event when a provider stops responding so
 admins see it on the Audit Trail panel rather than during a student
 evaluation.
 """
+
 import logging
 
 from celery import shared_task
@@ -21,7 +22,6 @@ def _audit_system_event(*, action: str, target_id: str, severity: str, metadata:
     one, so this writes the AuditEvent row directly with the same
     compute_event_hash chaining the writer and verifier both use.
     """
-    from django.utils import timezone
 
     from communications.models import AuditEvent
     from core_platform.audit import compute_event_hash
@@ -104,9 +104,13 @@ def probe_provider_health() -> dict:
 
         provider.last_check_ok = ok
         provider.last_check_message = detail[:500]
-        provider.save(update_fields=[
-            "last_checked_at", "last_check_ok", "last_check_message",
-        ])
+        provider.save(
+            update_fields=[
+                "last_checked_at",
+                "last_check_ok",
+                "last_check_message",
+            ]
+        )
 
         if not ok:
             try:
@@ -119,12 +123,14 @@ def probe_provider_health() -> dict:
             except Exception:  # noqa: BLE001 — audit failure must not raise
                 logger.exception("Failed to audit AI provider health failure")
 
-        results.append({
-            "provider_id": provider.id,
-            "provider_type": provider.provider_type,
-            "ok": ok,
-            "detail": detail,
-        })
+        results.append(
+            {
+                "provider_id": provider.id,
+                "provider_type": provider.provider_type,
+                "ok": ok,
+                "detail": detail,
+            }
+        )
 
     failed = sum(1 for r in results if not r["ok"])
     logger.info("AI provider health probe: %d checked, %d failed", len(results), failed)

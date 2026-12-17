@@ -15,6 +15,7 @@ their actions. Design rules (scope §4.2, §6 DoD):
 * Event delivery to the engine is best-effort and never load-bearing: the
   triggering business write always succeeds even if rule evaluation raises.
 """
+
 from __future__ import annotations
 
 import logging
@@ -102,14 +103,15 @@ def _register_action(action_type):
     def deco(fn):
         _ACTIONS[action_type] = fn
         return fn
+
     return deco
 
 
 @_register_action("notify")
 def _action_notify(payload, action):
     """Create an in-app notification. ``target`` may be a role or a user id."""
-    from communications.models import InAppNotification  # noqa: PLC0415
     from accounts.models import CustomUser  # noqa: PLC0415
+    from communications.models import InAppNotification  # noqa: PLC0415
 
     target = action.get("target", "system")
     message = action.get("message") or "Workflow notification"
@@ -174,6 +176,7 @@ def _run_action(action: dict, payload: dict) -> dict:
 # Rule evaluation
 # ---------------------------------------------------------------------------
 
+
 def _definition_for(rule: WorkflowRule) -> dict:
     """Effective definition (version definition + rule overrides)."""
     return rule.definition
@@ -187,9 +190,8 @@ def evaluate_rule(rule: WorkflowRule, event_key: str, payload: dict) -> dict:
 
     # Idempotency: if this rule already fired for this event, do nothing.
     from .models import WorkflowRuleExecution  # noqa: PLC0415
-    if WorkflowRuleExecution.objects.filter(
-        rule=rule, event_id=event_id
-    ).exists():
+
+    if WorkflowRuleExecution.objects.filter(rule=rule, event_id=event_id).exists():
         return {"status": "already_fired", "rule": rule.pk, "event_id": event_id}
 
     definition = _definition_for(rule)
@@ -203,7 +205,8 @@ def evaluate_rule(rule: WorkflowRule, event_key: str, payload: dict) -> dict:
         if not _condition_holds(cond, payload):
             _log_execution(rule, event_id, event_key, "conditions_failed")
             return {
-                "status": "conditions_failed", "rule": rule.pk,
+                "status": "conditions_failed",
+                "rule": rule.pk,
                 "event_id": event_id,
             }
 
@@ -212,7 +215,9 @@ def evaluate_rule(rule: WorkflowRule, event_key: str, payload: dict) -> dict:
     results = [_run_action(a, payload) for a in actions]
     _log_execution(rule, event_id, event_key, "fired", results=results)
     return {
-        "status": "fired", "rule": rule.pk, "event_id": event_id,
+        "status": "fired",
+        "rule": rule.pk,
+        "event_id": event_id,
         "actions": results,
     }
 
@@ -220,6 +225,7 @@ def evaluate_rule(rule: WorkflowRule, event_key: str, payload: dict) -> dict:
 def _log_execution(rule, event_id, event_key, status, results=None):
     """Write an append-only execution row + audit event. Never throws."""
     from .models import WorkflowRuleExecution  # noqa: PLC0415
+
     try:
         with transaction.atomic():
             WorkflowRuleExecution.objects.create(
@@ -246,6 +252,7 @@ def _log_execution(rule, event_id, event_key, status, results=None):
 # ---------------------------------------------------------------------------
 # Dispatcher — the entry point services call when an event occurs
 # ---------------------------------------------------------------------------
+
 
 def dispatch(event_key: str, payload: dict, *, event_id: str | None = None) -> dict:
     """

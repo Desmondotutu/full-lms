@@ -11,8 +11,10 @@ Supported operations (scope §2 B, "Batch Edit"):
 Every bulk mutation is audited per item and wrapped in a transaction, so a
 partial failure applies no changes (all-or-nothing).
 """
+
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
@@ -21,15 +23,14 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core_platform.audit import AuditLogger
-from core_platform.rbac import Permission
-from academic.models import ContentItem, CourseModule
 from academic.api.course_access_permissions import (
     IsCourseMember,
     require_course_permission,
 )
+from academic.models import ContentItem, CourseModule
+from core_platform.audit import AuditLogger
+from core_platform.rbac import Permission
 
-import logging
 logger = logging.getLogger(__name__)
 
 
@@ -93,17 +94,13 @@ class BatchEditView(APIView):
         # course — the course-level equivalent of the system-permission check).
         if not require_course_permission(
             request, int(course_id), Permission.COURSE_EDIT
-        ) and not require_course_permission(
-            request, int(course_id), Permission.CONTENT_BUILD
-        ):
+        ) and not require_course_permission(request, int(course_id), Permission.CONTENT_BUILD):
             return Response(
                 {"detail": "Your role in this course does not grant edit rights."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        items = ContentItem.objects.select_related("module__course").filter(
-            id__in=item_ids
-        )
+        items = ContentItem.objects.select_related("module__course").filter(id__in=item_ids)
         found = set(items.values_list("id", flat=True))
         missing = [i for i in item_ids if i not in found]
         if missing:
@@ -150,10 +147,12 @@ class BatchEditView(APIView):
                         target_id=item.pk,
                         metadata={"batch": True},
                     )
-                return Response({
-                    "deleted": len(item_ids),
-                    "action": "delete",
-                })
+                return Response(
+                    {
+                        "deleted": len(item_ids),
+                        "action": "delete",
+                    }
+                )
 
             # update
             for item in items:
@@ -172,12 +171,14 @@ class BatchEditView(APIView):
                     target_id=item.pk,
                     metadata={"changes": update_fields, "shift_days": shift_days},
                 )
-            return Response({
-                "updated": len(item_ids),
-                "action": "update",
-                "changes": update_fields,
-                "shift_days": shift_days,
-            })
+            return Response(
+                {
+                    "updated": len(item_ids),
+                    "action": "update",
+                    "changes": update_fields,
+                    "shift_days": shift_days,
+                }
+            )
 
     def _validate_update(self, changes: dict, shift_days):
         """Return (validated_field_dict, shift_days) or raise 400."""
@@ -190,6 +191,7 @@ class BatchEditView(APIView):
         for key in ("release_at", "hide_at"):
             if key in changes and changes[key] is not None:
                 from django.utils.dateparse import parse_datetime
+
                 parsed = parse_datetime(changes[key])
                 if parsed is None:
                     raise ValidationError(f"Invalid datetime for {key}: {changes[key]}")

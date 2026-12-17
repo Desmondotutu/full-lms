@@ -30,7 +30,8 @@ WRITING_RUBRIC = {
             "sort_order": 1,
             "levels": [
                 {
-                    "level": 1, "label": "C2 — Mastery",
+                    "level": 1,
+                    "label": "C2 — Mastery",
                     "range": "23–25",
                     "description": (
                         "Fully satisfies all task requirements with sophistication. "
@@ -39,7 +40,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 2, "label": "C1 — Effective Operational Proficiency",
+                    "level": 2,
+                    "label": "C1 — Effective Operational Proficiency",
                     "range": "20–22",
                     "description": (
                         "Addresses all task requirements effectively. Clear, "
@@ -48,7 +50,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 3, "label": "B2 — Vantage",
+                    "level": 3,
+                    "label": "B2 — Vantage",
                     "range": "16–19",
                     "description": (
                         "Addresses task requirements adequately. Clear main ideas "
@@ -57,7 +60,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 4, "label": "B1 — Threshold",
+                    "level": 4,
+                    "label": "B1 — Threshold",
                     "range": "12–15",
                     "description": (
                         "Addresses the task but may be partially incomplete. Basic "
@@ -66,7 +70,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 5, "label": "A2 — Waystage",
+                    "level": 5,
+                    "label": "A2 — Waystage",
                     "range": "8–11",
                     "description": (
                         "Attempts the task but addresses only some requirements. "
@@ -75,7 +80,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 6, "label": "A1 — Breakthrough",
+                    "level": 6,
+                    "label": "A1 — Breakthrough",
                     "range": "1–7",
                     "description": (
                         "Minimal task achievement. Isolated words or phrases. "
@@ -96,7 +102,8 @@ WRITING_RUBRIC = {
             "sort_order": 2,
             "levels": [
                 {
-                    "level": 1, "label": "C2 — Mastery",
+                    "level": 1,
+                    "label": "C2 — Mastery",
                     "range": "23–25",
                     "description": (
                         "Seamless, sophisticated organization. Cohesive devices "
@@ -105,7 +112,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 2, "label": "C1 — Effective Operational Proficiency",
+                    "level": 2,
+                    "label": "C1 — Effective Operational Proficiency",
                     "range": "20–22",
                     "description": (
                         "Clear, logical progression throughout. Wide range of "
@@ -114,7 +122,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 3, "label": "B2 — Vantage",
+                    "level": 3,
+                    "label": "B2 — Vantage",
                     "range": "16–19",
                     "description": (
                         "Clear overall structure with adequate paragraphing. "
@@ -123,7 +132,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 4, "label": "B1 — Threshold",
+                    "level": 4,
+                    "label": "B1 — Threshold",
                     "range": "12–15",
                     "description": (
                         "Basic structure and paragraphing. Limited range of "
@@ -132,7 +142,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 5, "label": "A2 — Waystage",
+                    "level": 5,
+                    "label": "A2 — Waystage",
                     "range": "8–11",
                     "description": (
                         "Simple linear sequence of points. Uses basic connectors "
@@ -141,7 +152,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 6, "label": "A1 — Breakthrough",
+                    "level": 6,
+                    "label": "A1 — Breakthrough",
                     "range": "1–7",
                     "description": (
                         "No discernible organization. Isolated sentences with no "
@@ -161,7 +173,8 @@ WRITING_RUBRIC = {
             "sort_order": 3,
             "levels": [
                 {
-                    "level": 1, "label": "C2 — Mastery",
+                    "level": 1,
+                    "label": "C2 — Mastery",
                     "range": "23–25",
                     "description": (
                         "Exceptionally wide lexical range with precise, natural "
@@ -170,7 +183,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 2, "label": "C1 — Effective Operational Proficiency",
+                    "level": 2,
+                    "label": "C1 — Effective Operational Proficiency",
                     "range": "20–22",
                     "description": (
                         "Wide lexical range with good command of idiomatic "
@@ -179,7 +193,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 3, "label": "B2 — Vantage",
+                    "level": 3,
+                    "label": "B2 — Vantage",
                     "range": "16–19",
                     "description": (
                         "Good range of vocabulary for most topics. Some awareness "
@@ -189,7 +204,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 4, "label": "B1 — Threshold",
+                    "level": 4,
+                    "label": "B1 — Threshold",
                     "range": "12–15",
                     "description": (
                         "Adequate vocabulary for familiar topics. Can paraphrase "
@@ -198,7 +214,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 5, "label": "A2 — Waystage",
+                    "level": 5,
+                    "label": "A2 — Waystage",
                     "range": "8–11",
                     "description": (
                         "Basic vocabulary sufficient for everyday situations. "
@@ -207,7 +224,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 6, "label": "A1 — Breakthrough",
+                    "level": 6,
+                    "label": "A1 — Breakthrough",
                     "range": "1–7",
                     "description": (
                         "Very limited repertoire of isolated words and memorized "
@@ -227,7 +245,8 @@ WRITING_RUBRIC = {
             "sort_order": 4,
             "levels": [
                 {
-                    "level": 1, "label": "C2 — Mastery",
+                    "level": 1,
+                    "label": "C2 — Mastery",
                     "range": "23–25",
                     "description": (
                         "Full, flexible command of complex structures. Errors are "
@@ -236,7 +255,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 2, "label": "C1 — Effective Operational Proficiency",
+                    "level": 2,
+                    "label": "C1 — Effective Operational Proficiency",
                     "range": "20–22",
                     "description": (
                         "Consistently accurate with complex structures. Occasional "
@@ -245,7 +265,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 3, "label": "B2 — Vantage",
+                    "level": 3,
+                    "label": "B2 — Vantage",
                     "range": "16–19",
                     "description": (
                         "Good control with some complex structures attempted. "
@@ -254,7 +275,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 4, "label": "B1 — Threshold",
+                    "level": 4,
+                    "label": "B1 — Threshold",
                     "range": "12–15",
                     "description": (
                         "Reasonable accuracy with simple structures (present, "
@@ -263,7 +285,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 5, "label": "A2 — Waystage",
+                    "level": 5,
+                    "label": "A2 — Waystage",
                     "range": "8–11",
                     "description": (
                         "Uses basic sentence patterns with memorized phrases. "
@@ -272,7 +295,8 @@ WRITING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 6, "label": "A1 — Breakthrough",
+                    "level": 6,
+                    "label": "A1 — Breakthrough",
                     "range": "1–7",
                     "description": (
                         "Limited to a few simple grammatical structures. Errors "
@@ -310,7 +334,8 @@ SPEAKING_RUBRIC = {
             "sort_order": 1,
             "levels": [
                 {
-                    "level": 1, "label": "C2 — Mastery",
+                    "level": 1,
+                    "label": "C2 — Mastery",
                     "range": "23–25",
                     "description": (
                         "Speaks with natural fluency and effortless coherence. "
@@ -319,7 +344,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 2, "label": "C1 — Effective Operational Proficiency",
+                    "level": 2,
+                    "label": "C1 — Effective Operational Proficiency",
                     "range": "20–22",
                     "description": (
                         "Fluent, spontaneous speech with only occasional pauses "
@@ -328,7 +354,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 3, "label": "B2 — Vantage",
+                    "level": 3,
+                    "label": "B2 — Vantage",
                     "range": "16–19",
                     "description": (
                         "Speaks at a fairly even tempo with occasional hesitation "
@@ -338,7 +365,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 4, "label": "B1 — Threshold",
+                    "level": 4,
+                    "label": "B1 — Threshold",
                     "range": "12–15",
                     "description": (
                         "Can keep going comprehensibly but pausing for grammatical "
@@ -348,7 +376,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 5, "label": "A2 — Waystage",
+                    "level": 5,
+                    "label": "A2 — Waystage",
                     "range": "8–11",
                     "description": (
                         "Can make themselves understood in short contributions, "
@@ -358,7 +387,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 6, "label": "A1 — Breakthrough",
+                    "level": 6,
+                    "label": "A1 — Breakthrough",
                     "range": "1–7",
                     "description": (
                         "Can manage very short, isolated, mainly pre-packaged "
@@ -379,7 +409,8 @@ SPEAKING_RUBRIC = {
             "sort_order": 2,
             "levels": [
                 {
-                    "level": 1, "label": "C2 — Mastery",
+                    "level": 1,
+                    "label": "C2 — Mastery",
                     "range": "23–25",
                     "description": (
                         "Exceptionally wide lexical repertoire with precise, "
@@ -388,7 +419,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 2, "label": "C1 — Effective Operational Proficiency",
+                    "level": 2,
+                    "label": "C1 — Effective Operational Proficiency",
                     "range": "20–22",
                     "description": (
                         "Good command of a broad lexical repertoire. Gaps are "
@@ -397,7 +429,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 3, "label": "B2 — Vantage",
+                    "level": 3,
+                    "label": "B2 — Vantage",
                     "range": "16–19",
                     "description": (
                         "Good range of vocabulary for both familiar and some "
@@ -407,7 +440,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 4, "label": "B1 — Threshold",
+                    "level": 4,
+                    "label": "B1 — Threshold",
                     "range": "12–15",
                     "description": (
                         "Adequate vocabulary to talk about familiar topics and "
@@ -416,7 +450,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 5, "label": "A2 — Waystage",
+                    "level": 5,
+                    "label": "A2 — Waystage",
                     "range": "8–11",
                     "description": (
                         "Sufficient vocabulary for simple everyday transactions "
@@ -425,7 +460,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 6, "label": "A1 — Breakthrough",
+                    "level": 6,
+                    "label": "A1 — Breakthrough",
                     "range": "1–7",
                     "description": (
                         "Very basic repertoire of words and simple phrases "
@@ -446,7 +482,8 @@ SPEAKING_RUBRIC = {
             "sort_order": 3,
             "levels": [
                 {
-                    "level": 1, "label": "C2 — Mastery",
+                    "level": 1,
+                    "label": "C2 — Mastery",
                     "range": "23–25",
                     "description": (
                         "Maintains consistent grammatical control of even the "
@@ -455,7 +492,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 2, "label": "C1 — Effective Operational Proficiency",
+                    "level": 2,
+                    "label": "C1 — Effective Operational Proficiency",
                     "range": "20–22",
                     "description": (
                         "Consistently maintains a high degree of grammatical "
@@ -464,7 +502,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 3, "label": "B2 — Vantage",
+                    "level": 3,
+                    "label": "B2 — Vantage",
                     "range": "16–19",
                     "description": (
                         "Shows a relatively high degree of grammatical control. "
@@ -473,7 +512,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 4, "label": "B1 — Threshold",
+                    "level": 4,
+                    "label": "B1 — Threshold",
                     "range": "12–15",
                     "description": (
                         "Uses reasonably accurately a repertoire of frequently "
@@ -482,7 +522,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 5, "label": "A2 — Waystage",
+                    "level": 5,
+                    "label": "A2 — Waystage",
                     "range": "8–11",
                     "description": (
                         "Uses some simple structures correctly but still "
@@ -491,7 +532,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 6, "label": "A1 — Breakthrough",
+                    "level": 6,
+                    "label": "A1 — Breakthrough",
                     "range": "1–7",
                     "description": (
                         "Shows only limited control of a few simple grammatical "
@@ -512,7 +554,8 @@ SPEAKING_RUBRIC = {
             "sort_order": 4,
             "levels": [
                 {
-                    "level": 1, "label": "C2 — Mastery",
+                    "level": 1,
+                    "label": "C2 — Mastery",
                     "range": "23–25",
                     "description": (
                         "Near-native pronunciation with natural intonation and "
@@ -522,7 +565,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 2, "label": "C1 — Effective Operational Proficiency",
+                    "level": 2,
+                    "label": "C1 — Effective Operational Proficiency",
                     "range": "20–22",
                     "description": (
                         "Can vary intonation and place stress correctly to "
@@ -531,7 +575,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 3, "label": "B2 — Vantage",
+                    "level": 3,
+                    "label": "B2 — Vantage",
                     "range": "16–19",
                     "description": (
                         "Has a clear, natural pronunciation and intonation. "
@@ -540,7 +585,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 4, "label": "B1 — Threshold",
+                    "level": 4,
+                    "label": "B1 — Threshold",
                     "range": "12–15",
                     "description": (
                         "Pronunciation is generally intelligible though L1 "
@@ -550,7 +596,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 5, "label": "A2 — Waystage",
+                    "level": 5,
+                    "label": "A2 — Waystage",
                     "range": "8–11",
                     "description": (
                         "Pronunciation is generally clear enough to be understood "
@@ -559,7 +606,8 @@ SPEAKING_RUBRIC = {
                     ),
                 },
                 {
-                    "level": 6, "label": "A1 — Breakthrough",
+                    "level": 6,
+                    "label": "A1 — Breakthrough",
                     "range": "1–7",
                     "description": (
                         "Pronunciation of a very limited repertoire of learned "
@@ -575,6 +623,7 @@ SPEAKING_RUBRIC = {
 
 
 # ── Factory Functions ───────────────────────────────────────────────────────
+
 
 def create_cefr_writing_rubric(created_by=None) -> "Rubric":  # noqa: F821
     """

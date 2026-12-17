@@ -4,6 +4,7 @@ TG-2.5.3: Academic Calendar and Events
 Tenant-level academic calendar with term dates, course schedules,
 student personal calendars, event overlay, and iCal export support.
 """
+
 from django.db import models
 
 
@@ -47,11 +48,13 @@ class CalendarEvent(models.Model):
     course_offering = models.ForeignKey(
         "academic.CourseOffering",
         on_delete=models.CASCADE,
-        null=True, blank=True,
+        null=True,
+        blank=True,
         related_name="calendar_events",
     )
     target_role = models.CharField(
-        max_length=20, blank=True,
+        max_length=20,
+        blank=True,
         help_text="If set, only visible to users with this role.",
     )
 
@@ -59,10 +62,14 @@ class CalendarEvent(models.Model):
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
     event_type = models.CharField(
-        max_length=20, choices=EVENT_TYPE_CHOICES, default="other",
+        max_length=20,
+        choices=EVENT_TYPE_CHOICES,
+        default="other",
     )
     color = models.CharField(
-        max_length=7, choices=EVENT_COLOR_CHOICES, default="#3b82f6",
+        max_length=7,
+        choices=EVENT_COLOR_CHOICES,
+        default="#3b82f6",
     )
 
     start_datetime = models.DateTimeField()
@@ -72,13 +79,16 @@ class CalendarEvent(models.Model):
     # Recurrence (simple: daily/weekly/biweekly/monthly with count or until)
     is_recurring = models.BooleanField(default=False)
     recurrence_rule = models.CharField(
-        max_length=100, blank=True,
+        max_length=100,
+        blank=True,
         help_text="RRULE string for recurrence, e.g. 'FREQ=WEEKLY;COUNT=10'.",
     )
 
     # Metadata
     created_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True,
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
         related_name="created_calendar_events",
     )
     created_at = models.DateTimeField(auto_now_add=True)

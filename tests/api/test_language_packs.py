@@ -14,6 +14,7 @@ Spanish course UI. The model under test (``accounts.language_packs``):
   rejected request may be re-requested;
 * ``/api/i18n/?course_offering=N`` resolves the approved pack.
 """
+
 import uuid
 from datetime import date
 
@@ -44,8 +45,10 @@ def _user(prefix, role):
     return CustomUser.objects.create_user(
         email=f"{prefix}_{uuid.uuid4().hex[:8]}@aviatolms.com",
         password=TEST_PASSWORD,
-        first_name=prefix.title(), last_name="Tester",
-        role=role, is_active=True,
+        first_name=prefix.title(),
+        last_name="Tester",
+        role=role,
+        is_active=True,
     )
 
 
@@ -53,48 +56,65 @@ def _user(prefix, role):
 def spine(db):
     """Institution, term, course, offering taught by an instructor."""
     from academic.models.course import Course, CourseOffering
-    from academic.models.institution import Institution, AcademicSession, Term
+    from academic.models.institution import AcademicSession, Institution, Term
 
     suffix = uuid.uuid4().hex[:6]
     institution = Institution.objects.create(
-        name=f"Pack Inst {suffix}", short_name=f"LP{suffix}",
+        name=f"Pack Inst {suffix}",
+        short_name=f"LP{suffix}",
     )
     session = AcademicSession.objects.create(
-        institution=institution, name="2026",
-        start_date=date(2026, 1, 1), end_date=date(2026, 12, 31),
+        institution=institution,
+        name="2026",
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 12, 31),
     )
     term = Term.objects.create(
-        session=session, name="Spring", code=f"LPT{suffix}",
-        start_date=date(2026, 1, 10), end_date=date(2026, 5, 20),
-        registration_open=date(2025, 12, 1), registration_close=date(2026, 1, 5),
-        add_deadline=date(2026, 1, 20), drop_deadline=date(2026, 2, 1),
+        session=session,
+        name="Spring",
+        code=f"LPT{suffix}",
+        start_date=date(2026, 1, 10),
+        end_date=date(2026, 5, 20),
+        registration_open=date(2025, 12, 1),
+        registration_close=date(2026, 1, 5),
+        add_deadline=date(2026, 1, 20),
+        drop_deadline=date(2026, 2, 1),
         grade_submission_deadline=date(2026, 6, 1),
     )
     course = Course.objects.create(
-        institution=institution, code=f"LP{suffix}", title="Ground School ES",
+        institution=institution,
+        code=f"LP{suffix}",
+        title="Ground School ES",
         credits=3,
     )
     instructor = _user("packinstructor", "instructor")
     institution_admin = _user("packadmin", "institution_admin")
     offering = CourseOffering.objects.create(
-        course=course, term=term, section="01",
-        instructor=instructor, status="published",
+        course=course,
+        term=term,
+        section="01",
+        instructor=instructor,
+        status="published",
     )
     return {
-        "offering": offering, "instructor": instructor,
+        "offering": offering,
+        "instructor": instructor,
         "institution_admin": institution_admin,
     }
 
 
 # ── Requesting ───────────────────────────────────────────────────────────────
 
+
 class TestRequesting:
     def test_offering_instructor_may_request(self, spine):
         from accounts import language_packs
 
         row = language_packs.request_language_pack(
-            actor=spine["instructor"], offering=spine["offering"],
-            language="es", note="Spanish-language ground school cohort.",
+            actor=spine["instructor"],
+            offering=spine["offering"],
+            language="es",
+            note="Spanish-language ground school cohort.",
         )
         assert row.status == LanguagePackRequest.Status.PENDING
         assert row.requested_by_id == spine["instructor"].pk
@@ -105,7 +125,9 @@ class TestRequesting:
         student = _user("packstudent", "student")
         with pytest.raises(ValidationError):
             language_packs.request_language_pack(
-                actor=student, offering=spine["offering"], language="es",
+                actor=student,
+                offering=spine["offering"],
+                language="es",
             )
 
     def test_instructor_of_another_offering_may_not_request(self, spine):
@@ -114,7 +136,8 @@ class TestRequesting:
         other_instructor = _user("packother", "instructor")
         with pytest.raises(ValidationError):
             language_packs.request_language_pack(
-                actor=other_instructor, offering=spine["offering"],
+                actor=other_instructor,
+                offering=spine["offering"],
                 language="es",
             )
 
@@ -123,7 +146,8 @@ class TestRequesting:
 
         with pytest.raises(ValidationError):
             language_packs.request_language_pack(
-                actor=spine["instructor"], offering=spine["offering"],
+                actor=spine["instructor"],
+                offering=spine["offering"],
                 language="xx",
             )
 
@@ -131,23 +155,29 @@ class TestRequesting:
         from accounts import language_packs
 
         language_packs.request_language_pack(
-            actor=spine["instructor"], offering=spine["offering"], language="es",
+            actor=spine["instructor"],
+            offering=spine["offering"],
+            language="es",
         )
         with pytest.raises(ValidationError):
             language_packs.request_language_pack(
-                actor=spine["instructor"], offering=spine["offering"],
+                actor=spine["instructor"],
+                offering=spine["offering"],
                 language="es",
             )
 
 
 # ── The admin decision ───────────────────────────────────────────────────────
 
+
 class TestAdminDecision:
     def test_only_an_institution_admin_may_approve(self, spine):
         from accounts import language_packs
 
         row = language_packs.request_language_pack(
-            actor=spine["instructor"], offering=spine["offering"], language="es",
+            actor=spine["instructor"],
+            offering=spine["offering"],
+            language="es",
         )
         with pytest.raises(ValidationError):
             language_packs.approve(row.pk, spine["instructor"])
@@ -158,7 +188,9 @@ class TestAdminDecision:
         from accounts import language_packs
 
         row = language_packs.request_language_pack(
-            actor=spine["instructor"], offering=spine["offering"], language="es",
+            actor=spine["instructor"],
+            offering=spine["offering"],
+            language="es",
         )
         with pytest.raises(ValidationError):
             language_packs.reject(row.pk, spine["instructor"])
@@ -167,7 +199,9 @@ class TestAdminDecision:
         from accounts import language_packs
 
         row = language_packs.request_language_pack(
-            actor=spine["instructor"], offering=spine["offering"], language="es",
+            actor=spine["instructor"],
+            offering=spine["offering"],
+            language="es",
         )
         language_packs.approve(row.pk, spine["institution_admin"])
         assert language_packs.approved_language_for(spine["offering"]) == "es"
@@ -176,17 +210,22 @@ class TestAdminDecision:
         from accounts import language_packs
 
         row = language_packs.request_language_pack(
-            actor=spine["instructor"], offering=spine["offering"], language="es",
+            actor=spine["instructor"],
+            offering=spine["offering"],
+            language="es",
         )
-        language_packs.reject(row.pk, spine["institution_admin"],
-                              decision_note="Catalog not ready.")
+        language_packs.reject(
+            row.pk, spine["institution_admin"], decision_note="Catalog not ready."
+        )
         row.refresh_from_db()
         assert row.status == LanguagePackRequest.Status.REJECTED
         assert row.decision_note == "Catalog not ready."
         assert language_packs.approved_language_for(spine["offering"]) == ""
 
         again = language_packs.request_language_pack(
-            actor=spine["instructor"], offering=spine["offering"], language="es",
+            actor=spine["instructor"],
+            offering=spine["offering"],
+            language="es",
             note="Re-requesting with translations ready.",
         )
         assert again.status == LanguagePackRequest.Status.PENDING
@@ -195,7 +234,9 @@ class TestAdminDecision:
         from accounts import language_packs
 
         row = language_packs.request_language_pack(
-            actor=spine["instructor"], offering=spine["offering"], language="es",
+            actor=spine["instructor"],
+            offering=spine["offering"],
+            language="es",
         )
         language_packs.approve(row.pk, spine["institution_admin"])
         with pytest.raises(ValidationError):
@@ -205,7 +246,8 @@ class TestAdminDecision:
         from accounts import language_packs
 
         row = language_packs.request_language_pack(
-            actor=spine["institution_admin"], offering=spine["offering"],
+            actor=spine["institution_admin"],
+            offering=spine["offering"],
             language="fr",
         )
         row.refresh_from_db()
@@ -218,12 +260,15 @@ class TestAdminDecision:
         from core_platform.audit import AuditEventAction
 
         row = language_packs.request_language_pack(
-            actor=spine["instructor"], offering=spine["offering"], language="es",
+            actor=spine["instructor"],
+            offering=spine["offering"],
+            language="es",
         )
         language_packs.approve(row.pk, spine["institution_admin"])
         actions = list(
-            AuditEvent.objects.filter(target_type="language_pack_request")
-            .values_list("action", flat=True)
+            AuditEvent.objects.filter(target_type="language_pack_request").values_list(
+                "action", flat=True
+            )
         )
         assert AuditEventAction.LANGUAGE_PACK_REQUESTED in actions
         assert AuditEventAction.LANGUAGE_PACK_APPROVED in actions
@@ -231,17 +276,25 @@ class TestAdminDecision:
 
 # ── API surface ──────────────────────────────────────────────────────────────
 
+
 class TestLanguagePackAPI:
     def test_full_request_approve_and_i18n_resolution(self, spine):
         offering, instructor, institution_admin = (
-            spine["offering"], spine["instructor"], spine["institution_admin"],
+            spine["offering"],
+            spine["instructor"],
+            spine["institution_admin"],
         )
 
         c = _client(instructor)
-        response = c.post(PACKS_URL, {
-            "offering": offering.pk, "language": "es",
-            "note": "Spanish cohort.",
-        }, format="json")
+        response = c.post(
+            PACKS_URL,
+            {
+                "offering": offering.pk,
+                "language": "es",
+                "note": "Spanish cohort.",
+            },
+            format="json",
+        )
         assert response.status_code == 201, response.content
         pk = response.data["id"]
         assert response.data["status"] == "pending"
@@ -253,29 +306,48 @@ class TestLanguagePackAPI:
 
         # Non-admin cannot decide; admin approves.
         assert _client(instructor).post(
-            f"{PACKS_URL}{pk}/approve/", {}, format="json",
+            f"{PACKS_URL}{pk}/approve/",
+            {},
+            format="json",
         ).status_code in (400, 403)
         response = _client(institution_admin).post(
-            f"{PACKS_URL}{pk}/approve/", {}, format="json",
+            f"{PACKS_URL}{pk}/approve/",
+            {},
+            format="json",
         )
         assert response.status_code == 200, response.content
         assert response.data["status"] == "approved"
 
         # The approved pack drives /api/i18n/ for the offering.
-        data = _client(instructor).get(
-            I18N_URL, {"course_offering": offering.pk},
-        ).json()
+        data = (
+            _client(instructor)
+            .get(
+                I18N_URL,
+                {"course_offering": offering.pk},
+            )
+            .json()
+        )
         assert data["language"] == "es"
 
     def test_student_request_refused_through_the_api(self, spine):
         student = _user("packstudent3", "student")
-        response = _client(student).post(PACKS_URL, {
-            "offering": spine["offering"].pk, "language": "es",
-        }, format="json")
+        response = _client(student).post(
+            PACKS_URL,
+            {
+                "offering": spine["offering"].pk,
+                "language": "es",
+            },
+            format="json",
+        )
         assert response.status_code == 400, response.content
 
     def test_unknown_offering_is_a_400(self, spine):
-        response = _client(spine["instructor"]).post(PACKS_URL, {
-            "offering": 999999, "language": "es",
-        }, format="json")
+        response = _client(spine["instructor"]).post(
+            PACKS_URL,
+            {
+                "offering": 999999,
+                "language": "es",
+            },
+            format="json",
+        )
         assert response.status_code == 400, response.content

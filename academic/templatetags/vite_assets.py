@@ -9,8 +9,10 @@ Usage in Django templates:
 In development (VITE_DEV=True), points to the Vite dev server at localhost:3000.
 In production, reads the built manifest from staticfiles/react/.
 """
+
 import json
 import os
+
 from django import template
 from django.conf import settings
 from django.utils.safestring import mark_safe
@@ -23,7 +25,7 @@ MANIFEST_PATH = os.path.join(settings.BASE_DIR, "staticfiles", "react", ".vite",
 def _read_manifest():
     if not os.path.exists(MANIFEST_PATH):
         return {}
-    with open(MANIFEST_PATH, "r") as f:
+    with open(MANIFEST_PATH) as f:
         return json.load(f)
 
 
@@ -42,9 +44,7 @@ def vite_css():
         return mark_safe("")
     tags = []
     for css in css_files:
-        tags.append(
-            f'<link rel="stylesheet" href="{settings.STATIC_URL}react/{css}">'
-        )
+        tags.append(f'<link rel="stylesheet" href="{settings.STATIC_URL}react/{css}">')
     return mark_safe("\n".join(tags))
 
 
@@ -60,6 +60,4 @@ def vite_js():
     js_file = main.get("file", "")
     if not js_file:
         return mark_safe("")
-    return mark_safe(
-        f'<script type="module" src="{settings.STATIC_URL}react/{js_file}"></script>'
-    )
+    return mark_safe(f'<script type="module" src="{settings.STATIC_URL}react/{js_file}"></script>')

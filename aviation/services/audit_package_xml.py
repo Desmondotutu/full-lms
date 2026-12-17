@@ -16,13 +16,18 @@ from xml.dom import minidom
 
 def render_audit_package_xml(package: dict) -> bytes:
     """The audit package as an XML document."""
-    root = ET.Element("regulatoryAuditPackage",
-                      {"document": str(package.get("document", "")),
-                       "generatedAt": str(package.get("generated_at", ""))})
+    root = ET.Element(
+        "regulatoryAuditPackage",
+        {
+            "document": str(package.get("document", "")),
+            "generatedAt": str(package.get("generated_at", "")),
+        },
+    )
 
     authority = package.get("authority", {})
-    ET.SubElement(root, "authority", {"code": str(authority.get("code", ""))}).text \
-        = str(authority.get("name", ""))
+    ET.SubElement(root, "authority", {"code": str(authority.get("code", ""))}).text = str(
+        authority.get("name", "")
+    )
 
     student = package.get("student", {})
     student_el = ET.SubElement(root, "student")
@@ -30,26 +35,34 @@ def render_audit_package_xml(package: dict) -> bytes:
         ET.SubElement(student_el, key).text = str(student.get(key, ""))
 
     readiness = package.get("readiness", {})
-    ET.SubElement(root, "readiness",
-                  {"total": str(readiness.get("total", 0)),
-                   "met": str(readiness.get("met", 0)),
-                   "percent": str(readiness.get("percent", 0)),
-                   "complete": "true" if readiness.get("complete") else "false"})
+    ET.SubElement(
+        root,
+        "readiness",
+        {
+            "total": str(readiness.get("total", 0)),
+            "met": str(readiness.get("met", 0)),
+            "percent": str(readiness.get("percent", 0)),
+            "complete": "true" if readiness.get("complete") else "false",
+        },
+    )
 
     reqs = ET.SubElement(root, "requirements")
     for req in package.get("requirements", []):
         req_el = ET.SubElement(reqs, "requirement", {"key": str(req.get("key", ""))})
         ET.SubElement(req_el, "label").text = str(req.get("label", ""))
         ET.SubElement(req_el, "reference").text = str(req.get("reference", ""))
-        ET.SubElement(req_el, "met").text = \
-            "true" if req.get("met") else "false"
+        ET.SubElement(req_el, "met").text = "true" if req.get("met") else "false"
 
     gaps = ET.SubElement(root, "gaps")
     for gap in package.get("gaps", []):
-        ET.SubElement(gaps, "gap", {
-            "key": str(gap.get("key", "")),
-            "reference": str(gap.get("reference", "")),
-        }).text = str(gap.get("label", ""))
+        ET.SubElement(
+            gaps,
+            "gap",
+            {
+                "key": str(gap.get("key", "")),
+                "reference": str(gap.get("reference", "")),
+            },
+        ).text = str(gap.get("label", ""))
 
     record = package.get("record", {})
     record_el = ET.SubElement(root, "record")
@@ -65,38 +78,50 @@ def render_audit_package_xml(package: dict) -> bytes:
 
     endorsements = ET.SubElement(record_el, "endorsements")
     for endorsement in record.get("endorsements", []):
-        el = ET.SubElement(endorsements, "endorsement",
-                           {"type": str(endorsement.get("type", ""))})
+        el = ET.SubElement(endorsements, "endorsement", {"type": str(endorsement.get("type", ""))})
         ET.SubElement(el, "instructor").text = str(endorsement.get("instructor", ""))
         ET.SubElement(el, "signedAt").text = str(endorsement.get("signed_at", ""))
 
     checks = ET.SubElement(record_el, "trainingChecks")
     for check in record.get("training_checks", []):
-        el = ET.SubElement(checks, "trainingCheck",
-                           {"type": str(check.get("type", "")),
-                            "date": str(check.get("date", "")),
-                            "result": str(check.get("result", ""))})
+        el = ET.SubElement(
+            checks,
+            "trainingCheck",
+            {
+                "type": str(check.get("type", "")),
+                "date": str(check.get("date", "")),
+                "result": str(check.get("result", "")),
+            },
+        )
         ET.SubElement(el, "examiner").text = str(check.get("examiner", ""))
 
     type_certs = ET.SubElement(record_el, "typeCertificates")
     for type_cert in record.get("type_certificates", []):
-        ET.SubElement(type_certs, "typeCertificate", {
-            "aircraft": str(type_cert.get("aircraft", "")),
-            "issued": str(type_cert.get("issued", "")),
-            "expires": str(type_cert.get("expires", "")),
-            "reference": str(type_cert.get("reference", "")),
-            "revoked": "true" if type_cert.get("revoked") else "false",
-        })
+        ET.SubElement(
+            type_certs,
+            "typeCertificate",
+            {
+                "aircraft": str(type_cert.get("aircraft", "")),
+                "issued": str(type_cert.get("issued", "")),
+                "expires": str(type_cert.get("expires", "")),
+                "reference": str(type_cert.get("reference", "")),
+                "revoked": "true" if type_cert.get("revoked") else "false",
+            },
+        )
 
     licences = ET.SubElement(record_el, "licences")
     for licence in record.get("licences", []):
-        ET.SubElement(licences, "licence", {
-            "number": str(licence.get("number", "")),
-            "type": str(licence.get("type", "")),
-            "authority": str(licence.get("authority", "")),
-            "expires": str(licence.get("expires", "")),
-            "state": str(licence.get("state", "")),
-        })
+        ET.SubElement(
+            licences,
+            "licence",
+            {
+                "number": str(licence.get("number", "")),
+                "type": str(licence.get("type", "")),
+                "authority": str(licence.get("authority", "")),
+                "expires": str(licence.get("expires", "")),
+                "state": str(licence.get("state", "")),
+            },
+        )
 
     rough = ET.tostring(root, encoding="unicode")
     pretty = minidom.parseString(rough).toprettyxml(indent="  ")

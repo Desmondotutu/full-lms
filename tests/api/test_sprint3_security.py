@@ -14,11 +14,11 @@ Covers PHASE-1-FOUNDATION.md Sprint 3 deliverables implemented here:
    allowlist stays open, authenticated authorization denials (403) land in
    the immutable audit trail as `security.access_denied`.
 """
+
 import json
 import time
 import uuid
 
-import pytest
 from django.core.cache import cache
 from rest_framework.test import APIClient
 
@@ -53,7 +53,7 @@ def _client(user):
 
 
 def _write_audit(action, actor=None, **meta):
-    from core_platform.audit import AuditLogger, AuditEventSeverity
+    from core_platform.audit import AuditEventSeverity, AuditLogger
 
     actor = actor or _user("aud", "student")
     event = AuditLogger().log(
@@ -87,6 +87,7 @@ def _locked_key(email):
 
 
 # ── 1. Audit-trail viewer ────────────────────────────────────────────────────
+
 
 class TestAuditViewer:
     def test_institution_admin_can_view_student_cannot(self, db):
@@ -123,6 +124,7 @@ class TestAuditViewer:
 
 
 # ── 2. Tamper-evidence verification ────────────────────────────────────────
+
 
 class TestAuditChainVerification:
     def test_intact_chain_verifies(self, db):
@@ -170,12 +172,11 @@ class TestAuditChainVerification:
 
         admin = _user("adm", "institution_admin")
         _client(admin).get(VERIFY_URL)
-        assert AuditEvent.objects.filter(
-            action="audit.trail_verified", actor_id=admin.id
-        ).exists()
+        assert AuditEvent.objects.filter(action="audit.trail_verified", actor_id=admin.id).exists()
 
 
 # ── 3. SIEM export ──────────────────────────────────────────────────────────
+
 
 class TestSiemExport:
     def test_export_requires_audit_export_permission(self, db):
@@ -206,19 +207,17 @@ class TestSiemExport:
 
         admin = _user("pa", "platform_admin")
         _client(admin).get(EXPORT_URL)
-        assert AuditEvent.objects.filter(
-            action="audit.trail_exported", actor_id=admin.id
-        ).exists()
+        assert AuditEvent.objects.filter(action="audit.trail_exported", actor_id=admin.id).exists()
 
 
 # ── 4. Login lockout — all four auth paths ────────────────────────────────
+
 
 class TestLoginLockout:
     def _attempt(self, email, password):
         _clear_login_rate_limit()
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
-        return c.post(LOGIN_URL, {"email": email, "password": password},
-                      format="json")
+        return c.post(LOGIN_URL, {"email": email, "password": password}, format="json")
 
     def test_login_success(self, db):
         from communications.models import AuditEvent
@@ -226,9 +225,7 @@ class TestLoginLockout:
         user = _user("locky", "student")
         r = self._attempt(user.email, TEST_PASSWORD)
         assert r.status_code == 200, r.data
-        assert AuditEvent.objects.filter(
-            action="auth.login_success", actor_id=user.id
-        ).exists()
+        assert AuditEvent.objects.filter(action="auth.login_success", actor_id=user.id).exists()
 
     def test_login_failure_is_401_and_audited(self, db):
         from communications.models import AuditEvent
@@ -269,14 +266,13 @@ class TestLoginLockout:
 
         r = self._attempt(user.email, TEST_PASSWORD)
         assert r.status_code == 200, r.data
-        assert AuditEvent.objects.filter(
-            action="auth.login_success", actor_id=user.id
-        ).exists()
+        assert AuditEvent.objects.filter(action="auth.login_success", actor_id=user.id).exists()
 
         # Success cleared the counter — a fresh failure starts from scratch.
         r = self._attempt(user.email, "WrongPassword1!")
         assert r.status_code == 401
         from django.core.cache import cache as c2
+
         assert c2.get(_locked_key(user.email)) == 1, "counter must reset after success"
 
     def test_lockout_is_per_account(self, db):
@@ -289,6 +285,7 @@ class TestLoginLockout:
 
 
 # ── 5. Zero-trust pipeline ────────────────────────────────────────────────
+
 
 class TestZeroTrustPipeline:
     def test_public_endpoints_stay_open_anonymously(self, db):
@@ -308,9 +305,11 @@ class TestZeroTrustPipeline:
         r = _client(student).get("/api/admin/users/")
         assert r.status_code == 403
 
-        event = AuditEvent.objects.filter(
-            action="security.access_denied", actor_id=student.id
-        ).order_by("-id").first()
+        event = (
+            AuditEvent.objects.filter(action="security.access_denied", actor_id=student.id)
+            .order_by("-id")
+            .first()
+        )
         assert event is not None, "403 deny decisions must be audited"
         assert event.target_id == "/api/admin/users/"
         assert event.metadata["method"] == "GET"
@@ -319,6 +318,5 @@ class TestZeroTrustPipeline:
         # Wrong credentials still reach the view (401 from the view itself,
         # with the login-failure audit) — the middleware never hides it.
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
-        r = c.post(LOGIN_URL, {"email": "ghost@example.edu", "password": "nope"},
-                   format="json")
+        r = c.post(LOGIN_URL, {"email": "ghost@example.edu", "password": "nope"}, format="json")
         assert r.status_code == 401

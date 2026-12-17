@@ -9,6 +9,7 @@ Audit Trail panel without clicking "Verify integrity".
 
 Beat schedule lives in flexicash/settings.py CELERY_BEAT_SCHEDULE.
 """
+
 import logging
 
 from celery import shared_task
@@ -59,9 +60,7 @@ def _log_chain_result(result: dict) -> None:
 
     valid = result["valid"]
     action = "audit.trail_tampered" if not valid else "audit.trail_verified"
-    severity = (
-        AuditEventSeverity.CRITICAL if not valid else AuditEventSeverity.INFO
-    )
+    severity = AuditEventSeverity.CRITICAL if not valid else AuditEventSeverity.INFO
 
     last = AuditEvent.objects.order_by("-created_at", "-id").values("event_hash").first()
     previous_hash = last["event_hash"] if last else "genesis"
@@ -107,6 +106,7 @@ def verify_audit_chain_nightly() -> dict:
     if not result["valid"]:
         logger.critical(
             "AUDIT CHAIN TAMPERING DETECTED: broken_linkage=%s unverified_payload=%s",
-            result["broken_linkage"], result["unverified_payload"],
+            result["broken_linkage"],
+            result["unverified_payload"],
         )
     return result

@@ -36,37 +36,38 @@ produces them.
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import logging
 import secrets
 from decimal import Decimal, InvalidOperation
-from typing import Any, Optional
+from typing import Any
 
 from django.conf import settings
-from django.db import DatabaseError, connection, transaction
+from django.db import transaction
 from django.utils import timezone
 
 from core_platform.audit import AuditLogger
 from core_platform.rbac import AuthContext, Permission, has_permission
 
-
 # --------------------------------------------------------------------------
 # Refusals
 # --------------------------------------------------------------------------
 
+
 class CertificateRefused(Exception):
     """The run is not in a state that allows this. 409."""
 
-    def __init__(self, detail: str, *, code: str = "workflow_conflict",
-                 remediation: Optional[dict] = None):
+    def __init__(
+        self, detail: str, *, code: str = "workflow_conflict", remediation: dict | None = None
+    ):
         self.detail = detail
         self.code = code
         self.remediation = remediation
         super().__init__(detail)
 
     def as_dict(self) -> dict:
-        return {"code": self.code, "detail": self.detail,
-                "remediation": self.remediation}
+        return {"code": self.code, "detail": self.detail, "remediation": self.remediation}
 
 
 class CertificateForbidden(Exception):
@@ -85,6 +86,7 @@ class CertificateForbidden(Exception):
 # Small helpers
 # --------------------------------------------------------------------------
 
+
 def _audit(event: str, target_type: str, target_id, actor, **metadata) -> None:
     """Write one audit row.
 
@@ -92,13 +94,14 @@ def _audit(event: str, target_type: str, target_id, actor, **metadata) -> None:
     ``action="mark_delivered"`` into the *metadata* dict without colliding with
     it — which it does, every time it wants to name the step that was refused.
     """
-    try:
+    with contextlib.suppress(Exception):
         AuditLogger().log(
-            actor=actor, action=event, target_type=target_type,
-            target_id=target_id, metadata=metadata,
+            actor=actor,
+            action=event,
+            target_type=target_type,
+            target_id=target_id,
+            metadata=metadata,
         )
-    except Exception:
-        pass
 
 
 def _examiner_result(run):
@@ -119,8 +122,11 @@ def _examiner_result(run):
 def _name(user: Any) -> str:
     if user is None:
         return ""
-    return (getattr(user, "get_full_name", lambda: "")() or "").strip() or \
-        getattr(user, "email", "") or ""
+    return (
+        (getattr(user, "get_full_name", lambda: "")() or "").strip()
+        or getattr(user, "email", "")
+        or ""
+    )
 
 
 def _ctx(user) -> AuthContext:
@@ -139,10 +145,17 @@ def _require(user, permission: Permission, what: str) -> None:
     ``with transaction.atomic():`` around its *writes* only.
     """
     if not (user and user.is_authenticated and has_permission(user, permission)):
-        _audit("certificate.forbidden", "certificate_run", None, user,
-               attempted=permission.value, action=what)
+        _audit(
+            "certificate.forbidden",
+            "certificate_run",
+            None,
+            user,
+            attempted=permission.value,
+            action=what,
+        )
         raise CertificateForbidden(
-            f"You do not have permission to {what}.", code=permission.value,
+            f"You do not have permission to {what}.",
+            code=permission.value,
         )
 
 
@@ -151,8 +164,12 @@ def _record(run, action: str, to_stage: str, actor, note: str = "") -> None:
     from aviation.certificate_models import CertificateStageEvent
 
     CertificateStageEvent.objects.create(
-        run=run, from_stage=run.stage, to_stage=to_stage,
-        action=action, actor=actor, note=note[:255],
+        run=run,
+        from_stage=run.stage,
+        to_stage=to_stage,
+        action=action,
+        actor=actor,
+        note=note[:255],
     )
 
 
@@ -165,15 +182,23 @@ def _advance(run, to_stage: str, action: str, actor, note: str = "") -> None:
 
 def _at(run, stage: str, action: str) -> None:
     if run.stage != stage:
-        _audit("certificate.stage_rejected", "certificate_run", run.pk,
-               None, action=action, at_stage=run.stage, expected=stage)
+        _audit(
+            "certificate.stage_rejected",
+            "certificate_run",
+            run.pk,
+            None,
+            action=action,
+            at_stage=run.stage,
+            expected=stage,
+        )
         raise CertificateRefused(
-            f"This run is at {run.get_stage_display()}, not "
-            f"{dict(run.STAGE_CHOICES)[stage]}.", code="wrong_stage",
+            f"This run is at {run.get_stage_display()}, not {dict(run.STAGE_CHOICES)[stage]}.",
+            code="wrong_stage",
         )
     if run.state == run.STATE_CANCELLED:
         raise CertificateRefused(
-            "This run was cancelled.", code="run_cancelled",
+            "This run was cancelled.",
+            code="run_cancelled",
         )
 
 
@@ -181,8 +206,10 @@ def _at(run, stage: str, action: str) -> None:
 # Stage 0 — request a run
 # --------------------------------------------------------------------------
 
-def request_run(*, enrollment, actor, template=None,
-                pass_threshold: Decimal | str = Decimal("70")) -> Any:
+
+def request_run(
+    *, enrollment, actor, template=None, pass_threshold: Decimal | str = Decimal("70")
+) -> Any:
     """Open a run. The first attempt for an enrollment."""
     from aviation.certificate_models import CertificateRun
 
@@ -190,31 +217,38 @@ def request_run(*, enrollment, actor, template=None,
 
     course = enrollment.course_offering.course
     institution = enrollment.course_offering.course.institution
-    previous = (
-        CertificateRun.objects.filter(enrollment=enrollment)
-        .order_by("-attempt").first()
-    )
+    previous = CertificateRun.objects.filter(enrollment=enrollment).order_by("-attempt").first()
     attempt = (previous.attempt + 1) if previous else 1
 
     with transaction.atomic():
         run = CertificateRun.objects.create(
-            enrollment=enrollment, institution=institution, template=template,
-            attempt=attempt, pass_threshold=Decimal(str(pass_threshold)),
+            enrollment=enrollment,
+            institution=institution,
+            template=template,
+            attempt=attempt,
+            pass_threshold=Decimal(str(pass_threshold)),
             requested_by=actor,
-            remediation_of=previous if (
-                previous and previous.state == previous.STATE_BLOCKED
-            ) else None,
+            remediation_of=previous
+            if (previous and previous.state == previous.STATE_BLOCKED)
+            else None,
         )
         _record(run, "requested", run.stage, actor, f"attempt {attempt}")
-        _audit("certificate.run_requested", "certificate_run", run.pk, actor,
-               enrollment=enrollment.pk, attempt=attempt,
-               course=course.pk if course else None)
+        _audit(
+            "certificate.run_requested",
+            "certificate_run",
+            run.pk,
+            actor,
+            enrollment=enrollment.pk,
+            attempt=attempt,
+            course=course.pk if course else None,
+        )
     return run
 
 
 # --------------------------------------------------------------------------
 # Stage 1 — course completion (the delivering instructor)
 # --------------------------------------------------------------------------
+
 
 def mark_delivered(*, run, actor, note: str = "") -> Any:
     """The instructor who taught it says the course is complete."""
@@ -232,21 +266,32 @@ def mark_delivered(*, run, actor, note: str = "") -> Any:
     # The authority check comes *before* the stage check on purpose: somebody
     # who may not do this at all should not learn which stage the run is at.
     if not is_the_instructor and not may_override:
-        _audit("certificate.forbidden", "certificate_run", run.pk, actor,
-               attempted="mark_delivered", reason="not the delivering instructor")
+        _audit(
+            "certificate.forbidden",
+            "certificate_run",
+            run.pk,
+            actor,
+            attempted="mark_delivered",
+            reason="not the delivering instructor",
+        )
         raise CertificateForbidden(
             "Only the instructor who delivered this course (or a course "
-            "administrator) may mark it complete.", code="not_delivering_instructor",
+            "administrator) may mark it complete.",
+            code="not_delivering_instructor",
         )
     _at(run, CertificateRun.STAGE_COMPLETION, "mark_delivered")
 
     with transaction.atomic():
         _advance(run, CertificateRun.STAGE_EXAMINER, "mark_delivered", actor, note)
         if not is_the_instructor:
-            _record(run, "override", run.stage, actor,
-                    "marked complete on the instructor's behalf")
-        _audit("certificate.marked_delivered", "certificate_run", run.pk, actor,
-               enrollment=run.enrollment_id)
+            _record(run, "override", run.stage, actor, "marked complete on the instructor's behalf")
+        _audit(
+            "certificate.marked_delivered",
+            "certificate_run",
+            run.pk,
+            actor,
+            enrollment=run.enrollment_id,
+        )
     return run
 
 
@@ -254,8 +299,8 @@ def mark_delivered(*, run, actor, note: str = "") -> Any:
 # Stage 2 — examiner assessment
 # --------------------------------------------------------------------------
 
-def record_result(*, run, actor, outcome: str, score=None,
-                  notes: str = "") -> Any:
+
+def record_result(*, run, actor, outcome: str, score=None, notes: str = "") -> Any:
     """
     The examiner records a verdict. Examiners hold
     ``certificate.record_results`` and deliberately do **not** hold
@@ -267,8 +312,7 @@ def record_result(*, run, actor, outcome: str, score=None,
     """
     from aviation.certificate_models import CertificateRun, ExaminerResult
 
-    _require(actor, Permission.CERTIFICATE_RECORD_RESULTS,
-             "record an examiner result")
+    _require(actor, Permission.CERTIFICATE_RECORD_RESULTS, "record an examiner result")
     # "There is already a result" is the truer reason than "wrong stage" once a
     # result has been recorded, and it holds whatever the stage says.
     if ExaminerResult.objects.filter(run=run).exists():
@@ -281,7 +325,8 @@ def record_result(*, run, actor, outcome: str, score=None,
 
     if outcome not in dict(ExaminerResult.OUTCOME_CHOICES):
         raise CertificateRefused(
-            f"'{outcome}' is not an outcome.", code="bad_outcome",
+            f"'{outcome}' is not an outcome.",
+            code="bad_outcome",
         )
     parsed = None
     if score is not None:
@@ -289,33 +334,46 @@ def record_result(*, run, actor, outcome: str, score=None,
             parsed = Decimal(str(score))
         except (InvalidOperation, ValueError):
             raise CertificateRefused(
-                f"'{score}' is not a score.", code="bad_score",
+                f"'{score}' is not a score.",
+                code="bad_score",
             )
         if parsed < 0 or parsed > 100:
             raise CertificateRefused(
-                "A score is a percentage between 0 and 100.", code="bad_score",
+                "A score is a percentage between 0 and 100.",
+                code="bad_score",
             )
     if outcome == ExaminerResult.OUTCOME_FAIL and parsed is None:
         raise CertificateRefused(
-            "A fail needs the score that was not reached.", code="bad_score",
+            "A fail needs the score that was not reached.",
+            code="bad_score",
         )
 
     with transaction.atomic():
-        result = ExaminerResult.objects.create(
-            run=run, examiner=actor, outcome=outcome, score=parsed, notes=notes,
+        ExaminerResult.objects.create(
+            run=run,
+            examiner=actor,
+            outcome=outcome,
+            score=parsed,
+            notes=notes,
         )
         run.final_score = parsed
         run.save(update_fields=["final_score", "updated_at"])
-        _advance(run, CertificateRun.STAGE_VERIFICATION, "result_recorded",
-                 actor, outcome)
-        _audit("certificate.result_recorded", "certificate_run", run.pk, actor,
-               outcome=outcome, score=str(parsed) if parsed is not None else None)
+        _advance(run, CertificateRun.STAGE_VERIFICATION, "result_recorded", actor, outcome)
+        _audit(
+            "certificate.result_recorded",
+            "certificate_run",
+            run.pk,
+            actor,
+            outcome=outcome,
+            score=str(parsed) if parsed is not None else None,
+        )
     return run
 
 
 # --------------------------------------------------------------------------
 # Stage 3 — pass mark verification
 # --------------------------------------------------------------------------
+
 
 def verify_pass_mark(*, run, actor) -> Any:
     """
@@ -346,17 +404,15 @@ def verify_pass_mark(*, run, actor) -> Any:
         result = _examiner_result(run)
         if result is None:
             raise CertificateRefused(
-                "No examiner result to verify.", code="no_result",
+                "No examiner result to verify.",
+                code="no_result",
             )
 
         reason = None
         if result.outcome != ExaminerResult.OUTCOME_PASS:
             reason = "The examiner recorded a fail, so the certificate is blocked."
         elif result.score is not None and result.score < run.pass_threshold:
-            reason = (
-                f"Score {result.score} is below the pass mark of "
-                f"{run.pass_threshold}."
-            )
+            reason = f"Score {result.score} is below the pass mark of {run.pass_threshold}."
         if reason is None:
             _advance(run, CertificateRun.STAGE_APPROVAL, "verified", actor)
             _audit("certificate.pass_verified", "certificate_run", run.pk, actor)
@@ -367,15 +423,22 @@ def verify_pass_mark(*, run, actor) -> Any:
             run.blocked_reason = reason
             run.save(update_fields=["state", "blocked_reason", "updated_at"])
             _record(run, "blocked", run.stage, actor, reason)
-            _audit("certificate.blocked", "certificate_run", run.pk, actor,
-                   outcome=result.outcome,
-                   score=str(result.score) if result.score is not None else None,
-                   threshold=str(run.pass_threshold))
+            _audit(
+                "certificate.blocked",
+                "certificate_run",
+                run.pk,
+                actor,
+                outcome=result.outcome,
+                score=str(result.score) if result.score is not None else None,
+                threshold=str(run.pass_threshold),
+            )
             refusal = CertificateRefused(
-                reason, code="below_threshold",
-                remediation={"action": "start_remediation",
-                             "detail": "Re-sit the assessment and record a new "
-                                       "result on a fresh attempt."},
+                reason,
+                code="below_threshold",
+                remediation={
+                    "action": "start_remediation",
+                    "detail": "Re-sit the assessment and record a new result on a fresh attempt.",
+                },
             )
 
     if refusal is not None:
@@ -385,15 +448,17 @@ def verify_pass_mark(*, run, actor) -> Any:
 
 def start_remediation(*, run, actor) -> Any:
     """A blocked run's way forward: a new attempt, keeping the old one."""
-    from aviation.certificate_models import CertificateRun
 
     _require(actor, Permission.CERTIFICATE_REQUEST, "start a remediation")
     if run.state != run.STATE_BLOCKED:
         raise CertificateRefused(
-            "Only a blocked run needs remediation.", code="not_blocked",
+            "Only a blocked run needs remediation.",
+            code="not_blocked",
         )
     return request_run(
-        enrollment=run.enrollment, actor=actor, template=run.template,
+        enrollment=run.enrollment,
+        actor=actor,
+        template=run.template,
         pass_threshold=run.pass_threshold,
     )
 
@@ -401,6 +466,7 @@ def start_remediation(*, run, actor) -> Any:
 # --------------------------------------------------------------------------
 # Stage 4 — approval (admin only)
 # --------------------------------------------------------------------------
+
 
 def approve(*, run, actor, note: str = "") -> Any:
     """
@@ -411,10 +477,16 @@ def approve(*, run, actor, note: str = "") -> Any:
     from aviation.certificate_models import CertificateRun
 
     if not has_permission(actor, Permission.CERTIFICATE_APPROVE):
-        _audit("certificate.forbidden", "certificate_run", run.pk, actor,
-               attempted="certificate.approve",
-               roles=sorted(getattr(actor, "roles", None) and
-                            [actor.role] or [getattr(actor, "role", None)]))
+        _audit(
+            "certificate.forbidden",
+            "certificate_run",
+            run.pk,
+            actor,
+            attempted="certificate.approve",
+            roles=sorted(
+                getattr(actor, "roles", None) and [actor.role] or [getattr(actor, "role", None)]
+            ),
+        )
         raise CertificateForbidden(
             "Only an administrator may approve a certificate. Examiners "
             "record results; instructors cannot approve.",
@@ -435,14 +507,14 @@ def approve(*, run, actor, note: str = "") -> Any:
 # Signing identities & signatures
 # --------------------------------------------------------------------------
 
+
 def _fernet():
-    from cryptography.fernet import Fernet
     import base64 as _b64
     import hashlib
 
-    key = _b64.urlsafe_b64encode(
-        hashlib.sha256(settings.SECRET_KEY.encode()).digest()
-    )
+    from cryptography.fernet import Fernet
+
+    key = _b64.urlsafe_b64encode(hashlib.sha256(settings.SECRET_KEY.encode()).digest())
     return Fernet(key)
 
 
@@ -451,27 +523,31 @@ def get_signing_identity(institution, label: str = "default"):
     from aviation.certificate_models import CertificateSigningIdentity
 
     existing = CertificateSigningIdentity.objects.filter(
-        institution=institution, label=label,
+        institution=institution,
+        label=label,
     ).first()
     if existing is not None:
         return existing
+
+    import datetime as _dt
 
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
     from cryptography.x509.oid import NameOID
-    import datetime as _dt
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    subject = x509.Name([
-        x509.NameAttribute(NameOID.COMMON_NAME,
-                           f"{institution.name} Certificate Authority"),
-        x509.NameAttribute(NameOID.ORGANIZATION_NAME, institution.name),
-    ])
+    subject = x509.Name(
+        [
+            x509.NameAttribute(NameOID.COMMON_NAME, f"{institution.name} Certificate Authority"),
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, institution.name),
+        ]
+    )
     now = timezone.now()
     cert = (
         x509.CertificateBuilder()
-        .subject_name(subject).issuer_name(subject)
+        .subject_name(subject)
+        .issuer_name(subject)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - _dt.timedelta(minutes=5))
@@ -479,37 +555,36 @@ def get_signing_identity(institution, label: str = "default"):
         .sign(key, hashes.SHA256())
     )
     return CertificateSigningIdentity.objects.create(
-        institution=institution, label=label,
-        private_key=_fernet().encrypt(
+        institution=institution,
+        label=label,
+        private_key=_fernet()
+        .encrypt(
             key.private_bytes(
                 encoding=serialization.Encoding.PEM,
                 format=serialization.PrivateFormat.PKCS8,
                 encryption_algorithm=serialization.NoEncryption(),
             )
-        ).decode(),
-        certificate=cert.public_bytes(
-            serialization.Encoding.PEM
-        ).decode(),
+        )
+        .decode(),
+        certificate=cert.public_bytes(serialization.Encoding.PEM).decode(),
         common_name=subject.rfc4514_string(),
     )
 
 
 def _sign_pdf(pdf_bytes: bytes, institution) -> tuple[str, str]:
     """Detached RSA signature over the PDF, plus the signing identity's CN."""
-    from cryptography import x509
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import padding
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
     identity = get_signing_identity(institution)
-    key = load_pem_private_key(_fernet().decrypt(
-        identity.private_key.encode()
-    ), password=None)
+    key = load_pem_private_key(_fernet().decrypt(identity.private_key.encode()), password=None)
     signature = key.sign(pdf_bytes, padding.PKCS1v15(), hashes.SHA256())
     return base64.b64encode(signature).decode(), identity.common_name
 
 
 # --- e-signature bridge (master plan §3.3: adapter pattern) ---------------
+
 
 class ESignAdapter:
     """Bridge to an external e-signature provider."""
@@ -535,7 +610,8 @@ class NullESignAdapter(ESignAdapter):
 
     def send_for_signature(self, *, certificate, pdf_bytes, recipient) -> dict:
         return {
-            "provider": "none", "status": "not_configured",
+            "provider": "none",
+            "status": "not_configured",
             "detail": "No e-signature bridge is configured for this tenant.",
             "envelope_id": None,
         }
@@ -555,13 +631,17 @@ class HttpESignAdapter(ESignAdapter):
         import urllib.request
 
         url = settings.ESIGN_BRIDGE_URL
-        payload = json.dumps({
-            "certificate_number": certificate.certificate_number,
-            "recipient": getattr(recipient, "email", str(recipient)),
-            "document_base64": base64.b64encode(pdf_bytes).decode(),
-        }).encode()
+        payload = json.dumps(
+            {
+                "certificate_number": certificate.certificate_number,
+                "recipient": getattr(recipient, "email", str(recipient)),
+                "document_base64": base64.b64encode(pdf_bytes).decode(),
+            }
+        ).encode()
         request = urllib.request.Request(
-            url, data=payload, headers={"Content-Type": "application/json"},
+            url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
         )
         token = getattr(settings, "ESIGN_BRIDGE_TOKEN", "")
         if token:
@@ -570,14 +650,17 @@ class HttpESignAdapter(ESignAdapter):
             with urllib.request.urlopen(request, timeout=15) as response:
                 body = json.loads(response.read().decode() or "{}")
             return {
-                "provider": self.provider, "status": "sent",
+                "provider": self.provider,
+                "status": "sent",
                 "envelope_id": body.get("envelope_id"),
                 "detail": body.get("detail", ""),
             }
         except Exception as exc:  # network/provider problems are not fatal
             return {
-                "provider": self.provider, "status": "failed",
-                "envelope_id": None, "detail": str(exc)[:200],
+                "provider": self.provider,
+                "status": "failed",
+                "envelope_id": None,
+                "detail": str(exc)[:200],
             }
 
 
@@ -592,6 +675,7 @@ def get_esign_adapter() -> ESignAdapter:
 # --------------------------------------------------------------------------
 # Rendering
 # --------------------------------------------------------------------------
+
 
 def _certificate_number(run) -> str:
     """``AVI-<year>-<run pk>``; a preview has no pk, so it reads PREVIEW."""
@@ -613,9 +697,7 @@ def render_fields(run) -> dict:
         "course_code": getattr(course, "code", ""),
         "institution": getattr(run.institution, "name", ""),
         "qualification": getattr(course, "title", "Certificate"),
-        "score": (
-            str(result.score) if result and result.score is not None else "—"
-        ),
+        "score": (str(result.score) if result and result.score is not None else "—"),
         "examiner": _name(result.examiner) if result else "—",
         "certificate_number": _certificate_number(run),
         "issued_date": issued,
@@ -632,6 +714,7 @@ def _render_body(template_body: str, fields: dict) -> str:
 
 def _hex_to_colour(value: str):
     from reportlab.lib.colors import HexColor
+
     try:
         return HexColor(value if value.startswith("#") else "#" + value)
     except Exception:
@@ -652,8 +735,7 @@ def qr_drawing(payload: str, side: float = 68.0):
     from reportlab.graphics.barcode import qr as rl_qr
     from reportlab.graphics.shapes import Drawing
 
-    widget = rl_qr.QrCodeWidget(payload, barWidth=side, barHeight=side,
-                                x=0, y=0)
+    widget = rl_qr.QrCodeWidget(payload, barWidth=side, barHeight=side, x=0, y=0)
     drawing = Drawing(side, side)
     drawing.add(widget.draw())
     return drawing
@@ -680,11 +762,11 @@ def render_pdf(*, run, template, qr_payload: str) -> bytes:
 
     pdf.setFillColor(_hex_to_colour(template.primary_color or "#1e3a8a"))
     pdf.setFont("Helvetica-Bold", 26)
-    pdf.drawCentredString(width / 2, height - 110,
-                          getattr(run.institution, "name", "Certificate"))
+    pdf.drawCentredString(width / 2, height - 110, getattr(run.institution, "name", "Certificate"))
     pdf.setFont("Helvetica", 12)
-    pdf.drawCentredString(width / 2, height - 136,
-                          getattr(run.enrollment.course_offering.course, "title", ""))
+    pdf.drawCentredString(
+        width / 2, height - 136, getattr(run.enrollment.course_offering.course, "title", "")
+    )
 
     pdf.setFillColorRGB(0.1, 0.1, 0.1)
     pdf.setFont("Helvetica", 13)
@@ -727,23 +809,17 @@ def render_docx(*, run, template) -> bytes:
 
     heading = document.add_paragraph()
     heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run_obj = heading.add_run(
-        getattr(run.institution, "name", "Certificate")
-    )
+    run_obj = heading.add_run(getattr(run.institution, "name", "Certificate"))
     run_obj.bold = True
     run_obj.font.size = Pt(24)
-    try:
+    with contextlib.suppress(Exception):
         run_obj.font.color.rgb = RGBColor.from_string(
             (template.primary_color or "#1e3a8a").lstrip("#")
         )
-    except Exception:
-        pass
 
     subtitle = document.add_paragraph()
     subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    subtitle.add_run(
-        getattr(run.enrollment.course_offering.course, "title", "")
-    ).italic = True
+    subtitle.add_run(getattr(run.enrollment.course_offering.course, "title", "")).italic = True
 
     for line in body.splitlines():
         paragraph = document.add_paragraph()
@@ -767,6 +843,7 @@ def render_docx(*, run, template) -> bytes:
 # --------------------------------------------------------------------------
 # Stage 5 — generation
 # --------------------------------------------------------------------------
+
 
 def generate(*, run, actor, use_esign_bridge: bool = False) -> Any:
     """
@@ -794,8 +871,10 @@ def generate(*, run, actor, use_esign_bridge: bool = False) -> Any:
             "No certificate template matches this course. Create an active "
             "template for the institution before generating.",
             code="no_template",
-            remediation={"action": "create_template",
-                         "detail": "Admin → Course Settings → Certificates."},
+            remediation={
+                "action": "create_template",
+                "detail": "Admin → Course Settings → Certificates.",
+            },
         )
     number = _certificate_number(run)
     verification_code = secrets.token_urlsafe(16)
@@ -805,7 +884,8 @@ def generate(*, run, actor, use_esign_bridge: bool = False) -> Any:
         # code has to exist before the PDF is drawn, and the PDF must carry the
         # code that verifies it.
         stub = Certificate(
-            run=run, certificate_number=number,
+            run=run,
+            certificate_number=number,
             verification_code=verification_code,
         )
         stub.save()
@@ -821,7 +901,8 @@ def generate(*, run, actor, use_esign_bridge: bool = False) -> Any:
         if use_esign_bridge:
             adapter = get_esign_adapter()
             outcome = adapter.send_for_signature(
-                certificate=stub, pdf_bytes=pdf_bytes,
+                certificate=stub,
+                pdf_bytes=pdf_bytes,
                 recipient=run.enrollment.student,
             )
             if outcome.get("status") == "sent":
@@ -837,17 +918,27 @@ def generate(*, run, actor, use_esign_bridge: bool = False) -> Any:
 
         run.template = template
         _advance(run, CertificateRun.STAGE_RELEASE, "generated", actor)
-        _audit("certificate.generated", "certificate", stub.pk, actor,
-               certificate_number=number, run=run.pk,
-               signature_method=method, size=len(pdf_bytes))
+        _audit(
+            "certificate.generated",
+            "certificate",
+            stub.pk,
+            actor,
+            certificate_number=number,
+            run=run.pk,
+            signature_method=method,
+            size=len(pdf_bytes),
+        )
 
     _emit_outbound(
         "certificate.issued",
-        {"certificate_number": number,
-         "student_email": run.enrollment.student.email,
-         "course_code": run.enrollment.course_offering.course.code,
-         "verification_code": verification_code},
-        event_id=f"certificate-issued-{stub.pk}")
+        {
+            "certificate_number": number,
+            "student_email": run.enrollment.student.email,
+            "course_code": run.enrollment.course_offering.course.code,
+            "verification_code": verification_code,
+        },
+        event_id=f"certificate-issued-{stub.pk}",
+    )
     return stub
 
 
@@ -917,21 +1008,23 @@ def release(*, run, actor) -> Any:
     certificate = getattr(run, "certificate", None)
     if certificate is not None:
         _notify_holder(
-            run, "certificate_issued",
+            run,
+            "certificate_issued",
             certificate_number=certificate.certificate_number,
-            course=getattr(
-                run.enrollment.course_offering.course, "title", ""),
+            course=getattr(run.enrollment.course_offering.course, "title", ""),
             verify_url=verification_url(certificate.verification_code),
         )
         _emit_outbound(
             "certificate.released",
-            {"certificate_id": certificate.pk,
-             "certificate_number": certificate.certificate_number,
-             "holder": certificate.run.enrollment.student.email,
-             "course": getattr(
-                 run.enrollment.course_offering.course, "title", ""),
-             "released_at": timezone.now().isoformat()},
-            event_id=f"certificate-released-{certificate.pk}")
+            {
+                "certificate_id": certificate.pk,
+                "certificate_number": certificate.certificate_number,
+                "holder": certificate.run.enrollment.student.email,
+                "course": getattr(run.enrollment.course_offering.course, "title", ""),
+                "released_at": timezone.now().isoformat(),
+            },
+            event_id=f"certificate-released-{certificate.pk}",
+        )
     return run
 
 
@@ -940,35 +1033,44 @@ def revoke(*, certificate, actor, reason: str) -> Any:
     _require(actor, Permission.CERTIFICATE_APPROVE, "revoke a certificate")
     if certificate.is_revoked:
         raise CertificateRefused(
-            "This certificate is already revoked.", code="already_revoked",
+            "This certificate is already revoked.",
+            code="already_revoked",
         )
     with transaction.atomic():
         certificate.revoked_at = timezone.now()
         certificate.revocation_reason = reason[:255]
         certificate.revoked_by = actor
-        certificate.save(update_fields=[
-            "revoked_at", "revocation_reason", "revoked_by",
-        ])
-        _audit("certificate.revoked", "certificate", certificate.pk, actor,
-               reason=reason[:200])
+        certificate.save(
+            update_fields=[
+                "revoked_at",
+                "revocation_reason",
+                "revoked_by",
+            ]
+        )
+        _audit("certificate.revoked", "certificate", certificate.pk, actor, reason=reason[:200])
 
     _notify_holder(
-        certificate.run, "certificate_revoked",
+        certificate.run,
+        "certificate_revoked",
         certificate_number=certificate.certificate_number,
         reason=certificate.revocation_reason,
     )
     _emit_outbound(
         "certificate.revoked",
-        {"certificate_id": certificate.pk,
-         "certificate_number": certificate.certificate_number,
-         "revocation_reason": certificate.revocation_reason or ""},
-        event_id=f"certificate-revoked-{certificate.pk}")
+        {
+            "certificate_id": certificate.pk,
+            "certificate_number": certificate.certificate_number,
+            "revocation_reason": certificate.revocation_reason or "",
+        },
+        event_id=f"certificate-revoked-{certificate.pk}",
+    )
     return certificate
 
 
 # --------------------------------------------------------------------------
 # Reads
 # --------------------------------------------------------------------------
+
 
 def _public_origin() -> str:
     """
@@ -1040,14 +1142,13 @@ def run_view(run, *, for_student: bool = False) -> dict:
     if for_student and certificate is None:
         # What a student is entitled to before release.
         data["status_label"] = (
-            "Pending approval" if run.state != run.STATE_BLOCKED
+            "Pending approval"
+            if run.state != run.STATE_BLOCKED
             else "Blocked — remediation required"
         )
         return data
     if certificate is not None:
-        data["status_label"] = (
-            "Revoked" if certificate.is_revoked else "Issued"
-        )
+        data["status_label"] = "Revoked" if certificate.is_revoked else "Issued"
         data["certificate"] = {
             "id": certificate.pk,
             "certificate_number": certificate.certificate_number,
@@ -1055,8 +1156,7 @@ def run_view(run, *, for_student: bool = False) -> dict:
             "verification_url": verification_url(certificate.verification_code),
             "signature_method": certificate.get_signature_method_display(),
             "signing_identity": certificate.signing_identity,
-            "signed_at": certificate.signed_at.isoformat()
-            if certificate.signed_at else None,
+            "signed_at": certificate.signed_at.isoformat() if certificate.signed_at else None,
             "issued_at": certificate.issued_at.isoformat(),
             "is_revoked": certificate.is_revoked,
             "revocation_reason": certificate.revocation_reason,
@@ -1076,7 +1176,8 @@ def desk(*, instructor=None, student=None, institution=None) -> dict:
     from aviation.certificate_models import CertificateRun
 
     qs = CertificateRun.objects.select_related(
-        "enrollment__student", "enrollment__course_offering__course",
+        "enrollment__student",
+        "enrollment__course_offering__course",
         "institution",
     ).prefetch_related("results__examiner")
     if student is not None:
@@ -1110,10 +1211,7 @@ def desk(*, instructor=None, student=None, institution=None) -> dict:
             buckets["in_progress"].append(run)
 
     return {
-        "buckets": {
-            key: [run_view(r) for r in value]
-            for key, value in buckets.items()
-        },
+        "buckets": {key: [run_view(r) for r in value] for key, value in buckets.items()},
         "counts": {key: len(value) for key, value in buckets.items()},
         "total": len(runs),
     }
@@ -1129,12 +1227,15 @@ class CertificateTemplateLookup:
         course = enrollment.course_offering.course
         return (
             CertificateTemplate.objects.filter(
-                institution=course.institution, course=course,
-                scope=CertificateTemplate.SCOPE_COURSE, is_active=True,
+                institution=course.institution,
+                course=course,
+                scope=CertificateTemplate.SCOPE_COURSE,
+                is_active=True,
             ).first()
             or CertificateTemplate.objects.filter(
                 institution=course.institution,
-                scope=CertificateTemplate.SCOPE_TENANT, is_active=True,
+                scope=CertificateTemplate.SCOPE_TENANT,
+                is_active=True,
                 is_default=True,
             ).first()
         )
@@ -1150,13 +1251,15 @@ def verify(code: str) -> dict:
 
     certificate = (
         Certificate.objects.select_related(
-            "run__enrollment__student", "run__enrollment__course_offering__course",
+            "run__enrollment__student",
+            "run__enrollment__course_offering__course",
             "run__institution",
-        ).filter(verification_code=code).first()
+        )
+        .filter(verification_code=code)
+        .first()
     )
     if certificate is None:
-        return {"found": False, "valid": False,
-                "detail": "No certificate matches that code."}
+        return {"found": False, "valid": False, "detail": "No certificate matches that code."}
     from aviation.services.certificate_anchor import anchor_status
 
     return {
@@ -1165,7 +1268,9 @@ def verify(code: str) -> dict:
         "certificate_number": certificate.certificate_number,
         "holder": _name(certificate.run.enrollment.student),
         "course": getattr(
-            certificate.run.enrollment.course_offering.course, "title", "",
+            certificate.run.enrollment.course_offering.course,
+            "title",
+            "",
         ),
         "institution": getattr(certificate.run.institution, "name", ""),
         "issued_at": certificate.issued_at.isoformat(),
@@ -1176,6 +1281,7 @@ def verify(code: str) -> dict:
         "anchor": anchor_status(certificate),
         "detail": (
             "This certificate has been revoked."
-            if certificate.is_revoked else "This certificate is valid."
+            if certificate.is_revoked
+            else "This certificate is valid."
         ),
     }

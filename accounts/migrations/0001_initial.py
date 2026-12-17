@@ -7,7 +7,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
@@ -42,9 +41,7 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "email",
-                    models.EmailField(
-                        blank=True, max_length=254, null=True, unique=True
-                    ),
+                    models.EmailField(blank=True, max_length=254, null=True, unique=True),
                 ),
                 ("first_name", models.CharField(blank=True, max_length=150)),
                 ("middle_name", models.CharField(blank=True, max_length=150)),

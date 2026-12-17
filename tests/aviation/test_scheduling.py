@@ -45,9 +45,7 @@ PEOPLE = f"{API}/schedule-people/"
 def _dt(day_offset=0, hour=9, minute=0):
     """An aware datetime on the requested local day (USE_TZ=True)."""
     day = timezone.localdate() + datetime.timedelta(days=day_offset)
-    return timezone.make_aware(
-        datetime.datetime.combine(day, datetime.time(hour, minute))
-    )
+    return timezone.make_aware(datetime.datetime.combine(day, datetime.time(hour, minute)))
 
 
 # ---------------------------------------------------------------------------
@@ -95,7 +93,9 @@ def c172(db, institution):
     from aviation.models import AircraftType
 
     return AircraftType.objects.create(
-        institution=institution, code="C172", manufacturer="Cessna",
+        institution=institution,
+        code="C172",
+        manufacturer="Cessna",
     )
 
 
@@ -104,7 +104,9 @@ def pa28(db, institution):
     from aviation.models import AircraftType
 
     return AircraftType.objects.create(
-        institution=institution, code="PA28", manufacturer="Piper",
+        institution=institution,
+        code="PA28",
+        manufacturer="Piper",
     )
 
 
@@ -113,7 +115,9 @@ def fnpt(db, institution):
     from aviation.models import AircraftType
 
     return AircraftType.objects.create(
-        institution=institution, code="FNPT-II", manufacturer="CAE",
+        institution=institution,
+        code="FNPT-II",
+        manufacturer="CAE",
         simulator_only=True,
     )
 
@@ -126,13 +130,14 @@ def certified(db, student, instructor, c172):
     issued = timezone.localdate() - datetime.timedelta(days=365)
     for pilot in (student, instructor):
         AircraftTypeCertificate.objects.create(
-            pilot=pilot, aircraft_type=c172, issued_on=issued,
+            pilot=pilot,
+            aircraft_type=c172,
+            issued_on=issued,
         )
 
 
 @pytest.fixture
-def certified_pa28(db, student, other_student, instructor, other_instructor,
-                   pa28):
+def certified_pa28(db, student, other_student, instructor, other_instructor, pa28):
     """Everyone in the fixture set is certificated on the PA28 as well, so
     conflict tests are not short-circuited by the type-certificate gate."""
     from aviation.models import AircraftTypeCertificate
@@ -140,7 +145,9 @@ def certified_pa28(db, student, other_student, instructor, other_instructor,
     issued = timezone.localdate() - datetime.timedelta(days=365)
     for pilot in (student, other_student, instructor, other_instructor):
         AircraftTypeCertificate.objects.create(
-            pilot=pilot, aircraft_type=pa28, issued_on=issued,
+            pilot=pilot,
+            aircraft_type=pa28,
+            issued_on=issued,
         )
 
 
@@ -149,8 +156,10 @@ def syllabus(db, institution):
     from aviation.models import Syllabus
 
     return Syllabus.objects.create(
-        institution=institution, code=f"PPL{uuid.uuid4().hex[:4]}",
-        title="Private Pilot Licence", authority="easa",
+        institution=institution,
+        code=f"PPL{uuid.uuid4().hex[:4]}",
+        title="Private Pilot Licence",
+        authority="easa",
     )
 
 
@@ -160,10 +169,16 @@ def stage_pair(db, syllabus):
     from aviation.models import TrainingStage
 
     stage_1 = TrainingStage.objects.create(
-        syllabus=syllabus, code="S1", title="Primary flight training", order=1,
+        syllabus=syllabus,
+        code="S1",
+        title="Primary flight training",
+        order=1,
     )
     stage_2 = TrainingStage.objects.create(
-        syllabus=syllabus, code="S2", title="Navigation", order=2,
+        syllabus=syllabus,
+        code="S2",
+        title="Navigation",
+        order=2,
     )
     stage_2.prerequisites.add(stage_1)
     return stage_1, stage_2
@@ -224,7 +239,11 @@ def _book(client, **overrides):
 @pytest.mark.django_db
 class TestBookingConflicts:
     def test_coordinator_books_student_cannot(
-        self, coord_client, student, certified, booking_kwargs,
+        self,
+        coord_client,
+        student,
+        certified,
+        booking_kwargs,
     ):
         r = _book(coord_client, **booking_kwargs)
         assert r.status_code == 201, r.content
@@ -239,7 +258,12 @@ class TestBookingConflicts:
         assert r2.status_code == 403, "students do not schedule"
 
     def test_aircraft_double_booking_is_refused_with_alternatives(
-        self, coord_client, certified, booking_kwargs, other_instructor, c172,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
+        other_instructor,
+        c172,
     ):
         first = _book(coord_client, **booking_kwargs)
         assert first.status_code == 201, first.content
@@ -247,7 +271,8 @@ class TestBookingConflicts:
         clash = _book(
             coord_client,
             aircraft_type=c172.id,
-            student=None, instructor=other_instructor.id,
+            student=None,
+            instructor=other_instructor.id,
             start_at=_dt(1, 10).isoformat(),
             end_at=_dt(1, 11).isoformat(),
         )
@@ -255,20 +280,25 @@ class TestBookingConflicts:
         body = clash.data
         assert body["code"] == "conflict"
         assert "C172" in body["detail"]
-        assert body["alternatives"], (
-            "a refusal without alternatives is useless to a dispatcher"
-        )
+        assert body["alternatives"], "a refusal without alternatives is useless to a dispatcher"
         for alt in body["alternatives"]:
             assert alt["end_at"] > alt["start_at"]
             assert alt["end_at"] != alt["start_at"]
 
     def test_alternatives_do_not_repeat_the_refused_window(
-        self, coord_client, certified, booking_kwargs, other_instructor, c172,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
+        other_instructor,
+        c172,
     ):
         _book(coord_client, **booking_kwargs)
         clash = _book(
-            coord_client, aircraft_type=c172.id,
-            student=None, instructor=other_instructor.id,
+            coord_client,
+            aircraft_type=c172.id,
+            student=None,
+            instructor=other_instructor.id,
             start_at=_dt(1, 9, 30).isoformat(),
             end_at=_dt(1, 10, 30).isoformat(),
         )
@@ -279,90 +309,146 @@ class TestBookingConflicts:
         assert _dt(1, 11).isoformat() in starts or len(starts) >= 1
 
     def test_touching_endpoints_do_not_conflict(
-        self, coord_client, certified, booking_kwargs, other_instructor, c172,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
+        other_instructor,
+        c172,
     ):
         assert _book(coord_client, **booking_kwargs).status_code == 201
         r = _book(
-            coord_client, aircraft_type=c172.id,
-            student=None, instructor=other_instructor.id,
+            coord_client,
+            aircraft_type=c172.id,
+            student=None,
+            instructor=other_instructor.id,
             start_at=_dt(1, 10, 30).isoformat(),
             end_at=_dt(1, 12).isoformat(),
         )
         assert r.status_code == 201, r.content
 
     def test_instructor_double_booking_is_refused(
-        self, coord_client, certified_pa28, pa28, student, instructor,
+        self,
+        coord_client,
+        certified_pa28,
+        pa28,
+        student,
+        instructor,
     ):
-        assert _book(
-            coord_client, student=student.id, instructor=instructor.id,
-            aircraft_type=pa28.id,
-        ).status_code == 201
+        assert (
+            _book(
+                coord_client,
+                student=student.id,
+                instructor=instructor.id,
+                aircraft_type=pa28.id,
+            ).status_code
+            == 201
+        )
         r = _book(
-            coord_client, student=student.id, instructor=instructor.id,
+            coord_client,
+            student=student.id,
+            instructor=instructor.id,
             aircraft_type=pa28.id,
-            start_at=_dt(1, 10).isoformat(), end_at=_dt(1, 11).isoformat(),
+            start_at=_dt(1, 10).isoformat(),
+            end_at=_dt(1, 11).isoformat(),
         )
         assert r.status_code == 409
         assert "instructor" in r.data["detail"]
 
     def test_student_double_booking_is_refused(
-        self, coord_client, certified_pa28, pa28, student, other_instructor,
+        self,
+        coord_client,
+        certified_pa28,
+        pa28,
+        student,
+        other_instructor,
     ):
-        assert _book(
-            coord_client, student=student.id, instructor=other_instructor.id,
-            aircraft_type=pa28.id,
-        ).status_code == 201
+        assert (
+            _book(
+                coord_client,
+                student=student.id,
+                instructor=other_instructor.id,
+                aircraft_type=pa28.id,
+            ).status_code
+            == 201
+        )
         r = _book(
-            coord_client, student=student.id, instructor=other_instructor.id,
+            coord_client,
+            student=student.id,
+            instructor=other_instructor.id,
             aircraft_type=pa28.id,
-            start_at=_dt(1, 10).isoformat(), end_at=_dt(1, 11).isoformat(),
+            start_at=_dt(1, 10).isoformat(),
+            end_at=_dt(1, 11).isoformat(),
         )
         assert r.status_code == 409
         assert "student" in r.data["detail"]
 
     def test_tail_number_scopes_the_aircraft_conflict(
-        self, coord_client, certified, booking_kwargs, other_instructor, c172,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
+        other_instructor,
+        c172,
     ):
         # A named airframe ...
-        assert _book(
-            coord_client, tail_number="N12345", **booking_kwargs
-        ).status_code == 201
+        assert _book(coord_client, tail_number="N12345", **booking_kwargs).status_code == 201
         # ... does not clash with a different airframe of the same type.
-        assert _book(
-            coord_client, aircraft_type=c172.id, tail_number="N54321",
-            student=None, instructor=other_instructor.id,
-            start_at=_dt(1, 10).isoformat(), end_at=_dt(1, 11).isoformat(),
-        ).status_code == 201
+        assert (
+            _book(
+                coord_client,
+                aircraft_type=c172.id,
+                tail_number="N54321",
+                student=None,
+                instructor=other_instructor.id,
+                start_at=_dt(1, 10).isoformat(),
+                end_at=_dt(1, 11).isoformat(),
+            ).status_code
+            == 201
+        )
         # ... but does clash with the same one (case-insensitively).
         clash = _book(
-            coord_client, aircraft_type=c172.id, tail_number="n12345",
-            student=None, instructor=other_instructor.id,
-            start_at=_dt(1, 10).isoformat(), end_at=_dt(1, 11).isoformat(),
+            coord_client,
+            aircraft_type=c172.id,
+            tail_number="n12345",
+            student=None,
+            instructor=other_instructor.id,
+            start_at=_dt(1, 10).isoformat(),
+            end_at=_dt(1, 11).isoformat(),
         )
         assert clash.status_code == 409
         # A type-level claim covers every airframe of that type.
         type_level = _book(
-            coord_client, aircraft_type=c172.id, tail_number=None,
-            student=None, instructor=other_instructor.id,
-            start_at=_dt(1, 10).isoformat(), end_at=_dt(1, 11).isoformat(),
+            coord_client,
+            aircraft_type=c172.id,
+            tail_number=None,
+            student=None,
+            instructor=other_instructor.id,
+            start_at=_dt(1, 10).isoformat(),
+            end_at=_dt(1, 11).isoformat(),
         )
         assert type_level.status_code == 409
         assert "C172" in type_level.data["detail"]
 
     def test_cancelled_booking_releases_the_slot(
-        self, coord_client, certified, booking_kwargs, other_instructor, c172,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
+        other_instructor,
+        c172,
     ):
         first = _book(coord_client, **booking_kwargs)
         booking_id = first.data["id"]
-        cancelled = coord_client.post(
-            f"{BOOKINGS}/{booking_id}/cancel/", {}, format="json"
-        )
+        cancelled = coord_client.post(f"{BOOKINGS}/{booking_id}/cancel/", {}, format="json")
         assert cancelled.status_code == 200
         assert cancelled.data["status"] == "cancelled"
 
         again = _book(
-            coord_client, aircraft_type=c172.id,
-            student=None, instructor=other_instructor.id,
+            coord_client,
+            aircraft_type=c172.id,
+            student=None,
+            instructor=other_instructor.id,
             start_at=_dt(1, 9, 30).isoformat(),
             end_at=_dt(1, 11).isoformat(),
         )
@@ -377,10 +463,16 @@ class TestBookingConflicts:
 @pytest.mark.django_db
 class TestBookingGates:
     def test_student_without_certificate_cannot_be_scheduled(
-        self, coord_client, pa28, student, instructor,
+        self,
+        coord_client,
+        pa28,
+        student,
+        instructor,
     ):
         r = _book(
-            coord_client, aircraft_type=pa28.id, student=student.id,
+            coord_client,
+            aircraft_type=pa28.id,
+            student=student.id,
             instructor=instructor.id,
         )
         assert r.status_code == 409
@@ -388,60 +480,95 @@ class TestBookingGates:
         assert "no certificate" in r.data["detail"]
 
     def test_expired_certificate_is_a_refusal(
-        self, coord_client, pa28, student, instructor,
+        self,
+        coord_client,
+        pa28,
+        student,
+        instructor,
     ):
         from aviation.models import AircraftTypeCertificate
 
         AircraftTypeCertificate.objects.create(
-            pilot=student, aircraft_type=pa28,
+            pilot=student,
+            aircraft_type=pa28,
             issued_on=timezone.localdate() - datetime.timedelta(days=800),
             expires_on=timezone.localdate() - datetime.timedelta(days=1),
         )
         r = _book(
-            coord_client, aircraft_type=pa28.id, student=student.id,
+            coord_client,
+            aircraft_type=pa28.id,
+            student=student.id,
             instructor=instructor.id,
         )
         assert r.status_code == 409
         assert "expired" in r.data["detail"]
 
     def test_ground_lesson_needs_no_certificate(
-        self, coord_client, student, instructor, c172,
+        self,
+        coord_client,
+        student,
+        instructor,
+        c172,
     ):
         r = _book(
-            coord_client, booking_type="ground", aircraft_type=None,
-            student=student.id, instructor=instructor.id,
+            coord_client,
+            booking_type="ground",
+            aircraft_type=None,
+            student=student.id,
+            instructor=instructor.id,
         )
         assert r.status_code == 201, r.content
         assert r.data["aircraft_type_code"] == ""
 
     def test_simulator_only_type_cannot_be_booked_as_a_flight(
-        self, coord_client, certified, fnpt, student, instructor,
+        self,
+        coord_client,
+        certified,
+        fnpt,
+        student,
+        instructor,
     ):
         r = _book(
-            coord_client, booking_type="flight", aircraft_type=fnpt.id,
-            student=student.id, instructor=instructor.id,
+            coord_client,
+            booking_type="flight",
+            aircraft_type=fnpt.id,
+            student=student.id,
+            instructor=instructor.id,
         )
         assert r.status_code == 400
         assert "simulator-only" in str(r.data)
 
     def test_simulator_session_on_a_simulator_type_is_allowed(
-        self, coord_client, certified, fnpt, student, instructor,
+        self,
+        coord_client,
+        certified,
+        fnpt,
+        student,
+        instructor,
     ):
         from aviation.models import AircraftTypeCertificate
 
         for pilot in (student, instructor):
             AircraftTypeCertificate.objects.create(
-                pilot=pilot, aircraft_type=fnpt,
+                pilot=pilot,
+                aircraft_type=fnpt,
                 issued_on=timezone.localdate() - datetime.timedelta(days=10),
             )
         r = _book(
-            coord_client, booking_type="simulator", aircraft_type=fnpt.id,
-            student=student.id, instructor=instructor.id,
+            coord_client,
+            booking_type="simulator",
+            aircraft_type=fnpt.id,
+            student=student.id,
+            instructor=instructor.id,
         )
         assert r.status_code == 201, r.content
 
     def test_unmet_prerequisite_blocks_a_stage_gated_lesson(
-        self, coord_client, certified, booking_kwargs, stage_pair,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
+        stage_pair,
     ):
         _, stage_2 = stage_pair
         r = _book(coord_client, stage=stage_2.id, **booking_kwargs)
@@ -450,13 +577,19 @@ class TestBookingGates:
         assert "Primary flight training" in r.data["detail"]
 
     def test_recorded_waiver_unblocks_the_stage_lesson(
-        self, coord_client, certified, booking_kwargs, stage_pair, coordinator,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
+        stage_pair,
+        coordinator,
     ):
         from aviation.models import StageWaiver
 
         _, stage_2 = stage_pair
         StageWaiver.objects.create(
-            student_id=booking_kwargs["student"], stage=stage_2,
+            student_id=booking_kwargs["student"],
+            stage=stage_2,
             reason="Instructor has assessed the prerequisite out of session.",
             approved_by=coordinator,
         )
@@ -464,23 +597,35 @@ class TestBookingGates:
         assert r.status_code == 201, r.content
 
     def test_completed_prerequisite_unblocks_without_a_waiver(
-        self, coord_client, certified, booking_kwargs, stage_pair, student,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
+        stage_pair,
+        student,
     ):
         from aviation.models import ProgressionRecord
 
         stage_1, stage_2 = stage_pair
         ProgressionRecord.objects.create(
-            student=student, stage=stage_1, entered_via="enforced",
+            student=student,
+            stage=stage_1,
+            entered_via="enforced",
             completed_at=timezone.now(),
         )
         r = _book(coord_client, stage=stage_2.id, **booking_kwargs)
         assert r.status_code == 201, r.content
 
     def test_end_before_start_is_a_validation_error(
-        self, coord_client, certified, booking_kwargs, c172,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
+        c172,
     ):
         r = _book(
-            coord_client, aircraft_type=c172.id,
+            coord_client,
+            aircraft_type=c172.id,
             start_at=_dt(1, 12).isoformat(),
             end_at=_dt(1, 11).isoformat(),
         )
@@ -488,10 +633,12 @@ class TestBookingGates:
         assert "end after it starts" in str(r.data)
 
     def test_booking_needs_at_least_one_participant(
-        self, coord_client, certified, c172,
+        self,
+        coord_client,
+        certified,
+        c172,
     ):
-        r = _book(coord_client, aircraft_type=c172.id, student=None,
-                  instructor=None)
+        r = _book(coord_client, aircraft_type=c172.id, student=None, instructor=None)
         assert r.status_code == 400
         assert "student or an instructor" in str(r.data)
 
@@ -518,13 +665,17 @@ def _policy(institution, **overrides):
     return DutyTimePolicy.objects.create(**fields)
 
 
-def _log(*, student=None, instructor=None, aircraft_type=None,
-         minutes=60, kind="flight", day_offset=0):
+def _log(
+    *, student=None, instructor=None, aircraft_type=None, minutes=60, kind="flight", day_offset=0
+):
     from aviation.models import FlightLogEntry
 
     return FlightLogEntry.objects.create(
-        student=student, instructor=instructor, aircraft_type=aircraft_type,
-        kind=kind, duration_minutes=minutes,
+        student=student,
+        instructor=instructor,
+        aircraft_type=aircraft_type,
+        kind=kind,
+        duration_minutes=minutes,
         date=timezone.localdate() + datetime.timedelta(days=day_offset),
     )
 
@@ -532,16 +683,26 @@ def _log(*, student=None, instructor=None, aircraft_type=None,
 @pytest.mark.django_db
 class TestDutyTime:
     def test_hard_policy_blocks_the_booking_with_next_day_alternatives(
-        self, coord_client, institution, certified, booking_kwargs,
-        student, c172, instructor,
+        self,
+        coord_client,
+        institution,
+        certified,
+        booking_kwargs,
+        student,
+        c172,
+        instructor,
     ):
         _policy(institution, hard_block=True)
         _log(student=student, aircraft_type=c172, minutes=420)  # 7h today
         r = _book(
             coord_client,
-            start_at=_dt(0, 14).isoformat(), end_at=_dt(0, 16).isoformat(),
-            **{k: v for k, v in booking_kwargs.items() if k.startswith(
-                ("booking_type", "aircraft_type", "student", "instructor"))},
+            start_at=_dt(0, 14).isoformat(),
+            end_at=_dt(0, 16).isoformat(),
+            **{
+                k: v
+                for k, v in booking_kwargs.items()
+                if k.startswith(("booking_type", "aircraft_type", "student", "instructor"))
+            },
         )
         assert r.status_code == 409
         assert r.data["code"] == "duty"
@@ -549,16 +710,25 @@ class TestDutyTime:
         assert r.data["alternatives"], "a duty block must say when to fly"
 
     def test_soft_policy_warns_instead_of_blocking(
-        self, coord_client, institution, certified, booking_kwargs,
-        student, c172,
+        self,
+        coord_client,
+        institution,
+        certified,
+        booking_kwargs,
+        student,
+        c172,
     ):
         _policy(institution, hard_block=False)
         _log(student=student, aircraft_type=c172, minutes=420)  # 7h today
         r = _book(
             coord_client,
-            start_at=_dt(0, 14).isoformat(), end_at=_dt(0, 16).isoformat(),
-            **{k: v for k, v in booking_kwargs.items() if k.startswith(
-                ("booking_type", "aircraft_type", "student", "instructor"))},
+            start_at=_dt(0, 14).isoformat(),
+            end_at=_dt(0, 16).isoformat(),
+            **{
+                k: v
+                for k, v in booking_kwargs.items()
+                if k.startswith(("booking_type", "aircraft_type", "student", "instructor"))
+            },
         )
         assert r.status_code == 201, r.content
         warnings = r.data["duty_warnings"]
@@ -567,53 +737,83 @@ class TestDutyTime:
         assert warnings[0]["projected_hours"] == 9.0
 
     def test_warning_fires_before_the_breach(
-        self, coord_client, institution, certified, booking_kwargs,
-        student, c172,
+        self,
+        coord_client,
+        institution,
+        certified,
+        booking_kwargs,
+        student,
+        c172,
     ):
         _policy(institution, warn_at_percent=80, hard_block=True)
         _log(student=student, aircraft_type=c172, minutes=360)  # 6h today
         r = _book(
             coord_client,
-            start_at=_dt(0, 14).isoformat(), end_at=_dt(0, 15).isoformat(),
-            **{k: v for k, v in booking_kwargs.items() if k.startswith(
-                ("booking_type", "aircraft_type", "student", "instructor"))},
+            start_at=_dt(0, 14).isoformat(),
+            end_at=_dt(0, 15).isoformat(),
+            **{
+                k: v
+                for k, v in booking_kwargs.items()
+                if k.startswith(("booking_type", "aircraft_type", "student", "instructor"))
+            },
         )
         assert r.status_code == 201, r.content
         codes = {w["code"] for w in r.data["duty_warnings"]}
         assert "duty_day_warn" in codes
 
-    def test_weekly_limit_blocks(self, coord_client, institution, certified,
-                                 booking_kwargs, student, c172):
-        _policy(institution, max_flight_hours_day=Decimal("12.00"),
-                max_flight_hours_week=Decimal("11.00"), warn_at_percent=100)
+    def test_weekly_limit_blocks(
+        self, coord_client, institution, certified, booking_kwargs, student, c172
+    ):
+        _policy(
+            institution,
+            max_flight_hours_day=Decimal("12.00"),
+            max_flight_hours_week=Decimal("11.00"),
+            warn_at_percent=100,
+        )
         _log(student=student, aircraft_type=c172, minutes=600)  # 10h today
         r = _book(
             coord_client,
-            start_at=_dt(0, 14).isoformat(), end_at=_dt(0, 16).isoformat(),
-            **{k: v for k, v in booking_kwargs.items() if k.startswith(
-                ("booking_type", "aircraft_type", "student", "instructor"))},
+            start_at=_dt(0, 14).isoformat(),
+            end_at=_dt(0, 16).isoformat(),
+            **{
+                k: v
+                for k, v in booking_kwargs.items()
+                if k.startswith(("booking_type", "aircraft_type", "student", "instructor"))
+            },
         )
         assert r.status_code == 409
         assert "weekly limit" in r.data["detail"]
 
     def test_consecutive_days_limit_blocks(
-        self, coord_client, institution, certified, booking_kwargs,
-        student, c172,
+        self,
+        coord_client,
+        institution,
+        certified,
+        booking_kwargs,
+        student,
+        c172,
     ):
         _policy(institution, max_consecutive_days=2)
         _log(student=student, aircraft_type=c172, minutes=30, day_offset=-2)
         _log(student=student, aircraft_type=c172, minutes=30, day_offset=-1)
         r = _book(
             coord_client,
-            start_at=_dt(0, 9).isoformat(), end_at=_dt(0, 10).isoformat(),
-            **{k: v for k, v in booking_kwargs.items() if k.startswith(
-                ("booking_type", "aircraft_type", "student", "instructor"))},
+            start_at=_dt(0, 9).isoformat(),
+            end_at=_dt(0, 10).isoformat(),
+            **{
+                k: v
+                for k, v in booking_kwargs.items()
+                if k.startswith(("booking_type", "aircraft_type", "student", "instructor"))
+            },
         )
         assert r.status_code == 409
         assert "consecutive days" in r.data["detail"]
 
     def test_no_policy_means_nothing_to_enforce(
-        self, coord_client, certified, booking_kwargs,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
     ):
         r = _book(coord_client, **booking_kwargs)
         assert r.status_code == 201
@@ -634,7 +834,10 @@ class TestDutyTime:
         assert body["consecutive_days"] == 1
 
     def test_duty_status_warns_before_the_limit(
-        self, student, institution, c172,
+        self,
+        student,
+        institution,
+        c172,
     ):
         _policy(institution, warn_at_percent=80)
         _log(student=student, aircraft_type=c172, minutes=420)  # 7 of 8h
@@ -647,9 +850,7 @@ class TestDutyTime:
         assert issue["severity"] == "warning"
         assert issue["code"] == "duty_day_warn"
         assert "daily flight hours" in issue["message"].lower()
-        assert "warnings" not in body, (
-            "the prose-only shape is retired — issues carry the severity"
-        )
+        assert "warnings" not in body, "the prose-only shape is retired — issues carry the severity"
 
     def test_duty_status_without_a_policy_says_so(self, student):
         body = _client(student).get(DUTY_STATUS).data
@@ -665,14 +866,13 @@ class TestDutyTime:
         ).exists(), "duty ledgers are personal data — reads are audited"
 
     def test_other_peoples_duty_status_requires_scheduler(
-        self, student, coordinator, instructor,
+        self,
+        student,
+        coordinator,
+        instructor,
     ):
-        assert _client(student).get(
-            f"{DUTY_STATUS}?user={instructor.id}"
-        ).status_code == 403
-        assert _client(coordinator).get(
-            f"{DUTY_STATUS}?user={instructor.id}"
-        ).status_code == 200
+        assert _client(student).get(f"{DUTY_STATUS}?user={instructor.id}").status_code == 403
+        assert _client(coordinator).get(f"{DUTY_STATUS}?user={instructor.id}").status_code == 200
 
     def test_duty_status_rejects_a_bad_date(self, student):
         r = _client(student).get(f"{DUTY_STATUS}?date=yesterday")
@@ -702,26 +902,29 @@ class TestDutyPolicies:
         return payload
 
     def test_coordinator_authors_student_cannot(
-        self, coord_client, student, institution,
+        self,
+        coord_client,
+        student,
+        institution,
     ):
-        assert _client(student).post(
-            f"{POLICIES}/", self._payload(institution), format="json"
-        ).status_code == 403
-        r = coord_client.post(
-            f"{POLICIES}/", self._payload(institution), format="json"
+        assert (
+            _client(student)
+            .post(f"{POLICIES}/", self._payload(institution), format="json")
+            .status_code
+            == 403
         )
+        r = coord_client.post(f"{POLICIES}/", self._payload(institution), format="json")
         assert r.status_code == 201, r.content
         assert r.data["name"] == "FAA base"
 
-    def test_everyone_can_read_policies(self, coord_client, student,
-                                        institution):
-        coord_client.post(
-            f"{POLICIES}/", self._payload(institution), format="json"
-        )
+    def test_everyone_can_read_policies(self, coord_client, student, institution):
+        coord_client.post(f"{POLICIES}/", self._payload(institution), format="json")
         assert _client(student).get(f"{POLICIES}/").status_code == 200
 
     def test_weekly_limit_below_daily_is_refused(
-        self, coord_client, institution,
+        self,
+        coord_client,
+        institution,
     ):
         r = coord_client.post(
             f"{POLICIES}/",
@@ -732,11 +935,13 @@ class TestDutyPolicies:
         assert "weekly limit cannot be lower" in str(r.data)
 
     def test_only_one_active_policy(self, coord_client, institution):
-        assert coord_client.post(
-            f"{POLICIES}/", self._payload(institution), format="json"
-        ).status_code == 201
+        assert (
+            coord_client.post(f"{POLICIES}/", self._payload(institution), format="json").status_code
+            == 201
+        )
         second = coord_client.post(
-            f"{POLICIES}/", self._payload(institution, name="Second"),
+            f"{POLICIES}/",
+            self._payload(institution, name="Second"),
             format="json",
         )
         assert second.status_code == 400
@@ -744,20 +949,25 @@ class TestDutyPolicies:
 
         # Deactivating the first frees the slot.
         first = coord_client.get(f"{POLICIES}/").data["results"][0]
-        assert coord_client.patch(
-            f"{POLICIES}/{first['id']}/", {"is_active": False}, format="json"
-        ).status_code == 200
-        assert coord_client.post(
-            f"{POLICIES}/", self._payload(institution, name="Second"),
-            format="json",
-        ).status_code == 201
+        assert (
+            coord_client.patch(
+                f"{POLICIES}/{first['id']}/", {"is_active": False}, format="json"
+            ).status_code
+            == 200
+        )
+        assert (
+            coord_client.post(
+                f"{POLICIES}/",
+                self._payload(institution, name="Second"),
+                format="json",
+            ).status_code
+            == 201
+        )
 
     def test_policy_changes_are_audited(self, coord_client, institution):
         from communications.models import AuditEvent
 
-        coord_client.post(
-            f"{POLICIES}/", self._payload(institution), format="json"
-        )
+        coord_client.post(f"{POLICIES}/", self._payload(institution), format="json")
         assert AuditEvent.objects.filter(
             action="aviation.duty_policy_created",
         ).exists()
@@ -768,7 +978,11 @@ class TestSchedulePeople:
     """The dispatcher's roster: who can be booked, and on which types."""
 
     def test_coordinator_sees_the_roster_with_certificates(
-        self, coord_client, student, instructor, certified,
+        self,
+        coord_client,
+        student,
+        instructor,
+        certified,
     ):
         r = coord_client.get(PEOPLE)
         assert r.status_code == 200, r.content
@@ -779,9 +993,7 @@ class TestSchedulePeople:
 
     def test_role_and_search_filters(self, coord_client, student, instructor):
         only_instructors = coord_client.get(f"{PEOPLE}?role=instructor")
-        assert {r["role"] for r in only_instructors.data["results"]} == {
-            "instructor"
-        }
+        assert {r["role"] for r in only_instructors.data["results"]} == {"instructor"}
         found = coord_client.get(f"{PEOPLE}?search={student.email.split('@')[0]}")
         assert [r["id"] for r in found.data["results"]] == [student.id]
 
@@ -800,18 +1012,30 @@ class TestSchedulePeople:
 @pytest.mark.django_db
 class TestBookingOperations:
     def test_list_is_personal_unless_you_schedule(
-        self, coord_client, certified, certified_pa28, student, other_student,
-        instructor, c172, pa28,
+        self,
+        coord_client,
+        certified,
+        certified_pa28,
+        student,
+        other_student,
+        instructor,
+        c172,
+        pa28,
     ):
         mine = _book(
-            coord_client, student=student.id, instructor=instructor.id,
+            coord_client,
+            student=student.id,
+            instructor=instructor.id,
             aircraft_type=c172.id,
         )
         assert mine.status_code == 201
         theirs = _book(
-            coord_client, student=other_student.id, instructor=instructor.id,
+            coord_client,
+            student=other_student.id,
+            instructor=instructor.id,
             aircraft_type=pa28.id,
-            start_at=_dt(2, 9).isoformat(), end_at=_dt(2, 10).isoformat(),
+            start_at=_dt(2, 9).isoformat(),
+            end_at=_dt(2, 10).isoformat(),
         )
         assert theirs.status_code == 201
 
@@ -820,34 +1044,45 @@ class TestBookingOperations:
         assert [b["id"] for b in as_student.data["results"]] == [mine.data["id"]]
 
         as_coord = coord_client.get(f"{BOOKINGS}/")
-        assert {b["id"] for b in as_coord.data["results"]} == {
-            mine.data["id"], theirs.data["id"]
-        }
+        assert {b["id"] for b in as_coord.data["results"]} == {mine.data["id"], theirs.data["id"]}
 
         personal = coord_client.get(f"{BOOKINGS}/?view=mine")
         assert [b["id"] for b in personal.data["results"]] == []
 
     def test_date_and_type_filters(
-        self, coord_client, certified, student, instructor, c172,
+        self,
+        coord_client,
+        certified,
+        student,
+        instructor,
+        c172,
     ):
         tomorrow = _book(
-            coord_client, student=student.id, instructor=instructor.id,
+            coord_client,
+            student=student.id,
+            instructor=instructor.id,
             aircraft_type=c172.id,
         )
         later = _book(
-            coord_client, student=student.id, instructor=instructor.id,
+            coord_client,
+            student=student.id,
+            instructor=instructor.id,
             aircraft_type=c172.id,
-            start_at=_dt(3, 9).isoformat(), end_at=_dt(3, 10).isoformat(),
+            start_at=_dt(3, 9).isoformat(),
+            end_at=_dt(3, 10).isoformat(),
         )
         day_3 = (timezone.localdate() + datetime.timedelta(days=3)).isoformat()
-        rows = coord_client.get(
-            f"{BOOKINGS}/?date_from={day_3}&booking_type=flight"
-        ).data["results"]
+        rows = coord_client.get(f"{BOOKINGS}/?date_from={day_3}&booking_type=flight").data[
+            "results"
+        ]
         assert [b["id"] for b in rows] == [later.data["id"]]
         assert tomorrow.data["id"] not in {b["id"] for b in rows}
 
     def test_cancel_records_its_reason(
-        self, coord_client, certified, booking_kwargs,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
     ):
         booking = _book(coord_client, **booking_kwargs).data
         r = coord_client.post(
@@ -859,30 +1094,39 @@ class TestBookingOperations:
         assert r.data["status"] == "cancelled"
         assert "Aircraft on ground" in r.data["notes"]
 
-        again = coord_client.post(
-            f"{BOOKINGS}/{booking['id']}/cancel/", {}, format="json"
-        )
+        again = coord_client.post(f"{BOOKINGS}/{booking['id']}/cancel/", {}, format="json")
         assert again.status_code == 409
         assert "only scheduled bookings" in again.data["detail"]
 
     def test_students_cannot_cancel(
-        self, coord_client, student, certified, booking_kwargs,
+        self,
+        coord_client,
+        student,
+        certified,
+        booking_kwargs,
     ):
         booking = _book(coord_client, **booking_kwargs).data
-        r = _client(student).post(
-            f"{BOOKINGS}/{booking['id']}/cancel/", {}, format="json"
-        )
+        r = _client(student).post(f"{BOOKINGS}/{booking['id']}/cancel/", {}, format="json")
         assert r.status_code == 403
 
     def test_update_into_an_occupied_slot_is_refused(
-        self, coord_client, certified, certified_pa28, pa28, booking_kwargs,
-        student, instructor,
+        self,
+        coord_client,
+        certified,
+        certified_pa28,
+        pa28,
+        booking_kwargs,
+        student,
+        instructor,
     ):
         first = _book(coord_client, **booking_kwargs).data
         second = _book(
-            coord_client, aircraft_type=pa28.id, student=student.id,
+            coord_client,
+            aircraft_type=pa28.id,
+            student=student.id,
             instructor=instructor.id,
-            start_at=_dt(1, 14).isoformat(), end_at=_dt(1, 15).isoformat(),
+            start_at=_dt(1, 14).isoformat(),
+            end_at=_dt(1, 15).isoformat(),
         ).data
         moved = coord_client.patch(
             f"{BOOKINGS}/{second['id']}/",
@@ -892,15 +1136,18 @@ class TestBookingOperations:
         assert moved.status_code == 409
         assert moved.data["code"] == "conflict"
         # The booking is untouched.
-        assert coord_client.get(
-            f"{BOOKINGS}/{second['id']}/"
-        ).data["start_at"].startswith(
-            _dt(1, 14).date().isoformat()
+        assert (
+            coord_client.get(f"{BOOKINGS}/{second['id']}/")
+            .data["start_at"]
+            .startswith(_dt(1, 14).date().isoformat())
         )
         assert first["id"] != second["id"]
 
     def test_rescheduling_a_booking_itself_is_allowed(
-        self, coord_client, certified, booking_kwargs,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
     ):
         booking = _book(coord_client, **booking_kwargs).data
         r = coord_client.patch(
@@ -913,64 +1160,84 @@ class TestBookingOperations:
         assert "duty_warnings" in r.data
 
     def test_cancelled_booking_can_only_be_reopened(
-        self, coord_client, certified, booking_kwargs,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
     ):
         booking = _book(coord_client, **booking_kwargs).data
-        coord_client.post(
-            f"{BOOKINGS}/{booking['id']}/cancel/", {}, format="json"
-        )
+        coord_client.post(f"{BOOKINGS}/{booking['id']}/cancel/", {}, format="json")
         blocked = coord_client.patch(
-            f"{BOOKINGS}/{booking['id']}/", {"purpose": "Sneaky edit"},
+            f"{BOOKINGS}/{booking['id']}/",
+            {"purpose": "Sneaky edit"},
             format="json",
         )
         assert blocked.status_code == 400
         assert "only a reopen" in str(blocked.data)
 
         reopened = coord_client.patch(
-            f"{BOOKINGS}/{booking['id']}/", {"status": "scheduled"},
+            f"{BOOKINGS}/{booking['id']}/",
+            {"status": "scheduled"},
             format="json",
         )
         assert reopened.status_code == 200
         assert reopened.data["status"] == "scheduled"
 
     def test_completed_bookings_release_the_slot(
-        self, coord_client, certified, booking_kwargs, other_instructor, c172,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
+        other_instructor,
+        c172,
     ):
         booking = _book(coord_client, **booking_kwargs).data
         completed = coord_client.patch(
-            f"{BOOKINGS}/{booking['id']}/", {"status": "completed"},
+            f"{BOOKINGS}/{booking['id']}/",
+            {"status": "completed"},
             format="json",
         )
         assert completed.status_code == 200
         again = _book(
-            coord_client, aircraft_type=c172.id,
-            student=None, instructor=other_instructor.id,
-            start_at=_dt(1, 9, 30).isoformat(), end_at=_dt(1, 11).isoformat(),
+            coord_client,
+            aircraft_type=c172.id,
+            student=None,
+            instructor=other_instructor.id,
+            start_at=_dt(1, 9, 30).isoformat(),
+            end_at=_dt(1, 11).isoformat(),
         )
         assert again.status_code == 201
 
     def test_booking_lifecycle_is_audited(
-        self, coord_client, certified, booking_kwargs, other_instructor, c172,
+        self,
+        coord_client,
+        certified,
+        booking_kwargs,
+        other_instructor,
+        c172,
     ):
         from communications.models import AuditEvent
 
         booking = _book(coord_client, **booking_kwargs).data
         coord_client.patch(
-            f"{BOOKINGS}/{booking['id']}/", {"status": "completed"},
+            f"{BOOKINGS}/{booking['id']}/",
+            {"status": "completed"},
             format="json",
         )
         second = _book(
-            coord_client, aircraft_type=c172.id,
-            student=None, instructor=other_instructor.id,
-            start_at=_dt(2, 9).isoformat(), end_at=_dt(2, 10).isoformat(),
+            coord_client,
+            aircraft_type=c172.id,
+            student=None,
+            instructor=other_instructor.id,
+            start_at=_dt(2, 9).isoformat(),
+            end_at=_dt(2, 10).isoformat(),
         ).data
         coord_client.post(
-            f"{BOOKINGS}/{second['id']}/cancel/", {"reason": "x"},
+            f"{BOOKINGS}/{second['id']}/cancel/",
+            {"reason": "x"},
             format="json",
         )
-        actions = set(
-            AuditEvent.objects.values_list("action", flat=True)
-        )
+        actions = set(AuditEvent.objects.values_list("action", flat=True))
         assert "aviation.booking_created" in actions
         assert "aviation.booking_updated" in actions
         assert "aviation.booking_cancelled" in actions

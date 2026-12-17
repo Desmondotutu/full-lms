@@ -14,6 +14,7 @@ Attendance can optionally be pushed into the gradebook as a weighted
 so it participates in the existing weighted calculation engine like any
 other column.
 """
+
 from decimal import Decimal
 
 from django.conf import settings
@@ -38,34 +39,45 @@ class AttendanceMeeting(models.Model):
     ]
 
     offering = models.ForeignKey(
-        "academic.CourseOffering", on_delete=models.CASCADE,
+        "academic.CourseOffering",
+        on_delete=models.CASCADE,
         related_name="attendance_meetings",
     )
     session_type = models.CharField(
-        max_length=12, choices=SESSION_TYPE_CHOICES, default="classroom",
+        max_length=12,
+        choices=SESSION_TYPE_CHOICES,
+        default="classroom",
         help_text="What kind of training this session is; drives how its "
-                  "hours are counted in regulatory reporting.",
+        "hours are counted in regulatory reporting.",
     )
     # Optional links that make a flight/simulator session auditable: a
     # regulator asking "which aircraft type was this hour flown in?"
     # should get an answer, not an aggregate.
     aircraft_type = models.ForeignKey(
-        "aviation.AircraftType", on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="attendance_meetings",
+        "aviation.AircraftType",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="attendance_meetings",
         help_text="Aircraft type flown/simulated in this session (optional).",
     )
     instructor = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="attendance_meetings_instructed",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="attendance_meetings_instructed",
         help_text="Instructor who delivered the session (optional).",
     )
     meeting_date = models.DateField()
     topic = models.CharField(
-        max_length=255, blank=True,
+        max_length=255,
+        blank=True,
         help_text="Optional agenda/topic for the meeting.",
     )
     duration_minutes = models.PositiveSmallIntegerField(
-        null=True, blank=True,
+        null=True,
+        blank=True,
         help_text=(
             "Length of this meeting in minutes. Drives the "
             "'hours attended' figure in the per-course attendance "
@@ -80,7 +92,10 @@ class AttendanceMeeting(models.Model):
         help_text="Locked meetings are read-only (end-of-term archival).",
     )
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="attendance_meetings_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -125,16 +140,20 @@ class AttendanceRecord(models.Model):
     ]
 
     meeting = models.ForeignKey(
-        AttendanceMeeting, on_delete=models.CASCADE, related_name="records",
+        AttendanceMeeting,
+        on_delete=models.CASCADE,
+        related_name="records",
     )
     enrollment = models.ForeignKey(
-        "academic.Enrollment", on_delete=models.CASCADE,
+        "academic.Enrollment",
+        on_delete=models.CASCADE,
         related_name="attendance_records",
         help_text="The active enrollment of the student in the meeting's offering.",
     )
     status = models.CharField(max_length=10, choices=STATUS_CHOICES)
     reason = models.CharField(
-        max_length=255, blank=True,
+        max_length=255,
+        blank=True,
         help_text=(
             "Absence/excuse reason shown in the attendance report "
             "(Unified_System_Upgrade §5.1 'absence reasons'). Recorded "
@@ -142,7 +161,10 @@ class AttendanceRecord(models.Model):
         ),
     )
     recorded_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="attendance_records_entered",
     )
     recorded_at = models.DateTimeField(default=timezone.now)
@@ -157,14 +179,13 @@ class AttendanceRecord(models.Model):
 
     def clean(self):
         from django.core.exceptions import ValidationError
+
         if (
             self.enrollment_id
             and self.meeting_id
             and self.enrollment.course_offering_id != self.meeting.offering_id
         ):
-            raise ValidationError(
-                "Enrollment must belong to the same offering as the meeting."
-            )
+            raise ValidationError("Enrollment must belong to the same offering as the meeting.")
 
 
 class AttendancePolicy(models.Model):
@@ -197,23 +218,33 @@ class AttendancePolicy(models.Model):
     MAX_VALUE = Decimal("100")
 
     offering = models.OneToOneField(
-        "academic.CourseOffering", on_delete=models.CASCADE,
+        "academic.CourseOffering",
+        on_delete=models.CASCADE,
         related_name="attendance_policy",
     )
     present_value = models.DecimalField(
-        max_digits=5, decimal_places=2, default=DEFAULT_PRESENT,
+        max_digits=5,
+        decimal_places=2,
+        default=DEFAULT_PRESENT,
         help_text="Percentage credited for a 'present' mark.",
     )
     late_value = models.DecimalField(
-        max_digits=5, decimal_places=2, default=DEFAULT_LATE,
+        max_digits=5,
+        decimal_places=2,
+        default=DEFAULT_LATE,
         help_text="Percentage credited for a 'late' mark.",
     )
     absent_value = models.DecimalField(
-        max_digits=5, decimal_places=2, default=DEFAULT_ABSENT,
+        max_digits=5,
+        decimal_places=2,
+        default=DEFAULT_ABSENT,
         help_text="Percentage credited for an 'absent' mark.",
     )
     excused_value = models.DecimalField(
-        max_digits=5, decimal_places=2, null=True, blank=True,
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
         help_text=(
             "Percentage credited for an 'excused' mark. Blank means no value "
             "is defined; required once excused sessions are counted."
@@ -231,17 +262,25 @@ class AttendancePolicy(models.Model):
         help_text="Push the attendance figure into the gradebook as a column.",
     )
     gradebook_weight = models.DecimalField(
-        max_digits=5, decimal_places=2, default=DEFAULT_WEIGHT,
+        max_digits=5,
+        decimal_places=2,
+        default=DEFAULT_WEIGHT,
         help_text="Weight of the attendance gradebook column, as a percentage.",
     )
     grading_scale = models.ForeignKey(
-        "academic.GradingScale", on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="attendance_policies",
+        "academic.GradingScale",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="attendance_policies",
         help_text="Scale for the overall attendance figure (course default when unset).",
     )
     updated_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="attendance_policies_updated",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="attendance_policies_updated",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -272,8 +311,11 @@ class AttendancePolicy(models.Model):
     def clean(self):
         errors: dict[str, str] = {}
         for field in (
-            "present_value", "late_value", "absent_value",
-            "excused_value", "gradebook_weight",
+            "present_value",
+            "late_value",
+            "absent_value",
+            "excused_value",
+            "gradebook_weight",
         ):
             value = getattr(self, field)
             if value is None:

@@ -28,13 +28,13 @@ contract would silently alter the behaviour of Sprint 1–18 notifications.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, time, timedelta
-from typing import Iterable, Optional
+from datetime import datetime
 
 from django.utils import timezone
 
-from collaboration.models import NotificationPreference, PushDelivery
+from collaboration.models import NotificationPreference
 
 logger = logging.getLogger(__name__)
 
@@ -95,8 +95,8 @@ def resolve_channels(
     *,
     user,
     category: str,
-    requested: Optional[Iterable[str]] = None,
-    prefs: Optional[dict] = None,
+    requested: Iterable[str] | None = None,
+    prefs: dict | None = None,
 ) -> tuple:
     """
     Which channels may be used for this recipient?
@@ -163,7 +163,7 @@ def dispatch(
     body: str = "",
     link_url: str = "",
     priority: str = "normal",
-    variables: Optional[dict] = None,
+    variables: dict | None = None,
 ) -> list:
     """
     Deliver one notification to many recipients, honouring each one's own
@@ -192,20 +192,32 @@ def dispatch(
             )
         except Exception as exc:  # noqa: BLE001 - one bad recipient, not a failed send
             logger.exception("Notification delivery failed for user %s", getattr(user, "pk", None))
-            results.append(DeliveryResult(
-                recipient_id=getattr(user, "pk", 0),
-                category=category,
-                reason=f"{type(exc).__name__}: {exc}",
-            ))
+            results.append(
+                DeliveryResult(
+                    recipient_id=getattr(user, "pk", 0),
+                    category=category,
+                    reason=f"{type(exc).__name__}: {exc}",
+                )
+            )
     return results
 
 
 def _deliver_to(
-    *, user, category, notification_type, title, body, link_url, priority, variables,
+    *,
+    user,
+    category,
+    notification_type,
+    title,
+    body,
+    link_url,
+    priority,
+    variables,
 ) -> DeliveryResult:
     prefs = preferences_for(user)
     allowed, suppressed = resolve_channels(
-        user=user, category=category, prefs=prefs,
+        user=user,
+        category=category,
+        prefs=prefs,
     )
     result = DeliveryResult(recipient_id=user.pk, category=category)
     result.suppressed = [c for c, _ in suppressed]
@@ -222,8 +234,13 @@ def _deliver_to(
             continue
         try:
             _deliver_channel(
-                user=user, channel=channel, notification_type=notification_type,
-                title=title, body=body, link_url=link_url, priority=priority,
+                user=user,
+                channel=channel,
+                notification_type=notification_type,
+                title=title,
+                body=body,
+                link_url=link_url,
+                priority=priority,
                 variables=variables,
             )
             result.delivered.append(channel)
@@ -237,12 +254,23 @@ def _deliver_to(
 
 
 def _deliver_channel(
-    *, user, channel, notification_type, title, body, link_url, priority, variables,
+    *,
+    user,
+    channel,
+    notification_type,
+    title,
+    body,
+    link_url,
+    priority,
+    variables,
 ):
     if channel == "in_app":
         _deliver_in_app(
-            user=user, notification_type=notification_type, title=title,
-            body=body, link_url=link_url,
+            user=user,
+            notification_type=notification_type,
+            title=title,
+            body=body,
+            link_url=link_url,
         )
     elif channel == "push":
         # Imported here, not in ``dispatch``: the dispatcher does not push, and
@@ -251,13 +279,21 @@ def _deliver_channel(
         from collaboration.push import queue_push
 
         queue_push(
-            user=user, notification_type=notification_type, title=title,
-            body=body, link_url=link_url,
+            user=user,
+            notification_type=notification_type,
+            title=title,
+            body=body,
+            link_url=link_url,
         )
     elif channel in ("email", "sms"):
         _deliver_external(
-            user=user, channel=channel, notification_type=notification_type,
-            title=title, body=body, priority=priority, variables=variables,
+            user=user,
+            channel=channel,
+            notification_type=notification_type,
+            title=title,
+            body=body,
+            priority=priority,
+            variables=variables,
         )
     else:
         raise ValueError(f"unknown channel {channel!r}")
@@ -285,8 +321,7 @@ def _deliver_in_app(*, user, notification_type, title, body, link_url):
         logger.exception("In-app notification write failed for user %s", user.pk)
 
 
-def _deliver_external(*, user, channel, notification_type, title, body, priority,
-                      variables):
+def _deliver_external(*, user, channel, notification_type, title, body, priority, variables):
     """
     Email and SMS go through the existing services; a missing address is a
     suppression, not an error — plenty of accounts have no phone number and
@@ -350,12 +385,10 @@ def effective_matrix(user) -> dict:
                     "enabled": setting["is_enabled"],
                     "default": False,
                     "quiet_start": (
-                        setting["quiet_start"].strftime("%H:%M")
-                        if setting["quiet_start"] else None
+                        setting["quiet_start"].strftime("%H:%M") if setting["quiet_start"] else None
                     ),
                     "quiet_end": (
-                        setting["quiet_end"].strftime("%H:%M")
-                        if setting["quiet_end"] else None
+                        setting["quiet_end"].strftime("%H:%M") if setting["quiet_end"] else None
                     ),
                 }
         out[category] = row

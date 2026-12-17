@@ -13,8 +13,8 @@ Covers:
 Factory-free: data objects are created directly (see the _make_* helpers),
 matching the pattern in tests/api/test_viewsets.py.
 """
+
 import datetime
-import sys
 from decimal import Decimal
 from unittest import mock
 
@@ -30,6 +30,7 @@ TEST_DOMAIN = "test.localhost"  # tenant host the middleware resolves to "test"
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
+
 def _make_user(role: str, email: str = "test@aviatolms.com"):
     """Create a test user with the given role."""
     return User.objects.create(
@@ -43,22 +44,28 @@ def _make_user(role: str, email: str = "test@aviatolms.com"):
 
 def _make_term(session):
     """Create a Term with future deadlines (same shape as test_viewsets)."""
-    from academic.models import Term
     now = dj_tz.now().date()
     return _term(
-        session, name="Fall 2025", code="F25",
-        start_date=now, end_date=now + datetime.timedelta(days=120),
+        session,
+        name="Fall 2025",
+        code="F25",
+        start_date=now,
+        end_date=now + datetime.timedelta(days=120),
     )
 
 
 def _term(session, *, name, code, start_date, end_date):
     """Create a Term filling registration/deadline fields from sane defaults."""
     from academic.models import Term
+
     start = start_date if isinstance(start_date, datetime.date) else dj_tz.now().date()
     end = end_date if isinstance(end_date, datetime.date) else start + datetime.timedelta(days=120)
     return Term.objects.create(
-        session=session, name=name, code=code,
-        start_date=start, end_date=end,
+        session=session,
+        name=name,
+        code=code,
+        start_date=start,
+        end_date=end,
         registration_open=start - datetime.timedelta(days=30),
         registration_close=end,
         add_deadline=start + datetime.timedelta(days=14),
@@ -70,10 +77,14 @@ def _term(session, *, name, code, start_date, end_date):
 def _make_school():
     """Return (institution, session, term) with a future-safe term."""
     from academic.models import AcademicSession, Institution
+
     institution = Institution.objects.create(name="Test University", short_name="TU")
     session = AcademicSession.objects.create(
-        institution=institution, name="2025-2026", code="AY25",
-        start_date="2025-09-01", end_date="2026-06-15",
+        institution=institution,
+        name="2025-2026",
+        code="AY25",
+        start_date="2025-09-01",
+        end_date="2026-06-15",
     )
     term = _make_term(session)
     return institution, session, term
@@ -81,34 +92,48 @@ def _make_school():
 
 def _offering(course, term, instructor=None, status="open", section="01"):
     from academic.models import CourseOffering
+
     return CourseOffering.objects.create(
-        course=course, term=term, section=section,
-        instructor=instructor, status=status,
+        course=course,
+        term=term,
+        section=section,
+        instructor=instructor,
+        status=status,
     )
 
 
 # ── 3.2 offering auto-freeze ────────────────────────────────────────────────
 
+
 @pytest.mark.django_db
 def test_freeze_offerings_for_ended_terms():
-    from academic.models import Course, CourseOffering
+    from academic.models import Course
     from academic.tasks import freeze_offerings_for_ended_terms
 
     instructor = _make_user("instructor")
     institution, session, _ = _make_school()
     # A term that ended well in the past (within grace period).
     ended_term = _term(
-        session, name="Spring 2026", code="S26",
+        session,
+        name="Spring 2026",
+        code="S26",
         start_date=datetime.date(2026, 1, 10),
         end_date=datetime.date(2026, 5, 20),
     )
     course = Course.objects.create(
-        institution=institution, code="CS101", title="Intro", credits=3,
+        institution=institution,
+        code="CS101",
+        title="Intro",
+        credits=3,
         level="undergraduate",
     )
     old_open = _offering(course, ended_term, instructor=instructor, status="open")
     old_draft = _offering(
-        course, ended_term, instructor=instructor, status="draft", section="02",
+        course,
+        ended_term,
+        instructor=instructor,
+        status="draft",
+        section="02",
     )
     summary = freeze_offerings_for_ended_terms(grace_days=7, now=dj_tz.now())
     old_open.refresh_from_db()
@@ -120,13 +145,16 @@ def test_freeze_offerings_for_ended_terms():
 
 @pytest.mark.django_db
 def test_freeze_skip_recent_terms():
-    from academic.models import Course, CourseOffering
+    from academic.models import Course
     from academic.tasks import freeze_offerings_for_ended_terms
 
     institution, session, term = _make_school()
     course = Course.objects.create(
-        institution=institution, code="CS102", title="Data Structures",
-        credits=3, level="undergraduate",
+        institution=institution,
+        code="CS102",
+        title="Data Structures",
+        credits=3,
+        level="undergraduate",
     )
     offering = _offering(course, term, status="open")
     freeze_offerings_for_ended_terms(grace_days=7, now=dj_tz.now())
@@ -145,6 +173,7 @@ def test_freeze_management_command_dry_run(capsys):
 
 # ── 4.2 course copy date shifting ───────────────────────────────────────────
 
+
 @pytest.mark.django_db
 def test_course_copy_shifts_content_dates():
     from academic.models import ContentItem, Course, CourseModule
@@ -153,35 +182,50 @@ def test_course_copy_shifts_content_dates():
     instructor = _make_user("instructor")
     institution, _session, _ = _make_school()
     old_term = _term(
-        _session, name="Spring 2026", code="S26",
+        _session,
+        name="Spring 2026",
+        code="S26",
         start_date=datetime.date(2026, 1, 10),
         end_date=datetime.date(2026, 5, 20),
     )
     new_term = _term(
-        _session, name="Fall 2026", code="F26",
+        _session,
+        name="Fall 2026",
+        code="F26",
         start_date=datetime.date(2026, 8, 24),
         end_date=datetime.date(2026, 12, 18),
     )
     course = Course.objects.create(
-        institution=institution, code="CS103", title="AI", credits=3,
+        institution=institution,
+        code="CS103",
+        title="AI",
+        credits=3,
         level="undergraduate",
     )
     offering = _offering(course, old_term, instructor=instructor)
     module = CourseModule.objects.create(course=course, title="M1", order=1)
     release = dj_tz.make_aware(datetime.datetime(2026, 1, 15, 9, 0))
     ContentItem.objects.create(
-        module=module, title="I1", content_type="rich_text", order=1,
+        module=module,
+        title="I1",
+        content_type="rich_text",
+        order=1,
         release_at=release,
     )
 
     # Cross-course copy duplicates content; same-course shares modules, so
     # copy into a different course via target_course to force duplication.
     other = Course.objects.create(
-        institution=institution, code="CS104", title="Robotics", credits=3,
+        institution=institution,
+        code="CS104",
+        title="Robotics",
+        credits=3,
         level="undergraduate",
     )
     _new_offering, result = copy_course(
-        source_offering=offering, target_term=new_term, target_course=other,
+        source_offering=offering,
+        target_term=new_term,
+        target_course=other,
         actor=instructor,
     )
     shifted = ContentItem.objects.get(module__course=other, title="I1")
@@ -192,10 +236,13 @@ def test_course_copy_shifts_content_dates():
 
 # ── 4.3 grade-entry soft-lock ───────────────────────────────────────────────
 
+
 @pytest.mark.django_db
 def test_grade_lock_acquire_release():
     from academic.services.grade_lock_service import (
-        acquire_grade_lock, current_lock_holder, release_grade_lock,
+        acquire_grade_lock,
+        current_lock_holder,
+        release_grade_lock,
     )
 
     cache.clear()
@@ -212,7 +259,9 @@ def test_grade_lock_acquire_release():
 @pytest.mark.django_db
 def test_bulk_scores_409_when_locked():
     from academic.models import (
-        AssessmentComponent, Course, CourseOffering, Enrollment,
+        AssessmentComponent,
+        Course,
+        Enrollment,
     )
     from academic.services.grade_lock_service import acquire_grade_lock
 
@@ -220,20 +269,29 @@ def test_bulk_scores_409_when_locked():
     instructor = _make_user("instructor")
     institution, _session, term = _make_school()
     course = Course.objects.create(
-        institution=institution, code="CS201", title="OS", credits=3,
+        institution=institution,
+        code="CS201",
+        title="OS",
+        credits=3,
         level="undergraduate",
     )
     offering = _offering(course, term, instructor=instructor)
     component = AssessmentComponent.objects.create(
-        course_offering=offering, name="Midterm", max_score=100, weight=30,
+        course_offering=offering,
+        name="Midterm",
+        max_score=100,
+        weight=30,
         order=1,
     )
     student = _make_user("student", "stu1@x.edu")
     Enrollment.objects.create(
-        student=student, course_offering=offering, status="active",
+        student=student,
+        course_offering=offering,
+        status="active",
     )
 
     from rest_framework.test import APIClient
+
     client = APIClient(SERVER_NAME=TEST_DOMAIN)
     client.force_authenticate(user=instructor)
 
@@ -241,9 +299,12 @@ def test_bulk_scores_409_when_locked():
     acquire_grade_lock(offering_id=offering.id, holder="user:999")
     resp = client.post(
         "/api/score-entries/bulk_scores/",
-        {"offering_id": offering.id,
-         "scores": [{"student_id": student.id, "component_id": component.id,
-                     "earned_score": "50"}]},
+        {
+            "offering_id": offering.id,
+            "scores": [
+                {"student_id": student.id, "component_id": component.id, "earned_score": "50"}
+            ],
+        },
         format="json",
     )
     assert resp.status_code == 409
@@ -251,9 +312,13 @@ def test_bulk_scores_409_when_locked():
     # force bypasses the lock
     resp2 = client.post(
         "/api/score-entries/bulk_scores/",
-        {"offering_id": offering.id, "force": "true",
-         "scores": [{"student_id": student.id, "component_id": component.id,
-                     "earned_score": "50"}]},
+        {
+            "offering_id": offering.id,
+            "force": "true",
+            "scores": [
+                {"student_id": student.id, "component_id": component.id, "earned_score": "50"}
+            ],
+        },
         format="json",
     )
     assert resp2.status_code == 200
@@ -263,34 +328,48 @@ def test_bulk_scores_409_when_locked():
 @pytest.mark.django_db
 def test_bulk_scores_free_path_still_works():
     from academic.models import (
-        AssessmentComponent, Course, Enrollment,
+        AssessmentComponent,
+        Course,
+        Enrollment,
     )
 
     instructor = _make_user("instructor")
     institution, _session, term = _make_school()
     course = Course.objects.create(
-        institution=institution, code="CS202", title="Networks", credits=3,
+        institution=institution,
+        code="CS202",
+        title="Networks",
+        credits=3,
         level="undergraduate",
     )
     offering = _offering(course, term, instructor=instructor)
     component = AssessmentComponent.objects.create(
-        course_offering=offering, name="Quiz 1", max_score=100, weight=20,
+        course_offering=offering,
+        name="Quiz 1",
+        max_score=100,
+        weight=20,
         order=1,
     )
     student = _make_user("student", "stu2@x.edu")
     Enrollment.objects.create(
-        student=student, course_offering=offering, status="active",
+        student=student,
+        course_offering=offering,
+        status="active",
     )
 
     from rest_framework.test import APIClient
+
     cache.clear()
     client = APIClient(SERVER_NAME=TEST_DOMAIN)
     client.force_authenticate(user=instructor)
     resp = client.post(
         "/api/score-entries/bulk_scores/",
-        {"offering_id": offering.id,
-         "scores": [{"student_id": student.id, "component_id": component.id,
-                     "earned_score": "88.5"}]},
+        {
+            "offering_id": offering.id,
+            "scores": [
+                {"student_id": student.id, "component_id": component.id, "earned_score": "88.5"}
+            ],
+        },
         format="json",
     )
     assert resp.status_code == 200
@@ -302,7 +381,8 @@ def test_grade_lock_is_reentrant_for_the_holder():
     """The same grader re-taking their own lock succeeds (toolbar Lock
     button must never turn into self-lockout on the next save)."""
     from academic.services.grade_lock_service import (
-        acquire_grade_lock, current_lock_holder,
+        acquire_grade_lock,
+        current_lock_holder,
     )
 
     cache.clear()
@@ -318,16 +398,20 @@ def test_grade_lock_is_reentrant_for_the_holder():
 def test_lock_status_get_endpoint():
     """GET /score-entries/lock/ reports holder + whether it is ours —
     the gradebook toolbar badge reads this."""
+    from rest_framework.test import APIClient
+
     from academic.models import Course
     from academic.services.grade_lock_service import acquire_grade_lock
-    from rest_framework.test import APIClient
 
     cache.clear()
     instructor = _make_user("instructor")
     other = _make_user("instructor", "other2@x.edu")
     institution, _session, term = _make_school()
     course = Course.objects.create(
-        institution=institution, code="CS404", title="ML", credits=3,
+        institution=institution,
+        code="CS404",
+        title="ML",
+        credits=3,
         level="undergraduate",
     )
     offering = _offering(course, term, instructor=instructor)
@@ -349,8 +433,11 @@ def test_lock_status_get_endpoint():
 
     # Another grader on the SAME course sees it as someone else's
     from academic.models import TeachingAssignment
+
     TeachingAssignment.objects.create(
-        offering=offering, user=other, role="grader",
+        offering=offering,
+        user=other,
+        role="grader",
     )
     client2 = APIClient(SERVER_NAME=TEST_DOMAIN)
     client2.force_authenticate(user=other)
@@ -358,9 +445,7 @@ def test_lock_status_get_endpoint():
     assert resp.data["locked"] is True
     assert resp.data["mine"] is False
     # …and POSTing their own lock gets a 409 carrying a human detail.
-    resp = client2.post(
-        "/api/score-entries/lock/", {"offering_id": offering.id}, format="json"
-    )
+    resp = client2.post("/api/score-entries/lock/", {"offering_id": offering.id}, format="json")
     assert resp.status_code == 409
     assert resp.data["lock_holder"] == f"user:{instructor.id}"
     assert "editing grades" in resp.data["detail"]
@@ -370,27 +455,37 @@ def test_lock_status_get_endpoint():
 def test_bulk_scores_keeps_an_explicit_lock_after_save():
     """Saving while holding the toolbar lock must not release it — the
     grader is still editing; only transient per-save locks are dropped."""
+    from rest_framework.test import APIClient
+
     from academic.models import AssessmentComponent, Course, Enrollment
     from academic.services.grade_lock_service import (
-        acquire_grade_lock, current_lock_holder,
+        acquire_grade_lock,
+        current_lock_holder,
     )
-    from rest_framework.test import APIClient
 
     cache.clear()
     instructor = _make_user("instructor")
     institution, _session, term = _make_school()
     course = Course.objects.create(
-        institution=institution, code="CS405", title="AI", credits=3,
+        institution=institution,
+        code="CS405",
+        title="AI",
+        credits=3,
         level="undergraduate",
     )
     offering = _offering(course, term, instructor=instructor)
     component = AssessmentComponent.objects.create(
-        course_offering=offering, name="Final", max_score=100, weight=50,
+        course_offering=offering,
+        name="Final",
+        max_score=100,
+        weight=50,
         order=1,
     )
     student = _make_user("student", "stu3@x.edu")
     Enrollment.objects.create(
-        student=student, course_offering=offering, status="active",
+        student=student,
+        course_offering=offering,
+        status="active",
     )
 
     holder = f"user:{instructor.id}"
@@ -400,42 +495,56 @@ def test_bulk_scores_keeps_an_explicit_lock_after_save():
     client.force_authenticate(user=instructor)
     resp = client.post(
         "/api/score-entries/bulk_scores/",
-        {"offering_id": offering.id,
-         "scores": [{"student_id": student.id, "component_id": component.id,
-                     "earned_score": "77"}]},
+        {
+            "offering_id": offering.id,
+            "scores": [
+                {"student_id": student.id, "component_id": component.id, "earned_score": "77"}
+            ],
+        },
         format="json",
     )
     assert resp.status_code == 200  # re-entrant: own lock never blocks us
     assert current_lock_holder(offering_id=offering.id) == holder  # kept!
 
     # Release through the API, then the lock is gone.
-    resp = client.post(
-        "/api/score-entries/unlock/", {"offering_id": offering.id}, format="json"
-    )
+    resp = client.post("/api/score-entries/unlock/", {"offering_id": offering.id}, format="json")
     assert resp.status_code == 200
     assert current_lock_holder(offering_id=offering.id) is None
 
 
 # ── 4.1 CSV gradebook export / diff / apply ─────────────────────────────────
 
+
 @pytest.fixture
 def gradebook_setup():
     from academic.models import (
-        AssessmentComponent, Course, Enrollment,
+        AssessmentComponent,
+        Course,
+        Enrollment,
     )
+
     instructor = _make_user("instructor")
     institution, _session, term = _make_school()
     course = Course.objects.create(
-        institution=institution, code="CS301", title="DB", credits=3,
+        institution=institution,
+        code="CS301",
+        title="DB",
+        credits=3,
         level="undergraduate",
     )
     offering = _offering(course, term, instructor=instructor)
     comp1 = AssessmentComponent.objects.create(
-        course_offering=offering, name="Midterm", max_score=100, weight=30,
+        course_offering=offering,
+        name="Midterm",
+        max_score=100,
+        weight=30,
         order=1,
     )
     comp2 = AssessmentComponent.objects.create(
-        course_offering=offering, name="Final", max_score=100, weight=40,
+        course_offering=offering,
+        name="Final",
+        max_score=100,
+        weight=40,
         order=2,
     )
     s1 = _make_user("student", email="s1@x.edu")
@@ -449,12 +558,15 @@ def gradebook_setup():
 def test_csv_export_and_diff_roundtrip(gradebook_setup):
     from academic.models import ScoreEntry
     from academic.services.gradebook_csv_service import (
-        diff_gradebook_csv, export_gradebook_csv,
+        diff_gradebook_csv,
+        export_gradebook_csv,
     )
 
     instructor, offering, comp1, comp2, s1, s2 = gradebook_setup
     ScoreEntry.objects.create(
-        student=s1, component=comp1, earned_score=Decimal("80"),
+        student=s1,
+        component=comp1,
+        earned_score=Decimal("80"),
         status="graded",
     )
     csv_text = export_gradebook_csv(offering=offering)
@@ -506,6 +618,7 @@ def test_csv_apply_commits_reviewed_cells(gradebook_setup):
 def test_csv_endpoints_auth_and_flow(gradebook_setup):
     instructor, offering, comp1, comp2, s1, s2 = gradebook_setup
     from rest_framework.test import APIClient
+
     cache.clear()
     client = APIClient(SERVER_NAME=TEST_DOMAIN)
     client.force_authenticate(user=instructor)
@@ -526,6 +639,7 @@ def test_csv_endpoints_auth_and_flow(gradebook_setup):
 
 # ── 3.1 async PDF batch ─────────────────────────────────────────────────────
 
+
 @pytest.mark.django_db
 def test_batch_pdf_job_lifecycle_and_ferpa():
     from academic.models import Course, Enrollment
@@ -535,23 +649,30 @@ def test_batch_pdf_job_lifecycle_and_ferpa():
     student = _make_user("student", email="s3@x.edu")
     institution, _session, term = _make_school()
     course = Course.objects.create(
-        institution=institution, code="CS401", title="AI", credits=3,
+        institution=institution,
+        code="CS401",
+        title="AI",
+        credits=3,
         level="undergraduate",
     )
     offering = _offering(course, term)
     Enrollment.objects.create(
-        course_offering=offering, student=student, status="active",
+        course_offering=offering,
+        student=student,
+        status="active",
     )
 
     job = pbs.create_job(
-        kind="education_record", requested_by_id=instructor.id,
+        kind="education_record",
+        requested_by_id=instructor.id,
         params={"student_ids": [student.id]},
     )
     assert job["status"] == "pending"
 
     # Simulate the worker
     pbs.update_job(
-        job["job_id"], status="complete",
+        job["job_id"],
+        status="complete",
         download_url="/media/pdf_jobs/x.pdf",
     )
     fetched = pbs.get_job(job["job_id"])
@@ -582,6 +703,7 @@ def test_batch_pdf_endpoint_ferpa_gate():
 
 # ── 5.3 audit chain nightly verify ──────────────────────────────────────────
 
+
 @pytest.mark.django_db
 def test_audit_chain_verify_valid_and_tampered():
     from communications.models import AuditEvent
@@ -590,10 +712,16 @@ def test_audit_chain_verify_valid_and_tampered():
 
     user = _make_user("institution_admin")
     AuditLogger().log(
-        actor=user, action="test.a", target_type="x", target_id="1",
+        actor=user,
+        action="test.a",
+        target_type="x",
+        target_id="1",
     )
     AuditLogger().log(
-        actor=user, action="test.b", target_type="x", target_id="1",
+        actor=user,
+        action="test.b",
+        target_type="x",
+        target_id="1",
     )
     result = verify_audit_chain()
     assert result["valid"] is True
@@ -630,13 +758,16 @@ def test_audit_chain_tamper_task_logs_critical():
 
 # ── 5.1 AI provider health probe ────────────────────────────────────────────
 
+
 @pytest.mark.django_db
 def test_ai_provider_probe_reports_failures():
     from ai.models import AIProviderCredential
     from ai.tasks import probe_provider_health
 
     provider = AIProviderCredential(
-        provider_type="openai", display_name="OpenAI Prod", enabled=True,
+        provider_type="openai",
+        display_name="OpenAI Prod",
+        enabled=True,
     )
     provider.set_api_key("sk-test-123", actor=None)
     provider.save()
@@ -656,7 +787,9 @@ def test_ai_provider_probe_success():
     from ai.tasks import probe_provider_health
 
     provider = AIProviderCredential(
-        provider_type="anthropic", display_name="Anthropic", enabled=True,
+        provider_type="anthropic",
+        display_name="Anthropic",
+        enabled=True,
     )
     provider.set_api_key("sk-ant-test", actor=None)
     provider.save()
@@ -673,21 +806,28 @@ def test_ai_provider_probe_success():
 
 # ── 1.2 audit severity triage filter ─────────────────────────────────────
 
+
 @pytest.mark.django_db
 def test_audit_events_severity_filter_accepts_list():
-    from communications.models import AuditEvent
-    from core_platform.audit import AuditLogger
     from rest_framework.test import APIClient
+
+    from core_platform.audit import AuditLogger
 
     user = _make_user("institution_admin")
     logger = AuditLogger()
     logger.log(actor=user, action="sev.info.a", target_type="x", target_id="1")
     logger.log(
-        actor=user, action="sev.warn.a", target_type="x", target_id="1",
+        actor=user,
+        action="sev.warn.a",
+        target_type="x",
+        target_id="1",
         severity="warning",
     )
     logger.log(
-        actor=user, action="sev.crit.a", target_type="x", target_id="1",
+        actor=user,
+        action="sev.crit.a",
+        target_type="x",
+        target_id="1",
         severity="critical",
     )
 

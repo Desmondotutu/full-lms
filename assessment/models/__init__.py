@@ -6,36 +6,37 @@ Covers:
   TG-3.2: Assessment Delivery (config, attempts, autosave, timing)
   TG-3.3: Scoring, Marking, Appeals (objective scoring, manual marking, moderation)
 """
-from .question_bank import (
-    QuestionCategory,
-    Question,
-    QuestionVersion,
-    QuestionMedia,
-)
+
 from .assessment_config import (
     Assessment,
+    AssessmentAccommodation,
     AssessmentSection,
     AssessmentSectionQuestion,
-    AssessmentAccommodation,
 )
 from .attempt import (
     AssessmentAttempt,
-    AttemptSnapshot,
     AttemptAnswer,
     AttemptAutosave,
+    AttemptSnapshot,
     SubmissionReceipt,
-)
-from .scoring import (
-    ObjectiveAnswerKey,
-    Rubric,
-    RubricCriterion,
-    ManualMarking,
-    ManualMarkingQueue,
-    ModerationAction,
-    GradeAppeal,
 )
 from .exceptions import AssessmentException
 from .peer_review import PeerReview
+from .question_bank import (
+    Question,
+    QuestionCategory,
+    QuestionMedia,
+    QuestionVersion,
+)
+from .scoring import (
+    GradeAppeal,
+    ManualMarking,
+    ManualMarkingQueue,
+    ModerationAction,
+    ObjectiveAnswerKey,
+    Rubric,
+    RubricCriterion,
+)
 
 __all__ = [
     # TG-3.1: Question Bank

@@ -55,6 +55,7 @@ class AiccVocabularyError(ValidationError):
     a check that silently reclassifies every error the day a message is reworded.
     """
 
+
 #: Codes. AICC 101 is "invalid argument" as in SCORM, but its 401-equivalent
 #: does not exist: AICC's answer to an unknown element is 101.
 ERR_GENERAL = "0"
@@ -77,8 +78,7 @@ def validate_status(value: str) -> str:
     for letter in raw:
         if letter not in VALID_STATUS_LETTERS:
             raise AiccVocabularyError(
-                f"{letter!r} is not an AICC status letter "
-                f"(one of {''.join(VALID_STATUS_LETTERS)})."
+                f"{letter!r} is not an AICC status letter (one of {''.join(VALID_STATUS_LETTERS)})."
             )
         if letter in seen:
             continue
@@ -118,6 +118,7 @@ def _decimal(raw) -> Decimal | None:
 
 # ── setters ─────────────────────────────────────────────────────────────────
 
+
 def _set_lesson_status(attempt, value: str) -> None:
     attempt.lesson_status = validate_status(value)
     for column, letter in split_status(attempt.lesson_status).items():
@@ -139,13 +140,13 @@ def _set_location(attempt, value: str) -> None:
 def _set_exit(attempt, value: str) -> None:
     value = (value or "").strip().lower()
     if value and value not in ("time-out", "suspend", "logout", "normal", ""):
-        raise AiccVocabularyError(
-            f"{value!r} is not a valid aicc.core.exit_lesson value.")
+        raise AiccVocabularyError(f"{value!r} is not a valid aicc.core.exit_lesson value.")
     attempt.exit_lesson = value
 
 
 def _set_total_time(attempt, value: str) -> None:
     from standards import scorm_api
+
     # Parsed, not merely stored: AICC's duration encoding is ISO 8601, the
     # same as SCORM's, so one parser serves both and a malformed value is
     # caught here rather than at the instructor's rollup a week later.
@@ -154,6 +155,7 @@ def _set_total_time(attempt, value: str) -> None:
 
 
 # ── getters ─────────────────────────────────────────────────────────────────
+
 
 def _get_lesson_status(attempt) -> str:
     return attempt.lesson_status
@@ -187,7 +189,7 @@ SETS = {
     "aicc.core.lesson_location": _set_location,
     "aicc.core.exit_lesson": _set_exit,
     "aicc.core.total_time": _set_total_time,
-    "aicc.core.credit": _set_student_data,   # credit is advisory; store, ignore
+    "aicc.core.credit": _set_student_data,  # credit is advisory; store, ignore
 }
 
 GETS = {

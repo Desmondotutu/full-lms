@@ -33,15 +33,18 @@ class AgentActionApproval(models.Model):
     arguments = models.JSONField(default=dict)
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE, related_name="mcp_action_requests",
+        on_delete=models.CASCADE,
+        related_name="mcp_action_requests",
     )
-    status = models.CharField(
-        max_length=20, choices=Status.choices, default=Status.PENDING)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
     result = models.JSONField(null=True, blank=True)
     error = models.TextField(blank=True)
     decided_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="mcp_action_decisions",
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="mcp_action_decisions",
     )
     decided_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

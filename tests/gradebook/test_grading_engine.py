@@ -5,10 +5,12 @@ Golden datasets with known inputs and outputs verified by the academic
 product owner. Edge cases: zero weights, all-excused, mixed missing,
 and boundary values at 0% and 100%.
 """
-from decimal import Decimal
-import pytest
-from academic.models.gradebook import GradeCalculator
 
+from decimal import Decimal
+
+import pytest
+
+from academic.models.gradebook import GradeCalculator
 
 # ---------------------------------------------------------------------------
 # Golden data: standard case (from roadmap formula)
@@ -18,10 +20,34 @@ from academic.models.gradebook import GradeCalculator
 # ---------------------------------------------------------------------------
 
 STANDARD_SCORES = [
-    {"name": "Midterm", "earned": Decimal("85"), "maximum": Decimal("100"), "weight": Decimal("30"), "status": "graded"},
-    {"name": "Final", "earned": Decimal("92"), "maximum": Decimal("100"), "weight": Decimal("40"), "status": "graded"},
-    {"name": "Homework", "earned": Decimal("78"), "maximum": Decimal("100"), "weight": Decimal("20"), "status": "graded"},
-    {"name": "Participation", "earned": Decimal("95"), "maximum": Decimal("100"), "weight": Decimal("10"), "status": "graded"},
+    {
+        "name": "Midterm",
+        "earned": Decimal("85"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("30"),
+        "status": "graded",
+    },
+    {
+        "name": "Final",
+        "earned": Decimal("92"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("40"),
+        "status": "graded",
+    },
+    {
+        "name": "Homework",
+        "earned": Decimal("78"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("20"),
+        "status": "graded",
+    },
+    {
+        "name": "Participation",
+        "earned": Decimal("95"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("10"),
+        "status": "graded",
+    },
 ]
 
 EXPECTED_STANDARD_TOTAL = Decimal("87.40")
@@ -33,8 +59,20 @@ EXPECTED_STANDARD_TOTAL = Decimal("87.40")
 # ---------------------------------------------------------------------------
 
 PERFECT_SCORES = [
-    {"name": "Exam", "earned": Decimal("100"), "maximum": Decimal("100"), "weight": Decimal("50"), "status": "graded"},
-    {"name": "Project", "earned": Decimal("100"), "maximum": Decimal("100"), "weight": Decimal("50"), "status": "graded"},
+    {
+        "name": "Exam",
+        "earned": Decimal("100"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("50"),
+        "status": "graded",
+    },
+    {
+        "name": "Project",
+        "earned": Decimal("100"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("50"),
+        "status": "graded",
+    },
 ]
 
 EXPECTED_PERFECT_TOTAL = Decimal("100.00")
@@ -45,8 +83,20 @@ EXPECTED_PERFECT_TOTAL = Decimal("100.00")
 # ---------------------------------------------------------------------------
 
 ZERO_SCORES = [
-    {"name": "Exam", "earned": Decimal("0"), "maximum": Decimal("100"), "weight": Decimal("60"), "status": "graded"},
-    {"name": "Project", "earned": Decimal("0"), "maximum": Decimal("100"), "weight": Decimal("40"), "status": "graded"},
+    {
+        "name": "Exam",
+        "earned": Decimal("0"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("60"),
+        "status": "graded",
+    },
+    {
+        "name": "Project",
+        "earned": Decimal("0"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("40"),
+        "status": "graded",
+    },
 ]
 
 EXPECTED_ZERO_TOTAL = Decimal("0.00")
@@ -66,10 +116,34 @@ EXPECTED_ZERO_TOTAL = Decimal("0.00")
 # ---------------------------------------------------------------------------
 
 MIXED_STATUS_SCORES = [
-    {"name": "Midterm", "earned": Decimal("80"), "maximum": Decimal("100"), "weight": Decimal("30"), "status": "graded"},
-    {"name": "Final", "earned": None, "maximum": Decimal("100"), "weight": Decimal("40"), "status": "excused"},
-    {"name": "Homework", "earned": None, "maximum": Decimal("100"), "weight": Decimal("20"), "status": "missing"},
-    {"name": "Participation", "earned": Decimal("90"), "maximum": Decimal("100"), "weight": Decimal("10"), "status": "graded"},
+    {
+        "name": "Midterm",
+        "earned": Decimal("80"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("30"),
+        "status": "graded",
+    },
+    {
+        "name": "Final",
+        "earned": None,
+        "maximum": Decimal("100"),
+        "weight": Decimal("40"),
+        "status": "excused",
+    },
+    {
+        "name": "Homework",
+        "earned": None,
+        "maximum": Decimal("100"),
+        "weight": Decimal("20"),
+        "status": "missing",
+    },
+    {
+        "name": "Participation",
+        "earned": Decimal("90"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("10"),
+        "status": "graded",
+    },
 ]
 
 EXPECTED_MIXED_TOTAL = Decimal("33.00")
@@ -82,9 +156,27 @@ EXPECTED_MIXED_TOTAL = Decimal("33.00")
 # ---------------------------------------------------------------------------
 
 ALL_EXCUSED_SCORES = [
-    {"name": "Midterm", "earned": None, "maximum": Decimal("100"), "weight": Decimal("30"), "status": "excused"},
-    {"name": "Final", "earned": None, "maximum": Decimal("100"), "weight": Decimal("40"), "status": "exempt"},
-    {"name": "Homework", "earned": None, "maximum": Decimal("100"), "weight": Decimal("30"), "status": "excused"},
+    {
+        "name": "Midterm",
+        "earned": None,
+        "maximum": Decimal("100"),
+        "weight": Decimal("30"),
+        "status": "excused",
+    },
+    {
+        "name": "Final",
+        "earned": None,
+        "maximum": Decimal("100"),
+        "weight": Decimal("40"),
+        "status": "exempt",
+    },
+    {
+        "name": "Homework",
+        "earned": None,
+        "maximum": Decimal("100"),
+        "weight": Decimal("30"),
+        "status": "excused",
+    },
 ]
 
 EXPECTED_ALL_EXCUSED_TOTAL = Decimal("0.00")
@@ -99,8 +191,20 @@ EXPECTED_ALL_EXCUSED_TOTAL = Decimal("0.00")
 # ---------------------------------------------------------------------------
 
 PARTIAL_WEIGHT_SCORES = [
-    {"name": "Midterm", "earned": Decimal("88"), "maximum": Decimal("100"), "weight": Decimal("30"), "status": "graded"},
-    {"name": "Homework", "earned": Decimal("95"), "maximum": Decimal("100"), "weight": Decimal("20"), "status": "graded"},
+    {
+        "name": "Midterm",
+        "earned": Decimal("88"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("30"),
+        "status": "graded",
+    },
+    {
+        "name": "Homework",
+        "earned": Decimal("95"),
+        "maximum": Decimal("100"),
+        "weight": Decimal("20"),
+        "status": "graded",
+    },
 ]
 
 EXPECTED_PARTIAL_TOTAL = Decimal("45.40")
@@ -114,9 +218,27 @@ EXPECTED_PARTIAL_TOTAL = Decimal("45.40")
 # ---------------------------------------------------------------------------
 
 VARIED_MAX_SCORES = [
-    {"name": "Quiz 1", "earned": Decimal("8"), "maximum": Decimal("10"), "weight": Decimal("20"), "status": "graded"},
-    {"name": "Quiz 2", "earned": Decimal("14"), "maximum": Decimal("15"), "weight": Decimal("30"), "status": "graded"},
-    {"name": "Presentation", "earned": Decimal("18"), "maximum": Decimal("20"), "weight": Decimal("15"), "status": "graded"},
+    {
+        "name": "Quiz 1",
+        "earned": Decimal("8"),
+        "maximum": Decimal("10"),
+        "weight": Decimal("20"),
+        "status": "graded",
+    },
+    {
+        "name": "Quiz 2",
+        "earned": Decimal("14"),
+        "maximum": Decimal("15"),
+        "weight": Decimal("30"),
+        "status": "graded",
+    },
+    {
+        "name": "Presentation",
+        "earned": Decimal("18"),
+        "maximum": Decimal("20"),
+        "weight": Decimal("15"),
+        "status": "graded",
+    },
 ]
 
 EXPECTED_VARIED_MAX_TOTAL = Decimal("57.50")
@@ -126,6 +248,7 @@ EXPECTED_VARIED_MAX_TOTAL = Decimal("57.50")
 # Tests
 # ============================================================================
 
+
 @pytest.fixture
 def calculator():
     return GradeCalculator(precision=2)
@@ -134,15 +257,18 @@ def calculator():
 class TestGoldenData:
     """Verify grade calculations against SME-approved golden datasets."""
 
-    @pytest.mark.parametrize("scores,expected", [
-        (STANDARD_SCORES, EXPECTED_STANDARD_TOTAL),
-        (PERFECT_SCORES, EXPECTED_PERFECT_TOTAL),
-        (ZERO_SCORES, EXPECTED_ZERO_TOTAL),
-        (MIXED_STATUS_SCORES, EXPECTED_MIXED_TOTAL),
-        (ALL_EXCUSED_SCORES, EXPECTED_ALL_EXCUSED_TOTAL),
-        (PARTIAL_WEIGHT_SCORES, EXPECTED_PARTIAL_TOTAL),
-        (VARIED_MAX_SCORES, EXPECTED_VARIED_MAX_TOTAL),
-    ])
+    @pytest.mark.parametrize(
+        "scores,expected",
+        [
+            (STANDARD_SCORES, EXPECTED_STANDARD_TOTAL),
+            (PERFECT_SCORES, EXPECTED_PERFECT_TOTAL),
+            (ZERO_SCORES, EXPECTED_ZERO_TOTAL),
+            (MIXED_STATUS_SCORES, EXPECTED_MIXED_TOTAL),
+            (ALL_EXCUSED_SCORES, EXPECTED_ALL_EXCUSED_TOTAL),
+            (PARTIAL_WEIGHT_SCORES, EXPECTED_PARTIAL_TOTAL),
+            (VARIED_MAX_SCORES, EXPECTED_VARIED_MAX_TOTAL),
+        ],
+    )
     def test_golden_data(self, calculator, scores, expected):
         """Every golden dataset must produce the exact expected total."""
         result = calculator.calculate_total(scores)
@@ -162,8 +288,20 @@ class TestPropertyBased:
     def test_100_percent_when_all_max_scores(self, calculator):
         """If all components have earned=max, total must be 100 (assuming weights sum to 100)."""
         scores = [
-            {"name": "A", "earned": Decimal("50"), "maximum": Decimal("50"), "weight": Decimal("40"), "status": "graded"},
-            {"name": "B", "earned": Decimal("100"), "maximum": Decimal("100"), "weight": Decimal("60"), "status": "graded"},
+            {
+                "name": "A",
+                "earned": Decimal("50"),
+                "maximum": Decimal("50"),
+                "weight": Decimal("40"),
+                "status": "graded",
+            },
+            {
+                "name": "B",
+                "earned": Decimal("100"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("60"),
+                "status": "graded",
+            },
         ]
         result = calculator.calculate_total(scores)
         assert result["total"] == Decimal("100.00"), f"Expected 100, got {result['total']}"
@@ -171,8 +309,20 @@ class TestPropertyBased:
     def test_total_never_exceeds_100(self, calculator):
         """Total can never exceed 100% when weights sum ≤ 100."""
         scores = [
-            {"name": "A", "earned": Decimal("999"), "maximum": Decimal("100"), "weight": Decimal("50"), "status": "graded"},
-            {"name": "B", "earned": Decimal("999"), "maximum": Decimal("100"), "weight": Decimal("50"), "status": "graded"},
+            {
+                "name": "A",
+                "earned": Decimal("999"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("50"),
+                "status": "graded",
+            },
+            {
+                "name": "B",
+                "earned": Decimal("999"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("50"),
+                "status": "graded",
+            },
         ]
         result = calculator.calculate_total(scores)
         assert result["total"] <= Decimal("100.00"), f"Total {result['total']} exceeds 100"
@@ -180,7 +330,13 @@ class TestPropertyBased:
     def test_zero_maximum_handled_gracefully(self, calculator):
         """Zero max score produces 0 contribution, not division by zero."""
         scores = [
-            {"name": "Broken", "earned": Decimal("0"), "maximum": Decimal("0"), "weight": Decimal("100"), "status": "graded"},
+            {
+                "name": "Broken",
+                "earned": Decimal("0"),
+                "maximum": Decimal("0"),
+                "weight": Decimal("100"),
+                "status": "graded",
+            },
         ]
         result = calculator.calculate_total(scores)
         assert result["total"] == Decimal("0.00")
@@ -189,14 +345,32 @@ class TestPropertyBased:
         """Excused components must not affect the total."""
         # With the exam: 100%
         scores_with = [
-            {"name": "Exam", "earned": Decimal("100"), "maximum": Decimal("100"), "weight": Decimal("100"), "status": "graded"},
+            {
+                "name": "Exam",
+                "earned": Decimal("100"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("100"),
+                "status": "graded",
+            },
         ]
         result_with = calculator.calculate_total(scores_with)
 
         # With excused component added — same total
         scores_with_excused = [
-            {"name": "Exam", "earned": Decimal("100"), "maximum": Decimal("100"), "weight": Decimal("100"), "status": "graded"},
-            {"name": "Extra Credit", "earned": Decimal("0"), "maximum": Decimal("100"), "weight": Decimal("10"), "status": "excused"},
+            {
+                "name": "Exam",
+                "earned": Decimal("100"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("100"),
+                "status": "graded",
+            },
+            {
+                "name": "Extra Credit",
+                "earned": Decimal("0"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("10"),
+                "status": "excused",
+            },
         ]
         result_with_excused = calculator.calculate_total(scores_with_excused)
         assert result_with["total"] == result_with_excused["total"]
@@ -204,8 +378,20 @@ class TestPropertyBased:
     def test_missing_equals_zero_contribution(self, calculator):
         """Missing components contribute exactly 0 to the total."""
         scores = [
-            {"name": "Exam", "earned": None, "maximum": Decimal("100"), "weight": Decimal("50"), "status": "missing"},
-            {"name": "Project", "earned": Decimal("100"), "maximum": Decimal("100"), "weight": Decimal("50"), "status": "graded"},
+            {
+                "name": "Exam",
+                "earned": None,
+                "maximum": Decimal("100"),
+                "weight": Decimal("50"),
+                "status": "missing",
+            },
+            {
+                "name": "Project",
+                "earned": Decimal("100"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("50"),
+                "status": "graded",
+            },
         ]
         result = calculator.calculate_total(scores)
         assert result["total"] == Decimal("50.00"), f"Expected 50.00, got {result['total']}"
@@ -213,14 +399,41 @@ class TestPropertyBased:
     def test_component_order_does_not_matter(self, calculator):
         """Grade total must be the same regardless of component order."""
         scores_order_a = [
-            {"name": "A", "earned": Decimal("80"), "maximum": Decimal("100"), "weight": Decimal("50"), "status": "graded"},
-            {"name": "B", "earned": Decimal("90"), "maximum": Decimal("100"), "weight": Decimal("50"), "status": "graded"},
+            {
+                "name": "A",
+                "earned": Decimal("80"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("50"),
+                "status": "graded",
+            },
+            {
+                "name": "B",
+                "earned": Decimal("90"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("50"),
+                "status": "graded",
+            },
         ]
         scores_order_b = [
-            {"name": "B", "earned": Decimal("90"), "maximum": Decimal("100"), "weight": Decimal("50"), "status": "graded"},
-            {"name": "A", "earned": Decimal("80"), "maximum": Decimal("100"), "weight": Decimal("50"), "status": "graded"},
+            {
+                "name": "B",
+                "earned": Decimal("90"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("50"),
+                "status": "graded",
+            },
+            {
+                "name": "A",
+                "earned": Decimal("80"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("50"),
+                "status": "graded",
+            },
         ]
-        assert calculator.calculate_total(scores_order_a)["total"] == calculator.calculate_total(scores_order_b)["total"]
+        assert (
+            calculator.calculate_total(scores_order_a)["total"]
+            == calculator.calculate_total(scores_order_b)["total"]
+        )
 
 
 class TestRounding:
@@ -229,14 +442,26 @@ class TestRounding:
     def test_rounds_half_up(self, calculator):
         """ROUND_HALF_UP: 85.555 → 85.56, 85.554 → 85.55"""
         scores = [
-            {"name": "A", "earned": Decimal("85.555"), "maximum": Decimal("100"), "weight": Decimal("100"), "status": "graded"},
+            {
+                "name": "A",
+                "earned": Decimal("85.555"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("100"),
+                "status": "graded",
+            },
         ]
         result = calculator.calculate_total(scores)
         assert result["total"] == Decimal("85.56"), f"Expected 85.56, got {result['total']}"
 
     def test_rounds_down_for_less_than_half(self, calculator):
         scores = [
-            {"name": "A", "earned": Decimal("85.554"), "maximum": Decimal("100"), "weight": Decimal("100"), "status": "graded"},
+            {
+                "name": "A",
+                "earned": Decimal("85.554"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("100"),
+                "status": "graded",
+            },
         ]
         result = calculator.calculate_total(scores)
         assert result["total"] == Decimal("85.55"), f"Expected 85.55, got {result['total']}"
@@ -245,7 +470,13 @@ class TestRounding:
         """3dp precision rounds accordingly."""
         calc = GradeCalculator(precision=3)
         scores = [
-            {"name": "A", "earned": Decimal("85.5555"), "maximum": Decimal("100"), "weight": Decimal("100"), "status": "graded"},
+            {
+                "name": "A",
+                "earned": Decimal("85.5555"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("100"),
+                "status": "graded",
+            },
         ]
         result = calc.calculate_total(scores)
         assert result["total"] == Decimal("85.556")
@@ -255,7 +486,9 @@ class TestComponentCalculations:
     """Unit tests for individual calculation methods."""
 
     def test_component_ratio(self, calculator):
-        assert calculator.calculate_component_ratio(Decimal("85"), Decimal("100")) == Decimal("0.85")
+        assert calculator.calculate_component_ratio(Decimal("85"), Decimal("100")) == Decimal(
+            "0.85"
+        )
         assert calculator.calculate_component_ratio(Decimal("0"), Decimal("100")) == Decimal("0")
         assert calculator.calculate_component_ratio(Decimal("100"), Decimal("100")) == Decimal("1")
 
@@ -275,6 +508,7 @@ class TestComponentCalculations:
     def test_ratio_is_always_between_0_and_1(self, calculator):
         """Property: ratio(earned, max) in [0, 1] for all non-negative inputs."""
         import random
+
         for _ in range(100):
             earned = Decimal(str(random.randint(0, 1000)))
             maximum = Decimal(str(random.randint(1, 1000)))  # Avoid zero

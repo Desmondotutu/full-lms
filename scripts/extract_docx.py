@@ -122,8 +122,11 @@ def _walk(parent: ET.Element, out: list[str], stats: dict[str, int]) -> None:
         elif tag in (f"{W}customXml", f"{W}smartTag"):
             _walk(child, out, stats)
         elif tag in (
-            f"{W}footnotes", f"{W}endnotes", f"{W}footnote",
-            f"{W}endnote", f"{W}comment",
+            f"{W}footnotes",
+            f"{W}endnotes",
+            f"{W}footnote",
+            f"{W}endnote",
+            f"{W}comment",
         ):
             # Notes and comments are containers, not block elements.
             _walk(child, out, stats)
@@ -140,7 +143,11 @@ def extract(path: Path) -> tuple[str, dict[str, int]]:
 
     out: list[str] = []
     stats: dict[str, int] = {
-        "paragraphs": 0, "headings": 0, "tables": 0, "list_items": 0, "parts": len(parts)
+        "paragraphs": 0,
+        "headings": 0,
+        "tables": 0,
+        "list_items": 0,
+        "parts": len(parts),
     }
 
     for name in parts:

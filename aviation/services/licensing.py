@@ -22,9 +22,7 @@ cannot disagree:
 from __future__ import annotations
 
 import logging
-from typing import Iterable, Optional
 
-from django.db.models import Q
 from django.utils import timezone
 
 from aviation.models import (
@@ -52,11 +50,10 @@ def _item(kind: str, label: str, obj, state: str, days, detail: str = "") -> dic
         "kind": kind,
         "label": label,
         "id": getattr(obj, "id", None),
-        "reference": getattr(obj, "reference", "") or getattr(
-            obj, "licence_number", ""
-        ) or getattr(obj, "certificate_number", "") or getattr(
-            obj, "rating_reference", ""
-        ),
+        "reference": getattr(obj, "reference", "")
+        or getattr(obj, "licence_number", "")
+        or getattr(obj, "certificate_number", "")
+        or getattr(obj, "rating_reference", ""),
         "expires_on": str(obj.expires_on) if getattr(obj, "expires_on", None) else None,
         "days_until_expiry": days,
         "state": state,
@@ -71,24 +68,30 @@ def currency_items(pilot, horizon_days: int = 30, when=None) -> list[dict]:
     items: list[dict] = []
 
     for licence in PilotLicense.objects.filter(pilot=pilot):
-        items.append(_item(
-            "licence", licence.get_licence_type_display(), licence,
-            licence.expiry_state(horizon_days, when),
-            licence.days_until_expiry(when),
-            detail=licence.licence_number,
-        ))
+        items.append(
+            _item(
+                "licence",
+                licence.get_licence_type_display(),
+                licence,
+                licence.expiry_state(horizon_days, when),
+                licence.days_until_expiry(when),
+                detail=licence.licence_number,
+            )
+        )
 
     for medical in MedicalCertificate.objects.filter(pilot=pilot):
-        items.append(_item(
-            "medical", medical.get_medical_class_display(), medical,
-            medical.expiry_state(horizon_days, when),
-            medical.days_until_expiry(when),
-            detail=medical.restrictions or medical.certificate_number,
-        ))
+        items.append(
+            _item(
+                "medical",
+                medical.get_medical_class_display(),
+                medical,
+                medical.expiry_state(horizon_days, when),
+                medical.days_until_expiry(when),
+                detail=medical.restrictions or medical.certificate_number,
+            )
+        )
 
-    for rating in TypeRating.objects.filter(pilot=pilot).select_related(
-        "aircraft_type"
-    ):
+    for rating in TypeRating.objects.filter(pilot=pilot).select_related("aircraft_type"):
         state = rating.expiry_state(horizon_days, when)
         days = rating.days_until_expiry(when)
         detail = f"{rating.aircraft_type.code} type rating"
@@ -97,18 +100,26 @@ def currency_items(pilot, horizon_days: int = 30, when=None) -> list[dict]:
         proficiency = rating.proficiency_check_due
         if proficiency is not None:
             prof_days = (proficiency - when).days
-            items.append(_item(
-                "proficiency_check",
-                f"{rating.aircraft_type.code} proficiency check",
+            items.append(
+                _item(
+                    "proficiency_check",
+                    f"{rating.aircraft_type.code} proficiency check",
+                    rating,
+                    rating.proficiency_state(horizon_days, when),
+                    prof_days,
+                    detail=detail,
+                )
+            )
+        items.append(
+            _item(
+                "rating",
+                f"{rating.aircraft_type.code} rating",
                 rating,
-                rating.proficiency_state(horizon_days, when),
-                prof_days,
+                state,
+                days,
                 detail=detail,
-            ))
-        items.append(_item(
-            "rating", f"{rating.aircraft_type.code} rating", rating,
-            state, days, detail=detail,
-        ))
+            )
+        )
 
     return items
 
@@ -120,7 +131,8 @@ def flight_blockers(pilot, horizon_days: int = 30, when=None) -> list[dict]:
     alerts, not blocks.
     """
     return [
-        item for item in currency_items(pilot, horizon_days, when)
+        item
+        for item in currency_items(pilot, horizon_days, when)
         if item["state"] in BLOCKING_STATES
     ]
 
@@ -138,8 +150,7 @@ def currency_report(pilot, horizon_days: int = 30, when=None) -> dict:
         "user_id": getattr(pilot, "id", None),
         "user": getattr(pilot, "email", str(pilot)),
         "name": (
-            f"{getattr(pilot, 'first_name', '')} "
-            f"{getattr(pilot, 'last_name', '')}".strip()
+            f"{getattr(pilot, 'first_name', '')} {getattr(pilot, 'last_name', '')}".strip()
             or getattr(pilot, "email", "")
         ),
         "horizon_days": horizon_days,
@@ -176,9 +187,7 @@ def instructors_of(pilot) -> list:
 def coordinators() -> list:
     from accounts.models.custom_user import CustomUser
 
-    return list(
-        CustomUser.objects.filter(role__in=COORDINATION_ROLES, is_active=True)
-    )
+    return list(CustomUser.objects.filter(role__in=COORDINATION_ROLES, is_active=True))
 
 
 def alert_recipients(pilot) -> list:
@@ -207,15 +216,15 @@ def _notify(recipient, pilot, item: dict) -> None:
             channels=[NotificationChannel.IN_APP],
             variables={
                 "pilot_name": (
-                    f"{getattr(pilot, 'first_name', '')} "
-                    f"{getattr(pilot, 'last_name', '')}".strip()
+                    f"{getattr(pilot, 'first_name', '')} {getattr(pilot, 'last_name', '')}".strip()
                     or getattr(pilot, "email", "")
                 ),
                 "item_label": item["label"],
                 "item_kind": item["kind"],
                 "expires_on": item["expires_on"] or "n/a",
                 "days_left": (
-                    "expired" if (item["days_until_expiry"] or 0) < 0
+                    "expired"
+                    if (item["days_until_expiry"] or 0) < 0
                     else f"{item['days_until_expiry']} day(s)"
                 ),
                 "currency_url": "/compliance",
@@ -229,8 +238,7 @@ def _notify(recipient, pilot, item: dict) -> None:
         )
 
 
-def send_expiry_alerts(horizon_days: int = 30, actor=None,
-                       dry_run: bool = False) -> dict:
+def send_expiry_alerts(horizon_days: int = 30, actor=None, dry_run: bool = False) -> dict:
     """Alert every pilot whose currency lapses inside the horizon.
 
     Fans out to the pilot, their instructors and the coordinators — the
@@ -262,8 +270,10 @@ def send_expiry_alerts(horizon_days: int = 30, actor=None,
                 from core_platform.audit import AuditLogger
 
                 AuditLogger().log(
-                    actor=actor, action="aviation.licence_expiry_alert",
-                    target_type="user", target_id=pilot.id,
+                    actor=actor,
+                    action="aviation.licence_expiry_alert",
+                    target_type="user",
+                    target_id=pilot.id,
                     metadata={
                         "recipient": recipient.email,
                         "kind": item["kind"],

@@ -8,6 +8,7 @@ verification; wrong codes; password-gated disable; recovery regeneration.
 TOTP codes are generated with pyotp against the device's real secret, so the
 tests exercise the exact same verification path as a user's authenticator.
 """
+
 import base64
 import time
 import uuid
@@ -40,8 +41,12 @@ def _client() -> APIClient:
 def _make_user(db) -> User:
     email = f"mfa_{uuid.uuid4().hex[:8]}@aviatolms.com"
     return User.objects.create_user(
-        email=email, password=TEST_PASSWORD,
-        first_name="Mfa", last_name="Tester", role="student", is_active=True,
+        email=email,
+        password=TEST_PASSWORD,
+        first_name="Mfa",
+        last_name="Tester",
+        role="student",
+        is_active=True,
     )
 
 
@@ -74,9 +79,7 @@ def _totp_code_next_window(device: TOTPDevice) -> str:
     import datetime as dt
 
     totp = pyotp.TOTP(base64.b32encode(device.bin_key).decode())
-    return totp.at(
-        dt.datetime.fromtimestamp(int(time.time()) + device.step, dt.timezone.utc)
-    )
+    return totp.at(dt.datetime.fromtimestamp(int(time.time()) + device.step, dt.UTC))
 
 
 @pytest.fixture
@@ -96,7 +99,7 @@ class TestMFAEnrollment:
     def test_activate_with_valid_code(self, user):
         c = _client()
         c.force_authenticate(user=user)
-        secret = c.post(SETUP_URL).data["secret"]
+        c.post(SETUP_URL).data["secret"]
 
         device = TOTPDevice.objects.get(user=user, confirmed=False)
         resp = c.post(ACTIVATE_URL, {"code": _totp_code(device)}, format="json")
@@ -135,7 +138,7 @@ class TestLoginChallenge:
         c.force_authenticate(user=user)
         c.post(SETUP_URL)
         device = TOTPDevice.objects.get(user=user, confirmed=False)
-        codes = c.post(ACTIVATE_URL, {"code": _totp_code(device)}, format="json").data["recovery_codes"]
+        c.post(ACTIVATE_URL, {"code": _totp_code(device)}, format="json").data["recovery_codes"]
         c.post("/api/auth/logout/")
 
         # Fresh login → mfa_required flag
@@ -165,7 +168,9 @@ class TestLoginChallenge:
         c.force_authenticate(user=user)
         c.post(SETUP_URL)
         device = TOTPDevice.objects.get(user=user, confirmed=False)
-        codes = c.post(ACTIVATE_URL, {"code": _totp_code(device)}, format="json").data["recovery_codes"]
+        codes = c.post(ACTIVATE_URL, {"code": _totp_code(device)}, format="json").data[
+            "recovery_codes"
+        ]
         c.post("/api/auth/logout/")
 
         c2 = _client()
@@ -204,7 +209,9 @@ class TestDisableAndRegenerate:
         c.force_authenticate(user=user)
         c.post(SETUP_URL)
         device = TOTPDevice.objects.get(user=user, confirmed=False)
-        old = c.post(ACTIVATE_URL, {"code": _totp_code(device)}, format="json").data["recovery_codes"]
+        old = c.post(ACTIVATE_URL, {"code": _totp_code(device)}, format="json").data[
+            "recovery_codes"
+        ]
 
         regen = c.post(REGEN_URL, {"password": TEST_PASSWORD}, format="json")
         assert regen.status_code == 200

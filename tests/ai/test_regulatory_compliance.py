@@ -46,14 +46,19 @@ LIST = f"{API}/compliance/"
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
+
 def _user(prefix, role="student", **extra):
     from accounts.models import CustomUser
 
     suffix = uuid.uuid4().hex[:8]
     return CustomUser.objects.create_user(
-        email=f"{prefix}_{suffix}@aviatolms.com", password=TEST_PASSWORD,
-        first_name=prefix.title(), last_name="Tester", role=role,
-        is_active=True, **extra,
+        email=f"{prefix}_{suffix}@aviatolms.com",
+        password=TEST_PASSWORD,
+        first_name=prefix.title(),
+        last_name="Tester",
+        role=role,
+        is_active=True,
+        **extra,
     )
 
 
@@ -89,10 +94,14 @@ def _capture_transport(text="ok."):
     seen = []
 
     def _call(model, prompt, input_content, context):
-        seen.append({
-            "model": model, "prompt": prompt,
-            "input": input_content, "context": context,
-        })
+        seen.append(
+            {
+                "model": model,
+                "prompt": prompt,
+                "input": input_content,
+                "context": context,
+            }
+        )
         return ops.AICompletion(text=text, input_tokens=800, output_tokens=200)
 
     return _call, seen
@@ -102,7 +111,9 @@ def _log(student, aircraft, *, minutes=90, kind="flight", day_offset=-1):
     from aviation.models import FlightLogEntry
 
     return FlightLogEntry.objects.create(
-        student=student, aircraft_type=aircraft, kind=kind,
+        student=student,
+        aircraft_type=aircraft,
+        kind=kind,
         duration_minutes=minutes,
         date=timezone.localdate() + timedelta(days=day_offset),
     )
@@ -114,12 +125,14 @@ def _licence(student, *, number=None, licence_type="ppl"):
     return PilotLicense.objects.create(
         pilot=student,
         licence_number=number or f"LIC-{uuid.uuid4().hex[:10]}",
-        licence_type="ppl", issued_on=timezone.localdate(),
+        licence_type="ppl",
+        issued_on=timezone.localdate(),
         authority="EASA",
     )
 
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
+
 
 @pytest.fixture(autouse=True)
 def _clean_own_rows(db):
@@ -137,7 +150,6 @@ def _clean_own_rows(db):
     TrainingCheck.objects.filter(student__in=ours).delete()
     MedicalCertificate.objects.filter(pilot__in=ours).delete()
     # licences carry a unique number — gone before the users are.
-    from aviation.licensing_models import PilotLicense
 
     PilotLicense.objects.filter(pilot__in=ours).delete()
     AircraftType.objects.filter(institution__name__startswith="ComplyAI").delete()
@@ -163,7 +175,8 @@ def c172(institution):
     from aviation.models import AircraftType
 
     return AircraftType.objects.create(
-        institution=institution, code=f"C172-{uuid.uuid4().hex[:4]}",
+        institution=institution,
+        code=f"C172-{uuid.uuid4().hex[:4]}",
         manufacturer="Cessna",
     )
 
@@ -188,8 +201,12 @@ def model():
     from ai.models import AIModel
 
     return AIModel.objects.create(
-        provider="openai", model_id="gpt-4o", display_name="GPT-4o", version="1",
-        capabilities=["regulatory_compliance"], deployment_status="production",
+        provider="openai",
+        model_id="gpt-4o",
+        display_name="GPT-4o",
+        version="1",
+        capabilities=["regulatory_compliance"],
+        deployment_status="production",
         cost_per_1k_input_tokens="0.010000",
         cost_per_1k_output_tokens="0.030000",
     )
@@ -212,7 +229,10 @@ def no_real_transport():
 
 class TestGeneration:
     def test_a_student_checks_their_own_record_against_the_default_authority(
-        self, student, c172, model,
+        self,
+        student,
+        c172,
+        model,
     ):
         _log(student, c172)
         _route(model, "regulatory_compliance")
@@ -227,20 +247,24 @@ class TestGeneration:
         assert r.data["target"]["authority"] == "easa"
 
     def test_the_authority_is_a_named_input(
-        self, student, c172, model,
+        self,
+        student,
+        c172,
+        model,
     ):
         _log(student, c172)
         _route(model, "regulatory_compliance")
 
-        r = _client(student).post(
-            GEN, {"authority": "faa"}, format="json")
+        r = _client(student).post(GEN, {"authority": "faa"}, format="json")
 
         assert r.status_code == 201
         assert r.data["target"]["authority"] == "faa"
         assert "FAA" in r.data["title"]
 
     def test_an_unknown_authority_is_refused_before_anything_is_gathered(
-        self, student, model,
+        self,
+        student,
+        model,
     ):
         """A compliance document checked against the wrong authority is
         worse than no document — and an unregistered code is a request
@@ -249,39 +273,46 @@ class TestGeneration:
 
         _route(model, "regulatory_compliance")
 
-        r = _client(student).post(
-            GEN, {"authority": "jaa"}, format="json")
+        r = _client(student).post(GEN, {"authority": "jaa"}, format="json")
 
         assert r.status_code == 400, r.data
         assert r.data["code"] == "unknown_authority"
         assert AIUsageLog.objects.count() == 0
 
     def test_a_student_cannot_check_another_students_record(
-        self, student, other_student, c172, model,
+        self,
+        student,
+        other_student,
+        c172,
+        model,
     ):
         _log(student, c172)
         _route(model, "regulatory_compliance")
 
-        r = _client(other_student).post(
-            GEN, {"student": student.pk}, format="json")
+        r = _client(other_student).post(GEN, {"student": student.pk}, format="json")
 
         assert r.status_code == 403
         assert r.data["code"] == "not_permitted"
 
     def test_an_instructor_can_check_a_students_compliance(
-        self, instructor, student, c172, model,
+        self,
+        instructor,
+        student,
+        c172,
+        model,
     ):
         _log(student, c172)
         _route(model, "regulatory_compliance")
 
-        r = _client(instructor).post(
-            GEN, {"student": student.pk}, format="json")
+        r = _client(instructor).post(GEN, {"student": student.pk}, format="json")
 
         assert r.status_code == 201
         assert r.data["target"]["student_id"] == student.pk
 
     def test_an_empty_record_refuses_before_any_provider_spend(
-        self, student, model,
+        self,
+        student,
+        model,
     ):
         from ai.models import AIUsageLog
 
@@ -294,7 +325,9 @@ class TestGeneration:
         assert AIUsageLog.objects.count() == 0
 
     def test_an_unknown_authority_refuses_before_the_record_is_read(
-        self, student, model,
+        self,
+        student,
+        model,
     ):
         """Authority validation precedes student resolution and gathering —
         a bad request is not a read."""
@@ -312,7 +345,10 @@ class TestGeneration:
 
 class TestGrounding:
     def test_the_prompt_carries_the_engine_verdicts_not_the_model_opinion(
-        self, student, c172, model,
+        self,
+        student,
+        c172,
+        model,
     ):
         from ai import ops
 
@@ -333,7 +369,10 @@ class TestGrounding:
         assert "NOT MET" in prompt
 
     def test_the_prompt_forbids_asserting_compliance(
-        self, student, c172, model,
+        self,
+        student,
+        c172,
+        model,
     ):
         from ai import ops
 
@@ -350,7 +389,10 @@ class TestGrounding:
         assert "not a regulatory determination" in prompt
 
     def test_the_material_names_the_gaps_and_blockers(
-        self, student, c172, model,
+        self,
+        student,
+        c172,
+        model,
     ):
         from ai import ops
 
@@ -372,7 +414,10 @@ class TestGrounding:
 
 class TestRedaction:
     def test_licence_number_pii_never_reaches_the_provider(
-        self, student, c172, model,
+        self,
+        student,
+        c172,
+        model,
     ):
         """A licence number is the one PII channel the compliance material
         genuinely carries — it must be redacted before the provider call."""
@@ -392,7 +437,10 @@ class TestRedaction:
         assert r.data["redactions"] >= 1
 
     def test_the_pilots_name_and_email_are_not_sent_at_all(
-        self, student, c172, model,
+        self,
+        student,
+        c172,
+        model,
     ):
         """The audit-package summary carries name and email; the material
         omits them (the redaction pass is the belt to that brace)."""
@@ -415,20 +463,23 @@ class TestRedaction:
 class TestLifecycle:
     def _publish(self, student, instructor, authority="easa"):
         """Generate as the student, then walk the review desk."""
-        draft_id = _client(student).post(
-            GEN, {"authority": authority}, format="json").data["draft_id"]
-        _client(student).post(f"{API}/drafts/{draft_id}/submit/", {},
-                              format="json")
-        approve = _client(instructor).post(
-            f"{API}/drafts/{draft_id}/approve/", {}, format="json")
+        draft_id = (
+            _client(student).post(GEN, {"authority": authority}, format="json").data["draft_id"]
+        )
+        _client(student).post(f"{API}/drafts/{draft_id}/submit/", {}, format="json")
+        approve = _client(instructor).post(f"{API}/drafts/{draft_id}/approve/", {}, format="json")
         assert approve.status_code == 200, approve.data
-        published = _client(instructor).post(
-            f"{API}/drafts/{draft_id}/publish/", {}, format="json")
+        published = _client(instructor).post(f"{API}/drafts/{draft_id}/publish/", {}, format="json")
         assert published.status_code == 200, published.data
         return draft_id
 
     def test_a_published_check_reaches_only_that_pilot(
-        self, student, other_student, instructor, c172, model,
+        self,
+        student,
+        other_student,
+        instructor,
+        c172,
+        model,
     ):
         _log(student, c172)
         _route(model, "regulatory_compliance")
@@ -444,23 +495,28 @@ class TestLifecycle:
         assert theirs == []
 
     def test_a_draft_listed_before_publication_stays_empty(
-        self, student, instructor, c172, model,
+        self,
+        student,
+        instructor,
+        c172,
+        model,
     ):
         _log(student, c172)
         _route(model, "regulatory_compliance")
-        draft_id = _client(student).post(GEN, {}, format="json"
-                                         ).data["draft_id"]
-        _client(student).post(f"{API}/drafts/{draft_id}/submit/", {},
-                              format="json")
-        _client(instructor).post(f"{API}/drafts/{draft_id}/approve/", {},
-                                 format="json")
+        draft_id = _client(student).post(GEN, {}, format="json").data["draft_id"]
+        _client(student).post(f"{API}/drafts/{draft_id}/submit/", {}, format="json")
+        _client(instructor).post(f"{API}/drafts/{draft_id}/approve/", {}, format="json")
 
         listed = _client(student).get(LIST)
 
         assert listed.data["items"] == []
 
     def test_checks_against_two_authorities_are_two_documents(
-        self, student, instructor, c172, model,
+        self,
+        student,
+        instructor,
+        c172,
+        model,
     ):
         """The target names the authority, so an faa check and an easa
         check for the same pilot coexist in the pilot's list."""
@@ -479,18 +535,20 @@ class TestLifecycle:
 
 class TestRefusals:
     def test_a_spent_budget_refuses_with_409_not_503(
-        self, student, c172, model,
+        self,
+        student,
+        c172,
+        model,
     ):
         """An exhausted ceiling is a fact the tenant must act on (raise the
         limit), not a transient outage the pilot should retry around."""
         from ai.models import AIBudget, AIUsageLog
 
         _log(student, c172)
-        AIBudget.objects.create(scope="tenant", name="Tiny",
-                                limit_usd="0.000001", hard_stop=True)
-        AIUsageLog.objects.create(model=model,
-                                  capability="regulatory_compliance",
-                                  cost=Decimal("1.000000"))
+        AIBudget.objects.create(scope="tenant", name="Tiny", limit_usd="0.000001", hard_stop=True)
+        AIUsageLog.objects.create(
+            model=model, capability="regulatory_compliance", cost=Decimal("1.000000")
+        )
         _route(model, "regulatory_compliance")
 
         r = _client(student).post(GEN, {}, format="json")
@@ -499,7 +557,10 @@ class TestRefusals:
         assert r.data["code"] == "budget_exceeded"
 
     def test_no_assigned_route_is_a_503_with_a_roadmap(
-        self, student, c172, model,
+        self,
+        student,
+        c172,
+        model,
     ):
         """Nothing is routed for the feature: the operator must wire a
         provider, so the answer must say so instead of blaming the pilot."""
@@ -512,7 +573,10 @@ class TestRefusals:
         assert r.data["remediation"]
 
     def test_a_failing_provider_downstream_reports_the_outage(
-        self, student, c172, model,
+        self,
+        student,
+        c172,
+        model,
     ):
         """A wired route whose transport dies is transient —
         all_providers_down, a retryable 503, distinct from both the budget
@@ -520,8 +584,7 @@ class TestRefusals:
         from ai import ops
 
         _log(student, c172)
-        ops.assign_provider(feature="regulatory_compliance", model=model,
-                            priority=1)
+        ops.assign_provider(feature="regulatory_compliance", model=model, priority=1)
         # the autouse fixture already installed the raising transport
 
         r = _client(student).post(GEN, {}, format="json")
@@ -535,17 +598,18 @@ class TestRefusals:
 
 class TestAudit:
     def test_a_compliance_generation_writes_an_audit_event(
-        self, student, c172, model,
+        self,
+        student,
+        c172,
+        model,
     ):
         from communications.models import AuditEvent
 
         _log(student, c172)
         _route(model, "regulatory_compliance")
-        draft_id = _client(student).post(GEN, {}, format="json"
-                                         ).data["draft_id"]
+        draft_id = _client(student).post(GEN, {}, format="json").data["draft_id"]
 
-        events = AuditEvent.objects.filter(
-            action="ai.compliance_check.generated")
+        events = AuditEvent.objects.filter(action="ai.compliance_check.generated")
 
         assert events.count() == 1
         event = events.get()
@@ -555,18 +619,19 @@ class TestAudit:
         assert event.metadata["student_id"] == student.pk
 
     def test_an_instructor_run_names_whose_record_it_read(
-        self, instructor, student, c172, model,
+        self,
+        instructor,
+        student,
+        c172,
+        model,
     ):
         from communications.models import AuditEvent
 
         _log(student, c172)
         _route(model, "regulatory_compliance")
-        _client(instructor).post(
-            GEN, {"student": student.pk, "authority": "faa"},
-            format="json")
+        _client(instructor).post(GEN, {"student": student.pk, "authority": "faa"}, format="json")
 
-        event = AuditEvent.objects.get(
-            action="ai.compliance_check.generated")
+        event = AuditEvent.objects.get(action="ai.compliance_check.generated")
 
         assert event.metadata["student_id"] == student.pk
         assert event.metadata["authority"] == "faa"

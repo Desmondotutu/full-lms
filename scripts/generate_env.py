@@ -24,7 +24,7 @@ from pathlib import Path
 REQUIRED_VARS = {
     "DJANGO_SECRET_KEY": {
         "description": "Django secret key for cryptographic signing",
-        "generate": "python -c \"import secrets; print(secrets.token_urlsafe(50))\"",
+        "generate": 'python -c "import secrets; print(secrets.token_urlsafe(50))"',
         "section": "Django Core",
     },
     "PGHOST": {
@@ -176,9 +176,7 @@ PRODUCTION_SECURITY_CHECKS = {
 # .env parsing
 # ---------------------------------------------------------------------------
 
-_ENV_LINE_RE = re.compile(
-    r"^\s*(?:export\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.*)$"
-)
+_ENV_LINE_RE = re.compile(r"^\s*(?:export\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.*)$")
 
 
 def parse_env_file(filepath: str) -> dict[str, str]:
@@ -206,11 +204,11 @@ def parse_env_file(filepath: str) -> dict[str, str]:
                 continue
             key, value = match.group(1), match.group(2)
             # Strip surrounding quotes
-            if len(value) >= 2:
-                if (value.startswith('"') and value.endswith('"')) or (
-                    value.startswith("'") and value.endswith("'")
-                ):
-                    value = value[1:-1]
+            if len(value) >= 2 and (
+                (value.startswith('"') and value.endswith('"'))
+                or (value.startswith("'") and value.endswith("'"))
+            ):
+                value = value[1:-1]
             # Strip smart-quote artifacts (trademark u2122)
             value = value.strip("™")
             env_vars[key] = value
@@ -300,9 +298,7 @@ def validate_production(env_file: str) -> int:
         )
 
     if not env_vars.get("CORS_ALLOWED_ORIGINS"):
-        errors.append(
-            "  - CORS_ALLOWED_ORIGINS: not set; will default to localhost:3000 only"
-        )
+        errors.append("  - CORS_ALLOWED_ORIGINS: not set; will default to localhost:3000 only")
 
     if errors:
         print(f"FAIL: {env_file} has production security issues:\n")
@@ -322,10 +318,7 @@ def generate_env(output_file: str) -> int:
     """Interactively generate a .env file from .env.example."""
     example_path = Path(output_file).parent / ".env.example"
     if not example_path.exists():
-        print(
-            f"ERROR: .env.example not found at {example_path}. "
-            "Run from the project root."
-        )
+        print(f"ERROR: .env.example not found at {example_path}. Run from the project root.")
         return 1
 
     print("AviatoLMS Environment Generator")

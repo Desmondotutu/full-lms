@@ -11,17 +11,18 @@ Covers:
     latest-report retrieval, alternative-format inventory,
     validation errors, authentication
 """
+
 import datetime
 import io
-import zipfile
 import uuid
+import zipfile
 
 import pytest
 from rest_framework.test import APIClient
 
-from accounts.models.custom_user import CustomUser
 from academic.models import ContentAccessibilityReport
 from academic.services import accessibility_service
+from accounts.models.custom_user import CustomUser
 
 TEST_DOMAIN = "test.localhost"
 TEST_PASSWORD = "TestPass123!"
@@ -31,6 +32,7 @@ FORMATS_URL = "/api/content/{pk}/alternative-formats/"
 
 
 # ── Fixtures & helpers ───────────────────────────────────────────────
+
 
 def _user(email_prefix, role, **extra):
     suffix = uuid.uuid4().hex[:8]
@@ -68,21 +70,23 @@ def other_student(db):
 @pytest.fixture
 def env(db, instructor, student, other_student):
     """Offering + enrollment + module with three content items."""
-    from academic.models.course import Course, CourseOffering, CourseModule, ContentItem
+    from academic.models.course import ContentItem, Course, CourseModule, CourseOffering
     from academic.models.enrollment import Enrollment
-    from academic.models.institution import Institution, AcademicSession, Term
+    from academic.models.institution import AcademicSession, Institution, Term
 
     suffix = uuid.uuid4().hex[:6]
-    inst = Institution.objects.create(
-        name=f"AL Inst {suffix}", short_name=f"AL{suffix}"
-    )
+    inst = Institution.objects.create(name=f"AL Inst {suffix}", short_name=f"AL{suffix}")
     session = AcademicSession.objects.create(
-        institution=inst, name="2026",
+        institution=inst,
+        name="2026",
         start_date=datetime.date(2026, 1, 1),
-        end_date=datetime.date(2026, 12, 31), is_current=True,
+        end_date=datetime.date(2026, 12, 31),
+        is_current=True,
     )
     term = Term.objects.create(
-        session=session, name="Fall 2026", code=f"FA{suffix}",
+        session=session,
+        name="Fall 2026",
+        code=f"FA{suffix}",
         start_date=datetime.date(2026, 9, 1),
         end_date=datetime.date(2026, 12, 20),
         registration_open=datetime.date(2026, 8, 1),
@@ -92,41 +96,66 @@ def env(db, instructor, student, other_student):
         grade_submission_deadline=datetime.date(2026, 12, 20),
     )
     course = Course.objects.create(
-        code=f"AL{suffix}", title="Accessibility 101",
-        institution=inst, credits=3,
+        code=f"AL{suffix}",
+        title="Accessibility 101",
+        institution=inst,
+        credits=3,
     )
     off = CourseOffering.objects.create(
-        course=course, term=term, section="01", instructor=instructor,
-        status="open", capacity=30,
+        course=course,
+        term=term,
+        section="01",
+        instructor=instructor,
+        status="open",
+        capacity=30,
     )
     Enrollment.objects.create(
-        student=student, course_offering=off, status="active",
+        student=student,
+        course_offering=off,
+        status="active",
         enrollment_source="test",
     )
     mod = CourseModule.objects.create(
-        course=course, title="Module 1", order=1, is_published=True,
+        course=course,
+        title="Module 1",
+        order=1,
+        is_published=True,
     )
     # One missing alt text on purpose — gives the HTML check work to do.
     rich = ContentItem.objects.create(
-        module=mod, title="Intro Reading", content_type="rich_text",
-        order=1, is_published=True,
-        body="<h1>Welcome</h1><p>See <img src=\"pic.png\"> below</p>",
+        module=mod,
+        title="Intro Reading",
+        content_type="rich_text",
+        order=1,
+        is_published=True,
+        body='<h1>Welcome</h1><p>See <img src="pic.png"> below</p>',
         duration_minutes=10,
     )
     doc = ContentItem.objects.create(
-        module=mod, title="Handout", content_type="document",
-        order=2, is_published=True,
+        module=mod,
+        title="Handout",
+        content_type="document",
+        order=2,
+        is_published=True,
     )
     video = ContentItem.objects.create(
-        module=mod, title="Lecture video", content_type="video_link",
-        order=3, is_published=True,
+        module=mod,
+        title="Lecture video",
+        content_type="video_link",
+        order=3,
+        is_published=True,
         video_url="https://example.com/lecture.mp4",
         duration_minutes=45,
     )
     return {
-        "institution": inst, "term": term, "course": course,
-        "offering": off, "module": mod,
-        "rich": rich, "doc": doc, "video": video,
+        "institution": inst,
+        "term": term,
+        "course": course,
+        "offering": off,
+        "module": mod,
+        "rich": rich,
+        "doc": doc,
+        "video": video,
     }
 
 
@@ -156,29 +185,29 @@ class _FakeFieldFile:
 
 def _minimal_docx(with_table=False):
     """Build the smallest valid .docx package in memory."""
-    body = '<w:p><w:r><w:t>Hello</w:t></w:r></w:p>'
+    body = "<w:p><w:r><w:t>Hello</w:t></w:r></w:p>"
     if with_table:
         body += (
-            '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
-            '<w:p><w:r><w:t>after</w:t></w:r></w:p>'
+            "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+            "<w:p><w:r><w:t>after</w:t></w:r></w:p>"
         )
     document = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-        f'<w:body>{body}</w:body></w:document>'
+        f"<w:body>{body}</w:body></w:document>"
     )
     content_types = (
         '<?xml version="1.0"?>'
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         '<Default Extension="xml" ContentType="application/xml"/>'
-        '</Types>'
+        "</Types>"
     )
     rels = (
         '<?xml version="1.0"?>'
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
-        '</Relationships>'
+        "</Relationships>"
     )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
@@ -190,6 +219,7 @@ def _minimal_docx(with_table=False):
 
 # ── Service: HTML checks ───────────────────────────────────────────────
 
+
 class TestHTMLChecks:
     def test_missing_alt_text_is_error(self, env):
         result = accessibility_service.check_content_item(env["rich"])
@@ -199,9 +229,7 @@ class TestHTMLChecks:
         assert "selector" in codes["missing-alt-text"]
 
     def test_clean_body_scores_100(self, env):
-        env["rich"].body = (
-            "<h1>Title</h1><p>Clean <a href=\"/x\">descriptive link</a></p>"
-        )
+        env["rich"].body = '<h1>Title</h1><p>Clean <a href="/x">descriptive link</a></p>'
         env["rich"].save()
         result = accessibility_service.check_content_item(env["rich"])
         assert result["issues"] == []
@@ -224,9 +252,7 @@ class TestHTMLChecks:
         assert any(i["code"] == "empty-heading" for i in issues)
 
     def test_table_without_th_is_error(self):
-        issues = accessibility_service.check_html(
-            "<table><tr><td>1</td></tr></table>"
-        )
+        issues = accessibility_service.check_html("<table><tr><td>1</td></tr></table>")
         codes = [i["code"] for i in issues]
         assert "table-missing-headers" in codes
         assert "table-missing-caption" in codes
@@ -234,38 +260,30 @@ class TestHTMLChecks:
     def test_table_with_scoped_th_and_caption_is_clean(self):
         html = (
             "<table><caption>Scores</caption>"
-            "<tr><th scope=\"col\">A</th></tr>"
+            '<tr><th scope="col">A</th></tr>'
             "<tr><td>1</td></tr></table>"
         )
         issues = accessibility_service.check_html(html)
         assert [i for i in issues if i["code"].startswith("table")] == []
 
     def test_vague_link_text_warning(self):
-        issues = accessibility_service.check_html(
-            "<p><a href=\"/x\">click here</a></p>"
-        )
+        issues = accessibility_service.check_html('<p><a href="/x">click here</a></p>')
         assert any(i["code"] == "vague-link-text" for i in issues)
 
     def test_empty_link_text_error(self):
-        issues = accessibility_service.check_html("<p><a href=\"/x\"></a></p>")
+        issues = accessibility_service.check_html('<p><a href="/x"></a></p>')
         assert any(i["code"] == "empty-link-text" for i in issues)
 
     def test_iframe_missing_title(self):
-        issues = accessibility_service.check_html(
-            "<iframe src=\"https://example.com\"></iframe>"
-        )
+        issues = accessibility_service.check_html('<iframe src="https://example.com"></iframe>')
         assert any(i["code"] == "iframe-missing-title" for i in issues)
 
     def test_media_without_captions(self):
-        issues = accessibility_service.check_html(
-            "<video src=\"v.mp4\"></video>"
-        )
+        issues = accessibility_service.check_html('<video src="v.mp4"></video>')
         assert any(i["code"] == "media-missing-captions" for i in issues)
 
     def test_duration_warnings(self):
-        issues = accessibility_service.check_html(
-            "<p>hi</p>", content_type="video_link"
-        )
+        issues = accessibility_service.check_html("<p>hi</p>", content_type="video_link")
         assert any(i["code"] == "duration-missing" for i in issues)
         issues = accessibility_service.check_html(
             "<p>hi</p>", duration_minutes=45, content_type="video_link"
@@ -295,13 +313,12 @@ class TestHTMLChecks:
         assert [i for i in issues if i["code"] == "low-contrast"] == []
 
     def test_malformed_html_does_not_crash(self):
-        issues = accessibility_service.check_html(
-            "<p>unclosed <b>bold <img src=x.png>"
-        )
+        issues = accessibility_service.check_html("<p>unclosed <b>bold <img src=x.png>")
         assert isinstance(issues, list)
 
 
 # ── Service: document checks ─────────────────────────────────────────
+
 
 class TestDocumentChecks:
     def test_document_item_without_file_reports_error(self, env):
@@ -312,14 +329,12 @@ class TestDocumentChecks:
     def test_docx_table_without_header_row(self):
         field = _FakeFieldFile("notes.docx", _minimal_docx(with_table=True))
         issues = accessibility_service.check_document(field)
-        assert any(
-            i["code"] == "table-missing-headers" for i in issues
-        )
+        assert any(i["code"] == "table-missing-headers" for i in issues)
 
     def test_docx_with_header_row_is_clean(self):
         data = _minimal_docx(with_table=True).replace(
             b"<w:tr>",
-            b'<w:tr><w:trPr><w:tblHeader/></w:trPr>',
+            b"<w:tr><w:trPr><w:tblHeader/></w:trPr>",
             1,
         )
         field = _FakeFieldFile("notes.docx", data)
@@ -358,11 +373,14 @@ class TestDocumentChecks:
 
 # ── Service: scoring helpers ─────────────────────────────────────────
 
+
 class TestScoring:
     def test_score_deductions(self):
         from academic.services.accessibility_service import (
-            _compute_score, _issue,
+            _compute_score,
+            _issue,
         )
+
         issues = [
             _issue("error", "a", "m"),
             _issue("warning", "b", "m"),
@@ -372,19 +390,24 @@ class TestScoring:
 
     def test_score_floor_is_zero(self):
         from academic.services.accessibility_service import (
-            _compute_score, _issue,
+            _compute_score,
+            _issue,
         )
+
         assert _compute_score([_issue("error", "a", "m")] * 20) == 0
 
     def test_dedupe(self):
         from academic.services.accessibility_service import (
-            _dedupe, _issue,
+            _dedupe,
+            _issue,
         )
+
         i = _issue("error", "c", "m", selector="img", line=1)
         assert len(_dedupe([i, dict(i)])) == 1
 
 
 # ── Service: alternative formats ─────────────────────────────────────
+
 
 class TestAlternativeFormats:
     def test_rich_text_formats(self, env):
@@ -415,6 +438,7 @@ class TestAlternativeFormats:
 
 # ── API: POST /api/content/accessibility-check/ ─────────────────────
 
+
 class TestAccessibilityCheckAPI:
     def test_staff_post_creates_report(self, env, instructor):
         c = _client(instructor)
@@ -426,9 +450,7 @@ class TestAccessibilityCheckAPI:
         assert 0 <= data["score"] <= 100
         assert data["has_errors"] is True
         assert data["error_count"] >= 1
-        assert ContentAccessibilityReport.objects.filter(
-            content_item=env["rich"]
-        ).exists()
+        assert ContentAccessibilityReport.objects.filter(content_item=env["rich"]).exists()
 
     def test_institution_admin_can_post(self, env, institution_admin):
         c = _client(institution_admin)
@@ -469,15 +491,11 @@ class TestAccessibilityCheckAPI:
         assert resp.status_code == 400
 
     def test_post_non_integer_content_item_id(self, instructor):
-        resp = _client(instructor).post(
-            CHECK_URL, {"content_item_id": "abc"}, format="json"
-        )
+        resp = _client(instructor).post(CHECK_URL, {"content_item_id": "abc"}, format="json")
         assert resp.status_code == 400
 
     def test_post_unknown_content_item(self, instructor):
-        resp = _client(instructor).post(
-            CHECK_URL, {"content_item_id": 999999}, format="json"
-        )
+        resp = _client(instructor).post(CHECK_URL, {"content_item_id": 999999}, format="json")
         assert resp.status_code == 404
 
     def test_document_check_on_rich_text_rejected(self, env, instructor):
@@ -509,14 +527,11 @@ class TestAccessibilityCheckAPI:
 
 # ── API: GET latest report ───────────────────────────────────────────
 
+
 class TestLatestReportAPI:
     def test_student_get_latest_report(self, env, instructor, student):
-        _client(instructor).post(
-            CHECK_URL, {"content_item_id": env["rich"].id}, format="json"
-        )
-        resp = _client(student).get(
-            CHECK_URL, {"content_item_id": env["rich"].id}
-        )
+        _client(instructor).post(CHECK_URL, {"content_item_id": env["rich"].id}, format="json")
+        resp = _client(student).get(CHECK_URL, {"content_item_id": env["rich"].id})
         assert resp.status_code == 200
         assert resp.data["content_item"] == env["rich"].id
         assert "issues" in resp.data
@@ -526,17 +541,13 @@ class TestLatestReportAPI:
         first = c.post(CHECK_URL, {"content_item_id": env["rich"].id}, format="json")
         # Re-check creates a new immutable row, not an update.
         second = c.post(CHECK_URL, {"content_item_id": env["rich"].id}, format="json")
-        assert ContentAccessibilityReport.objects.filter(
-            content_item=env["rich"]
-        ).count() == 2
+        assert ContentAccessibilityReport.objects.filter(content_item=env["rich"]).count() == 2
         resp = c.get(CHECK_URL, {"content_item_id": env["rich"].id})
         assert resp.data["id"] == second.data["id"]
         assert resp.data["id"] != first.data["id"]
 
     def test_no_report_yet_404(self, env, student):
-        resp = _client(student).get(
-            CHECK_URL, {"content_item_id": env["rich"].id}
-        )
+        resp = _client(student).get(CHECK_URL, {"content_item_id": env["rich"].id})
         assert resp.status_code == 404
 
     def test_requires_content_item_id(self, student):
@@ -548,22 +559,17 @@ class TestLatestReportAPI:
         assert resp.status_code == 404
 
     def test_non_enrolled_student_denied(self, env, other_student):
-        resp = _client(other_student).get(
-            CHECK_URL, {"content_item_id": env["rich"].id}
-        )
+        resp = _client(other_student).get(CHECK_URL, {"content_item_id": env["rich"].id})
         assert resp.status_code == 403
 
     def test_staff_sees_report_for_any_item(self, env, instructor):
-        _client(instructor).post(
-            CHECK_URL, {"content_item_id": env["rich"].id}, format="json"
-        )
-        resp = _client(instructor).get(
-            CHECK_URL, {"content_item_id": env["rich"].id}
-        )
+        _client(instructor).post(CHECK_URL, {"content_item_id": env["rich"].id}, format="json")
+        resp = _client(instructor).get(CHECK_URL, {"content_item_id": env["rich"].id})
         assert resp.status_code == 200
 
 
 # ── API: GET /api/content/{id}/alternative-formats/ ─────────────────
+
 
 class TestAlternativeFormatsAPI:
     def test_student_get_formats(self, env, student):

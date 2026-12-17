@@ -5,6 +5,7 @@ notifications (Blackboard-style "daily digest" emails, row #6-adjacent).
 Deliberately decoupled from delivery: `build_digest` returns plain data
 that the API or a Celery beat task can render and email.
 """
+
 from __future__ import annotations
 
 import logging
@@ -34,11 +35,13 @@ def build_digest(user, *, since=None, limit: int = 50) -> dict:
 
     grouped: dict[str, list[dict]] = defaultdict(list)
     for n in qs:
-        grouped[n.notification_type].append({
-            "title": n.title,
-            "link_url": n.link_url,
-            "created_at": n.created_at,
-        })
+        grouped[n.notification_type].append(
+            {
+                "title": n.title,
+                "link_url": n.link_url,
+                "created_at": n.created_at,
+            }
+        )
 
     labels = dict(InAppNotification.NotificationType.choices)
     groups = [

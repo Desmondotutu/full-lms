@@ -6,6 +6,7 @@ Redis lock prevents accidental concurrent overwrites by another grader.
 Locks are advisory and expire automatically (TTL), so a crashed browser tab
 never wedges the gradebook.
 """
+
 from __future__ import annotations
 
 import logging
@@ -25,8 +26,7 @@ class GradebookLocked(Exception):
         self.holder = holder
         self.expires_in = expires_in
         super().__init__(
-            f"Gradebook for this offering is being edited by {holder}; "
-            f"try again in ~{expires_in}s."
+            f"Gradebook for this offering is being edited by {holder}; try again in ~{expires_in}s."
         )
 
 

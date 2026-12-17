@@ -24,29 +24,29 @@ RP ID / origin are derived from the request (rp_id = request host without
 port, origin = scheme://host[:port]); WEBAUTHN_RP_ID / WEBAUTHN_ORIGIN
 settings override for deployments behind proxies.
 """
+
 import base64
 import time
 
+import webauthn
 from django.conf import settings
 from django.utils import timezone
-
-import webauthn
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from webauthn.helpers.exceptions import (
     InvalidAuthenticationResponse,
     InvalidRegistrationResponse,
 )
 from webauthn.helpers.structs import PublicKeyCredentialDescriptor
 
-from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
-from rest_framework.response import Response
-
 from core_platform.api import rate_limit
-from core_platform.audit import AuditLogger, AuditEventSeverity, AuditEventAction
+from core_platform.audit import AuditEventAction, AuditEventSeverity
 
-from .mfa_views import MFA_PENDING_KEY, _log, _mark_verified
 from ..models import PasskeyCredential
+from .mfa_views import MFA_PENDING_KEY, _log, _mark_verified
+
 CHALLENGE_SESSION_KEY = "passkey_challenge"
 CHALLENGE_TTL_SECONDS = 300  # 5 minutes, mirrors typical browser timeout
 
@@ -160,16 +160,18 @@ def passkey_register_finish_view(request):
         },
     )
     _log(request, AuditEventAction.MFA_ENROLLED, method="passkey", credential_id=credential_id)
-    return Response({
-        "detail": "Passkey registered.",
-        "credential": {
-            "id": credential.pk,
-            "credential_id": credential_id,
-            "name": credential.name,
-            "backed_up": credential.backed_up,
-        },
-        "created": created,
-    })
+    return Response(
+        {
+            "detail": "Passkey registered.",
+            "credential": {
+                "id": credential.pk,
+                "credential_id": credential_id,
+                "name": credential.name,
+                "backed_up": credential.backed_up,
+            },
+            "created": created,
+        }
+    )
 
 
 # ── Authentication (second factor / session upgrade) ────────────────────────
@@ -210,11 +212,13 @@ def passkey_auth_finish_view(request):
 
     credential_id = body.get("rawId") or body.get("id") or ""
     credential = PasskeyCredential.objects.filter(
-        user=request.user, credential_id=credential_id,
+        user=request.user,
+        credential_id=credential_id,
     ).first()
     if not credential:
         return _passkey_error(
-            request, "Unknown passkey.",
+            request,
+            "Unknown passkey.",
             AuditEventAction.MFA_VERIFIED if pending else None,
         )
 
@@ -229,7 +233,8 @@ def passkey_auth_finish_view(request):
         )
     except InvalidAuthenticationResponse:
         return _passkey_error(
-            request, "Passkey verification failed — invalid assertion.",
+            request,
+            "Passkey verification failed — invalid assertion.",
             AuditEventAction.MFA_VERIFIED if pending else None,
         )
 
@@ -241,8 +246,12 @@ def passkey_auth_finish_view(request):
     credential.save(update_fields=["sign_count", "last_used_at", "backed_up", "device_type"])
 
     if pending:
-        _log(request, AuditEventAction.MFA_VERIFIED, method="passkey",
-             credential_id=credential.credential_id)
+        _log(
+            request,
+            AuditEventAction.MFA_VERIFIED,
+            method="passkey",
+            credential_id=credential.credential_id,
+        )
         _mark_verified(request)
     return Response({"detail": "Passkey verified.", "verified": True})
 
@@ -254,18 +263,22 @@ def passkey_auth_finish_view(request):
 @permission_classes([IsAuthenticated])
 def passkey_credentials_view(request):
     """GET /api/auth/passkey/credentials/ — list the user's passkeys."""
-    return Response({"credentials": [
+    return Response(
         {
-            "id": c.pk,
-            "credential_id": c.credential_id,
-            "name": c.name,
-            "transports": c.transports,
-            "backed_up": c.backed_up,
-            "created_at": c.created_at,
-            "last_used_at": c.last_used_at,
+            "credentials": [
+                {
+                    "id": c.pk,
+                    "credential_id": c.credential_id,
+                    "name": c.name,
+                    "transports": c.transports,
+                    "backed_up": c.backed_up,
+                    "created_at": c.created_at,
+                    "last_used_at": c.last_used_at,
+                }
+                for c in PasskeyCredential.objects.filter(user=request.user)
+            ]
         }
-        for c in PasskeyCredential.objects.filter(user=request.user)
-    ]})
+    )
 
 
 @api_view(["POST"])
@@ -273,11 +286,11 @@ def passkey_credentials_view(request):
 def passkey_rename_view(request, credential_id: int):
     """POST /api/auth/passkey/credentials/<id>/rename/ {name}."""
     credential = PasskeyCredential.objects.filter(
-        user=request.user, pk=credential_id,
+        user=request.user,
+        pk=credential_id,
     ).first()
     if not credential:
-        return Response({"detail": "Passkey not found."},
-                        status=status.HTTP_404_NOT_FOUND)
+        return Response({"detail": "Passkey not found."}, status=status.HTTP_404_NOT_FOUND)
     name = (request.data.get("name") or "").strip()[:100]
     if not name:
         return _passkey_error(request, "Name is required.")
@@ -294,11 +307,11 @@ def passkey_delete_view(request, credential_id: int):
     if not request.user.check_password(password):
         return _passkey_error(request, "Password is incorrect.")
     credential = PasskeyCredential.objects.filter(
-        user=request.user, pk=credential_id,
+        user=request.user,
+        pk=credential_id,
     ).first()
     if not credential:
-        return Response({"detail": "Passkey not found."},
-                        status=status.HTTP_404_NOT_FOUND)
+        return Response({"detail": "Passkey not found."}, status=status.HTTP_404_NOT_FOUND)
     credential.delete()
     _log(request, "mfa.passkey_removed", name=credential.name)
     return Response({"detail": "Passkey removed."})

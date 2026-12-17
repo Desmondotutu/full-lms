@@ -2,9 +2,9 @@
 
 import sys
 
+import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
-import django.db.models.deletion
 
 
 def _drop_entries_with_long_source(apps, schema_editor):
@@ -32,7 +32,6 @@ def _drop_entries_with_long_source(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-
     # The rollback guard below deletes rows before the column narrows. Inside
     # one atomic block Postgres raises "cannot ALTER TABLE because it has
     # pending trigger events": the DML and the ALTER TYPE share a transaction
@@ -204,9 +203,7 @@ class Migration(migrations.Migration):
                 "db_table": "aviation_simulator_session",
                 "ordering": ["-logged_at", "-id"],
                 "indexes": [
-                    models.Index(
-                        fields=["simulator", "-logged_at"], name="sim_sess_sim_when"
-                    )
+                    models.Index(fields=["simulator", "-logged_at"], name="sim_sess_sim_when")
                 ],
             },
         ),
@@ -251,9 +248,7 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "scheduled_for",
-                    models.DateTimeField(
-                        help_text="When the unit goes (or came) out of service."
-                    ),
+                    models.DateTimeField(help_text="When the unit goes (or came) out of service."),
                 ),
                 ("completed_at", models.DateTimeField(blank=True, null=True)),
                 (
@@ -266,9 +261,7 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "duration_minutes",
-                    models.PositiveIntegerField(
-                        default=0, help_text="Work time on the unit."
-                    ),
+                    models.PositiveIntegerField(default=0, help_text="Work time on the unit."),
                 ),
                 (
                     "reference",
@@ -304,12 +297,8 @@ class Migration(migrations.Migration):
                 "db_table": "aviation_simulator_maintenance",
                 "ordering": ["-scheduled_for", "-id"],
                 "indexes": [
-                    models.Index(
-                        fields=["simulator", "scheduled_for"], name="sim_maint_sim_when"
-                    ),
-                    models.Index(
-                        fields=["status", "scheduled_for"], name="sim_maint_status_when"
-                    ),
+                    models.Index(fields=["simulator", "scheduled_for"], name="sim_maint_sim_when"),
+                    models.Index(fields=["status", "scheduled_for"], name="sim_maint_status_when"),
                 ],
             },
         ),

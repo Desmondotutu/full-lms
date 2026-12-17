@@ -22,6 +22,7 @@ What is covered:
 The aviation-suite convention applies here too: each test file removes its
 own rows, so a shared schema cannot leak state between files.
 """
+
 import csv
 import io
 import uuid
@@ -38,7 +39,7 @@ from ai.hardening import (
     prepare_call,
     redact_pii,
 )
-from ai.models import AIInvocationLog, AIDataPolicy
+from ai.models import AIDataPolicy, AIInvocationLog
 
 TEST_DOMAIN = "test.localhost"
 TEST_PASSWORD = "TestPass123!"
@@ -100,38 +101,38 @@ def _clean_ai_rows(db):
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM ai_invocation_log")
 
+        from ai.governance_models import AIDataPolicy
         from ai.models import (
             AIEvaluationResult,
             AIModel,
             AIUsageLog,
             PromptTemplate,
         )
-        from ai.governance_models import AIDataPolicy
         from ai.ops_models import (
             AIBudget,
             AIBudgetAlert,
             AIContentDraft,
             AIDraftEvent,
-            AIIncident,
             AIFeatureRoute,
+            AIIncident,
             TutorConversation,
             TutorMessage,
         )
 
         for model in (
-            TutorMessage,          # hangs off TutorConversation
+            TutorMessage,  # hangs off TutorConversation
             TutorConversation,
-            AIDraftEvent,          # hangs off AIContentDraft
+            AIDraftEvent,  # hangs off AIContentDraft
             AIContentDraft,
-            AIBudgetAlert,         # hangs off AIBudget
+            AIBudgetAlert,  # hangs off AIBudget
             AIIncident,
-            AIBudget,              # hangs off AIModel
-            AIFeatureRoute,        # hangs off AIModel
-            AIUsageLog,            # model FK is PROTECT, so the ledger first
+            AIBudget,  # hangs off AIModel
+            AIFeatureRoute,  # hangs off AIModel
+            AIUsageLog,  # model FK is PROTECT, so the ledger first
             AIEvaluationResult,
             PromptTemplate,
             AIDataPolicy,
-            AIModel,               # last: several tables point at the registry
+            AIModel,  # last: several tables point at the registry
         ):
             model.objects.all().delete()
 
@@ -151,12 +152,17 @@ class TestRedaction:
             "from 10.0.0.7, passport no. X1234567, SSN 123-45-6789."
         )
         text = result.text
-        for leaked in ("charlie.student@aviato.test", "+44 7700 900123",
-                       "GB33BUKB20201555555555", "4111 1111 1111 1111",
-                       "10.0.0.7", "X1234567", "123-45-6789"):
+        for leaked in (
+            "charlie.student@aviato.test",
+            "+44 7700 900123",
+            "GB33BUKB20201555555555",
+            "4111 1111 1111 1111",
+            "10.0.0.7",
+            "X1234567",
+            "123-45-6789",
+        ):
             assert leaked not in text, f"{leaked} survived redaction"
-        for label in ("email", "phone", "iban", "card", "ipv4", "passport",
-                      "national_id"):
+        for label in ("email", "phone", "iban", "card", "ipv4", "passport", "national_id"):
             assert label in result.labels
 
     def test_keeps_dates_times_and_lesson_numbers(self):
@@ -201,9 +207,12 @@ class TestRegionPinning:
 
     def test_self_hosted_is_always_local(self):
         for provider in ("ollama", "vllm", "lmstudio"):
-            assert assert_region_allowed(
-                provider, DataPolicy(allowed_regions=("local",), self_hosted_only=True)
-            ) == "local"
+            assert (
+                assert_region_allowed(
+                    provider, DataPolicy(allowed_regions=("local",), self_hosted_only=True)
+                )
+                == "local"
+            )
 
     def test_unknown_provider_is_refused_unless_every_region_allowed(self):
         with pytest.raises(RegionRefusal):
@@ -231,7 +240,7 @@ class TestRegionPinning:
 
 class TestSelfHostedProviders:
     def test_no_api_key_required(self):
-        from ai.provider_config import PROVIDER_CONFIGS, get_provider_config
+        from ai.provider_config import PROVIDER_CONFIGS
 
         for name in ("ollama", "vllm", "lmstudio"):
             config = PROVIDER_CONFIGS[name]
@@ -244,7 +253,8 @@ class TestSelfHostedProviders:
         from ai.services import SelfHostedBackend, create_backend
 
         backend = create_backend(
-            "ollama", "llama3.1",
+            "ollama",
+            "llama3.1",
             policy=DataPolicy(allowed_regions=("local",), self_hosted_only=True),
         )
         assert isinstance(backend, SelfHostedBackend)
@@ -271,7 +281,9 @@ class TestSelfHostedProviders:
 class TestInvocationLog:
     def test_row_is_append_only(self, db):
         entry = record_invocation(
-            provider="ollama", model="llama3.1", prompt_hash="a" * 64,
+            provider="ollama",
+            model="llama3.1",
+            prompt_hash="a" * 64,
             feature="writing_scoring",
         )
         entry.provider = "openai"
@@ -282,10 +294,14 @@ class TestInvocationLog:
 
     def test_chain_links_rows_and_detects_tampering(self, db):
         first = record_invocation(
-            provider="ollama", model="llama3.1", prompt_hash="a" * 64,
+            provider="ollama",
+            model="llama3.1",
+            prompt_hash="a" * 64,
         )
         second = record_invocation(
-            provider="openai", model="gpt-4o", prompt_hash="b" * 64,
+            provider="openai",
+            model="gpt-4o",
+            prompt_hash="b" * 64,
         )
         assert second.previous_hash == first.entry_hash
         assert verify_chain()["valid"] is True
@@ -298,13 +314,22 @@ class TestInvocationLog:
 
     def test_report_aggregates_volume_spend_and_redactions(self, db):
         record_invocation(
-            provider="ollama", model="llama3.1", prompt_hash="a" * 64,
-            input_tokens=100, output_tokens=50, latency_ms=400,
+            provider="ollama",
+            model="llama3.1",
+            prompt_hash="a" * 64,
+            input_tokens=100,
+            output_tokens=50,
+            latency_ms=400,
             redactions={"redactions": [{"label": "email", "count": 2}], "total": 2},
         )
         record_invocation(
-            provider="openai", model="gpt-4o", prompt_hash="b" * 64,
-            input_tokens=10, output_tokens=5, latency_ms=100, status="refused",
+            provider="openai",
+            model="gpt-4o",
+            prompt_hash="b" * 64,
+            input_tokens=10,
+            output_tokens=5,
+            latency_ms=100,
+            status="refused",
             region="us",
         )
         payload = report()
@@ -317,7 +342,9 @@ class TestInvocationLog:
 
     def test_csv_export_has_a_row_per_call_and_no_text(self, db):
         record_invocation(
-            provider="ollama", model="llama3.1", prompt_hash="c" * 64,
+            provider="ollama",
+            model="llama3.1",
+            prompt_hash="c" * 64,
             redactions={"redactions": [{"label": "phone", "count": 1}], "total": 1},
         )
         body = export_csv()
@@ -333,9 +360,16 @@ class TestGovernanceApi:
     def test_policy_requires_admin(self, db):
         instructor = _user("instructor", "instructor")
         assert _client(instructor).get(POLICY_URL).status_code == 403
-        assert _client(instructor).put(
-            POLICY_URL, {"self_hosted_only": True}, format="json",
-        ).status_code == 403
+        assert (
+            _client(instructor)
+            .put(
+                POLICY_URL,
+                {"self_hosted_only": True},
+                format="json",
+            )
+            .status_code
+            == 403
+        )
 
     def test_admin_sees_defaults_then_saves_a_policy(self, db):
         admin = _user("admin", "institution_admin")
@@ -367,9 +401,14 @@ class TestGovernanceApi:
     def test_residency_matrix_marks_allowed_and_refused_providers(self, db):
         admin = _user("admin", "institution_admin")
         c = _client(admin)
-        c.put(POLICY_URL, {
-            "allowed_regions": ["local"], "self_hosted_only": True,
-        }, format="json")
+        c.put(
+            POLICY_URL,
+            {
+                "allowed_regions": ["local"],
+                "self_hosted_only": True,
+            },
+            format="json",
+        )
         body = c.get(RESIDENCY_URL).data
         by_name = {p["provider"]: p for p in body["providers"]}
         assert by_name["ollama"]["allowed"] is True
@@ -380,12 +419,16 @@ class TestGovernanceApi:
 
     def test_preflight_shows_redaction_without_sending_anything(self, db):
         c = _client(_user("admin", "institution_admin"))
-        response = c.post(PREFLIGHT_URL, {
-            "provider": "ollama",
-            "model": "llama3.1",
-            "prompt": "Grade this: a@b.com",
-            "content": "Call 07700 900123",
-        }, format="json")
+        response = c.post(
+            PREFLIGHT_URL,
+            {
+                "provider": "ollama",
+                "model": "llama3.1",
+                "prompt": "Grade this: a@b.com",
+                "content": "Call 07700 900123",
+            },
+            format="json",
+        )
         assert response.status_code == 200, response.data
         assert response.data["redaction"]["total"] == 2
         assert "a@b.com" not in response.data["prompt_preview"]
@@ -393,12 +436,23 @@ class TestGovernanceApi:
 
     def test_preflight_refuses_a_forbidden_region_with_409(self, db):
         c = _client(_user("admin", "institution_admin"))
-        c.put(POLICY_URL, {
-            "allowed_regions": ["local"], "self_hosted_only": True,
-        }, format="json")
-        response = c.post(PREFLIGHT_URL, {
-            "provider": "openai", "model": "gpt-4o", "prompt": "hello",
-        }, format="json")
+        c.put(
+            POLICY_URL,
+            {
+                "allowed_regions": ["local"],
+                "self_hosted_only": True,
+            },
+            format="json",
+        )
+        response = c.post(
+            PREFLIGHT_URL,
+            {
+                "provider": "openai",
+                "model": "gpt-4o",
+                "prompt": "hello",
+            },
+            format="json",
+        )
         assert response.status_code == 409
         assert response.data["code"] == "region_refused"
         assert response.data["region"] == "us"
@@ -452,12 +506,18 @@ class TestGovernanceApi:
     def test_invocation_filters(self, db):
         c = _client(_user("admin", "institution_admin"))
         record_invocation(
-            provider="ollama", model="llama3.1", prompt_hash="f" * 64,
-            feature="writing_scoring", self_hosted=True,
+            provider="ollama",
+            model="llama3.1",
+            prompt_hash="f" * 64,
+            feature="writing_scoring",
+            self_hosted=True,
         )
         record_invocation(
-            provider="openai", model="gpt-4o", prompt_hash="0" * 64,
-            feature="essay_generation", status="refused",
+            provider="openai",
+            model="gpt-4o",
+            prompt_hash="0" * 64,
+            feature="essay_generation",
+            status="refused",
         )
         assert c.get(f"{INVOCATIONS_URL}?provider=ollama").data["count"] == 1
         assert c.get(f"{INVOCATIONS_URL}?status=refused").data["count"] == 1
@@ -476,22 +536,30 @@ class TestGovernanceApi:
 class TestEvaluationPath:
     def test_refused_region_is_logged_as_a_refusal(self, db):
         """A policy refusal reaches the log as `refused`, not `failed`."""
-        from ai.models import AIEvaluationResult, AIModel, AIServiceProvider, PromptTemplate
+        from ai.models import AIModel, AIServiceProvider, PromptTemplate
 
         AIDataPolicy.objects.create(allowed_regions=["local"], self_hosted_only=True)
         PromptTemplate.objects.create(
-            name="Test rubric", capability="writing_scoring",
-            template_body="Score: {answer}", variables=["answer"],
+            name="Test rubric",
+            capability="writing_scoring",
+            template_body="Score: {answer}",
+            variables=["answer"],
         )
         AIModel.objects.create(
-            provider="openai", model_id="gpt-4o", display_name="GPT-4o",
-            version="2026-01", capabilities=["writing_scoring"],
-            deployment_status="production", is_default=True,
+            provider="openai",
+            model_id="gpt-4o",
+            display_name="GPT-4o",
+            version="2026-01",
+            capabilities=["writing_scoring"],
+            deployment_status="production",
+            is_default=True,
         )
 
         result = AIServiceProvider.evaluate(
-            evaluation_type="writing", input_content="An answer",
-            capability="writing_scoring", provider="openai",
+            evaluation_type="writing",
+            input_content="An answer",
+            capability="writing_scoring",
+            provider="openai",
         )
 
         assert result.status == "failed"
@@ -506,11 +574,14 @@ class TestEvaluationPath:
         from academic.models.institution import Institution
 
         school = Institution.objects.create(
-            name="Governance Test School", short_name="GOV",
+            name="Governance Test School",
+            short_name="GOV",
         )
         tenant_wide = AIDataPolicy.objects.create(allowed_regions=["us"])
         school_policy = AIDataPolicy.objects.create(
-            institution=school, allowed_regions=["local"], self_hosted_only=True,
+            institution=school,
+            allowed_regions=["local"],
+            self_hosted_only=True,
         )
         assert AIDataPolicy.resolve(school) == school_policy
         assert AIDataPolicy.resolve() == tenant_wide

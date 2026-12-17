@@ -1,33 +1,31 @@
 """
 API views for TG-3.1: Question Bank.
 """
-from rest_framework import viewsets, status
-from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
-from rest_framework.response import Response
-from django.shortcuts import get_object_or_404
 
-from assessment.models import (
-    QuestionCategory,
-    Question,
-    QuestionVersion,
-    QuestionMedia,
-    ObjectiveAnswerKey,
-)
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
 from assessment.api.question_serializers import (
     QuestionCategorySerializer,
     QuestionCategoryTreeSerializer,
-    QuestionSerializer,
     QuestionListSerializer,
-    QuestionVersionSerializer,
     QuestionMediaSerializer,
-    ObjectiveAnswerKeySerializer,
+    QuestionSerializer,
+    QuestionVersionSerializer,
 )
-from core_platform.rbac import require_perm, Permission
+from assessment.models import (
+    Question,
+    QuestionCategory,
+    QuestionMedia,
+    QuestionVersion,
+)
+from core_platform.rbac import Permission, require_perm
 
 
 class QuestionCategoryViewSet(viewsets.ModelViewSet):
     """CRUD + tree view for question categories."""
+
     queryset = QuestionCategory.objects.all()
     serializer_class = QuestionCategorySerializer
 
@@ -45,6 +43,7 @@ class QuestionViewSet(viewsets.ModelViewSet):
     Published questions cannot be directly edited — use new_version() to
     create a draft for editing, which creates a new version on publish.
     """
+
     queryset = Question.objects.prefetch_related("versions", "media", "categories")
     serializer_class = QuestionSerializer
 
@@ -83,6 +82,7 @@ class QuestionViewSet(viewsets.ModelViewSet):
 
 class QuestionVersionViewSet(viewsets.ReadOnlyModelViewSet):
     """Read-only access to question versions. No deletion."""
+
     queryset = QuestionVersion.objects.select_related("published_by")
     serializer_class = QuestionVersionSerializer
 

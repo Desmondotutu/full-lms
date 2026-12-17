@@ -13,6 +13,7 @@ matrix rows #16, #21, #48, #49):
 Date-based release windows live directly on CourseModule / ContentItem
 (release_at / hide_at); the rule model covers the conditional cases.
 """
+
 from django.conf import settings
 from django.db import models
 
@@ -52,7 +53,8 @@ class ContentAvailabilityRule(models.Model):
     ]
 
     content_item = models.ForeignKey(
-        "academic.ContentItem", on_delete=models.CASCADE,
+        "academic.ContentItem",
+        on_delete=models.CASCADE,
         related_name="availability_rules",
     )
     rule_type = models.CharField(max_length=20, choices=RULE_TYPE_CHOICES)
@@ -69,11 +71,15 @@ class ContentAvailabilityRule(models.Model):
         ),
     )
     description = models.CharField(
-        max_length=255, blank=True,
+        max_length=255,
+        blank=True,
         help_text="Human-readable explanation shown to students when locked.",
     )
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="availability_rules_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -95,7 +101,9 @@ class ContentAvailabilityRule(models.Model):
 
         if rule_type == "performance":
             if not (params.get("component") or params.get("activity_reference")):
-                errors["params"] = "performance rules require a 'component' (name or activity_reference)."
+                errors["params"] = (
+                    "performance rules require a 'component' (name or activity_reference)."
+                )
             for key in ("min_score", "max_score"):
                 if key in params and params[key] is not None:
                     try:
@@ -116,29 +124,29 @@ class ContentAvailabilityRule(models.Model):
                 errors["params"] = "group rules require a non-empty 'group_ids' list."
         elif rule_type == "date":
             if not (params.get("release_at") or params.get("hide_at")):
-                errors["params"] = "date rules require 'release_at' and/or 'hide_at' (ISO datetimes)."
-        elif rule_type == "certificate":
-            if not (params.get("certificate_number")
-                    or params.get("course_code")):
                 errors["params"] = (
-                    "certificate rules require 'certificate_number' or "
-                    "'course_code'.")
+                    "date rules require 'release_at' and/or 'hide_at' (ISO datetimes)."
+                )
+        elif rule_type == "certificate":
+            if not (params.get("certificate_number") or params.get("course_code")):
+                errors["params"] = (
+                    "certificate rules require 'certificate_number' or 'course_code'."
+                )
         elif rule_type == "regulatory":
             allowed = {
-                "medical", "licence", "type_rating", "proficiency_check",
+                "medical",
+                "licence",
+                "type_rating",
+                "proficiency_check",
             }
             credential = params.get("credential", "medical")
             if credential not in allowed:
-                errors["params"] = (
-                    f"credential must be one of: "
-                    f"{', '.join(sorted(allowed))}.")
+                errors["params"] = f"credential must be one of: {', '.join(sorted(allowed))}."
             if "require_days_valid" in params:
                 try:
                     int(params["require_days_valid"])
                 except (TypeError, ValueError):
-                    errors["params"] = (
-                        "'require_days_valid' must be an integer number "
-                        "of days.")
+                    errors["params"] = "'require_days_valid' must be an integer number of days."
 
         if errors:
             raise ValidationError(errors)
@@ -155,11 +163,13 @@ class ContentProgress(models.Model):
     """
 
     enrollment = models.ForeignKey(
-        "academic.Enrollment", on_delete=models.CASCADE,
+        "academic.Enrollment",
+        on_delete=models.CASCADE,
         related_name="content_progress",
     )
     content_item = models.ForeignKey(
-        "academic.ContentItem", on_delete=models.CASCADE,
+        "academic.ContentItem",
+        on_delete=models.CASCADE,
         related_name="progress_records",
     )
     started_at = models.DateTimeField(null=True, blank=True)
@@ -186,11 +196,15 @@ class ContentProgress(models.Model):
     def status(self) -> str:
         if self.completed_at:
             return "completed"
-        if self.started_at:            return "started"        return "not_started"
+        if self.started_at:
+            return "started"
+        return "not_started"
 
 
 # ---------------------------------------------------------------------------
-# Accessibility (WCAG 2.2 AA / Ally parity)# ---------------------------------------------------------------------------
+# Accessibility (WCAG 2.2 AA / Ally parity)
+# ---------------------------------------------------------------------------
+
 
 class ContentAccessibilityReport(models.Model):
     """
@@ -215,33 +229,38 @@ class ContentAccessibilityReport(models.Model):
     ]
 
     SEVERITY_CHOICES = [
-        ("error", "Error"),       # WCAG failure — blocks screen readers
-        ("warning", "Warning"),   # degraded experience
-        ("info", "Info"),         # best-practice suggestion
+        ("error", "Error"),  # WCAG failure — blocks screen readers
+        ("warning", "Warning"),  # degraded experience
+        ("info", "Info"),  # best-practice suggestion
     ]
 
     content_item = models.ForeignKey(
-        "academic.ContentItem", on_delete=models.CASCADE,
+        "academic.ContentItem",
+        on_delete=models.CASCADE,
         related_name="accessibility_reports",
     )
     check_type = models.CharField(max_length=20, choices=CHECK_TYPE_CHOICES)
     score = models.PositiveSmallIntegerField(
-        default=0, help_text="0–100 accessibility score (100 = perfect).",
+        default=0,
+        help_text="0–100 accessibility score (100 = perfect).",
     )
     issues = models.JSONField(
-        default=list, blank=True,
-        help_text=(
-            "[{severity, code, message, selector?, line?, fix?}]"
-        ),
+        default=list,
+        blank=True,
+        help_text=("[{severity, code, message, selector?, line?, fix?}]"),
     )
     suggestions = models.JSONField(
-        default=list, blank=True,
+        default=list,
+        blank=True,
         help_text="[{severity, code, message, selector?, fix?} — Ally-style tips.",
     )
     checked_at = models.DateTimeField(auto_now_add=True)
     checked_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="accessibility_checks_performed",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="accessibility_checks_performed",
     )
 
     class Meta:

@@ -9,6 +9,7 @@ any course that had no programme.
 Usage:
   python manage.py assign_course_programs [--dry-run]
 """
+
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
@@ -34,8 +35,7 @@ class Command(BaseCommand):
     help = "Assign every course to a training programme (T-PG-01)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--dry-run", action="store_true",
-                            help="Report without writing.")
+        parser.add_argument("--dry-run", action="store_true", help="Report without writing.")
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -50,9 +50,11 @@ class Command(BaseCommand):
             inst = course.institution
             if inst.id not in institutions:
                 program = default_program_for_institution(inst)
-                if program.pk is None or not Program.objects.filter(
-                    pk=program.pk
-                ).exists() and not dry_run:
+                if (
+                    program.pk is None
+                    or not Program.objects.filter(pk=program.pk).exists()
+                    and not dry_run
+                ):
                     created_programs += 1
                 institutions[inst.id] = program
             else:
@@ -63,9 +65,11 @@ class Command(BaseCommand):
 
             assigned += 1
 
-        self.stdout.write(self.style.SUCCESS(
-            f"{'Would assign' if dry_run else 'Assigned'} {assigned}/{total} "
-            f"courses to a programme."
-        ))
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"{'Would assign' if dry_run else 'Assigned'} {assigned}/{total} "
+                f"courses to a programme."
+            )
+        )
         if dry_run:
             self.stdout.write("Dry run — no changes written.")

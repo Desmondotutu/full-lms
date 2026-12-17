@@ -1,12 +1,12 @@
-from rest_framework import viewsets, status
+from django.utils import timezone
+from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from django.utils import timezone
 
-from communications.models import InAppNotification, TenantFile
 from communications.api.serializers import InAppNotificationSerializer, TenantFileSerializer
-from core_platform.rbac import require_perm, Permission
+from communications.models import InAppNotification, TenantFile
+from core_platform.rbac import Permission, require_perm
 
 
 class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
@@ -23,10 +23,8 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return (
-            InAppNotification.objects
-            .filter(recipient=self.request.user)
-            .select_related("recipient")
+        return InAppNotification.objects.filter(recipient=self.request.user).select_related(
+            "recipient"
         )
 
     @action(detail=False, methods=["get"])
@@ -45,9 +43,13 @@ class NotificationViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=["post"])
     def mark_all_read(self, request):
-        updated = self.get_queryset().filter(is_read=False).update(
-            is_read=True,
-            read_at=timezone.now(),
+        updated = (
+            self.get_queryset()
+            .filter(is_read=False)
+            .update(
+                is_read=True,
+                read_at=timezone.now(),
+            )
         )
         return Response({"marked_read": updated})
 
@@ -77,12 +79,15 @@ class TenantFileViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=False, methods=["get"])
     def stats(self, request):
         from django.db.models import Count, Sum
+
         qs = self.get_queryset()
         agg = qs.aggregate(
             total_files=Count("id"),
             total_size=Sum("file_size"),
         )
-        return Response({
-            "total_files": agg["total_files"] or 0,
-            "total_size_bytes": agg["total_size"] or 0,
-        })
+        return Response(
+            {
+                "total_files": agg["total_files"] or 0,
+                "total_size_bytes": agg["total_size"] or 0,
+            }
+        )

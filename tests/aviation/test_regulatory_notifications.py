@@ -22,8 +22,6 @@ import datetime
 import uuid
 
 import pytest
-from django.utils import timezone
-from rest_framework.test import APIClient
 
 from accounts.models.custom_user import CustomUser
 
@@ -35,8 +33,12 @@ def _user(prefix, role, **extra):
     suffix = uuid.uuid4().hex[:8]
     return CustomUser.objects.create_user(
         email=f"{prefix}_{suffix}@aviatolms.com",
-        password=TEST_PASSWORD, first_name=prefix.title(), last_name="Tester",
-        role=role, is_active=True, **extra,
+        password=TEST_PASSWORD,
+        first_name=prefix.title(),
+        last_name="Tester",
+        role=role,
+        is_active=True,
+        **extra,
     )
 
 
@@ -49,8 +51,8 @@ def _clean(db):
         CertificateRun,
         CertificateStageEvent,
     )
-    from communications.models import InAppNotification
     from aviation.licensing_models import MedicalCertificate
+    from communications.models import InAppNotification
 
     InAppNotification.objects.filter(
         notification_type__in=["certificate_status", "currency_expiry"],
@@ -78,29 +80,35 @@ def _cert_world(student):
     from academic.models.institution import AcademicSession, Institution, Term
 
     suffix = uuid.uuid4().hex[:6]
-    institution = Institution.objects.create(
-        name=f"RN Inst {suffix}", short_name=f"RN{suffix}")
+    institution = Institution.objects.create(name=f"RN Inst {suffix}", short_name=f"RN{suffix}")
     session = AcademicSession.objects.create(
-        institution=institution, name="2026",
+        institution=institution,
+        name="2026",
         start_date=datetime.date(2026, 1, 1),
-        end_date=datetime.date(2026, 12, 31), is_current=True)
+        end_date=datetime.date(2026, 12, 31),
+        is_current=True,
+    )
     term = Term.objects.create(
-        session=session, name="Fall 2026", code=f"RN{suffix}",
+        session=session,
+        name="Fall 2026",
+        code=f"RN{suffix}",
         start_date=datetime.date(2026, 9, 1),
         end_date=datetime.date(2026, 12, 20),
         registration_open=datetime.date(2026, 8, 1),
         registration_close=datetime.date(2026, 9, 15),
         add_deadline=datetime.date(2027, 9, 10),
         drop_deadline=datetime.date(2027, 9, 20),
-        grade_submission_deadline=datetime.date(2027, 12, 20))
+        grade_submission_deadline=datetime.date(2027, 12, 20),
+    )
     course = Course.objects.create(
-        code=f"RN{suffix}", title="Night Check",
-        institution=institution, credits=3)
+        code=f"RN{suffix}", title="Night Check", institution=institution, credits=3
+    )
     offering = CourseOffering.objects.create(
-        course=course, term=term, section="01", status="open", capacity=30)
+        course=course, term=term, section="01", status="open", capacity=30
+    )
     enrollment = Enrollment.objects.create(
-        student=student, course_offering=offering, status="active",
-        enrollment_source="test")
+        student=student, course_offering=offering, status="active", enrollment_source="test"
+    )
     return institution, course, enrollment
 
 
@@ -109,29 +117,30 @@ def _run_with_certificate(student, *, stage_release=True):
 
     institution, course, enrollment = _cert_world(student)
     run = CertificateRun.objects.create(
-        enrollment=enrollment, institution=institution,
-        stage=(CertificateRun.STAGE_RELEASE if stage_release
-               else CertificateRun.STAGE_EXAMINER),
-        state=CertificateRun.STATE_IN_PROGRESS)
+        enrollment=enrollment,
+        institution=institution,
+        stage=(CertificateRun.STAGE_RELEASE if stage_release else CertificateRun.STAGE_EXAMINER),
+        state=CertificateRun.STATE_IN_PROGRESS,
+    )
     certificate = Certificate.objects.create(
-        run=run, certificate_number=f"RN-{uuid.uuid4().hex[:8].upper()}",
-        verification_code=uuid.uuid4().hex)
+        run=run,
+        certificate_number=f"RN-{uuid.uuid4().hex[:8].upper()}",
+        verification_code=uuid.uuid4().hex,
+    )
     return run, certificate, course
 
 
 def _messages_for(user, type_name):
     from communications.models import InAppNotification
 
-    return list(InAppNotification.objects.filter(
-        recipient=user, notification_type=type_name))
+    return list(InAppNotification.objects.filter(recipient=user, notification_type=type_name))
 
 
 class TestNotificationTypes:
     def test_aviation_types_are_registered(self):
         from communications.models import InAppNotification
 
-        choices = dict(
-            InAppNotification.NotificationType.choices)
+        choices = dict(InAppNotification.NotificationType.choices)
         assert choices["currency_expiry"] == "Currency / Credential Expiry"
         assert choices["certificate_status"] == "Certificate Status"
         assert choices["regulatory_deadline"] == "Regulatory Deadline"
@@ -141,12 +150,15 @@ class TestNotificationTypes:
 
         today = datetime.date.today()
         from aviation.licensing_models import MedicalCertificate
+
         MedicalCertificate.objects.create(
-            pilot=student, certificate_number=f"MED-{uuid.uuid4().hex[:8]}",
+            pilot=student,
+            certificate_number=f"MED-{uuid.uuid4().hex[:8]}",
             medical_class="class2",
             issued_on=today - datetime.timedelta(days=400),
             expires_on=today + datetime.timedelta(days=10),
-            authority="EASA")
+            authority="EASA",
+        )
 
         result = send_expiry_alerts(horizon_days=30)
         assert result["alerts"] >= 1
@@ -161,11 +173,13 @@ class TestNotificationTypes:
 
         today = datetime.date.today()
         MedicalCertificate.objects.create(
-            pilot=student, certificate_number=f"MED-{uuid.uuid4().hex[:8]}",
+            pilot=student,
+            certificate_number=f"MED-{uuid.uuid4().hex[:8]}",
             medical_class="class2",
             issued_on=today - datetime.timedelta(days=900),
             expires_on=today - datetime.timedelta(days=5),
-            authority="EASA")
+            authority="EASA",
+        )
 
         send_expiry_alerts(horizon_days=30)
         assert _messages_for(student, "currency_expiry")
@@ -188,16 +202,16 @@ class TestCertificateNotifications:
         from aviation.services.certificates import revoke
 
         _, certificate, _ = _run_with_certificate(student)
-        revoke(certificate=certificate, actor=admin,
-               reason="Issued against a later-withdrawn result.")
+        revoke(
+            certificate=certificate, actor=admin, reason="Issued against a later-withdrawn result."
+        )
 
         messages = _messages_for(student, "certificate_status")
         assert len(messages) == 1
         assert "revoked" in messages[0].title.lower()
         assert "later-withdrawn" in messages[0].body
 
-    def test_a_notification_failure_does_not_undo_the_revocation(
-            self, student, admin, monkeypatch):
+    def test_a_notification_failure_does_not_undo_the_revocation(self, student, admin, monkeypatch):
         from aviation.services import certificates as cert_service
 
         _, certificate, _ = _run_with_certificate(student)
@@ -205,19 +219,15 @@ class TestCertificateNotifications:
         def boom(**kwargs):
             raise RuntimeError("notification backend down")
 
-        monkeypatch.setattr(
-            "core_platform.notifications.NotificationService.send", boom)
+        monkeypatch.setattr("core_platform.notifications.NotificationService.send", boom)
 
-        result = cert_service.revoke(
-            certificate=certificate, actor=admin, reason="Audit sweep.")
+        result = cert_service.revoke(certificate=certificate, actor=admin, reason="Audit sweep.")
         assert result.is_revoked is True  # state change stands
         # The failure is swallowed; the audit row is what carries it.
         from django.db import connection
 
         with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT COUNT(*) FROM audit_events "
-                "WHERE action = 'certificate.revoked'")
+            cursor.execute("SELECT COUNT(*) FROM audit_events WHERE action = 'certificate.revoked'")
             assert cursor.fetchone()[0] >= 1
 
 
@@ -237,14 +247,18 @@ class TestScheduledSweep:
 
         def fake_send(**kwargs):
             calls.update(kwargs)
-            return {"horizon_days": kwargs.get("horizon_days"),
-                    "pilots": 0, "alerts": 0, "dry_run": False}
+            return {
+                "horizon_days": kwargs.get("horizon_days"),
+                "pilots": 0,
+                "alerts": 0,
+                "dry_run": False,
+            }
 
         monkeypatch.setattr(licensing, "send_expiry_alerts", fake_send)
         # The service imports it lazily inside the function — patch there.
         import aviation.services.licensing as licensing_module
-        monkeypatch.setattr(
-            licensing_module, "send_expiry_alerts", fake_send)
+
+        monkeypatch.setattr(licensing_module, "send_expiry_alerts", fake_send)
 
         report = tasks.sweep_licence_expiry(horizon_days=45)
         assert calls["horizon_days"] == 45

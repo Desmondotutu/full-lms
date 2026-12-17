@@ -45,8 +45,10 @@ class Role(models.Model):
     SCOPE_COURSE = "course"
     scope = models.CharField(
         max_length=16,
-        choices=[(SCOPE_SYSTEM, "System (institution-wide)"),
-                 (SCOPE_COURSE, "Course (per-offering)")],
+        choices=[
+            (SCOPE_SYSTEM, "System (institution-wide)"),
+            (SCOPE_COURSE, "Course (per-offering)"),
+        ],
         default=SCOPE_SYSTEM,
     )
     is_active = models.BooleanField(default=True)
@@ -65,6 +67,4 @@ class Role(models.Model):
         """This role's permissions, resolved from code — never the DB."""
         from core_platform.rbac import ROLE_PERMISSIONS
 
-        return sorted(
-            p.value for p in ROLE_PERMISSIONS.get(self.slug, set())
-        )
+        return sorted(p.value for p in ROLE_PERMISSIONS.get(self.slug, set()))

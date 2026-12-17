@@ -7,6 +7,7 @@ Acceptance criteria (task design §3.2, T-WF-05):
 - Monday-automation rules fire on their trigger event (BR-01..07).
 - The seed is idempotent (re-running does not duplicate).
 """
+
 import io
 
 import pytest
@@ -56,10 +57,13 @@ class TestSeededLibrary:
         event. The rule fires.
         """
         from workflow_engine.engine import dispatch
+
         _seed()
         template = WorkflowTemplate.objects.get(name="Pass/fail grading gate")
-        rule = WorkflowRule.objects.create(
-            name="My pass gate", version=template.current_version, enabled=True,
+        WorkflowRule.objects.create(
+            name="My pass gate",
+            version=template.current_version,
+            enabled=True,
         )
         result = dispatch("grading.pass_fail_gate", {"score": 85, "attendance": 95})
         statuses = {r["status"] for r in result["rules"]}

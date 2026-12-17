@@ -13,8 +13,10 @@ role assignments take effect immediately through the RBAC engine
 (core_platform.rbac.has_permission consults custom roles on every check).
 """
 
+import contextlib
+
 from django.contrib.auth import get_user_model
-from rest_framework import serializers, viewsets, status
+from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -25,7 +27,7 @@ from accounts.models.custom_role import (
     CustomUserRoleAssignment,
 )
 from core_platform.audit import AuditLogger
-from core_platform.rbac import Permission, ROLE_PERMISSIONS, require_perm
+from core_platform.rbac import ROLE_PERMISSIONS, Permission, require_perm
 
 
 class CustomRoleSerializer(serializers.ModelSerializer):
@@ -38,9 +40,17 @@ class CustomRoleSerializer(serializers.ModelSerializer):
     class Meta:
         model = CustomRole
         fields = [
-            "id", "name", "description", "base_role", "is_active",
-            "permissions", "user_count", "created_by", "created_by_name",
-            "created_at", "updated_at",
+            "id",
+            "name",
+            "description",
+            "base_role",
+            "is_active",
+            "permissions",
+            "user_count",
+            "created_by",
+            "created_by_name",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["id", "created_by", "created_at", "updated_at"]
 
@@ -57,22 +67,16 @@ class CustomRoleSerializer(serializers.ModelSerializer):
         # RETIRED_ROLE_MAP so a pre-existing CustomRole row keeps validating
         # on an unrelated PUT instead of 400-ing.
         if value and resolve_role_slug(value) not in ROLE_PERMISSIONS:
-            raise serializers.ValidationError(
-                f"Unknown base role '{value}'."
-            )
+            raise serializers.ValidationError(f"Unknown base role '{value}'.")
         return value
 
 
 class SetPermissionsSerializer(serializers.Serializer):
-    permissions = serializers.ListField(
-        child=serializers.CharField(), allow_empty=True
-    )
+    permissions = serializers.ListField(child=serializers.CharField(), allow_empty=True)
 
 
 class AssignUsersSerializer(serializers.Serializer):
-    user_ids = serializers.ListField(
-        child=serializers.IntegerField(), allow_empty=True
-    )
+    user_ids = serializers.ListField(child=serializers.IntegerField(), allow_empty=True)
 
 
 # ---------------------------------------------------------------------------
@@ -103,11 +107,21 @@ PERMISSION_APP_LABELS: dict[str, str] = {
 
 #: Friendly labels for the permission verbs used as the last segment.
 _VERB_LABELS = {
-    "manage": "Manage", "view": "View", "create": "Create", "edit": "Edit",
-    "delete": "Delete", "publish": "Publish", "grade": "Grade",
-    "upload": "Upload", "download": "Download", "export": "Export",
-    "generate": "Generate", "verify": "Verify",
-    "request": "Request", "approve": "Approve", "record": "Record",
+    "manage": "Manage",
+    "view": "View",
+    "create": "Create",
+    "edit": "Edit",
+    "delete": "Delete",
+    "publish": "Publish",
+    "grade": "Grade",
+    "upload": "Upload",
+    "download": "Download",
+    "export": "Export",
+    "generate": "Generate",
+    "verify": "Verify",
+    "request": "Request",
+    "approve": "Approve",
+    "record": "Record",
 }
 
 #: Curated labels for the handful of permissions whose dotted form does not
@@ -178,7 +192,7 @@ def _system_roles_catalogue() -> list[dict]:
     """
     from accounts.models.role import Role
 
-    rows: dict[str, "Role"] = {}
+    rows: dict[str, Role] = {}
     try:
         rows = {r.slug: r for r in Role.objects.all()}
     except Exception:
@@ -254,16 +268,18 @@ class CustomRoleViewSet(viewsets.ModelViewSet):
         perms = []
         try:
             for perm_string in ser.validated_data["permissions"]:
-                obj, _ = CustomRolePermission.objects.get_or_create(
-                    permission=perm_string
-                )
+                obj, _ = CustomRolePermission.objects.get_or_create(permission=perm_string)
                 obj.full_clean()  # validates against Permission catalogue
                 perms.append(obj)
         except ValidationError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         role.permissions.set(perms)
-        _audit("role.permissions_updated", role, request.user,
-               {"permissions": sorted(p.permission for p in perms)})
+        _audit(
+            "role.permissions_updated",
+            role,
+            request.user,
+            {"permissions": sorted(p.permission for p in perms)},
+        )
         return Response({"permissions": sorted(p.permission for p in perms)})
 
     @action(detail=False, methods=["get"])
@@ -290,9 +306,7 @@ class CustomRoleViewSet(viewsets.ModelViewSet):
                 "primary_role": a.user.role,
                 "assigned_at": a.assigned_at,
             }
-            for a in role.user_assignments.select_related("user").order_by(
-                "user__email"
-            )
+            for a in role.user_assignments.select_related("user").order_by("user__email")
         ]
         return Response({"members": users})
 
@@ -303,7 +317,7 @@ class CustomRoleViewSet(viewsets.ModelViewSet):
         role = self.get_object()
         ser = AssignUsersSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
-        User = get_user_model()
+        get_user_model()
         created = 0
         for uid in ser.validated_data["user_ids"]:
             _, was_created = CustomUserRoleAssignment.objects.get_or_create(
@@ -311,8 +325,7 @@ class CustomRoleViewSet(viewsets.ModelViewSet):
             )
             if was_created:
                 created += 1
-        _audit("role.assigned", role, request.user,
-               {"user_ids": ser.validated_data["user_ids"]})
+        _audit("role.assigned", role, request.user, {"user_ids": ser.validated_data["user_ids"]})
         return Response({"assigned": created})
 
     @action(detail=True, methods=["post"])
@@ -325,13 +338,12 @@ class CustomRoleViewSet(viewsets.ModelViewSet):
         deleted, _ = CustomUserRoleAssignment.objects.filter(
             role=role, user_id__in=ser.validated_data["user_ids"]
         ).delete()
-        _audit("role.unassigned", role, request.user,
-               {"user_ids": ser.validated_data["user_ids"]})
+        _audit("role.unassigned", role, request.user, {"user_ids": ser.validated_data["user_ids"]})
         return Response({"unassigned": deleted})
 
 
 def _audit(action: str, role: CustomRole, actor, metadata: dict) -> None:
-    try:
+    with contextlib.suppress(Exception):
         AuditLogger().log(
             actor=actor,
             action=action,
@@ -339,5 +351,3 @@ def _audit(action: str, role: CustomRole, actor, metadata: dict) -> None:
             target_id=role.id,
             metadata={"role": role.name, **metadata},
         )
-    except Exception:
-        pass

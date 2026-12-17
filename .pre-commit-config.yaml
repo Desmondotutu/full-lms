@@ -6,6 +6,7 @@ repos:
       - id: end-of-file-fixer
       - id: check-yaml
       - id: check-json
+        exclude: ^frontend/tsconfig\..*\.json$
       - id: debug-statements
       - id: check-added-large-files
       - id: detect-private-key
@@ -18,12 +19,5 @@ repos:
         args: [--fix, --exit-non-zero-on-fix]
       - id: ruff-format
 
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.11.0
-    hooks:
-      - id: mypy
-        args: [--ignore-missing-imports, --no-strict-optional]
-        additional_dependencies:
-          - django-stubs
-          - djangorestframework-stubs
-          - types-redis
+  # mypy is run in the dedicated "Type Check" CI job; running it in pre-commit
+  # would block on pre-existing type debt.

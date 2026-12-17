@@ -2,10 +2,10 @@
 SCORM service — zip manifest parsing, runtime session updates, and rollup
 analytics (Blackboard parity row #18: SCORM packages + analytics).
 """
+
 from __future__ import annotations
 
 import logging
-import re
 import xml.etree.ElementTree as ET
 import zipfile
 from io import BytesIO
@@ -33,13 +33,10 @@ def parse_manifest(package: SCORMPackage, zipfile_obj: zipfile.ZipFile) -> None:
     manifest has no launchable resource.
     """
     names = zipfile_obj.namelist()
-    manifest_name = next(
-        (n for n in names if n.lower().endswith("imsmanifest.xml")), None
-    )
+    manifest_name = next((n for n in names if n.lower().endswith("imsmanifest.xml")), None)
     if not manifest_name:
         raise ValidationError(
-            "Package archive does not contain an imsmanifest.xml — "
-            "not a valid SCORM package."
+            "Package archive does not contain an imsmanifest.xml — not a valid SCORM package."
         )
 
     try:
@@ -88,9 +85,7 @@ def parse_manifest(package: SCORMPackage, zipfile_obj: zipfile.ZipFile) -> None:
             launch_file = chosen.get("href") or ""
 
     if not launch_file:
-        raise ValidationError(
-            "Manifest declares no launchable resource (resource with href)."
-        )
+        raise ValidationError("Manifest declares no launchable resource (resource with href).")
 
     package.version = version
     package.manifest_identifier = identifier
@@ -112,22 +107,33 @@ def import_package_zip(package: SCORMPackage, uploaded_file) -> SCORMPackage:
 
     with zf:
         parse_manifest(package, zf)
-    package.save(update_fields=[
-        "version", "manifest_identifier", "launch_file", "updated_at",
-    ])
+    package.save(
+        update_fields=[
+            "version",
+            "manifest_identifier",
+            "launch_file",
+            "updated_at",
+        ]
+    )
     return package
 
 
 def record_runtime(
-    *, package: SCORMPackage, student, completion_status: str | None = None,
-    success_status: str | None = None, score_raw=None, session_seconds: int | None = None,
+    *,
+    package: SCORMPackage,
+    student,
+    completion_status: str | None = None,
+    success_status: str | None = None,
+    score_raw=None,
+    session_seconds: int | None = None,
 ) -> SCORMAttempt:
     """
     Update the learner's SCORMAttempt for a package (player -> LMS commit).
     Values outside the choice sets are rejected; scores are clamped 0–100.
     """
     attempt, _ = SCORMAttempt.objects.get_or_create(
-        package=package, student=student,
+        package=package,
+        student=student,
     )
     if completion_status is not None:
         if completion_status not in SCORMAttempt.Completion.values:
@@ -168,16 +174,18 @@ def rollup_for_offering(offering) -> list[dict]:
             avg_score=Avg("score_raw"),
         )
         enrolled = offering.enrollments.filter(status="active").count()
-        out.append({
-            "package_id": pkg.id,
-            "title": pkg.title,
-            "version": pkg.version,
-            "enrolled": enrolled,
-            "attempted": agg["learners"] or 0,
-            "completed": agg["completed"] or 0,
-            "passed": agg["passed"] or 0,
-            "avg_score": (
-                round(float(agg["avg_score"]), 1) if agg["avg_score"] is not None else None
-            ),
-        })
+        out.append(
+            {
+                "package_id": pkg.id,
+                "title": pkg.title,
+                "version": pkg.version,
+                "enrolled": enrolled,
+                "attempted": agg["learners"] or 0,
+                "completed": agg["completed"] or 0,
+                "passed": agg["passed"] or 0,
+                "avg_score": (
+                    round(float(agg["avg_score"]), 1) if agg["avg_score"] is not None else None
+                ),
+            }
+        )
     return out

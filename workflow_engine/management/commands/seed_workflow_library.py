@@ -7,11 +7,11 @@ Monday.com automations as live rules (T-WF-04). Candidate pool from scope
 
 Idempotent: re-running does not duplicate templates or rules.
 """
+
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from workflow_engine.models import (
-    KNOWN_EVENTS,
     WorkflowRule,
     WorkflowTemplate,
 )
@@ -51,9 +51,11 @@ TEMPLATE_LIBRARY = [
             ],
             "actions": [
                 {"type": "notify", "target": "qm"},
-                {"type": "record_audit",
-                 "action": "grading.gate_passed",
-                 "target_type": "assessment"},
+                {
+                    "type": "record_audit",
+                    "action": "grading.gate_passed",
+                    "target_type": "assessment",
+                },
             ],
         },
     ),
@@ -64,9 +66,11 @@ TEMPLATE_LIBRARY = [
             "events": ["certificate.issued"],
             "conditions": [],
             "actions": [
-                {"type": "record_audit",
-                 "action": "certificate.issued_workflow",
-                 "target_type": "certificate"},
+                {
+                    "type": "record_audit",
+                    "action": "certificate.issued_workflow",
+                    "target_type": "certificate",
+                },
             ],
         },
     ),
@@ -162,7 +166,9 @@ class Command(BaseCommand):
             if was_created:
                 created_rules += 1
 
-        self.stdout.write(self.style.SUCCESS(
-            f"Workflow library seeded: {created_templates} templates created, "
-            f"{created_rules} rules created."
-        ))
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"Workflow library seeded: {created_templates} templates created, "
+                f"{created_rules} rules created."
+            )
+        )

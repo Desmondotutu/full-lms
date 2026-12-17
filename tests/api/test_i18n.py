@@ -5,12 +5,12 @@ Covers: the public /api/i18n/ resolution chain (user preference → settings
 default), the language preference API (validation + activation), and
 per-user translated reset emails.
 """
+
 import uuid
 
+import pytest
 from django.core import mail
 from django.test import override_settings
-
-import pytest
 from rest_framework.test import APIClient
 
 from accounts.models.custom_user import CustomUser
@@ -30,8 +30,14 @@ def _client():
 def _make_user(role="student", **extra):
     email = extra.pop("email", f"i18n_{uuid.uuid4().hex[:8]}@aviatolms.com")
     return CustomUser.objects.create_user(
-        email=email, password=TEST_PASSWORD,
-        first_name="I", last_name="N", role=role, is_active=True, **extra)
+        email=email,
+        password=TEST_PASSWORD,
+        first_name="I",
+        last_name="N",
+        role=role,
+        is_active=True,
+        **extra,
+    )
 
 
 @pytest.fixture
@@ -41,10 +47,12 @@ def user(db):
 
 # ── /api/i18n/ ───────────────────────────────────────────────────────────────
 
+
 class TestI18nEndpoint:
     @staticmethod
     def _get_json(client):
         import json
+
         response = client.get(I18N_URL)
         return json.loads(response.content)
 
@@ -69,6 +77,7 @@ class TestI18nEndpoint:
 
 # ── Language preference API ──────────────────────────────────────────────────
 
+
 class TestLanguagePreference:
     def test_set_and_reset(self, user):
         c = _client()
@@ -92,10 +101,14 @@ class TestLanguagePreference:
         assert user.preferred_language == ""
 
     def test_requires_authentication(self, db):
-        assert _client().patch(LANG_URL, {"language": "es"}, format="json").status_code in (401, 403)
+        assert _client().patch(LANG_URL, {"language": "es"}, format="json").status_code in (
+            401,
+            403,
+        )
 
 
 # ── Translated transactional email ───────────────────────────────────────────
+
 
 class TestTranslatedEmails:
     @override_settings(LANGUAGE_CODE="en")

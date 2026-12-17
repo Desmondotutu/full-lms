@@ -1,4 +1,5 @@
 """Middleware for the project."""
+
 import os
 import uuid
 
@@ -20,6 +21,7 @@ class CorrelationIdMiddleware:
         cid = request.META.get("HTTP_X_CORRELATION_ID", str(uuid.uuid4()))
         request.correlation_id = cid
         from core_platform.observability import set_correlation_id
+
         set_correlation_id(cid)
 
         response = self.get_response(request)
@@ -45,8 +47,11 @@ class SecurityHeadersMiddleware:
 
     def __init__(self, get_response):
         self.get_response = get_response
-        self._csp_header = os.getenv("CSP_REPORT_ONLY", "false").lower() in ("true", "1", "yes") \
-            and "Content-Security-Policy-Report-Only" or "Content-Security-Policy"
+        self._csp_header = (
+            os.getenv("CSP_REPORT_ONLY", "false").lower() in ("true", "1", "yes")
+            and "Content-Security-Policy-Report-Only"
+            or "Content-Security-Policy"
+        )
 
         # Build CSP value. In production, tighten this via env override.
         _csp_directives = os.getenv("CSP_DIRECTIVES")
@@ -79,7 +84,9 @@ class SecurityHeadersMiddleware:
         )
         response["Cross-Origin-Opener-Policy"] = "same-origin"
         response["Cross-Origin-Resource-Policy"] = "same-origin"
-        response["Referrer-Policy"] = getattr(settings, "SECURE_REFERRER_POLICY", "strict-origin-when-cross-origin")
+        response["Referrer-Policy"] = getattr(
+            settings, "SECURE_REFERRER_POLICY", "strict-origin-when-cross-origin"
+        )
         return response
 
 
@@ -122,6 +129,7 @@ class PreferredLanguageMiddleware:
             language = getattr(user, "preferred_language", "")
             if language:
                 from django.utils.translation import activate
+
                 activate(language)
         return self.get_response(request)
 
@@ -160,7 +168,9 @@ class ZeroTrustAuditMiddleware:
         ):
             try:
                 from core_platform.audit import (
-                    AuditLogger, AuditEventSeverity, AuditEventAction,
+                    AuditEventAction,
+                    AuditEventSeverity,
+                    AuditLogger,
                 )
 
                 AuditLogger().log(

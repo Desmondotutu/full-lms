@@ -15,8 +15,10 @@ Safety:
 - Post-restore validation: simple row-count query against a user-specified table.
 - All operations are logged to 'core_platform.audit'.
 """
+
 from __future__ import annotations
 
+import contextlib
 import gzip
 import hashlib
 import logging
@@ -25,8 +27,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
-from typing import Optional, Tuple
+from datetime import UTC, datetime
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -39,9 +40,7 @@ _SCHEMA_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,62}$")
 
 # Backup filename pattern: {schema}_{timestamp}.sql.gz{.gpg}
 _FILENAME_RE = re.compile(
-    r"^(?P<schema>[a-zA-Z_][a-zA-Z0-9_]*)"
-    r"_(?P<ts>\d{8}_\d{6})"
-    r"\.sql\.gz(?:\.gpg)?$"
+    r"^(?P<schema>[a-zA-Z_][a-zA-Z0-9_]*)" r"_(?P<ts>\d{8}_\d{6})" r"\.sql\.gz(?:\.gpg)?$"
 )
 
 
@@ -71,7 +70,7 @@ def verify_checksum(backup_file: str) -> bool:
     if not os.path.exists(checksum_path):
         raise CommandError(f"Checksum file not found: {checksum_path}")
 
-    with open(checksum_path, "r", encoding="utf-8") as f:
+    with open(checksum_path, encoding="utf-8") as f:
         line = f.readline().strip()
     parts = line.split()
     if len(parts) != 2:
@@ -81,23 +80,24 @@ def verify_checksum(backup_file: str) -> bool:
     actual = compute_sha256(backup_file)
     if actual != expected:
         raise CommandError(
-            f"SHA-256 checksum mismatch!\n"
-            f"  Expected: {expected}\n"
-            f"  Actual:   {actual}"
+            f"SHA-256 checksum mismatch!\n  Expected: {expected}\n  Actual:   {actual}"
         )
     return True
 
 
-def _decrypt_gpg(input_path: str, output_path: str,
-                 gpg_key: str = "", gpg_passphrase: str = "") -> None:
+def _decrypt_gpg(
+    input_path: str, output_path: str, gpg_key: str = "", gpg_passphrase: str = ""
+) -> None:
     """Decrypt a PGP-encrypted file using GPG."""
     cmd = [
         "gpg",
-        "--trust-model", "always",
+        "--trust-model",
+        "always",
         "--batch",
         "--yes",
         "--decrypt",
-        "--output", output_path,
+        "--output",
+        output_path,
     ]
     if gpg_passphrase:
         cmd.extend(["--passphrase", gpg_passphrase])
@@ -108,17 +108,14 @@ def _decrypt_gpg(input_path: str, output_path: str,
 
     result = subprocess.run(cmd, capture_output=True, timeout=300)
     if result.returncode != 0:
-        raise CommandError(
-            f"gpg decryption failed: {result.stderr.decode(errors='replace')[:500]}"
-        )
+        raise CommandError(f"gpg decryption failed: {result.stderr.decode(errors='replace')[:500]}")
 
 
 def _decompress(input_path: str, output_path: str) -> None:
     """Decompress a .gz file."""
-    with gzip.open(input_path, "rb") as f_in:
-        with open(output_path, "wb") as f_out:
-            for chunk in iter(lambda: f_in.read(65536), b""):
-                f_out.write(chunk)
+    with gzip.open(input_path, "rb") as f_in, open(output_path, "wb") as f_out:
+        for chunk in iter(lambda: f_in.read(65536), b""):
+            f_out.write(chunk)
 
 
 def _validate_backup_format(sql_file: str) -> dict:
@@ -129,7 +126,7 @@ def _validate_backup_format(sql_file: str) -> dict:
     tables = []
     line_count = 0
 
-    with open(sql_file, "r", encoding="utf-8", errors="replace") as f:
+    with open(sql_file, encoding="utf-8", errors="replace") as f:
         for line in f:
             line_count += 1
             # Detect CREATE TABLE statements executed in pg_dump output
@@ -146,19 +143,24 @@ def _validate_backup_format(sql_file: str) -> dict:
     return {"tables": tables, "line_count": line_count}
 
 
-def _get_table_count(db_config: dict, schema_name: str, table_name: str,
-                     env: dict) -> Optional[int]:
+def _get_table_count(db_config: dict, schema_name: str, table_name: str, env: dict) -> int | None:
     """Run SELECT COUNT(*) on a table in the given schema, return count or None."""
     try:
         result = subprocess.run(
             [
                 "psql",
-                "-h", str(db_config.get("HOST", "localhost")),
-                "-p", str(db_config.get("PORT", 5432)),
-                "-U", str(db_config.get("USER", "")),
-                "-d", str(db_config.get("NAME", "")),
-                "-t", "-A",
-                "-c", f"SELECT COUNT(*) FROM {schema_name}.{table_name};",
+                "-h",
+                str(db_config.get("HOST", "localhost")),
+                "-p",
+                str(db_config.get("PORT", 5432)),
+                "-U",
+                str(db_config.get("USER", "")),
+                "-d",
+                str(db_config.get("NAME", "")),
+                "-t",
+                "-A",
+                "-c",
+                f"SELECT COUNT(*) FROM {schema_name}.{table_name};",
             ],
             env=env,
             capture_output=True,
@@ -218,10 +220,8 @@ class Command(BaseCommand):
         """Clean up temporary files, skipping the original backup."""
         for tmp_path in [tmp_sql, decrypted_tmp]:
             if tmp_path and tmp_path != backup_file and os.path.exists(tmp_path):
-                try:
+                with contextlib.suppress(OSError):
                     os.unlink(tmp_path)
-                except OSError:
-                    pass
 
     def handle(self, **options):
         backup_file: str = os.path.abspath(options["backup_file"])
@@ -289,8 +289,9 @@ class Command(BaseCommand):
                 decrypted_tmp = tempfile.mktemp(suffix=".sql.gz", dir=tempfile.gettempdir())
                 try:
                     self.stdout.write("Decrypting with GPG ...")
-                    _decrypt_gpg(current_file, decrypted_tmp,
-                                 gpg_key=gpg_key, gpg_passphrase=gpg_passphrase)
+                    _decrypt_gpg(
+                        current_file, decrypted_tmp, gpg_key=gpg_key, gpg_passphrase=gpg_passphrase
+                    )
                     self.stdout.write(self.style.SUCCESS("  Decryption OK"))
                     current_file = decrypted_tmp
                 except CommandError:
@@ -309,10 +310,8 @@ class Command(BaseCommand):
         except CommandError:
             for tmp_path in [tmp_sql, decrypted_tmp]:
                 if tmp_path and tmp_path != backup_file and os.path.exists(tmp_path):
-                    try:
+                    with contextlib.suppress(OSError):
                         os.unlink(tmp_path)
-                    except OSError:
-                        pass
             raise
 
         # --- Dry run --------------------------------------------------------------
@@ -351,18 +350,23 @@ class Command(BaseCommand):
         # --- Restore --------------------------------------------------------------
         self.stdout.write(f"\nRestoring into '{schema_name}' ...")
 
-        step_start = datetime.now(timezone.utc)
+        step_start = datetime.now(UTC)
 
         try:
             # Drop and recreate the schema
             subprocess.run(
                 [
                     "psql",
-                    "-h", str(db_config.get("HOST", "localhost")),
-                    "-p", str(db_config.get("PORT", 5432)),
-                    "-U", str(db_config.get("USER", "")),
-                    "-d", str(db_config.get("NAME", "")),
-                    "-c", f"DROP SCHEMA IF EXISTS {schema_name} CASCADE;",
+                    "-h",
+                    str(db_config.get("HOST", "localhost")),
+                    "-p",
+                    str(db_config.get("PORT", 5432)),
+                    "-U",
+                    str(db_config.get("USER", "")),
+                    "-d",
+                    str(db_config.get("NAME", "")),
+                    "-c",
+                    f"DROP SCHEMA IF EXISTS {schema_name} CASCADE;",
                 ],
                 env=env,
                 check=True,
@@ -372,11 +376,16 @@ class Command(BaseCommand):
             subprocess.run(
                 [
                     "psql",
-                    "-h", str(db_config.get("HOST", "localhost")),
-                    "-p", str(db_config.get("PORT", 5432)),
-                    "-U", str(db_config.get("USER", "")),
-                    "-d", str(db_config.get("NAME", "")),
-                    "-c", f"CREATE SCHEMA {schema_name};",
+                    "-h",
+                    str(db_config.get("HOST", "localhost")),
+                    "-p",
+                    str(db_config.get("PORT", 5432)),
+                    "-U",
+                    str(db_config.get("USER", "")),
+                    "-d",
+                    str(db_config.get("NAME", "")),
+                    "-c",
+                    f"CREATE SCHEMA {schema_name};",
                 ],
                 env=env,
                 check=True,
@@ -388,11 +397,16 @@ class Command(BaseCommand):
             result = subprocess.run(
                 [
                     "psql",
-                    "-h", str(db_config.get("HOST", "localhost")),
-                    "-p", str(db_config.get("PORT", 5432)),
-                    "-U", str(db_config.get("USER", "")),
-                    "-d", str(db_config.get("NAME", "")),
-                    "-f", tmp_sql,
+                    "-h",
+                    str(db_config.get("HOST", "localhost")),
+                    "-p",
+                    str(db_config.get("PORT", 5432)),
+                    "-U",
+                    str(db_config.get("USER", "")),
+                    "-d",
+                    str(db_config.get("NAME", "")),
+                    "-f",
+                    tmp_sql,
                 ],
                 env=env,
                 capture_output=True,
@@ -412,15 +426,11 @@ class Command(BaseCommand):
                 count = _get_table_count(db_config, schema_name, validate_table, env)
                 if count is not None:
                     self.stdout.write(
-                        self.style.SUCCESS(
-                            f"  Validation: {validate_table} has {count} rows"
-                        )
+                        self.style.SUCCESS(f"  Validation: {validate_table} has {count} rows")
                     )
                 else:
                     self.stdout.write(
-                        self.style.WARNING(
-                            f"  Validation: could not count {validate_table}"
-                        )
+                        self.style.WARNING(f"  Validation: could not count {validate_table}")
                     )
 
             # Run migrations to fix any version drift (single-app: the
@@ -444,7 +454,7 @@ class Command(BaseCommand):
             self._cleanup_temp(tmp_sql, backup_file, decrypted_tmp)
 
         # --- Audit ---------------------------------------------------------------
-        elapsed = (datetime.now(timezone.utc) - step_start).total_seconds()
+        elapsed = (datetime.now(UTC) - step_start).total_seconds()
         audit_logger.info(
             "RESTORE | schema=%s | file=%s | elapsed_s=%.1f | dry_run=%s",
             schema_name,
@@ -454,7 +464,5 @@ class Command(BaseCommand):
         )
 
         self.stdout.write(
-            self.style.SUCCESS(
-                f"Restore of '{schema_name}' completed in {elapsed:.1f}s."
-            )
+            self.style.SUCCESS(f"Restore of '{schema_name}' completed in {elapsed:.1f}s.")
         )

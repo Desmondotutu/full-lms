@@ -10,23 +10,22 @@ Design:
   signs the user in.
 - All flows are rate limited and audited.
 """
-from django.contrib.auth import login
-from django.contrib.auth import get_user_model
+
+from django.contrib.auth import get_user_model, login
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.utils.translation import gettext as _
-from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
-
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from core_platform.api import rate_limit
-from core_platform.audit import AuditLogger, AuditEventSeverity, AuditEventAction
+from core_platform.audit import AuditEventAction, AuditEventSeverity, AuditLogger
 from flexicash.settings import DEFAULT_FROM_EMAIL, FRONTEND_URL
 
 from .serializers import UserSerializer
@@ -69,8 +68,9 @@ def _frontend_base_url(request) -> str:
         host = request.get_host()
         if host:
             from django.conf import settings
+
             if settings.DEBUG and host.endswith(":8000"):
-                host = host[:-len(":8000")] + ":3000"
+                host = host[: -len(":8000")] + ":3000"
             return f"{scheme}://{host}"
     except Exception:
         pass
@@ -80,6 +80,7 @@ def _frontend_base_url(request) -> str:
 # ─────────────────────────────────────────────────────────────────────────────
 # Forgot password — email a reset link (anti-enumeration: always 200)
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
@@ -95,6 +96,7 @@ def forgot_password_view(request):
             reset_url = f"{_frontend_base_url(request)}/reset-password?uid={uid}&token={token}"
             # Email in the SUBJECT's language (not the requester's session)
             from django.utils.translation import activate, get_language
+
             previous_language = get_language()
             subject_language = getattr(user, "preferred_language", "") or None
             if subject_language:
@@ -103,10 +105,12 @@ def forgot_password_view(request):
                 send_mail(
                     subject=str(_("Reset your password")),
                     message=(
-                        _("Hi %(name)s,\n\n"
-                          "We received a request to reset your password. Open the link below "
-                          "within the next hour:\n\n%(link)s\n\n"
-                          "If you didn't request this, you can safely ignore this email.")
+                        _(
+                            "Hi %(name)s,\n\n"
+                            "We received a request to reset your password. Open the link below "
+                            "within the next hour:\n\n%(link)s\n\n"
+                            "If you didn't request this, you can safely ignore this email."
+                        )
                         % {"name": user.first_name or user.email, "link": reset_url}
                     ),
                     from_email=DEFAULT_FROM_EMAIL,
@@ -141,6 +145,7 @@ class CustomUserShim:
 # ─────────────────────────────────────────────────────────────────────────────
 # Reset password — consume the token, set the new password
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
@@ -187,6 +192,7 @@ def reset_password_view(request):
 # ─────────────────────────────────────────────────────────────────────────────
 # Accept invitation — invited user sets initial password (no old password)
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
@@ -241,12 +247,15 @@ def accept_invitation_view(request):
         request=request,
         metadata={"flow": "invitation-accepted"},
     )
-    return Response({"detail": "Welcome! Your account is ready.", "user": UserSerializer(user).data})
+    return Response(
+        {"detail": "Welcome! Your account is ready.", "user": UserSerializer(user).data}
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Admin invitation — create (or re-invite) a user and email the activation link
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
@@ -258,11 +267,13 @@ def invite_user_view(request):
     the activation link. If the user already exists without a usable password
     (stale invite), re-sends the link. If they exist with a password, declines.
     """
-    from core_platform.rbac import has_permission, Permission
+    from core_platform.rbac import Permission, has_permission
 
     if not has_permission(request.user, Permission.TENANT_MANAGE_USERS):
-        return Response({"detail": "You do not have permission to invite users."},
-                        status=status.HTTP_403_FORBIDDEN)
+        return Response(
+            {"detail": "You do not have permission to invite users."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
     email = (request.data.get("email") or "").strip().lower()
     first_name = (request.data.get("first_name") or "").strip()
@@ -270,7 +281,9 @@ def invite_user_view(request):
     role = request.data.get("role") or "student"
 
     if not email or "@" not in email:
-        return Response({"email": ["A valid email is required."]}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"email": ["A valid email is required."]}, status=status.HTTP_400_BAD_REQUEST
+        )
 
     existing = User.objects.filter(email__iexact=email).first()
     if existing and existing.has_usable_password():
@@ -295,16 +308,18 @@ def invite_user_view(request):
     uid = _encode_uid(user)
     invite_url = f"{_frontend_base_url(request)}/accept-invite?uid={uid}&token={token}"
     from django.conf import settings as django_settings
+
     org_name = getattr(django_settings, "PLATFORM_NAME", "AviatoLMS")
     send_mail(
         subject=str(_("You've been invited to %(org)s") % {"org": org_name}),
         message=(
-            _("Hi %(name)s,\n\n"
-              "You've been invited to join %(org)s on AviatoLMS.\n"
-              "Set your password to activate your account:\n\n%(link)s\n\n"
-              "This link expires in 72 hours.")
-            % {"name": user.first_name or user.email,
-               "org": org_name, "link": invite_url}
+            _(
+                "Hi %(name)s,\n\n"
+                "You've been invited to join %(org)s on AviatoLMS.\n"
+                "Set your password to activate your account:\n\n%(link)s\n\n"
+                "This link expires in 72 hours."
+            )
+            % {"name": user.first_name or user.email, "org": org_name, "link": invite_url}
         ),
         from_email=DEFAULT_FROM_EMAIL,
         recipient_list=[user.email],
@@ -320,5 +335,7 @@ def invite_user_view(request):
         request=request,
         metadata={"invited_email": user.email, "role": user.role},
     )
-    return Response({"detail": f"Invitation sent to {user.email}.", "user_id": user.id},
-                    status=status.HTTP_201_CREATED)
+    return Response(
+        {"detail": f"Invitation sent to {user.email}.", "user_id": user.id},
+        status=status.HTTP_201_CREATED,
+    )

@@ -18,6 +18,7 @@ Placement: external tools are institution-scoped (a tool registered in one
 institution must not launch from another); tool registrations carry the
 institution linkage at the data level.
 """
+
 import secrets
 import uuid
 
@@ -49,10 +50,14 @@ def _generate_key_pair() -> tuple[str, str]:
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     ).decode()
-    public_pem = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    ).decode()
+    public_pem = (
+        private_key.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode()
+    )
     return private_pem, public_pem
 
 
@@ -64,10 +69,14 @@ class LtiPlatformConfig(models.Model):
     when keys rotate.
     """
 
-    issuer = models.CharField(max_length=255, blank=True,
-                              help_text="Platform issuer (defaults to the tenant origin).")
-    client_id = models.CharField(max_length=255, blank=True,
-                                 help_text="Platform client_id presented to tools (defaults to the tenant subdomain).")
+    issuer = models.CharField(
+        max_length=255, blank=True, help_text="Platform issuer (defaults to the tenant origin)."
+    )
+    client_id = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text="Platform client_id presented to tools (defaults to the tenant subdomain).",
+    )
     key_id = models.CharField(max_length=64, unique=True, editable=False)
     private_key = models.TextField(editable=False)
     public_key = models.TextField(editable=False)
@@ -102,7 +111,9 @@ class LtiTool(models.Model):
     name = models.CharField(max_length=255)
     # The tool's identifiers for this platform (issued during registration)
     client_id = models.CharField(
-        max_length=255, unique=True, default=_default_tool_client_id,
+        max_length=255,
+        unique=True,
+        default=_default_tool_client_id,
         help_text="OAuth2 client_id the tool uses for service tokens.",
     )
     # OIDC login initiation on the TOOL side
@@ -115,7 +126,9 @@ class LtiTool(models.Model):
     # Deep Linking: where the tool POSTs its content selection back
     deep_linking_url = models.URLField(max_length=500, blank=True)
     # Services the tool may call on the platform
-    allow_ags = models.BooleanField(default=True, help_text="Assignment & Grade Service (grade passback).")
+    allow_ags = models.BooleanField(
+        default=True, help_text="Assignment & Grade Service (grade passback)."
+    )
     allow_nrps = models.BooleanField(default=True, help_text="Names & Roles service (roster).")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -134,11 +147,16 @@ class LtiDeployment(models.Model):
 
     tool = models.ForeignKey(LtiTool, on_delete=models.CASCADE, related_name="deployments")
     course_offering = models.ForeignKey(
-        "academic.CourseOffering", on_delete=models.CASCADE, related_name="lti_deployments")
+        "academic.CourseOffering", on_delete=models.CASCADE, related_name="lti_deployments"
+    )
     deployment_id = models.CharField(max_length=255, default=_default_deployment_id)
     created_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
-        related_name="lti_deployments_created")
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="lti_deployments_created",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -157,11 +175,16 @@ class LtiLineItem(models.Model):
     into the gradebook; unlinked lineitems only record tool-side data.
     """
 
-    deployment = models.ForeignKey(LtiDeployment, on_delete=models.CASCADE,
-                                   related_name="line_items")
+    deployment = models.ForeignKey(
+        LtiDeployment, on_delete=models.CASCADE, related_name="line_items"
+    )
     assessment_component = models.ForeignKey(
-        "academic.AssessmentComponent", on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="lti_line_items")
+        "academic.AssessmentComponent",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="lti_line_items",
+    )
     score_maximum = models.DecimalField(max_digits=7, decimal_places=2, default=100)
     label = models.CharField(max_length=255, blank=True)
     resource_id = models.CharField(max_length=255, blank=True)
@@ -188,10 +211,10 @@ class LtiResourceLink(models.Model):
         ("file", "File"),
     ]
 
-    deployment = models.ForeignKey(LtiDeployment, on_delete=models.CASCADE,
-                                   related_name="resource_links")
-    content_type = models.CharField(max_length=30, choices=CONTENT_TYPES,
-                                    default="ltiResourceLink")
+    deployment = models.ForeignKey(
+        LtiDeployment, on_delete=models.CASCADE, related_name="resource_links"
+    )
+    content_type = models.CharField(max_length=30, choices=CONTENT_TYPES, default="ltiResourceLink")
     title = models.CharField(max_length=255, blank=True)
     url = models.CharField(max_length=1000, blank=True)
     html = models.TextField(blank=True)
@@ -212,11 +235,20 @@ class LtiLaunchRecord(models.Model):
     """Audit trail of every launch (who, which tool, when, which role)."""
 
     tool = models.ForeignKey(LtiTool, on_delete=models.CASCADE, related_name="launches")
-    user = models.ForeignKey("accounts.CustomUser", on_delete=models.SET_NULL,
-                             null=True, blank=True, related_name="lti_launches")
+    user = models.ForeignKey(
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="lti_launches",
+    )
     course_offering = models.ForeignKey(
-        "academic.CourseOffering", on_delete=models.SET_NULL, null=True, blank=True,
-        related_name="lti_launches")
+        "academic.CourseOffering",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="lti_launches",
+    )
     lti_roles = models.JSONField(default=list)
     context_label = models.CharField(max_length=255, blank=True)
     launched_at = models.DateTimeField(auto_now_add=True)
@@ -236,10 +268,12 @@ class Lti_oidc_state(models.Model):
     state = models.CharField(max_length=128, unique=True)
     nonce = models.CharField(max_length=128)
     tool = models.ForeignKey(LtiTool, on_delete=models.CASCADE, related_name="oidc_states")
-    user = models.ForeignKey("accounts.CustomUser", on_delete=models.CASCADE,
-                             related_name="lti_oidc_states")
-    deployment = models.ForeignKey(LtiDeployment, on_delete=models.CASCADE,
-                                   related_name="oidc_states")
+    user = models.ForeignKey(
+        "accounts.CustomUser", on_delete=models.CASCADE, related_name="lti_oidc_states"
+    )
+    deployment = models.ForeignKey(
+        LtiDeployment, on_delete=models.CASCADE, related_name="oidc_states"
+    )
     deep_linking = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -269,7 +303,15 @@ from .models_live import (  # noqa: E402,F401
 )
 
 __all__ = [
-    "LtiPlatformConfig", "LtiTool", "LtiDeployment", "LtiLineItem",
-    "LtiResourceLink", "LtiLaunchRecord", "Lti_oidc_state",
-    "LiveProvider", "LiveSession", "LiveAttendance", "LiveRecording",
+    "LtiPlatformConfig",
+    "LtiTool",
+    "LtiDeployment",
+    "LtiLineItem",
+    "LtiResourceLink",
+    "LtiLaunchRecord",
+    "Lti_oidc_state",
+    "LiveProvider",
+    "LiveSession",
+    "LiveAttendance",
+    "LiveRecording",
 ]

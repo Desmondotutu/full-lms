@@ -33,10 +33,11 @@ be a second, weaker claim about the same fact.
 from __future__ import annotations
 
 from django.conf import settings
-from core.constants import DEFAULT_PASS_MARK
-from django.core.validators import MinValueValidator, MaxValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
+
+from core.constants import DEFAULT_PASS_MARK
 
 
 class CertificateTemplate(models.Model):
@@ -61,20 +62,27 @@ class CertificateTemplate(models.Model):
     ]
 
     institution = models.ForeignKey(
-        "academic.Institution", on_delete=models.CASCADE,
+        "academic.Institution",
+        on_delete=models.CASCADE,
         related_name="certificate_templates",
     )
     course = models.ForeignKey(
-        "academic.Course", on_delete=models.CASCADE,
-        related_name="certificate_templates", null=True, blank=True,
+        "academic.Course",
+        on_delete=models.CASCADE,
+        related_name="certificate_templates",
+        null=True,
+        blank=True,
         help_text="Required when scope is 'course'.",
     )
     name = models.CharField(max_length=120)
     scope = models.CharField(
-        max_length=20, choices=SCOPE_CHOICES, default=SCOPE_COURSE,
+        max_length=20,
+        choices=SCOPE_CHOICES,
+        default=SCOPE_COURSE,
     )
     authority = models.CharField(
-        max_length=12, blank=True,
+        max_length=12,
+        blank=True,
         help_text="e.g. 'easa'. Required when scope is 'authority'.",
     )
 
@@ -99,8 +107,11 @@ class CertificateTemplate(models.Model):
     is_default = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="certificate_templates_created",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="certificate_templates_created",
     )
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
@@ -109,7 +120,8 @@ class CertificateTemplate(models.Model):
         ordering = ["institution", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["institution", "name"], name="cert_template_name_unique",
+                fields=["institution", "name"],
+                name="cert_template_name_unique",
             ),
         ]
 
@@ -143,8 +155,12 @@ class CertificateRun(models.Model):
     #: The order is the rule. `services.certificates` walks this list; nothing
     #: else may move a run.
     STAGE_ORDER = [
-        STAGE_COMPLETION, STAGE_EXAMINER, STAGE_VERIFICATION,
-        STAGE_APPROVAL, STAGE_GENERATION, STAGE_RELEASE,
+        STAGE_COMPLETION,
+        STAGE_EXAMINER,
+        STAGE_VERIFICATION,
+        STAGE_APPROVAL,
+        STAGE_GENERATION,
+        STAGE_RELEASE,
     ]
 
     STATE_IN_PROGRESS = "in_progress"
@@ -159,45 +175,68 @@ class CertificateRun(models.Model):
     ]
 
     enrollment = models.ForeignKey(
-        "academic.Enrollment", on_delete=models.CASCADE,
+        "academic.Enrollment",
+        on_delete=models.CASCADE,
         related_name="certificate_runs",
     )
     institution = models.ForeignKey(
-        "academic.Institution", on_delete=models.CASCADE,
+        "academic.Institution",
+        on_delete=models.CASCADE,
         related_name="certificate_runs",
     )
     template = models.ForeignKey(
-        CertificateTemplate, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="runs",
+        CertificateTemplate,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="runs",
     )
 
     stage = models.CharField(
-        max_length=32, choices=STAGE_CHOICES, default=STAGE_COMPLETION,
+        max_length=32,
+        choices=STAGE_CHOICES,
+        default=STAGE_COMPLETION,
     )
     state = models.CharField(
-        max_length=16, choices=STATE_CHOICES, default=STATE_IN_PROGRESS,
+        max_length=16,
+        choices=STATE_CHOICES,
+        default=STATE_IN_PROGRESS,
     )
     attempt = models.PositiveIntegerField(default=1)
 
     pass_threshold = models.DecimalField(
-        max_digits=5, decimal_places=2, default=DEFAULT_PASS_MARK,
+        max_digits=5,
+        decimal_places=2,
+        default=DEFAULT_PASS_MARK,
         validators=[MinValueValidator(0), MaxValueValidator(100)],
     )
     final_score = models.DecimalField(
-        max_digits=5, decimal_places=2, null=True, blank=True,
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
     )
 
     requested_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="certificate_runs_requested",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="certificate_runs_requested",
     )
     approved_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="certificate_runs_approved",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="certificate_runs_approved",
     )
     blocked_reason = models.CharField(max_length=255, blank=True)
     remediation_of = models.ForeignKey(
-        "self", on_delete=models.SET_NULL, null=True, blank=True,
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="remediations",
         help_text="The blocked run this attempt is the remediation of.",
     )
@@ -217,10 +256,7 @@ class CertificateRun(models.Model):
         ]
 
     def __str__(self) -> str:
-        return (
-            f"{self.enrollment.student} · attempt {self.attempt} · "
-            f"{self.get_stage_display()}"
-        )
+        return f"{self.enrollment.student} · attempt {self.attempt} · {self.get_stage_display()}"
 
     @property
     def student(self):
@@ -248,17 +284,25 @@ class ExaminerResult(models.Model):
     ]
 
     run = models.ForeignKey(
-        CertificateRun, on_delete=models.CASCADE, related_name="results",
+        CertificateRun,
+        on_delete=models.CASCADE,
+        related_name="results",
     )
     examiner = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
         related_name="examiner_results",
     )
     outcome = models.CharField(
-        max_length=12, choices=OUTCOME_CHOICES, default=OUTCOME_PENDING,
+        max_length=12,
+        choices=OUTCOME_CHOICES,
+        default=OUTCOME_PENDING,
     )
     score = models.DecimalField(
-        max_digits=5, decimal_places=2, null=True, blank=True,
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
     )
     notes = models.TextField(blank=True)
     recorded_at = models.DateTimeField(default=timezone.now)
@@ -267,7 +311,8 @@ class ExaminerResult(models.Model):
         ordering = ["-recorded_at"]
         constraints = [
             models.UniqueConstraint(
-                fields=["run"], name="cert_result_one_per_run",
+                fields=["run"],
+                name="cert_result_one_per_run",
             ),
         ]
 
@@ -287,7 +332,8 @@ class CertificateSigningIdentity(models.Model):
     """
 
     institution = models.ForeignKey(
-        "academic.Institution", on_delete=models.CASCADE,
+        "academic.Institution",
+        on_delete=models.CASCADE,
         related_name="signing_identities",
     )
     label = models.CharField(max_length=60, default="default")
@@ -318,14 +364,19 @@ class CertificateStageEvent(models.Model):
     """
 
     run = models.ForeignKey(
-        CertificateRun, on_delete=models.CASCADE, related_name="events",
+        CertificateRun,
+        on_delete=models.CASCADE,
+        related_name="events",
     )
     from_stage = models.CharField(max_length=32, blank=True)
     to_stage = models.CharField(max_length=32)
     action = models.CharField(max_length=32)
     actor = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="certificate_stage_events",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="certificate_stage_events",
     )
     note = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
@@ -356,7 +407,9 @@ class Certificate(models.Model):
     ]
 
     run = models.OneToOneField(
-        CertificateRun, on_delete=models.CASCADE, related_name="certificate",
+        CertificateRun,
+        on_delete=models.CASCADE,
+        related_name="certificate",
     )
     certificate_number = models.CharField(max_length=32, unique=True)
     verification_code = models.CharField(max_length=64, unique=True)
@@ -365,10 +418,13 @@ class Certificate(models.Model):
     docx = models.BinaryField(null=True, blank=True)
 
     signature_method = models.CharField(
-        max_length=20, choices=SIGNATURE_CHOICES, default=SIGNATURE_NONE,
+        max_length=20,
+        choices=SIGNATURE_CHOICES,
+        default=SIGNATURE_NONE,
     )
     signature = models.TextField(
-        blank=True, help_text="Base64 detached signature over the PDF bytes.",
+        blank=True,
+        help_text="Base64 detached signature over the PDF bytes.",
     )
     signing_identity = models.CharField(max_length=255, blank=True)
     signed_at = models.DateTimeField(null=True, blank=True)
@@ -377,8 +433,11 @@ class Certificate(models.Model):
     revoked_at = models.DateTimeField(null=True, blank=True)
     revocation_reason = models.CharField(max_length=255, blank=True)
     revoked_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name="certificates_revoked",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="certificates_revoked",
     )
 
     # Sprint 24 — content anchoring. ``anchor_hash`` is a SHA-256 over the
@@ -386,14 +445,23 @@ class Certificate(models.Model):
     # chain names where the hash is witnessed. An empty hash means the
     # certificate is issued but not yet anchored.
     anchor_hash = models.CharField(
-        max_length=64, blank=True, editable=False,
-        help_text="SHA-256 over the canonical certificate payload.")
+        max_length=64,
+        blank=True,
+        editable=False,
+        help_text="SHA-256 over the canonical certificate payload.",
+    )
     anchor_chain = models.CharField(
-        max_length=20, blank=True, editable=False,
-        help_text="Where the hash is witnessed: internal_ledger, clr, sepolia.")
+        max_length=20,
+        blank=True,
+        editable=False,
+        help_text="Where the hash is witnessed: internal_ledger, clr, sepolia.",
+    )
     anchor_tx_ref = models.CharField(
-        max_length=255, blank=True, editable=False,
-        help_text="Ledger/chain transaction reference, when one exists.")
+        max_length=255,
+        blank=True,
+        editable=False,
+        help_text="Ledger/chain transaction reference, when one exists.",
+    )
     anchored_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:

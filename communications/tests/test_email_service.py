@@ -7,11 +7,12 @@ Verifies:
 - Missing tenant falls back to platform defaults.
 - Bulk send uses BCC.
 """
+
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 
 from communications.services.email_service import EmailService
 
@@ -208,7 +209,11 @@ class EmailServiceTemplateTests(TestCase):
         self.service.send_bulk(
             recipients=recipients,
             template_name="welcome",
-            context={"tenant_name": tenant.organization_name, "tenant_url": "https://test.com", "admin_email": "a@example.com"},
+            context={
+                "tenant_name": tenant.organization_name,
+                "tenant_url": "https://test.com",
+                "admin_email": "a@example.com",
+            },
             tenant=tenant,
         )
 

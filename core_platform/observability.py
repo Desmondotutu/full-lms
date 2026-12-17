@@ -13,24 +13,23 @@ Usage:
     logger = get_logger(__name__)
     logger.info("Course created", extra={"course_id": 42})
 """
+
 from __future__ import annotations
 
 import json
 import logging
 import re
-import sys
 import uuid
-from typing import Optional
-
+from datetime import UTC
 
 # ---------------------------------------------------------------------------
 # Correlation ID management
 # ---------------------------------------------------------------------------
 
-_correlation_id: Optional[str] = None
+_correlation_id: str | None = None
 
 
-def set_correlation_id(cid: Optional[str] = None) -> str:
+def set_correlation_id(cid: str | None = None) -> str:
     """Set or generate a correlation ID. Thread-safe per-request via middleware."""
     global _correlation_id
     if cid is None:
@@ -60,11 +59,15 @@ def clear_correlation_id() -> None:
 # Regex patterns for PII
 _PII_PATTERNS = [
     # Email: mask the local part partially
-    (re.compile(r'([a-zA-Z0-9._%+-]+)@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})'),
-     lambda m: f"{m.group(1)[:2]}***@{m.group(2)}"),
+    (
+        re.compile(r"([a-zA-Z0-9._%+-]+)@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})"),
+        lambda m: f"{m.group(1)[:2]}***@{m.group(2)}",
+    ),
     # Phone: keep last 4 digits
-    (re.compile(r'(\+?\d{1,3}[-.]?)?(\d{3}[-.]?\d{3}[-.]?)(\d{4})'),
-     lambda m: f"***-{m.group(3)}" if m.group(3) else "***"),
+    (
+        re.compile(r"(\+?\d{1,3}[-.]?)?(\d{3}[-.]?\d{3}[-.]?)(\d{4})"),
+        lambda m: f"***-{m.group(3)}" if m.group(3) else "***",
+    ),
 ]
 
 
@@ -78,14 +81,20 @@ def redact_pii(text: str) -> str:
     return result
 
 
-def redact_dict(data: dict, sensitive_keys: Optional[set] = None) -> dict:
+def redact_dict(data: dict, sensitive_keys: set | None = None) -> dict:
     """
     Redact PII from a dictionary's values. Also redacts known sensitive keys.
     """
     if sensitive_keys is None:
         sensitive_keys = {
-            "password", "token", "secret", "api_key", "pin",
-            "credit_card", "ssn", "passport",
+            "password",
+            "token",
+            "secret",
+            "api_key",
+            "pin",
+            "credit_card",
+            "ssn",
+            "passport",
         }
 
     result = {}
@@ -98,8 +107,10 @@ def redact_dict(data: dict, sensitive_keys: Optional[set] = None) -> dict:
             result[key] = redact_dict(value, sensitive_keys)
         elif isinstance(value, list):
             result[key] = [
-                redact_dict(item, sensitive_keys) if isinstance(item, dict)
-                else redact_pii(str(item)) if isinstance(item, str)
+                redact_dict(item, sensitive_keys)
+                if isinstance(item, dict)
+                else redact_pii(str(item))
+                if isinstance(item, str)
                 else item
                 for item in value
             ]
@@ -111,6 +122,7 @@ def redact_dict(data: dict, sensitive_keys: Optional[set] = None) -> dict:
 # ---------------------------------------------------------------------------
 # JSON formatter
 # ---------------------------------------------------------------------------
+
 
 class JsonFormatter(logging.Formatter):
     """
@@ -167,6 +179,7 @@ class JsonFormatter(logging.Formatter):
 # Logger factory
 # ---------------------------------------------------------------------------
 
+
 def get_logger(name: str) -> logging.Logger:
     """
     Get a structured logger for the given module name.
@@ -218,9 +231,11 @@ class TenantLogger:
 # Health check
 # ---------------------------------------------------------------------------
 
+
 def check_db_health() -> dict:
     """Check database connectivity."""
     from django.db import connection
+
     try:
         connection.ensure_connection()
         return {"status": "healthy", "vendor": connection.vendor}
@@ -232,6 +247,7 @@ def check_redis_health() -> dict:
     """Check Redis connectivity."""
     import redis
     from django.conf import settings
+
     try:
         url = getattr(settings, "REDIS_URL", None) or getattr(settings, "CELERY_BROKER_URL", None)
         if not url:
@@ -251,6 +267,7 @@ def check_storage_health() -> dict:
 def check_celery_health() -> dict:
     """Check Celery worker availability."""
     from celery import current_app
+
     try:
         inspect = current_app.control.inspect()
         stats = inspect.stats()
@@ -277,7 +294,7 @@ def health_check() -> dict:
           "timestamp": "2026-07-16T12:00:00Z",
         }
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     components = {
         "database": check_db_health(),
@@ -297,5 +314,5 @@ def health_check() -> dict:
     return {
         "status": overall,
         "components": components,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
     }

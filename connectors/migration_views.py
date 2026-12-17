@@ -1,11 +1,14 @@
 """Migration ETL import API (T-CUT-01 / D2)."""
+
+import contextlib
+
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core_platform.rbac import require_perm, Permission
 from connectors.etl import MigrationImportService
 from core_platform.audit import AuditLogger
+from core_platform.rbac import Permission, require_perm
 
 
 class MigrationImportView(APIView):
@@ -21,9 +24,8 @@ class MigrationImportView(APIView):
         try:
             report = service.import_all(request.data)
         except Exception as exc:
-            return Response({"detail": str(exc)},
-                            status=status.HTTP_400_BAD_REQUEST)
-        try:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        with contextlib.suppress(Exception):
             AuditLogger().log(
                 actor=request.user,
                 action="migration.import_run",
@@ -31,6 +33,4 @@ class MigrationImportView(APIView):
                 target_id=None,
                 metadata=report.get("summary", {}),
             )
-        except Exception:
-            pass
         return Response(report)

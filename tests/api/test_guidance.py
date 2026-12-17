@@ -5,6 +5,7 @@ T-GD-01 acceptance tests — in-app guidance.
 - It renders only to the roles the admin selects.
 - ``for-me`` returns applicable guidance for the requesting user.
 """
+
 import pytest
 from rest_framework.test import APIClient
 
@@ -16,20 +17,28 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def admin(db):
     from django.contrib.auth import get_user_model
+
     User = get_user_model()
     return User.objects.create(
-        email="admin@test.com", first_name="A", last_name="D",
-        role="institution_admin", is_active=True,
+        email="admin@test.com",
+        first_name="A",
+        last_name="D",
+        role="institution_admin",
+        is_active=True,
     )
 
 
 @pytest.fixture
 def student(db):
     from django.contrib.auth import get_user_model
+
     User = get_user_model()
     return User.objects.create(
-        email="student@test.com", first_name="S", last_name="T",
-        role="student", is_active=True,
+        email="student@test.com",
+        first_name="S",
+        last_name="T",
+        role="student",
+        is_active=True,
     )
 
 
@@ -58,12 +67,20 @@ class TestInAppGuidance:
 
     def test_for_me_respects_roles(self, admin, student):
         InAppGuidance.objects.create(
-            title="For students", kind="tooltip", content="hi",
-            screen="/gradebook", roles=["student"], enabled=True,
+            title="For students",
+            kind="tooltip",
+            content="hi",
+            screen="/gradebook",
+            roles=["student"],
+            enabled=True,
         )
         InAppGuidance.objects.create(
-            title="For admins", kind="message", content="admin",
-            screen="/gradebook", roles=["institution_admin"], enabled=True,
+            title="For admins",
+            kind="message",
+            content="admin",
+            screen="/gradebook",
+            roles=["institution_admin"],
+            enabled=True,
         )
         c = _client(student)
         resp = c.get("/api/guidance/for-me/?screen=/gradebook")
@@ -73,8 +90,12 @@ class TestInAppGuidance:
 
     def test_for_me_all_roles_when_empty(self, student):
         InAppGuidance.objects.create(
-            title="Everyone", kind="message", content="hi",
-            screen="/", roles=[], enabled=True,
+            title="Everyone",
+            kind="message",
+            content="hi",
+            screen="/",
+            roles=[],
+            enabled=True,
         )
         c = _client(student)
         resp = c.get("/api/guidance/for-me/?screen=/")
@@ -82,8 +103,12 @@ class TestInAppGuidance:
 
     def test_disabled_not_returned(self, student):
         InAppGuidance.objects.create(
-            title="Off", kind="message", content="hi",
-            screen="/", roles=[], enabled=False,
+            title="Off",
+            kind="message",
+            content="hi",
+            screen="/",
+            roles=[],
+            enabled=False,
         )
         c = _client(student)
         resp = c.get("/api/guidance/for-me/?screen=/")

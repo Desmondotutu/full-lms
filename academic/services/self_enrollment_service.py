@@ -8,6 +8,7 @@ access code (case-sensitive), then enrolls through the standard
 EnrollmentService with all its business rules (capacity, duplicates,
 prerequisites) and audit trail.
 """
+
 from django.core.exceptions import ValidationError
 
 

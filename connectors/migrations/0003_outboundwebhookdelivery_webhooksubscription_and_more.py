@@ -5,7 +5,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("connectors", "0002_syncedexternalitem_and_more"),
     ]
@@ -107,9 +106,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name="outboundwebhookdelivery",
-            index=models.Index(
-                fields=["status", "next_attempt_at"], name="idx_delivery_due"
-            ),
+            index=models.Index(fields=["status", "next_attempt_at"], name="idx_delivery_due"),
         ),
         migrations.AddConstraint(
             model_name="outboundwebhookdelivery",

@@ -3,48 +3,46 @@ API views for TG-3.2: Assessment Delivery Engine.
 
 Assessment CRUD, sections, accommodations, attempts, autosave, and submission.
 """
+
 from uuid import uuid4
 
-from django.db import models
-from django.utils import timezone
-from django.db import transaction
+from django.db import models, transaction
 from django.shortcuts import get_object_or_404
-from rest_framework import viewsets, status
+from django.utils import timezone
+from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from assessment.models import (
-    Assessment,
-    AssessmentSection,
-    AssessmentSectionQuestion,
-    AssessmentAccommodation,
-    AssessmentAttempt,
-    AttemptSnapshot,
-    AttemptAnswer,
-    AttemptAutosave,
-    SubmissionReceipt,
-)
 from assessment.api.assessment_serializers import (
-    AssessmentSerializer,
-    AssessmentListSerializer,
-    AssessmentSectionSerializer,
-    AssessmentSectionQuestionSerializer,
     AssessmentAccommodationSerializer,
-    AssessmentAttemptSerializer,
     AssessmentAttemptListSerializer,
+    AssessmentAttemptSerializer,
+    AssessmentListSerializer,
+    AssessmentSectionQuestionSerializer,
+    AssessmentSectionSerializer,
+    AssessmentSerializer,
     AttemptAnswerSerializer,
-    AttemptSnapshotSerializer,
-    AttemptAutosaveSerializer,
     SubmissionReceiptSerializer,
 )
-from core_platform.rbac import require_perm, Permission
-
+from assessment.models import (
+    Assessment,
+    AssessmentAccommodation,
+    AssessmentAttempt,
+    AssessmentSection,
+    AssessmentSectionQuestion,
+    AttemptAnswer,
+    AttemptAutosave,
+    AttemptSnapshot,
+    SubmissionReceipt,
+)
+from core_platform.rbac import Permission, require_perm
 
 # ── Assessment ─────────────────────────────────────────────────────────────────
 
+
 class AssessmentViewSet(viewsets.ModelViewSet):
     """Full CRUD for assessments with publish/close lifecycle."""
+
     queryset = Assessment.objects.prefetch_related("sections", "sections__assigned_questions")
     serializer_class = AssessmentSerializer
 
@@ -90,6 +88,7 @@ class AssessmentViewSet(viewsets.ModelViewSet):
         are staff data even when the individual results are not.
         """
         from assessment.services.auto_grader import question_analysis
+
         return Response(question_analysis(self.get_object()))
 
     @action(detail=True, methods=["get"])
@@ -108,8 +107,10 @@ class AssessmentViewSet(viewsets.ModelViewSet):
 
 # ── Assessment Sections ───────────────────────────────────────────────────────
 
+
 class AssessmentSectionViewSet(viewsets.ModelViewSet):
     """CRUD for assessment sections."""
+
     queryset = AssessmentSection.objects.prefetch_related("assigned_questions")
     serializer_class = AssessmentSectionSerializer
 
@@ -166,6 +167,7 @@ class AssessmentSectionViewSet(viewsets.ModelViewSet):
 
 # ── Assessment Accommodations ─────────────────────────────────────────────────
 
+
 def _reject_if_invalid(instance):
     """Run the model's ``clean()`` and report failures as HTTP 400.
 
@@ -190,6 +192,7 @@ class AssessmentAccommodationViewSet(viewsets.ModelViewSet):
     serializer, so the invariant holds no matter which path writes the
     row.
     """
+
     queryset = AssessmentAccommodation.objects.select_related("student", "approved_by")
     serializer_class = AssessmentAccommodationSerializer
 
@@ -205,8 +208,7 @@ class AssessmentAccommodationViewSet(viewsets.ModelViewSet):
         # Wrapped in a transaction: ``clean()`` runs after the serializer
         # has filled the row, and a rejected accommodation must not be
         # left behind as a half-written grant.
-        instance = serializer.save(
-            approved_by=self.request.user, approved_at=timezone.now())
+        instance = serializer.save(approved_by=self.request.user, approved_at=timezone.now())
         _reject_if_invalid(instance)
 
     @transaction.atomic
@@ -217,10 +219,14 @@ class AssessmentAccommodationViewSet(viewsets.ModelViewSet):
 
 # ── Attempts ──────────────────────────────────────────────────────────────────
 
+
 class AssessmentAttemptViewSet(viewsets.ModelViewSet):
     """Attempt lifecycle: start, answer, autosave, submit."""
+
     queryset = AssessmentAttempt.objects.prefetch_related(
-        "answers", "snapshot", "receipt",
+        "answers",
+        "snapshot",
+        "receipt",
     ).select_related("assessment", "student")
     serializer_class = AssessmentAttemptSerializer
 
@@ -241,6 +247,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
             from assessment.services.group_attempt_service import (
                 member_group_ids,
             )
+
             qs = qs.filter(
                 models.Q(student=self.request.user)
                 | models.Q(group_id__in=member_group_ids(self.request.user))
@@ -263,7 +270,8 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
 
         assessment = get_object_or_404(
             Assessment.objects.prefetch_related(
-                "sections", "sections__assigned_questions__question_version__answer_key",
+                "sections",
+                "sections__assigned_questions__question_version__answer_key",
             ),
             id=assessment_id,
         )
@@ -282,11 +290,11 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
             group_for,
             shared_attempt,
         )
+
         group = group_for(assessment, request.user)
         if assessment.group_assignment and group is None:
             return Response(
-                {"error": "You are not in a group for this group "
-                          "assessment."},
+                {"error": "You are not in a group for this group assessment."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -316,7 +324,8 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
             # (assessment, student, attempt_number) uniqueness rule the
             # moment one member starts twice.
             existing = AssessmentAttempt.objects.filter(
-                assessment=assessment, group=group,
+                assessment=assessment,
+                group=group,
             ).count()
             if group_attempt_limit_reached(assessment, group, existing):
                 return Response(
@@ -326,9 +335,11 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         else:
             # Check attempt count (honours per-student exceptions, row #61)
             existing = AssessmentAttempt.objects.filter(
-                assessment=assessment, student=request.user,
+                assessment=assessment,
+                student=request.user,
             ).count()
             from assessment.services.exception_service import attempt_limit_reached
+
             if attempt_limit_reached(assessment, request.user, existing):
                 return Response(
                     {"error": "Maximum attempts reached."},
@@ -339,7 +350,8 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         base_minutes = assessment.time_limit_minutes
         effective_minutes = base_minutes
         accs = AssessmentAccommodation.objects.filter(
-            assessment=assessment, student=request.user,
+            assessment=assessment,
+            student=request.user,
         )
         for acc in accs:
             effective_minutes = acc.effective_time_limit(effective_minutes)
@@ -449,6 +461,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         # (see auto_grader.grade_attempt); the report rides along so the
         # client can say "scored 8 of 10, 2 awaiting marking" honestly.
         from assessment.services.auto_grader import grade_attempt
+
         grading = grade_attempt(attempt)
         attempt.refresh_from_db()
 
@@ -517,15 +530,16 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                 actor=request.user,
             )
         except PermissionError as exc:
-            return Response({"error": str(exc)},
-                            status=status.HTTP_403_FORBIDDEN)
+            return Response({"error": str(exc)}, status=status.HTTP_403_FORBIDDEN)
 
-        return Response({
-            "group": attempt.group_id,
-            "component": component.id,
-            "score": str(attempt.total_score),
-            "members_graded": len(entries),
-        })
+        return Response(
+            {
+                "group": attempt.group_id,
+                "component": component.id,
+                "score": str(attempt.total_score),
+                "members_graded": len(entries),
+            }
+        )
 
     @action(detail=True, methods=["post"])
     @require_perm(Permission.ASSESSMENT_GRADE)
@@ -538,6 +552,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         """
         attempt = self.get_object()
         from assessment.services.auto_grader import grade_attempt
+
         grading = grade_attempt(attempt)
         attempt.refresh_from_db()
         payload = AssessmentAttemptSerializer(attempt).data
@@ -549,10 +564,12 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         """POST /api/attempts/{id}/record_activity/ — heartbeat to extend grace period."""
         attempt = self.get_object()
         attempt.record_activity()
-        return Response({
-            "last_activity_at": attempt.last_activity_at,
-            "remaining_seconds": attempt.remaining_seconds,
-        })
+        return Response(
+            {
+                "last_activity_at": attempt.last_activity_at,
+                "remaining_seconds": attempt.remaining_seconds,
+            }
+        )
 
     @action(detail=True, methods=["post"])
     def autosave(self, request, pk=None):
@@ -611,17 +628,21 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         )
 
         attempt.record_activity()
-        return Response({
-            "status": "saved",
-            "idempotency_key": key,
-            "answers_saved": saved_versions,
-        })
+        return Response(
+            {
+                "status": "saved",
+                "idempotency_key": key,
+                "answers_saved": saved_versions,
+            }
+        )
 
 
 # ── Attempt Answers ──────────────────────────────────────────────────────────
 
+
 class AttemptAnswerViewSet(viewsets.ModelViewSet):
     """Individual answer management within an attempt."""
+
     queryset = AttemptAnswer.objects.select_related("question_version")
     serializer_class = AttemptAnswerSerializer
 
@@ -638,7 +659,9 @@ class AttemptAnswerViewSet(viewsets.ModelViewSet):
 
 # ── Submission Receipts ──────────────────────────────────────────────────────
 
+
 class SubmissionReceiptViewSet(viewsets.ReadOnlyModelViewSet):
     """Read-only access to submission receipts."""
+
     queryset = SubmissionReceipt.objects.select_related("attempt")
     serializer_class = SubmissionReceiptSerializer

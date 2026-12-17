@@ -43,20 +43,25 @@ class LanguagePackRequest(models.Model):
         help_text="Language code from settings.LANGUAGES (e.g. 'es').",
     )
     note = models.CharField(
-        max_length=500, blank=True,
+        max_length=500,
+        blank=True,
         help_text="The requester's reason, shown to the deciding admin.",
     )
     status = models.CharField(
-        max_length=20, choices=Status.choices, default=Status.PENDING,
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
     )
     decided_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
-        null=True, blank=True,
+        null=True,
+        blank=True,
         related_name="language_packs_decided",
     )
     decision_note = models.CharField(
-        max_length=500, blank=True,
+        max_length=500,
+        blank=True,
         help_text="Reason the admin approved or rejected the request.",
     )
     decided_at = models.DateTimeField(null=True, blank=True)

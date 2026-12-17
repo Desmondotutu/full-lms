@@ -19,6 +19,7 @@ Filename prefixes keep the two document types distinguishable
 (``dsar-`` vs ``er-``), and ``PrivacyRequest.result_path`` is the
 registry that ties each queued request to its file.
 """
+
 import os
 
 from django.conf import settings

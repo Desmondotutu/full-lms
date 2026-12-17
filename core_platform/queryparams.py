@@ -15,8 +15,7 @@ of the same tolerant-but-silent parser.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, time, timedelta, timezone as dt_timezone
-from typing import Optional
+from datetime import UTC, date, datetime, time, timedelta
 
 from django.utils import timezone
 
@@ -32,7 +31,7 @@ def parse_iso_instant(
     raw: str,
     *,
     default_tz=None,
-) -> Optional[datetime]:
+) -> datetime | None:
     """
     Parse an ISO-8601 instant from a query parameter.
 
@@ -79,11 +78,11 @@ def parse_iso_instant(
 
     if timezone.is_naive(parsed):
         # ``django.utils.timezone.utc`` is deprecated and removed in Django 6.
-        parsed = timezone.make_aware(parsed, default_tz or dt_timezone.utc)
+        parsed = timezone.make_aware(parsed, default_tz or UTC)
     return parsed
 
 
-def parse_iso_date(raw: str) -> Optional[date]:
+def parse_iso_date(raw: str) -> date | None:
     """Parse a calendar date (``YYYY-MM-DD``), or ``None``."""
     if not raw:
         return None
@@ -95,6 +94,6 @@ def parse_iso_date(raw: str) -> Optional[date]:
 
 def day_window(day: date, tz=None) -> tuple:
     """``(start, end)`` covering one whole local calendar day."""
-    tz = tz or dt_timezone.utc
+    tz = tz or UTC
     start = timezone.make_aware(datetime.combine(day, time(0, 0)), tz)
     return start, start + timedelta(days=1)

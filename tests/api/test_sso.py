@@ -12,14 +12,15 @@ state, tenant binding, nonce check, IdP errors), MFA interplay (pending
 session after SSO login, middleware unblocking the callback), and the
 tenant-admin config API (RBAC, write-only secret, enable validation).
 """
+
 import time
 import urllib.parse
 import uuid
 from unittest import mock
 
 import jwt
-import pytest
 import pyotp
+import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth import get_user_model
 from django_otp.plugins.otp_totp.models import TOTPDevice
@@ -48,6 +49,7 @@ IDP_EMAIL_DOMAIN = "university.test"
 
 
 # ── Fake IdP machinery ───────────────────────────────────────────────────────
+
 
 @pytest.fixture(scope="module")
 def rsa_keypair():
@@ -86,8 +88,7 @@ def _make_id_token(private_key, *, nonce, email, now=None, **extra):
         "family_name": "Provider",
     }
     claims.update(extra)
-    return jwt.encode(claims, private_key, algorithm="RS256",
-                      headers={"kid": "test-key-1"})
+    return jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": "test-key-1"})
 
 
 class FakeIdP:
@@ -101,10 +102,8 @@ class FakeIdP:
         self.token_requests = []
 
     def install(self):
-        get_patch = mock.patch("accounts.api.sso_views.requests.get",
-                               side_effect=self._get)
-        post_patch = mock.patch("accounts.api.sso_views.requests.post",
-                                side_effect=self._post)
+        get_patch = mock.patch("accounts.api.sso_views.requests.get", side_effect=self._get)
+        post_patch = mock.patch("accounts.api.sso_views.requests.post", side_effect=self._post)
         get_patch.start()
         post_patch.start()
         self._patchers = (get_patch, post_patch)
@@ -132,8 +131,7 @@ class FakeIdP:
         self.token_requests.append(kwargs)
         resp = mock.Mock(status_code=self.token_status)
         resp.text = "upstream error" if self.token_status != 200 else ""
-        resp.json.return_value = {"access_token": "at-123",
-                                  "id_token": self.id_token}
+        resp.json.return_value = {"access_token": "at-123", "id_token": self.id_token}
         return resp
 
 
@@ -157,13 +155,16 @@ def sso_config(db):
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
+
 def _client() -> APIClient:
     return APIClient(SERVER_NAME=TEST_DOMAIN)
 
 
 def _session_for(client: APIClient):
     from importlib import import_module
+
     from django.conf import settings
+
     engine = import_module(settings.SESSION_ENGINE)
     cookie = client.cookies[settings.SESSION_COOKIE_NAME]
     return engine.SessionStore(session_key=cookie.value)
@@ -181,8 +182,12 @@ def _begin(client: APIClient, next_url=None):
 def _make_user(email=None, **extra):
     email = email or f"sso_{uuid.uuid4().hex[:8]}@aviatolms.com"
     return User.objects.create_user(
-        email=email, password=TEST_PASSWORD,
-        first_name="Sam", last_name="Local", role="student", is_active=True,
+        email=email,
+        password=TEST_PASSWORD,
+        first_name="Sam",
+        last_name="Local",
+        role="student",
+        is_active=True,
     )
 
 
@@ -190,15 +195,16 @@ def _make_admin(**extra):
     return User.objects.create_user(
         email=f"admin_{uuid.uuid4().hex[:8]}@aviatolms.com",
         password=TEST_PASSWORD,
-        first_name="Tena", last_name="Ntadmin",
-        role="institution_admin", is_staff=True, is_active=True,
+        first_name="Tena",
+        last_name="Ntadmin",
+        role="institution_admin",
+        is_staff=True,
+        is_active=True,
     )
 
 
 def _drive_callback(client, state, id_token):
-    return client.post(CALLBACK_URL,
-                       {"code": "authcode-1", "state": state},
-                       format="json")
+    return client.post(CALLBACK_URL, {"code": "authcode-1", "state": state}, format="json")
 
 
 def _totp_code_next_window(device: TOTPDevice) -> str:
@@ -209,12 +215,11 @@ def _totp_code_next_window(device: TOTPDevice) -> str:
     import datetime as dt
 
     totp = pyotp.TOTP(__import__("base64").b32encode(device.bin_key).decode())
-    return totp.at(
-        dt.datetime.fromtimestamp(int(time.time()) + device.step, dt.timezone.utc)
-    )
+    return totp.at(dt.datetime.fromtimestamp(int(time.time()) + device.step, dt.UTC))
 
 
 # ── begin ────────────────────────────────────────────────────────────────────
+
 
 class TestSsoBegin:
     def test_begin_builds_authorize_url_with_state_and_nonce(self, sso_config, idp):
@@ -234,8 +239,10 @@ class TestSsoBegin:
         assert resp.status_code == 409
 
     def test_begin_503_when_idp_unreachable(self, sso_config):
-        with mock.patch("accounts.api.sso_views.requests.get",
-                        side_effect=__import__("requests").ConnectionError("boom")):
+        with mock.patch(
+            "accounts.api.sso_views.requests.get",
+            side_effect=__import__("requests").ConnectionError("boom"),
+        ):
             resp = _client().get(BEGIN_URL)
         assert resp.status_code == 503
         assert "discovery" in resp.data["detail"].lower()
@@ -252,17 +259,22 @@ class TestSsoBegin:
 
 # ── callback ─────────────────────────────────────────────────────────────────
 
+
 class TestSsoCallback:
     def test_full_flow_provisions_and_logs_in(self, sso_config, idp, rsa_keypair, db):
         c = _client()
         _, state, nonce = _begin(c, "/dashboard")
-        idp.id_token = _make_id_token(rsa_keypair, nonce=nonce,
-                                      email=f"fresh.{uuid.uuid4().hex[:6]}@{IDP_EMAIL_DOMAIN}")
+        idp.id_token = _make_id_token(
+            rsa_keypair, nonce=nonce, email=f"fresh.{uuid.uuid4().hex[:6]}@{IDP_EMAIL_DOMAIN}"
+        )
         resp = _drive_callback(c, state, idp.id_token)
         assert resp.status_code == 200, resp.content
 
-        user = User.objects.get(email=idp.id_token and mock.ANY if False else
-                                jwt.decode(idp.id_token, options={"verify_signature": False})["email"])
+        user = User.objects.get(
+            email=idp.id_token and mock.ANY
+            if False
+            else jwt.decode(idp.id_token, options={"verify_signature": False})["email"]
+        )
         assert user.role == "student"
         assert user.is_active is True
         assert user.is_email_verified is True
@@ -301,8 +313,9 @@ class TestSsoCallback:
     def test_state_is_single_use(self, sso_config, idp, rsa_keypair):
         c = _client()
         _, state, nonce = _begin(c)
-        idp.id_token = _make_id_token(rsa_keypair, nonce=nonce,
-                                      email=f"once.{uuid.uuid4().hex[:6]}@{IDP_EMAIL_DOMAIN}")
+        idp.id_token = _make_id_token(
+            rsa_keypair, nonce=nonce, email=f"once.{uuid.uuid4().hex[:6]}@{IDP_EMAIL_DOMAIN}"
+        )
         assert _drive_callback(c, state, idp.id_token).status_code == 200
         replay = _drive_callback(c, state, idp.id_token)
         assert replay.status_code == 400
@@ -310,8 +323,7 @@ class TestSsoCallback:
     def test_forged_state_rejected(self, sso_config, idp):
         c = _client()
         c.get(BEGIN_URL)
-        resp = c.post(CALLBACK_URL, {"code": "x", "state": "forged-by-attacker"},
-                      format="json")
+        resp = c.post(CALLBACK_URL, {"code": "x", "state": "forged-by-attacker"}, format="json")
         assert resp.status_code == 400
 
     def test_expired_state_rejected(self, sso_config, idp):
@@ -326,12 +338,14 @@ class TestSsoCallback:
         assert resp.status_code == 400
         assert "expired" in resp.data["detail"].lower()
 
-
     def test_nonce_mismatch_rejected(self, sso_config, idp, rsa_keypair):
         c = _client()
         _, state, nonce = _begin(c)
-        idp.id_token = _make_id_token(rsa_keypair, nonce="attacker-chosen",
-                                      email=f"x.{uuid.uuid4().hex[:6]}@{IDP_EMAIL_DOMAIN}")
+        idp.id_token = _make_id_token(
+            rsa_keypair,
+            nonce="attacker-chosen",
+            email=f"x.{uuid.uuid4().hex[:6]}@{IDP_EMAIL_DOMAIN}",
+        )
         resp = _drive_callback(c, state, idp.id_token)
         assert resp.status_code == 400
         assert User.objects.filter(email__startswith="x.").count() == 0
@@ -340,8 +354,7 @@ class TestSsoCallback:
         SsoConfig.objects.update(restrict_email_domain=IDP_EMAIL_DOMAIN)
         c = _client()
         _, state, nonce = _begin(c)
-        idp.id_token = _make_id_token(rsa_keypair, nonce=nonce,
-                                      email="intruder@gmail.com")
+        idp.id_token = _make_id_token(rsa_keypair, nonce=nonce, email="intruder@gmail.com")
         resp = _drive_callback(c, state, idp.id_token)
         assert resp.status_code == 403
         assert not User.objects.filter(email="intruder@gmail.com").exists()
@@ -352,8 +365,9 @@ class TestSsoCallback:
 
         c = _client()
         _, state, nonce = _begin(c)
-        idp.id_token = _make_id_token(rsa_keypair, nonce=nonce,
-                                      email=f"stranger.{uuid.uuid4().hex[:6]}@{IDP_EMAIL_DOMAIN}")
+        idp.id_token = _make_id_token(
+            rsa_keypair, nonce=nonce, email=f"stranger.{uuid.uuid4().hex[:6]}@{IDP_EMAIL_DOMAIN}"
+        )
         assert _drive_callback(c, state, idp.id_token).status_code == 403
 
         _, state2, nonce2 = _begin(c)
@@ -375,10 +389,12 @@ class TestSsoCallback:
 
     def test_success_audit_event_persisted(self, sso_config, idp, rsa_keypair):
         from communications.models import AuditEvent
+
         c = _client()
         _, state, nonce = _begin(c)
-        idp.id_token = _make_id_token(rsa_keypair, nonce=nonce,
-                                      email=f"audit.{uuid.uuid4().hex[:6]}@{IDP_EMAIL_DOMAIN}")
+        idp.id_token = _make_id_token(
+            rsa_keypair, nonce=nonce, email=f"audit.{uuid.uuid4().hex[:6]}@{IDP_EMAIL_DOMAIN}"
+        )
         _drive_callback(c, state, idp.id_token)
         assert AuditEvent.objects.filter(action="auth.sso_login_success").exists()
 
@@ -386,8 +402,9 @@ class TestSsoCallback:
 class TestSsoWithMFA:
     def test_sso_user_with_device_goes_through_mfa_challenge(self, sso_config, idp, rsa_keypair):
         user = _make_user(f"mfa.{uuid.uuid4().hex[:6]}@{IDP_EMAIL_DOMAIN}")
-        device = TOTPDevice.objects.create(user=user, name="authenticator",
-                                           confirmed=True, digits=6, tolerance=1)
+        device = TOTPDevice.objects.create(
+            user=user, name="authenticator", confirmed=True, digits=6, tolerance=1
+        )
 
         c = _client()
         _, state, nonce = _begin(c)
@@ -400,13 +417,13 @@ class TestSsoWithMFA:
         assert c.get("/api/enrollments/").status_code == 403
 
         device.refresh_from_db()
-        ok = c.post(MFA_VERIFY_URL, {"code": _totp_code_next_window(device)},
-                    format="json")
+        ok = c.post(MFA_VERIFY_URL, {"code": _totp_code_next_window(device)}, format="json")
         assert ok.status_code == 200
         assert c.get("/api/enrollments/").status_code == 200
 
 
 # ── admin config API ─────────────────────────────────────────────────────────
+
 
 class TestSsoConfigAPI:
     def test_get_requires_manager(self, db):
@@ -424,14 +441,18 @@ class TestSsoConfigAPI:
     def test_admin_can_configure_and_secret_is_write_only(self, db):
         c = _client()
         c.force_authenticate(user=_make_admin())
-        resp = c.put(CONFIG_URL, {
-            "enabled": True,
-            "label": "University SSO",
-            "issuer": ISSUER,
-            "client_id": CLIENT_ID,
-            "client_secret": CLIENT_SECRET,
-            "default_role": "instructor",
-        }, format="json")
+        resp = c.put(
+            CONFIG_URL,
+            {
+                "enabled": True,
+                "label": "University SSO",
+                "issuer": ISSUER,
+                "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
+                "default_role": "instructor",
+            },
+            format="json",
+        )
         assert resp.status_code == 200, resp.content
         assert resp.data["enabled"] is True
         assert resp.data["has_client_secret"] is True
@@ -456,8 +477,9 @@ class TestSsoConfigAPI:
     def test_http_issuer_rejected_outside_localhost(self, db):
         c = _client()
         c.force_authenticate(user=_make_admin())
-        resp = c.put(CONFIG_URL, {"issuer": "http://evil.example.com",
-                                  "client_id": "x"}, format="json")
+        resp = c.put(
+            CONFIG_URL, {"issuer": "http://evil.example.com", "client_id": "x"}, format="json"
+        )
         assert resp.status_code == 400
         assert "issuer" in resp.data
 

@@ -14,6 +14,7 @@ Endpoints (mounted under ``api/`` in flexicash/urls.py):
       → Ally-style alternative-format inventory for the item
       (staff and enrolled students).
 """
+
 import logging
 
 from django.shortcuts import get_object_or_404
@@ -21,10 +22,10 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core_platform.rbac import Permission, require_perm
 from academic.models import ContentAccessibilityReport, ContentItem
 from academic.services import accessibility_service
 from academic.services import content_delivery_service as cds
+from core_platform.rbac import Permission, require_perm
 
 logger = logging.getLogger(__name__)
 
@@ -32,9 +33,7 @@ logger = logging.getLogger(__name__)
 def _serialize_report(report: ContentAccessibilityReport) -> dict:
     checker = None
     if report.checked_by_id:
-        checker = (
-            report.checked_by.get_full_name() or report.checked_by.email
-        )
+        checker = report.checked_by.get_full_name() or report.checked_by.email
     return {
         "id": report.id,
         "content_item": report.content_item_id,
@@ -136,13 +135,13 @@ class AccessibilityCheckView(APIView):
             )
         if check_type == "document" and item.content_type != "document":
             return Response(
-                {"detail": "Only document-type content items support the "
-                           "'document' check."},
+                {"detail": "Only document-type content items support the 'document' check."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         result = accessibility_service.check_content_item(
-            item, check_type=check_type,
+            item,
+            check_type=check_type,
         )
         report = ContentAccessibilityReport.objects.create(
             content_item=item,
@@ -180,9 +179,11 @@ class AlternativeFormatsView(APIView):
                 {"detail": "You do not have access to this content item."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        return Response({
-            "content_item": item.id,
-            "content_type": item.content_type,
-            "title": item.title,
-            "formats": accessibility_service.alternative_formats(item),
-        })
+        return Response(
+            {
+                "content_item": item.id,
+                "content_type": item.content_type,
+                "title": item.title,
+                "formats": accessibility_service.alternative_formats(item),
+            }
+        )

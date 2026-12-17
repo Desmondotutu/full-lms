@@ -8,6 +8,7 @@ this task; the client polls job status until download_url is populated.
 Beat schedule: none — triggered on demand by POST /api/education-records/
 batch-pdf/.
 """
+
 import logging
 
 from celery import shared_task
@@ -29,6 +30,7 @@ def render_pdf_batch(job_id: str, kind: str, items: list[dict]) -> dict:
     from academic.services.pdf_batch_service import run_batch
 
     if kind == "education_record":
+
         def render_one(item: dict) -> bytes:
             from academic.services.education_record_pdf import (
                 render_education_record_pdf,

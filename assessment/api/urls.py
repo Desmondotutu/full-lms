@@ -6,35 +6,38 @@ TG-3.2: Assessments, sections, accommodations, attempts, answers, autosave, rece
 TG-3.3: Rubrics, manual marking, marking queues, moderation, grade appeals
 §5.1/§5.2: per-assessment result print/export (PDF, JSON)
 """
+
 from django.urls import path
 from rest_framework.routers import DefaultRouter
+
 from .assessment_result_views import (
-    AssessmentResultSelfView, AssessmentResultStudentView,
+    AssessmentResultSelfView,
+    AssessmentResultStudentView,
 )
-from .question_views import (
-    QuestionCategoryViewSet,
-    QuestionViewSet,
-    QuestionVersionViewSet,
-    QuestionMediaViewSet,
-)
-from .exception_views import AssessmentExceptionViewSet
-from .peer_review_views import PeerReviewViewSet
 from .assessment_views import (
-    AssessmentViewSet,
-    AssessmentSectionViewSet,
     AssessmentAccommodationViewSet,
     AssessmentAttemptViewSet,
+    AssessmentSectionViewSet,
+    AssessmentViewSet,
     AttemptAnswerViewSet,
     SubmissionReceiptViewSet,
 )
+from .exception_views import AssessmentExceptionViewSet
+from .peer_review_views import PeerReviewViewSet
+from .question_views import (
+    QuestionCategoryViewSet,
+    QuestionMediaViewSet,
+    QuestionVersionViewSet,
+    QuestionViewSet,
+)
 from .scoring_views import (
-    ObjectiveAnswerKeyViewSet,
-    RubricViewSet,
-    RubricCriterionViewSet,
-    ManualMarkingViewSet,
-    ManualMarkingQueueViewSet,
-    ModerationActionViewSet,
     GradeAppealViewSet,
+    ManualMarkingQueueViewSet,
+    ManualMarkingViewSet,
+    ModerationActionViewSet,
+    ObjectiveAnswerKeyViewSet,
+    RubricCriterionViewSet,
+    RubricViewSet,
 )
 
 router = DefaultRouter()
@@ -54,7 +57,9 @@ router.register(r"answers", AttemptAnswerViewSet, basename="attempt-answer")
 router.register(r"receipts", SubmissionReceiptViewSet, basename="submission-receipt")
 
 # Phase B: per-student exceptions (Blackboard row #61)
-router.register(r"assessment-exceptions", AssessmentExceptionViewSet, basename="assessment-exception")
+router.register(
+    r"assessment-exceptions", AssessmentExceptionViewSet, basename="assessment-exception"
+)
 
 # Phase D: peer review (row #32)
 router.register(r"peer-reviews", PeerReviewViewSet, basename="peer-review")

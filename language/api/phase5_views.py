@@ -6,77 +6,79 @@ TG-5.1.5: Diagnostics (diagnostic tests, skill profiles, recommendation rules, l
 TG-5.3: Analytics (snapshots, cohorts, instructor analytics, item analysis)
 TG-5.2 + TG-5.4: AI (models, prompts, evaluations, feature flags, usage, model cards)
 """
+
 from django.db.models import Prefetch
 from django.utils import timezone
-from rest_framework import viewsets, status
+from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from language.models import (
-    Deck,
-    CardItem,
-    PracticeSession,
-    CardProgress,
-    ReviewLog,
-    MasteryCurve,
-    DiagnosticTest,
-    SkillProfile,
-    RecommendationRule,
-    LearningPath,
-    PathStep,
-    PerformanceSnapshot,
-    CohortPerformance,
-    InstructorAnalytics,
-    ItemAnalysis,
+from ai.models import (
+    AIEvaluationResult,
+    AIFeatureFlag,
+    AIModel,
+    AIServiceProvider,
+    AIUsageLog,
+    ModelCard,
+    PromptTemplate,
 )
+from core_platform.rbac import Permission, require_perm
 from language.api.phase5_serializers import (
+    AIEvaluationResultSerializer,
+    AIFeatureFlagSerializer,
+    # AI
+    AIModelSerializer,
+    AIUsageLogSerializer,
+    CardItemListSerializer,
+    CardItemSerializer,
+    CardProgressSerializer,
+    CohortPerformanceSerializer,
+    DeckListSerializer,
     # SRS
     DeckSerializer,
-    DeckListSerializer,
-    CardItemSerializer,
-    CardItemListSerializer,
-    PracticeSessionSerializer,
-    CardProgressSerializer,
-    ReviewLogSerializer,
-    MasteryCurveSerializer,
     # Diagnostics
     DiagnosticTestSerializer,
-    SkillProfileSerializer,
-    RecommendationRuleSerializer,
-    LearningPathSerializer,
+    InstructorAnalyticsSerializer,
+    ItemAnalysisSerializer,
     LearningPathListSerializer,
+    LearningPathSerializer,
+    MasteryCurveSerializer,
+    ModelCardSerializer,
     PathStepSerializer,
     # Analytics
     PerformanceSnapshotSerializer,
-    CohortPerformanceSerializer,
-    InstructorAnalyticsSerializer,
-    ItemAnalysisSerializer,
-    # AI
-    AIModelSerializer,
+    PracticeSessionSerializer,
     PromptTemplateSerializer,
-    AIEvaluationResultSerializer,
-    AIFeatureFlagSerializer,
-    AIUsageLogSerializer,
-    ModelCardSerializer,
+    RecommendationRuleSerializer,
+    ReviewLogSerializer,
+    SkillProfileSerializer,
 )
-from ai.models import (
-    AIModel,
-    PromptTemplate,
-    AIEvaluationResult,
-    AIFeatureFlag,
-    AIUsageLog,
-    ModelCard,
-    AIServiceProvider,
+from language.models import (
+    CardItem,
+    CardProgress,
+    CohortPerformance,
+    Deck,
+    DiagnosticTest,
+    InstructorAnalytics,
+    ItemAnalysis,
+    LearningPath,
+    MasteryCurve,
+    PathStep,
+    PerformanceSnapshot,
+    PracticeSession,
+    RecommendationRule,
+    ReviewLog,
+    SkillProfile,
 )
-from core_platform.rbac import require_perm, Permission
-
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # TG-5.1.4: SRS Practice Engine
 # ═══════════════════════════════════════════════════════════════════════════════
 
+
 class DeckViewSet(viewsets.ModelViewSet):
     """Decks: CRUD + review items due today."""
+
     queryset = Deck.objects.prefetch_related("items")
     serializer_class = DeckSerializer
 
@@ -120,6 +122,7 @@ class DeckViewSet(viewsets.ModelViewSet):
 
 class CardItemViewSet(viewsets.ModelViewSet):
     """SRS card items within a deck."""
+
     queryset = CardItem.objects.select_related("deck")
     serializer_class = CardItemSerializer
 
@@ -141,6 +144,7 @@ class CardItemViewSet(viewsets.ModelViewSet):
 
 class PracticeSessionViewSet(viewsets.ModelViewSet):
     """Practice sessions — review logs are created under a session."""
+
     queryset = PracticeSession.objects.select_related("student", "deck")
     serializer_class = PracticeSessionSerializer
 
@@ -168,6 +172,7 @@ class PracticeSessionViewSet(viewsets.ModelViewSet):
 
 class CardProgressViewSet(viewsets.ReadOnlyModelViewSet):
     """Per-student SRS progress — read-only; state changes happen via review()."""
+
     queryset = CardProgress.objects.select_related("student", "card")
     serializer_class = CardProgressSerializer
 
@@ -220,6 +225,7 @@ class CardProgressViewSet(viewsets.ReadOnlyModelViewSet):
 
 class ReviewLogViewSet(viewsets.ReadOnlyModelViewSet):
     """Append-only review history."""
+
     queryset = ReviewLog.objects.select_related("session", "card", "student")
     serializer_class = ReviewLogSerializer
 
@@ -235,6 +241,7 @@ class ReviewLogViewSet(viewsets.ReadOnlyModelViewSet):
 
 class MasteryCurveViewSet(viewsets.ReadOnlyModelViewSet):
     """Daily mastery snapshots — read-only, regenerated via Deck.snapshot_mastery."""
+
     queryset = MasteryCurve.objects.select_related("student", "deck")
     serializer_class = MasteryCurveSerializer
 
@@ -252,8 +259,10 @@ class MasteryCurveViewSet(viewsets.ReadOnlyModelViewSet):
 # TG-5.1.5: Diagnostic Assessments & Recommendation Engine
 # ═══════════════════════════════════════════════════════════════════════════════
 
+
 class DiagnosticTestViewSet(viewsets.ModelViewSet):
     """Diagnostic test configurations."""
+
     queryset = DiagnosticTest.objects.select_related("language_test")
     serializer_class = DiagnosticTestSerializer
 
@@ -267,6 +276,7 @@ class DiagnosticTestViewSet(viewsets.ModelViewSet):
 
 class SkillProfileViewSet(viewsets.ReadOnlyModelViewSet):
     """Generated skill profiles — read-only."""
+
     queryset = SkillProfile.objects.select_related("student", "source_test")
     serializer_class = SkillProfileSerializer
 
@@ -289,6 +299,7 @@ class SkillProfileViewSet(viewsets.ReadOnlyModelViewSet):
 
 class RecommendationRuleViewSet(viewsets.ModelViewSet):
     """Recommendation engine rules."""
+
     queryset = RecommendationRule.objects.all()
     serializer_class = RecommendationRuleSerializer
 
@@ -301,6 +312,7 @@ class RecommendationRuleViewSet(viewsets.ModelViewSet):
 
 class LearningPathViewSet(viewsets.ReadOnlyModelViewSet):
     """Generated learning paths — read-only."""
+
     queryset = LearningPath.objects.select_related("student", "source_profile").prefetch_related(
         Prefetch("steps", queryset=PathStep.objects.order_by("step_number")),
     )
@@ -320,6 +332,7 @@ class LearningPathViewSet(viewsets.ReadOnlyModelViewSet):
 
 class PathStepViewSet(viewsets.ModelViewSet):
     """Individual path steps — status updates by client on completion."""
+
     queryset = PathStep.objects.select_related("path")
     serializer_class = PathStepSerializer
 
@@ -335,8 +348,10 @@ class PathStepViewSet(viewsets.ModelViewSet):
 # TG-5.3: Analytics Engine
 # ═══════════════════════════════════════════════════════════════════════════════
 
+
 class PerformanceSnapshotViewSet(viewsets.ReadOnlyModelViewSet):
     """Student performance snapshots — read-only (regenerated via Celery beat)."""
+
     queryset = PerformanceSnapshot.objects.select_related("student", "language_test")
     serializer_class = PerformanceSnapshotSerializer
 
@@ -380,6 +395,7 @@ class PerformanceSnapshotViewSet(viewsets.ReadOnlyModelViewSet):
 
 class CohortPerformanceViewSet(viewsets.ReadOnlyModelViewSet):
     """Cohort-level performance snapshots."""
+
     queryset = CohortPerformance.objects.select_related("course_offering", "language_test")
     serializer_class = CohortPerformanceSerializer
 
@@ -393,6 +409,7 @@ class CohortPerformanceViewSet(viewsets.ReadOnlyModelViewSet):
 
 class InstructorAnalyticsViewSet(viewsets.ReadOnlyModelViewSet):
     """Instructor-facing analytics."""
+
     queryset = InstructorAnalytics.objects.select_related("instructor", "course_offering")
     serializer_class = InstructorAnalyticsSerializer
 
@@ -408,6 +425,7 @@ class InstructorAnalyticsViewSet(viewsets.ReadOnlyModelViewSet):
 
 class ItemAnalysisViewSet(viewsets.ReadOnlyModelViewSet):
     """Assessment item-level analysis."""
+
     queryset = ItemAnalysis.objects.select_related("question_version", "assessment")
     serializer_class = ItemAnalysisSerializer
 
@@ -423,14 +441,17 @@ class ItemAnalysisViewSet(viewsets.ReadOnlyModelViewSet):
 # TG-5.2 + TG-5.4: AI Infrastructure
 # ═══════════════════════════════════════════════════════════════════════════════
 
+
 class AIModelViewSet(viewsets.ReadOnlyModelViewSet):
     """Registered AI models — read-only (managed via admin or migrations)."""
+
     queryset = AIModel.objects.all()
     serializer_class = AIModelSerializer
 
 
 class PromptTemplateViewSet(viewsets.ModelViewSet):
     """Prompt template registry."""
+
     queryset = PromptTemplate.objects.select_related("created_by")
     serializer_class = PromptTemplateSerializer
 
@@ -447,8 +468,11 @@ class PromptTemplateViewSet(viewsets.ModelViewSet):
 
 class AIEvaluationResultViewSet(viewsets.ReadOnlyModelViewSet):
     """AI evaluation results — read-only; evaluations are created via AIServiceProvider."""
+
     queryset = AIEvaluationResult.objects.select_related(
-        "model", "prompt_template", "overridden_by",
+        "model",
+        "prompt_template",
+        "overridden_by",
     )
     serializer_class = AIEvaluationResultSerializer
 
@@ -477,6 +501,7 @@ class AIEvaluationResultViewSet(viewsets.ReadOnlyModelViewSet):
             )
 
         from decimal import Decimal
+
         result.override(request.user, Decimal(str(new_score)), reason)
         return Response(AIEvaluationResultSerializer(result).data)
 
@@ -507,6 +532,7 @@ class AIEvaluationResultViewSet(viewsets.ReadOnlyModelViewSet):
 
 class AIFeatureFlagViewSet(viewsets.ModelViewSet):
     """AI feature flags — gating per tenant, course, or assessment."""
+
     queryset = AIFeatureFlag.objects.select_related("changed_by")
     serializer_class = AIFeatureFlagSerializer
 
@@ -532,6 +558,7 @@ class AIFeatureFlagViewSet(viewsets.ModelViewSet):
 
 class AIUsageLogViewSet(viewsets.ReadOnlyModelViewSet):
     """AI usage log — append-only cost/latency tracking."""
+
     queryset = AIUsageLog.objects.select_related("model", "evaluation_result")
     serializer_class = AIUsageLogSerializer
 
@@ -545,5 +572,6 @@ class AIUsageLogViewSet(viewsets.ReadOnlyModelViewSet):
 
 class ModelCardViewSet(viewsets.ReadOnlyModelViewSet):
     """Published model cards."""
+
     queryset = ModelCard.objects.select_related("model")
     serializer_class = ModelCardSerializer

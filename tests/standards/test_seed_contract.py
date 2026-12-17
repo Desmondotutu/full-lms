@@ -24,7 +24,10 @@ import pytest
 
 COMMAND = (
     pathlib.Path(__file__).resolve().parents[2]
-    / "academic" / "management" / "commands" / "seed_tenant_data.py"
+    / "academic"
+    / "management"
+    / "commands"
+    / "seed_tenant_data.py"
 )
 
 
@@ -34,10 +37,8 @@ def _clean_models_list() -> list:
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == "_clean":
             for stmt in node.body:
-                if (isinstance(stmt, ast.Assign)
-                        and getattr(stmt.targets[0], "id", "") == "models"):
-                    return [e.id for e in stmt.value.elts
-                            if isinstance(e, ast.Name)]
+                if isinstance(stmt, ast.Assign) and getattr(stmt.targets[0], "id", "") == "models":
+                    return [e.id for e in stmt.value.elts if isinstance(e, ast.Name)]
     pytest.fail("_clean has no `models = [...]` list")
 
 
@@ -64,8 +65,7 @@ def _names_bound_in_clean() -> set:
 
 class TestSeedCleanPath:
     def test_every_cleaned_model_is_imported(self):
-        missing = [n for n in _clean_models_list()
-                   if n not in _names_bound_in_clean()]
+        missing = [n for n in _clean_models_list() if n not in _names_bound_in_clean()]
         assert not missing, (
             f"_clean deletes models it never imports, so --clean raises "
             f"NameError before deleting anything: {missing}"
@@ -93,11 +93,11 @@ class TestSeedCleanPath:
 
         call_command("seed_tenant_data", clean=True, verbosity=0)
 
-        assert not CustomUser.objects.filter(pk=planted.pk).exists(), (
-            "--clean returned without removing a user it was asked to remove")
+        assert not CustomUser.objects.filter(
+            pk=planted.pk
+        ).exists(), "--clean returned without removing a user it was asked to remove"
         # And it did more than delete: the re-seed repopulated the schema.
-        assert CustomUser.objects.filter(
-            email="student1@aviato.test").exists()
+        assert CustomUser.objects.filter(email="student1@aviato.test").exists()
 
     def test_clean_then_seed_is_idempotent(self, db):
         """
@@ -111,12 +111,10 @@ class TestSeedCleanPath:
         call_command("seed_tenant_data", verbosity=0)
         assert self._counts() == first
 
-
     @staticmethod
     def _counts() -> dict:
-        from standards.models import ScormRuntime, ToolConnector
-
         from collaboration.models import Conversation
+        from standards.models import ScormRuntime, ToolConnector
 
         return {
             "scorm": ScormRuntime.objects.count(),
@@ -169,16 +167,14 @@ def test_stale_offering_instructor_is_backfilled(db):
     """
     from django.core.management import call_command
 
+    from academic.models.course import CourseOffering
     from accounts.models import CustomUser
     from collaboration.conversations import can_post
-
-    from academic.models.course import CourseOffering
 
     call_command("seed_tenant_data", verbosity=0)
 
     instructor = CustomUser.objects.get(email="instructor@aviato.test")
-    offering = CourseOffering.objects.get(
-        course__code="CS101", section="01")
+    offering = CourseOffering.objects.get(course__code="CS101", section="01")
 
     # Baseline: the seed left the offering on the right instructor.
     assert offering.instructor_id == instructor.pk
@@ -211,8 +207,9 @@ def test_stale_offering_instructor_is_backfilled(db):
     call_command("seed_tenant_data", verbosity=0)
 
     offering.refresh_from_db()
-    assert offering.instructor_id == instructor.pk, (
-        "reseed did not backfill the offering's instructor")
+    assert (
+        offering.instructor_id == instructor.pk
+    ), "reseed did not backfill the offering's instructor"
 
     assert can_post(instructor, _seeded_journal(offering)) is True
 
@@ -231,10 +228,10 @@ def test_stale_teaching_assignment_role_is_backfilled(db):
     """
     from django.core.management import call_command
 
-    from accounts.models import CustomUser
     from academic.models.course import Course
     from academic.models.teaching import TeachingAssignment
     from academic.services.course_access import course_access
+    from accounts.models import CustomUser
     from core_platform.rbac import Permission
 
     call_command("seed_tenant_data", verbosity=0)
@@ -254,8 +251,7 @@ def test_stale_teaching_assignment_role_is_backfilled(db):
     call_command("seed_tenant_data", verbosity=0)
 
     row.refresh_from_db()
-    assert row.role == "course_builder", (
-        "reseed did not backfill the teaching assignment role")
+    assert row.role == "course_builder", "reseed did not backfill the teaching assignment role"
     assert Permission.GRADE_MARK not in course_access(instructor, course.pk).permissions
 
 
@@ -269,9 +265,9 @@ def test_teaching_assignment_dropped_from_the_seed_is_removed(db):
     """
     from django.core.management import call_command
 
-    from accounts.models import CustomUser
     from academic.models.course import Course, CourseOffering
     from academic.models.teaching import TeachingAssignment
+    from accounts.models import CustomUser
 
     call_command("seed_tenant_data", verbosity=0)
 
@@ -281,23 +277,29 @@ def test_teaching_assignment_dropped_from_the_seed_is_removed(db):
     seeded = CourseOffering.objects.get(course=cs101, section="01")
 
     # On a seeded offering: not in the seed list, so a reseed must remove it.
-    leftover = TeachingAssignment.objects.create(
-        offering=seeded, user=student, role="facilitator")
+    leftover = TeachingAssignment.objects.create(offering=seeded, user=student, role="facilitator")
 
     # On an offering the seed does not own: the reseed must not touch it.
     elsewhere = CourseOffering.objects.create(
-        course=cs101, term=seeded.term, section="99",
-        instructor=instructor, status="open", capacity=30,
+        course=cs101,
+        term=seeded.term,
+        section="99",
+        instructor=instructor,
+        status="open",
+        capacity=30,
     )
     untouched = TeachingAssignment.objects.create(
-        offering=elsewhere, user=student, role="facilitator")
+        offering=elsewhere, user=student, role="facilitator"
+    )
 
     call_command("seed_tenant_data", verbosity=0)
 
-    assert not TeachingAssignment.objects.filter(pk=leftover.pk).exists(), (
-        "reseed kept a teaching row the seed no longer lists")
-    assert TeachingAssignment.objects.filter(pk=untouched.pk).exists(), (
-        "reseed deleted a teaching row on an offering it does not seed")
+    assert not TeachingAssignment.objects.filter(
+        pk=leftover.pk
+    ).exists(), "reseed kept a teaching row the seed no longer lists"
+    assert TeachingAssignment.objects.filter(
+        pk=untouched.pk
+    ).exists(), "reseed deleted a teaching row on an offering it does not seed"
 
 
 def test_stale_enrollment_status_is_backfilled(db):
@@ -316,10 +318,10 @@ def test_stale_enrollment_status_is_backfilled(db):
     """
     from django.core.management import call_command
 
-    from accounts.models import CustomUser
     from academic.models.course import Course
     from academic.models.enrollment import Enrollment
     from academic.services.course_access import course_access
+    from accounts.models import CustomUser
     from aviation.certificate_models import CertificateRun
 
     call_command("seed_tenant_data", verbosity=0)
@@ -332,7 +334,8 @@ def test_stale_enrollment_status_is_backfilled(db):
     )
     assert not CertificateRun.objects.filter(enrollment=enrollment).exists(), (
         "the certificate walk references this enrollment, so it can no longer "
-        "show what the reseed backfill does to an untouched row")
+        "show what the reseed backfill does to an untouched row"
+    )
 
     # The drop flow would leave exactly this behind.
     enrollment.status = "dropped"
@@ -342,10 +345,8 @@ def test_stale_enrollment_status_is_backfilled(db):
     call_command("seed_tenant_data", verbosity=0)
 
     enrollment.refresh_from_db()
-    assert enrollment.status == "active", (
-        "reseed did not backfill the enrollment status")
+    assert enrollment.status == "active", "reseed did not backfill the enrollment status"
     assert course_access(student, course.pk).is_learner is True
-
 
 
 # ---------------------------------------------------------------------------
@@ -367,21 +368,23 @@ def test_instructor_backfill_can_fail(db, monkeypatch):
     from django.core.exceptions import ValidationError
     from django.core.management import call_command
 
-    from accounts.models import CustomUser
-    from academic.models.course import CourseOffering
-    from collaboration.conversations import can_post
-    from collaboration.models import Conversation
-
     import academic.management.commands.seed_tenant_data as mod
+    from academic.models.course import CourseOffering
+    from accounts.models import CustomUser
 
     original = mod.Command._make_offering
 
     def broken(self, course, section, instructor):
         offering, _ = CourseOffering.objects.get_or_create(
-            course=course, term=self.term, section=section,
+            course=course,
+            term=self.term,
+            section=section,
             defaults={
-                "instructor": instructor, "status": "open", "capacity": 30,
-                "schedule_days": "MWF", "schedule_start_time": "09:00",
+                "instructor": instructor,
+                "status": "open",
+                "capacity": 30,
+                "schedule_days": "MWF",
+                "schedule_start_time": "09:00",
                 "schedule_end_time": "10:00",
                 "location": f"Room {course.code}-{section}",
             },
@@ -394,8 +397,12 @@ def test_instructor_backfill_can_fail(db, monkeypatch):
     instructor = CustomUser.objects.get(email="instructor@aviato.test")
     offering = CourseOffering.objects.get(course__code="CS101", section="01")
     stale = CustomUser.objects.create_user(
-        email=f"stale_{instructor.pk}@aviato.test", password="x",
-        first_name="Stale", last_name="User", role="instructor", is_active=True,
+        email=f"stale_{instructor.pk}@aviato.test",
+        password="x",
+        first_name="Stale",
+        last_name="User",
+        role="instructor",
+        is_active=True,
     )
     offering.instructor = stale
     offering.save(update_fields=["instructor", "updated_at"])
@@ -417,13 +424,12 @@ def test_teaching_role_backfill_can_fail(db, monkeypatch):
     """Disabling the teaching-role backfill must break its contract."""
     from django.core.management import call_command
 
-    from accounts.models import CustomUser
-    from academic.models.course import Course, CourseOffering
+    import academic.management.commands.seed_tenant_data as mod
+    from academic.models.course import Course
     from academic.models.teaching import TeachingAssignment
     from academic.services.course_access import course_access
+    from accounts.models import CustomUser
     from core_platform.rbac import Permission
-
-    import academic.management.commands.seed_tenant_data as mod
 
     original = mod.Command._seed_teaching_assignments
 
@@ -439,7 +445,9 @@ def test_teaching_role_backfill_can_fail(db, monkeypatch):
         ]
         for user, offering, role in wanted:
             TeachingAssignment.objects.get_or_create(
-                offering=offering, user=user, defaults={"role": role},
+                offering=offering,
+                user=user,
+                defaults={"role": role},
             )
 
     monkeypatch.setattr(mod.Command, "_seed_teaching_assignments", broken)
@@ -458,8 +466,7 @@ def test_teaching_role_backfill_can_fail(db, monkeypatch):
         call_command("seed_tenant_data", verbosity=0)
         row.refresh_from_db()
         assert row.role == "course_builder"
-        assert Permission.GRADE_MARK not in course_access(
-            instructor, course.pk).permissions
+        assert Permission.GRADE_MARK not in course_access(instructor, course.pk).permissions
 
     monkeypatch.setattr(mod.Command, "_seed_teaching_assignments", original)
     call_command("seed_tenant_data", verbosity=0)
@@ -470,19 +477,19 @@ def test_enrollment_status_backfill_can_fail(db, monkeypatch):
     """Disabling the enrollment-status backfill must break its contract."""
     from django.core.management import call_command
 
-    from accounts.models import CustomUser
+    import academic.management.commands.seed_tenant_data as mod
     from academic.models.course import Course
     from academic.models.enrollment import Enrollment
     from academic.services.course_access import course_access
+    from accounts.models import CustomUser
     from aviation.certificate_models import CertificateRun
-
-    import academic.management.commands.seed_tenant_data as mod
 
     original = mod.Command._make_enrollment
 
     def broken(self, student, offering, status="active"):
         enrollment, _ = Enrollment.objects.get_or_create(
-            student=student, course_offering=offering,
+            student=student,
+            course_offering=offering,
             defaults={"status": status, "enrollment_source": "seed"},
         )
         return enrollment
@@ -493,7 +500,8 @@ def test_enrollment_status_backfill_can_fail(db, monkeypatch):
     student = CustomUser.objects.get(email="student2@aviato.test")
     course = Course.objects.get(code="CS301")
     enrollment = Enrollment.objects.get(
-        student=student, course_offering__course=course,
+        student=student,
+        course_offering__course=course,
     )
     assert not CertificateRun.objects.filter(enrollment=enrollment).exists()
 

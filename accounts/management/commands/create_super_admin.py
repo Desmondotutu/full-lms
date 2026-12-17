@@ -1,12 +1,15 @@
-from django.core.management.base import BaseCommand
-from accounts.models import CustomUser
-from getpass import getpass
 import logging
+from getpass import getpass
+
+from django.core.management.base import BaseCommand
+
+from accounts.models import CustomUser
 
 logger = logging.getLogger(__name__)
 
+
 class Command(BaseCommand):
-    help = 'Create a global super admin (in the public schema)'
+    help = "Create a global super admin (in the public schema)"
 
     def handle(self, *args, **options):
         try:
@@ -20,7 +23,9 @@ class Command(BaseCommand):
             password = self._get_password()
 
             if CustomUser.objects.filter(email=email).exists():
-                self.stdout.write(self.style.ERROR(f"❌ A user with the email '{email}' already exists."))
+                self.stdout.write(
+                    self.style.ERROR(f"❌ A user with the email '{email}' already exists.")
+                )
                 return
 
             user = CustomUser.objects.create_super_admin(
@@ -29,10 +34,12 @@ class Command(BaseCommand):
                 first_name=first_name,
                 last_name=last_name,
                 phone_number=phone_number,
-                staff_id=staff_id
+                staff_id=staff_id,
             )
 
-            self.stdout.write(self.style.SUCCESS(f"✅ Successfully created global super admin: {user.email}"))
+            self.stdout.write(
+                self.style.SUCCESS(f"✅ Successfully created global super admin: {user.email}")
+            )
 
         except Exception as e:
             logger.exception("Failed to create global super admin")

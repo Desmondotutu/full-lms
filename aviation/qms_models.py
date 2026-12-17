@@ -22,13 +22,21 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
-
 # ISO 9001:2015 clause traceability (T-ISO-01) — the Flow B RTM clause set.
 # Every QMS entity must carry one of these; a test enumerates the entities and
 # fails if any lacks a clause.
 ISO_9001_CLAUSES = [
-    "6.1", "6.2", "7.1.3", "8.4", "8.5", "8.7",
-    "9.1", "9.2", "9.3", "10.1", "10.2",
+    "6.1",
+    "6.2",
+    "7.1.3",
+    "8.4",
+    "8.5",
+    "8.7",
+    "9.1",
+    "9.2",
+    "9.3",
+    "10.1",
+    "10.2",
 ]
 ISO_9001_CLAUSE_CHOICES = [(c, c) for c in ISO_9001_CLAUSES]
 
@@ -67,37 +75,52 @@ class ComplianceAudit(models.Model):
     ]
 
     institution = models.ForeignKey(
-        "academic.Institution", on_delete=models.CASCADE,
+        "academic.Institution",
+        on_delete=models.CASCADE,
         related_name="compliance_audits",
     )
     reference = models.CharField(
-        max_length=40, blank=True,
+        max_length=40,
+        blank=True,
         help_text="Audit reference, e.g. QMS-2026-014.",
     )
     title = models.CharField(max_length=200)
     tier = models.CharField(max_length=6, choices=TIER_CHOICES, default="tier1")
     standard = models.CharField(
-        max_length=10, choices=STANDARD_CHOICES, default="internal",
+        max_length=10,
+        choices=STANDARD_CHOICES,
+        default="internal",
     )
     iso_9001_clause = iso_clause_field(default="9.2")
     status = models.CharField(
-        max_length=12, choices=STATUS_CHOICES, default="planned",
+        max_length=12,
+        choices=STATUS_CHOICES,
+        default="planned",
     )
     scheduled_for = models.DateField(null=True, blank=True)
     conducted_on = models.DateField(null=True, blank=True)
     conducted_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="compliance_audits_conducted",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="compliance_audits_conducted",
     )
     summary = models.TextField(blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
     closed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="compliance_audits_closed",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="compliance_audits_closed",
     )
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="compliance_audits_created",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="compliance_audits_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -107,7 +130,8 @@ class ComplianceAudit(models.Model):
         ordering = ["-created_at"]
         constraints = [
             models.UniqueConstraint(
-                fields=["institution", "reference"], name="uniq_audit_reference",
+                fields=["institution", "reference"],
+                name="uniq_audit_reference",
                 condition=~models.Q(reference=""),
             ),
         ]
@@ -125,13 +149,9 @@ class ComplianceAudit(models.Model):
             raise ValidationError("An audit cannot be conducted in the future.")
         if self.scheduled_for and self.conducted_on:
             if self.conducted_on < self.scheduled_for:
-                raise ValidationError(
-                    "The conducted date cannot precede the scheduled date."
-                )
+                raise ValidationError("The conducted date cannot precede the scheduled date.")
         if self.status == "closed" and not self.conducted_on:
-            raise ValidationError(
-                "A closed audit needs the date it was conducted."
-            )
+            raise ValidationError("A closed audit needs the date it was conducted.")
 
 
 class ComplianceFinding(models.Model):
@@ -149,34 +169,48 @@ class ComplianceFinding(models.Model):
     ]
 
     audit = models.ForeignKey(
-        ComplianceAudit, on_delete=models.CASCADE, related_name="findings",
+        ComplianceAudit,
+        on_delete=models.CASCADE,
+        related_name="findings",
     )
     code = models.CharField(
-        max_length=40, blank=True,
+        max_length=40,
+        blank=True,
         help_text="Finding code, e.g. F-01.",
     )
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     severity = models.CharField(
-        max_length=12, choices=SEVERITY_CHOICES, default="minor",
+        max_length=12,
+        choices=SEVERITY_CHOICES,
+        default="minor",
     )
     category = models.CharField(
-        max_length=60, blank=True,
+        max_length=60,
+        blank=True,
         help_text="Area, e.g. 'Training records' or 'Information security'.",
     )
     iso_9001_clause = iso_clause_field(default="10.2")
     due_on = models.DateField(null=True, blank=True)
     status = models.CharField(
-        max_length=10, choices=STATUS_CHOICES, default="open",
+        max_length=10,
+        choices=STATUS_CHOICES,
+        default="open",
     )
     closed_at = models.DateTimeField(null=True, blank=True)
     closed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="compliance_findings_closed",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="compliance_findings_closed",
     )
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="compliance_findings_created",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="compliance_findings_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -185,7 +219,8 @@ class ComplianceFinding(models.Model):
         ordering = ["audit_id", "id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["audit", "code"], name="uniq_finding_code_per_audit",
+                fields=["audit", "code"],
+                name="uniq_finding_code_per_audit",
                 condition=~models.Q(code=""),
             ),
         ]
@@ -200,9 +235,7 @@ class ComplianceFinding(models.Model):
             # A back-dated due date is legitimate when an audit is
             # reconstructed, but it must be in the future once the finding
             # is raised in real time.
-            raise ValidationError(
-                "A new finding cannot be raised with a due date in the past."
-            )
+            raise ValidationError("A new finding cannot be raised with a due date in the past.")
 
 
 class CorrectiveAction(models.Model):
@@ -224,19 +257,25 @@ class CorrectiveAction(models.Model):
     ]
 
     finding = models.ForeignKey(
-        ComplianceFinding, on_delete=models.CASCADE,
+        ComplianceFinding,
+        on_delete=models.CASCADE,
         related_name="corrective_actions",
     )
     owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="corrective_actions_owned",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="corrective_actions_owned",
     )
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     iso_9001_clause = iso_clause_field(default="8.5")
     due_on = models.DateField()
     status = models.CharField(
-        max_length=18, choices=STATUS_CHOICES, default="open",
+        max_length=18,
+        choices=STATUS_CHOICES,
+        default="open",
     )
     #: List of {"note", "recorded_by", "recorded_at"} entries — the
     #: evidence trail an auditor asks for first.
@@ -246,17 +285,26 @@ class CorrectiveAction(models.Model):
     submitted_at = models.DateTimeField(null=True, blank=True)
     verified_at = models.DateTimeField(null=True, blank=True)
     verified_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="corrective_actions_verified",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="corrective_actions_verified",
     )
     closed_at = models.DateTimeField(null=True, blank=True)
     closed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="corrective_actions_closed",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="corrective_actions_closed",
     )
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="corrective_actions_created",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="corrective_actions_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -275,13 +323,12 @@ class CorrectiveAction(models.Model):
     def is_overdue(self) -> bool:
         from django.utils import timezone
 
-        return self.status not in ("closed", "cancelled") and (
-            self.due_on < timezone.localdate()
-        )
+        return self.status not in ("closed", "cancelled") and (self.due_on < timezone.localdate())
 
     def clean(self):
         if self.evidence is None:
             self.evidence = []
+
 
 class SafetyRiskEntry(models.Model):
     """One row of the SMS risk register.
@@ -314,48 +361,67 @@ class SafetyRiskEntry(models.Model):
     ]
 
     institution = models.ForeignKey(
-        "academic.Institution", on_delete=models.CASCADE,
+        "academic.Institution",
+        on_delete=models.CASCADE,
         related_name="safety_risks",
     )
     reference = models.CharField(max_length=40, blank=True)
     hazard = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     area = models.CharField(
-        max_length=60, blank=True, help_text="Operational area, e.g. 'Simulator ops'.",
+        max_length=60,
+        blank=True,
+        help_text="Operational area, e.g. 'Simulator ops'.",
     )
     iso_9001_clause = iso_clause_field(default="6.1")
     initial_likelihood = models.PositiveSmallIntegerField(default=3)
     initial_severity = models.PositiveSmallIntegerField(default=3)
     residual_likelihood = models.PositiveSmallIntegerField(
-        null=True, blank=True,
+        null=True,
+        blank=True,
         help_text="After controls; falls back to the initial rating.",
     )
     residual_severity = models.PositiveSmallIntegerField(null=True, blank=True)
     controls = models.TextField(
-        blank=True, help_text="Mitigation in place or planned.",
+        blank=True,
+        help_text="Mitigation in place or planned.",
     )
     owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="safety_risks_owned",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="safety_risks_owned",
     )
     status = models.CharField(
-        max_length=10, choices=STATUS_CHOICES, default="open",
+        max_length=10,
+        choices=STATUS_CHOICES,
+        default="open",
     )
     identified_on = models.DateField()
     review_due = models.DateField(null=True, blank=True)
     accepted_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="safety_risks_accepted",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="safety_risks_accepted",
     )
     accepted_at = models.DateTimeField(null=True, blank=True)
     closed_at = models.DateTimeField(null=True, blank=True)
     closed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="safety_risks_closed",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="safety_risks_closed",
     )
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="safety_risks_created",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="safety_risks_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -398,22 +464,21 @@ class SafetyRiskEntry(models.Model):
     def clean(self):
         from django.utils import timezone
 
-        for f in ("initial_likelihood", "initial_severity",
-                  "residual_likelihood", "residual_severity"):
+        for f in (
+            "initial_likelihood",
+            "initial_severity",
+            "residual_likelihood",
+            "residual_severity",
+        ):
             value = getattr(self, f)
             if value is None:
                 continue
             if not 1 <= value <= 5:
                 raise ValidationError(f"{f.replace('_', ' ')} must be 1–5.")
         if self.identified_on and self.identified_on > timezone.localdate():
-            raise ValidationError(
-                "A risk cannot be identified in the future."
-            )
-        if self.review_due and self.identified_on:
-            if self.review_due < self.identified_on:
-                raise ValidationError(
-                    "The review date cannot precede the identification date."
-                )
+            raise ValidationError("A risk cannot be identified in the future.")
+        if self.review_due and self.identified_on and self.review_due < self.identified_on:
+            raise ValidationError("The review date cannot precede the identification date.")
         if self.status == "accepted" and not self.accepted_by_id:
             raise ValidationError(
                 "Risk acceptance must name the person accepting it — an "
@@ -448,10 +513,14 @@ class SecurityIncident(models.Model):
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     severity = models.CharField(
-        max_length=10, choices=SEVERITY_CHOICES, default="medium",
+        max_length=10,
+        choices=SEVERITY_CHOICES,
+        default="medium",
     )
     stage = models.CharField(
-        max_length=12, choices=STAGE_CHOICES, default="detected",
+        max_length=12,
+        choices=STAGE_CHOICES,
+        default="detected",
     )
     detected_at = models.DateTimeField(auto_now_add=True)
     contained_at = models.DateTimeField(null=True, blank=True)
@@ -460,12 +529,18 @@ class SecurityIncident(models.Model):
 
     # Optional link to the CAPA/CorrectiveAction opened for this incident.
     corrective_action = models.ForeignKey(
-        "CorrectiveAction", on_delete=models.SET_NULL, null=True, blank=True,
+        "CorrectiveAction",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="security_incidents",
     )
     reported_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
-        blank=True, related_name="security_incidents_reported",
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="security_incidents_reported",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -475,7 +550,8 @@ class SecurityIncident(models.Model):
         ordering = ["-detected_at"]
         constraints = [
             models.UniqueConstraint(
-                fields=["reference"], name="uniq_security_incident_reference",
+                fields=["reference"],
+                name="uniq_security_incident_reference",
                 condition=~models.Q(reference=""),
             ),
         ]
@@ -485,8 +561,8 @@ class SecurityIncident(models.Model):
 
     def transition(self, new_stage: str, *, actor, notify_authority: bool = False):
         """Advance the workflow. Each transition is audited by the service."""
-        from django.utils import timezone
         from django.core.exceptions import ValidationError as VE
+        from django.utils import timezone
 
         order = [s for s, _ in self.STAGE_CHOICES]
         if new_stage not in order:

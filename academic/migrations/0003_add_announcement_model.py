@@ -6,7 +6,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("academic", "0002_alter_course_co_requisites"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),

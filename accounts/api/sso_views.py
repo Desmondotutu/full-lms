@@ -20,6 +20,7 @@ Environment overrides (optional):
 - OIDC_ALLOW_HTTP_DISCOVERY (default False) — permit http:// discovery
   documents; for tests and self-hosted IdPs without TLS in the DMZ only.
 """
+
 import logging
 import os
 import secrets
@@ -34,10 +35,10 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from core_platform.api import rate_limit
-from core_platform.audit import AuditLogger, AuditEventSeverity, AuditEventAction
-
 from accounts.models.sso_config import SsoConfig
+from core_platform.api import rate_limit
+from core_platform.audit import AuditEventAction, AuditEventSeverity, AuditLogger
+
 from .mfa_views import MFA_PENDING_KEY, MFA_SESSION_KEY
 from .views import UserSerializer
 
@@ -45,8 +46,8 @@ logger = logging.getLogger(__name__)
 
 User = get_user_model()
 
-SSO_STATE_KEY = "sso_state"          # session key: {token: {nonce, schema, created_at}}
-SSO_STATE_TTL = 600                  # 10 minutes to finish the round trip
+SSO_STATE_KEY = "sso_state"  # session key: {token: {nonce, schema, created_at}}
+SSO_STATE_TTL = 600  # 10 minutes to finish the round trip
 HTTP_TIMEOUT = int(os.getenv("OIDC_HTTP_TIMEOUT", "10"))
 ALLOW_HTTP_DISCOVERY = os.getenv("OIDC_ALLOW_HTTP_DISCOVERY", "").lower() in ("1", "true", "yes")
 
@@ -54,6 +55,7 @@ ALLOW_HTTP_DISCOVERY = os.getenv("OIDC_ALLOW_HTTP_DISCOVERY", "").lower() in ("1
 # ─────────────────────────────────────────────────────────────────────────────
 # ID token validation (PyJWT + remote JWKS)
 # ─────────────────────────────────────────────────────────────────────────────
+
 
 def _resolve_endpoints(config: SsoConfig, force_refresh: bool = False) -> dict:
     """Return endpoint URLs, discovering them from the issuer if missing.
@@ -80,18 +82,22 @@ def _resolve_endpoints(config: SsoConfig, force_refresh: bool = False) -> dict:
     except Exception as exc:
         logger.warning("OIDC discovery failed for %s: %s", config.issuer, exc)
         raise RuntimeError(
-            "Could not reach the identity provider's discovery document. "
-            "Verify the issuer URL."
+            "Could not reach the identity provider's discovery document. Verify the issuer URL."
         ) from exc
 
     for field in endpoints:
         value = doc.get(field, "")
         if value:
             setattr(config, field, value)
-    config.save(update_fields=[
-        "authorization_endpoint", "token_endpoint",
-        "userinfo_endpoint", "jwks_uri", "updated_at",
-    ])
+    config.save(
+        update_fields=[
+            "authorization_endpoint",
+            "token_endpoint",
+            "userinfo_endpoint",
+            "jwks_uri",
+            "updated_at",
+        ]
+    )
     return {field: getattr(config, field) for field in endpoints}
 
 
@@ -156,6 +162,7 @@ def _validate_id_token(id_token: str, config: SsoConfig, expected_nonce: str) ->
 # Provisioning
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def _provision_user(config: SsoConfig, claims: dict, userinfo: dict):
     """Match an existing user by verified email or provision a new one.
 
@@ -169,9 +176,7 @@ def _provision_user(config: SsoConfig, claims: dict, userinfo: dict):
     if config.restrict_email_domain:
         allowed = config.restrict_email_domain.lower()
         if not email.endswith("@" + allowed):
-            raise RuntimeError(
-                f"Only @{config.restrict_email_domain} accounts may sign in here."
-            )
+            raise RuntimeError(f"Only @{config.restrict_email_domain} accounts may sign in here.")
 
     user = User.objects.filter(email__iexact=email).first()
 
@@ -227,27 +232,35 @@ def _split_name(claims: dict, userinfo: dict, email: str) -> dict:
 # Session finalization (MFA-aware) + audit
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def _establish_session(request, user, *, method: str, **audit_meta):
     """Log the user in, respecting per-user MFA (pending → verify step)."""
     login(request, user)
 
     from django_otp.plugins.otp_totp.models import TOTPDevice
+
     if TOTPDevice.objects.filter(user=user, confirmed=True).exists():
         request.session[MFA_PENDING_KEY] = True
         request.session.pop(MFA_SESSION_KEY, None)
         AuditLogger().log(
-            actor=user, action=AuditEventAction.SSO_LOGIN_SUCCESS,
-            target_type="user", target_id=user.id,
-            severity=AuditEventSeverity.INFO, request=request,
+            actor=user,
+            action=AuditEventAction.SSO_LOGIN_SUCCESS,
+            target_type="user",
+            target_id=user.id,
+            severity=AuditEventSeverity.INFO,
+            request=request,
             metadata={"method": method, "mfa": "pending", **audit_meta},
         )
         return {"mfa_required": True}
 
     request.session[MFA_SESSION_KEY] = True
     AuditLogger().log(
-        actor=user, action=AuditEventAction.SSO_LOGIN_SUCCESS,
-        target_type="user", target_id=user.id,
-        severity=AuditEventSeverity.INFO, request=request,
+        actor=user,
+        action=AuditEventAction.SSO_LOGIN_SUCCESS,
+        target_type="user",
+        target_id=user.id,
+        severity=AuditEventSeverity.INFO,
+        request=request,
         metadata={"method": method, **audit_meta},
     )
     return {"mfa_required": False}
@@ -270,9 +283,12 @@ def _pop_state(request):
 def _sso_failure(request, code: str, detail: str, http_status: int = 400):
     if request.user.is_authenticated:
         AuditLogger().log(
-            actor=request.user, action=AuditEventAction.SSO_LOGIN_FAILURE,
-            target_type="user", target_id=request.user.id,
-            severity=AuditEventSeverity.WARNING, request=request,
+            actor=request.user,
+            action=AuditEventAction.SSO_LOGIN_FAILURE,
+            target_type="user",
+            target_id=request.user.id,
+            severity=AuditEventSeverity.WARNING,
+            request=request,
             metadata={"reason": code, "detail": detail},
         )
     else:
@@ -284,6 +300,7 @@ def _sso_failure(request, code: str, detail: str, http_status: int = 400):
 # Endpoints
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def _frontend_origin(request) -> str:
     """SPA origin for the OAuth2 redirect_uri.
 
@@ -294,7 +311,7 @@ def _frontend_origin(request) -> str:
     scheme = "https" if request.is_secure() else "http"
     host = request.get_host()
     if settings.DEBUG and host.endswith(":8000"):
-        host = host[:-len(":8000")] + ":3000"
+        host = host[: -len(":8000")] + ":3000"
     return f"{scheme}://{host}"
 
 
@@ -309,16 +326,20 @@ def sso_begin_view(request):
     """
     config = SsoConfig.objects.filter(enabled=True).first()
     if not config:
-        return Response({"detail": "SSO is not configured for this institution."},
-                        status=status.HTTP_409_CONFLICT)
+        return Response(
+            {"detail": "SSO is not configured for this institution."},
+            status=status.HTTP_409_CONFLICT,
+        )
 
     try:
         endpoints = _resolve_endpoints(config)
     except RuntimeError as exc:
         return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
     if not endpoints.get("authorization_endpoint") or not endpoints.get("token_endpoint"):
-        return Response({"detail": "Identity provider discovery is incomplete."},
-                        status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response(
+            {"detail": "Identity provider discovery is incomplete."},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
 
     state_token = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(24)
@@ -365,14 +386,12 @@ def sso_callback_view(request):
     On success returns the same shape as /api/auth/login/ (user + optional
     mfa_required). Errors return JSON with a detail message.
     """
-    if request.method == "POST":
-        payload = request.data or {}
-    else:
-        payload = request.GET
+    payload = request.data or {} if request.method == "POST" else request.GET
 
     if payload.get("error"):
-        detail = urllib.parse.unquote(str(payload.get("error_description")
-                                        or payload.get("error") or "authorization_error"))
+        detail = urllib.parse.unquote(
+            str(payload.get("error_description") or payload.get("error") or "authorization_error")
+        )
         return _sso_failure(request, "idp_error", detail)
 
     code = str(payload.get("code") or "")
@@ -382,11 +401,11 @@ def sso_callback_view(request):
     entry = _pop_state(request)
 
     if not entry:
-        return _sso_failure(request, "invalid_state",
-                            "Sign-in session expired or invalid. Please try again.")
+        return _sso_failure(
+            request, "invalid_state", "Sign-in session expired or invalid. Please try again."
+        )
     if time.time() - entry.get("created_at", 0) > SSO_STATE_TTL:
-        return _sso_failure(request, "expired_state",
-                            "Sign-in session expired. Please try again.")
+        return _sso_failure(request, "expired_state", "Sign-in session expired. Please try again.")
 
     config = SsoConfig.objects.filter(enabled=True).first()
     if not config:
@@ -413,23 +432,29 @@ def sso_callback_view(request):
         headers={"Accept": "application/json"},
     )
     if token_resp.status_code != 200:
-        logger.warning("OIDC token exchange failed (%s): %s",
-                       token_resp.status_code, token_resp.text[:500])
-        return _sso_failure(request, "token_exchange",
-                            "The identity provider rejected the sign-in. Please try again.")
+        logger.warning(
+            "OIDC token exchange failed (%s): %s", token_resp.status_code, token_resp.text[:500]
+        )
+        return _sso_failure(
+            request,
+            "token_exchange",
+            "The identity provider rejected the sign-in. Please try again.",
+        )
     tokens = token_resp.json()
     id_token = tokens.get("id_token") or ""
     if not id_token:
-        return _sso_failure(request, "no_id_token",
-                            "The identity provider did not return an ID token.")
+        return _sso_failure(
+            request, "no_id_token", "The identity provider did not return an ID token."
+        )
 
     # ── ID token validation (signature + iss/aud/exp/nbf/nonce) ──
     try:
         claims = _validate_id_token(id_token, config, entry["nonce"])
     except Exception as exc:
         logger.warning("OIDC ID token validation failed: %s", exc)
-        return _sso_failure(request, "invalid_token",
-                            "Sign-in token validation failed. Please try again.")
+        return _sso_failure(
+            request, "invalid_token", "Sign-in token validation failed. Please try again."
+        )
 
     # ── Optional userinfo (missing claims like given_name) ──
     userinfo = {}
@@ -452,13 +477,15 @@ def sso_callback_view(request):
     except RuntimeError as exc:
         return _sso_failure(request, "provisioning", str(exc), http_status=403)
 
-    result = _establish_session(request, user, method="oidc",
-                                idp=config.issuer, created=created)
+    result = _establish_session(request, user, method="oidc", idp=config.issuer, created=created)
     if created:
         AuditLogger().log(
-            actor=user, action=AuditEventAction.USER_CREATED,
-            target_type="user", target_id=user.id,
-            severity=AuditEventSeverity.INFO, request=request,
+            actor=user,
+            action=AuditEventAction.USER_CREATED,
+            target_type="user",
+            target_id=user.id,
+            severity=AuditEventSeverity.INFO,
+            request=request,
             metadata={"flow": "sso-jit", "idp": config.issuer},
         )
 
@@ -470,13 +497,27 @@ def sso_callback_view(request):
 # ─────────────────────────────────────────────────────────────────────────────
 
 SSO_EDITABLE_FIELDS = {
-    "enabled", "label", "issuer", "client_id", "client_secret", "scopes",
-    "default_role", "allow_jit_provisioning", "restrict_email_domain",
-    "authorization_endpoint", "token_endpoint", "userinfo_endpoint", "jwks_uri",
+    "enabled",
+    "label",
+    "issuer",
+    "client_id",
+    "client_secret",
+    "scopes",
+    "default_role",
+    "allow_jit_provisioning",
+    "restrict_email_domain",
+    "authorization_endpoint",
+    "token_endpoint",
+    "userinfo_endpoint",
+    "jwks_uri",
     # SAML 2.0 binding (accounts/api/saml_views.py). The SP private key is
     # write-only like client_secret; the IdP certificate is public material.
-    "saml_enabled", "saml_sp_entity_id", "saml_idp_entity_id", "saml_sso_url",
-    "saml_idp_certificate", "saml_sp_private_key",
+    "saml_enabled",
+    "saml_sp_entity_id",
+    "saml_idp_entity_id",
+    "saml_sso_url",
+    "saml_idp_certificate",
+    "saml_sp_private_key",
 }
 # Roles an SSO identity may be auto-provisioned into. Deliberately a
 # subset of CustomUser.ROLE_CHOICES rather than the whole set: JIT
@@ -486,9 +527,15 @@ SSO_EDITABLE_FIELDS = {
 # (docs/role_extract_for_reference.txt Part VII); the retired slugs stay
 # accepted so an existing SsoConfig row keeps validating instead of being
 # silently downgraded to "student" on the next unrelated PUT.
-ROLE_VALUES = {        "platform_admin", "institution_admin", "instructor", "student",
-    "transcript_officer", "guest",
-    "registrar", "observer",
+ROLE_VALUES = {
+    "platform_admin",
+    "institution_admin",
+    "instructor",
+    "student",
+    "transcript_officer",
+    "guest",
+    "registrar",
+    "observer",
 }
 
 
@@ -542,11 +589,14 @@ def sso_config_view(request):
     The client secret is write-only: PUT with client_secret "" keeps the
     stored value. Non-managers receive 403 without leaking configuration.
     """
-    from core_platform.rbac import has_permission, Permission as Perm2
+    from core_platform.rbac import Permission as Perm2
+    from core_platform.rbac import has_permission
 
     if not has_permission(request.user, Perm2.TENANT_MANAGE_USERS):
-        return Response({"detail": "You do not have permission to manage SSO."},
-                        status=status.HTTP_403_FORBIDDEN)
+        return Response(
+            {"detail": "You do not have permission to manage SSO."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
     config = SsoConfig.objects.first()
 
@@ -561,13 +611,23 @@ def sso_config_view(request):
     issuer = (data.get("issuer") or "").strip()
     if issuer:
         if not issuer.startswith(("https://", "http://")):
-            return Response({"issuer": ["Issuer must be an https:// URL."]},
-                            status=status.HTTP_400_BAD_REQUEST)
-        if issuer.startswith("http://") and not issuer.startswith("http://localhost") \
-                and not ALLOW_HTTP_DISCOVERY:
-            return Response({"issuer": ["Issuer must use https:// (http allowed only for "
-                                        "localhost or OIDC_ALLOW_HTTP_DISCOVERY)."]},
-                            status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"issuer": ["Issuer must be an https:// URL."]}, status=status.HTTP_400_BAD_REQUEST
+            )
+        if (
+            issuer.startswith("http://")
+            and not issuer.startswith("http://localhost")
+            and not ALLOW_HTTP_DISCOVERY
+        ):
+            return Response(
+                {
+                    "issuer": [
+                        "Issuer must use https:// (http allowed only for "
+                        "localhost or OIDC_ALLOW_HTTP_DISCOVERY)."
+                    ]
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
     enabling = bool(data.get("enabled"))
     enabling_saml = bool(data.get("saml_enabled"))
@@ -575,22 +635,34 @@ def sso_config_view(request):
         config = SsoConfig()
     _apply_config_payload(config, data)
     if enabling and not (config.issuer and config.client_id and config.client_secret):
-        return Response({"detail": "issuer, client_id and client_secret are required to enable SSO."},
-                        status=status.HTTP_400_BAD_REQUEST)
-    if enabling_saml and not (config.saml_idp_entity_id and config.saml_sso_url
-                              and config.saml_idp_certificate):
-        return Response({"detail": "saml_idp_entity_id, saml_sso_url and "
-                                   "saml_idp_certificate are required to enable SAML."},
-                        status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"detail": "issuer, client_id and client_secret are required to enable SSO."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if enabling_saml and not (
+        config.saml_idp_entity_id and config.saml_sso_url and config.saml_idp_certificate
+    ):
+        return Response(
+            {
+                "detail": "saml_idp_entity_id, saml_sso_url and "
+                "saml_idp_certificate are required to enable SAML."
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     if enabling and enabling_saml:
-        return Response({"detail": "A tenant federates through OIDC or SAML, not both."},
-                        status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"detail": "A tenant federates through OIDC or SAML, not both."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     config.save()
 
     AuditLogger().log(
-        actor=request.user, action=AuditEventAction.SSO_CONFIGURED,
-        target_type="settings", target_id="sso",
-        severity=AuditEventSeverity.INFO, request=request,
+        actor=request.user,
+        action=AuditEventAction.SSO_CONFIGURED,
+        target_type="settings",
+        target_id="sso",
+        severity=AuditEventSeverity.INFO,
+        request=request,
         metadata={"enabled": config.enabled, "issuer": config.issuer},
     )
     return Response(_config_payload(config))
@@ -605,32 +677,43 @@ def sso_discover_view(request):
     Helps admins fill the form; does NOT persist anything. Requires the
     manage-users permission. Errors return the user-safe message.
     """
-    from core_platform.rbac import has_permission, Permission as Perm2
+    from core_platform.rbac import Permission as Perm2
+    from core_platform.rbac import has_permission
 
     if not has_permission(request.user, Perm2.TENANT_MANAGE_USERS):
-        return Response({"detail": "You do not have permission to manage SSO."},
-                        status=status.HTTP_403_FORBIDDEN)
+        return Response(
+            {"detail": "You do not have permission to manage SSO."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
 
     issuer = (request.data.get("issuer") or "").strip().rstrip("/")
     if not issuer.startswith("https://") and not (
         issuer.startswith("http://localhost") or ALLOW_HTTP_DISCOVERY
     ):
-        return Response({"detail": "Issuer must use https:// (http allowed only for "
-                                   "localhost or OIDC_ALLOW_HTTP_DISCOVERY)."},
-                        status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                "detail": "Issuer must use https:// (http allowed only for "
+                "localhost or OIDC_ALLOW_HTTP_DISCOVERY)."
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     try:
         resp = requests.get(issuer + "/.well-known/openid-configuration", timeout=HTTP_TIMEOUT)
         resp.raise_for_status()
         doc = resp.json()
     except Exception:
-        return Response({"detail": "Could not fetch the discovery document from that issuer."},
-                        status=status.HTTP_502_BAD_GATEWAY)
+        return Response(
+            {"detail": "Could not fetch the discovery document from that issuer."},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
 
-    return Response({
-        "issuer": doc.get("issuer", issuer),
-        "authorization_endpoint": doc.get("authorization_endpoint", ""),
-        "token_endpoint": doc.get("token_endpoint", ""),
-        "userinfo_endpoint": doc.get("userinfo_endpoint", ""),
-        "jwks_uri": doc.get("jwks_uri", ""),
-        "scopes_supported": doc.get("scopes_supported", []),
-    })
+    return Response(
+        {
+            "issuer": doc.get("issuer", issuer),
+            "authorization_endpoint": doc.get("authorization_endpoint", ""),
+            "token_endpoint": doc.get("token_endpoint", ""),
+            "userinfo_endpoint": doc.get("userinfo_endpoint", ""),
+            "jwks_uri": doc.get("jwks_uri", ""),
+            "scopes_supported": doc.get("scopes_supported", []),
+        }
+    )

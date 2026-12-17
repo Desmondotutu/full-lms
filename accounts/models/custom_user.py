@@ -7,6 +7,7 @@ from django.utils import timezone
 # one-directional.
 from core_platform.rbac import RETIRED_ROLE_MAP as _RETIRED_ROLE_MAP
 
+
 class CustomUserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra_fields):
         if not email:
@@ -19,13 +20,13 @@ class CustomUserManager(BaseUserManager):
 
     def create_super_admin(self, email, password=None, **extra_fields):
         """Creates a global super admin in the public schema."""
-        extra_fields.setdefault('is_staff', True)
-        extra_fields.setdefault('is_superuser', True)
-        extra_fields.setdefault('is_active', True)
-        extra_fields.setdefault('role', 'platform_admin')
-        extra_fields.setdefault('is_global_user', True)
+        extra_fields.setdefault("is_staff", True)
+        extra_fields.setdefault("is_superuser", True)
+        extra_fields.setdefault("is_active", True)
+        extra_fields.setdefault("role", "platform_admin")
+        extra_fields.setdefault("is_global_user", True)
 
-        required_fields = ['first_name', 'last_name', 'phone_number', 'staff_id']
+        required_fields = ["first_name", "last_name", "phone_number", "staff_id"]
         for field in required_fields:
             if not extra_fields.get(field):
                 raise ValueError(f"Super admin must have {field} set.")
@@ -39,13 +40,13 @@ class CustomUserManager(BaseUserManager):
         ``tenant_admin`` to ``institution_admin`` as part of the single-app
         naming cleanup; this method is the named creator for that role.
         """
-        extra_fields.setdefault('is_staff', True)
-        extra_fields.setdefault('is_superuser', False)
-        extra_fields.setdefault('is_active', True)
-        extra_fields.setdefault('role', 'institution_admin')
-        extra_fields.setdefault('is_global_user', False)
+        extra_fields.setdefault("is_staff", True)
+        extra_fields.setdefault("is_superuser", False)
+        extra_fields.setdefault("is_active", True)
+        extra_fields.setdefault("role", "institution_admin")
+        extra_fields.setdefault("is_global_user", False)
 
-        required_fields = ['first_name', 'last_name', 'phone_number', 'staff_id']
+        required_fields = ["first_name", "last_name", "phone_number", "staff_id"]
         for field in required_fields:
             if not extra_fields.get(field):
                 raise ValueError(f"Institution admin must have {field} set.")
@@ -74,24 +75,24 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
 
     ROLE_CHOICES = (
         # System administration
-        ('platform_admin', 'System Administrator'),
-        ('institution_admin', 'Institution Administrator'),
+        ("platform_admin", "System Administrator"),
+        ("institution_admin", "Institution Administrator"),
         # Tier 2 — institutional functions
-        ('compliance_officer', 'Compliance Officer'),
-        ('ai_administrator', 'AI Administrator'),
-        ('transcript_officer', 'Transcript Officer'),
+        ("compliance_officer", "Compliance Officer"),
+        ("ai_administrator", "AI Administrator"),
+        ("transcript_officer", "Transcript Officer"),
         # Tier 3 — operational administration
-        ('training_coordinator', 'Training Coordinator'),
-        ('course_admin', 'Course Admin'),
-        ('user_admin', 'User Admin'),
+        ("training_coordinator", "Training Coordinator"),
+        ("course_admin", "Course Admin"),
+        ("user_admin", "User Admin"),
         # Tier 4 — teaching and assessment
-        ('chief_flight_instructor', 'Chief Flight Instructor'),
-        ('examiner', 'Examiner'),
-        ('instructor', 'Instructor'),
+        ("chief_flight_instructor", "Chief Flight Instructor"),
+        ("examiner", "Examiner"),
+        ("instructor", "Instructor"),
         # Tier 5 — learning
-        ('student', 'Student'),
+        ("student", "Student"),
         # Floor — read-only (also the observer replacement)
-        ('guest', 'Guest'),
+        ("guest", "Guest"),
     )
     # Retired role slugs → the role that absorbed them. Defined once in
     # core_platform.rbac (the canonical role/permission module) and
@@ -106,15 +107,15 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     phone_number = models.CharField(max_length=15, unique=True, null=True, blank=True)
     # max_length 32: fits every ROLE_CHOICES value (longest:
     # 'chief_flight_instructor', 23 chars) and every retired slug.
-    role = models.CharField(max_length=32, choices=ROLE_CHOICES, default='student')
+    role = models.CharField(max_length=32, choices=ROLE_CHOICES, default="student")
     # Union Rule: extra system roles beyond the primary one. Empty for
     # every pre-existing user, so behaviour is unchanged unless rows are
     # added. Kept separate from ``custom_role_assignments`` (tenant-
     # defined roles whose permissions are stored in the DB).
     roles = models.ManyToManyField(
-        'accounts.Role',
+        "accounts.Role",
         blank=True,
-        related_name='holders',
+        related_name="holders",
         help_text=(
             "Additional system roles. Permissions are the union of the "
             "primary role and these; the primary role stays authoritative "
@@ -134,11 +135,14 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     is_email_verified = models.BooleanField(default=False)
     is_phone_verified = models.BooleanField(default=False)
     preferred_language = models.CharField(
-        max_length=10, default='', blank=True,
+        max_length=10,
+        default="",
+        blank=True,
         help_text="UI + email language (ISO 639-1). Empty = tenant default.",
     )
     notification_preferences = models.JSONField(
-        default=dict, blank=True,
+        default=dict,
+        blank=True,
         help_text=(
             "Per-event notification routing. Keys are event slugs "
             "(grade_posted, announcement, …); values are "
@@ -149,14 +153,14 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     last_login = models.DateTimeField(blank=True, null=True)
     pin = models.CharField(max_length=128, blank=True, null=True)
 
-    USERNAME_FIELD = 'email'
-    EMAIL_FIELD = 'email'
-    REQUIRED_FIELDS = ['first_name','last_name','phone_number', 'staff_id']
+    USERNAME_FIELD = "email"
+    EMAIL_FIELD = "email"
+    REQUIRED_FIELDS = ["first_name", "last_name", "phone_number", "staff_id"]
 
     class Meta:
-        verbose_name = 'Registered User'
-        verbose_name_plural = 'Registered Users'
-        ordering = ['-date_joined']
+        verbose_name = "Registered User"
+        verbose_name_plural = "Registered Users"
+        ordering = ["-date_joined"]
 
     objects = CustomUserManager()
 
@@ -174,8 +178,10 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
 
     def set_pin(self, raw_pin):
         from django.contrib.auth.hashers import make_password
+
         self.pin = make_password(raw_pin)
 
     def check_pin(self, raw_pin):
         from django.contrib.auth.hashers import check_password
+
         return check_password(raw_pin, self.pin)

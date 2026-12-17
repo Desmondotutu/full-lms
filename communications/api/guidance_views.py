@@ -1,17 +1,29 @@
 """In-app guidance API (T-GD-01)."""
-from rest_framework import serializers, status, viewsets
+
+from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from core_platform.rbac import require_perm, Permission
 from communications.models import InAppGuidance
+from core_platform.rbac import Permission, require_perm
 
 
 class InAppGuidanceSerializer(serializers.ModelSerializer):
     class Meta:
         model = InAppGuidance
-        fields = ["id", "title", "kind", "content", "screen", "selector",
-                  "steps", "roles", "enabled", "created_at", "updated_at"]
+        fields = [
+            "id",
+            "title",
+            "kind",
+            "content",
+            "screen",
+            "selector",
+            "steps",
+            "roles",
+            "enabled",
+            "created_at",
+            "updated_at",
+        ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
 

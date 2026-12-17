@@ -57,11 +57,13 @@ def _call(system: str, operation: str, payload: dict) -> dict:
         raise framework.ConnectorError(
             f"{system} transport returned {code}.",
             code="connector_error",
-            remediation={"action": "retry_sync", "system": system})
+            remediation={"action": "retry_sync", "system": system},
+        )
     return data
 
 
 # ── Monday.com ──────────────────────────────────────────────────────────────
+
 
 def _local_monday(operation: str, payload: dict) -> dict:
     """Deterministic local Monday. Same board every time, so tests and
@@ -70,15 +72,21 @@ def _local_monday(operation: str, payload: dict) -> dict:
         return {
             "board_id": payload.get("board_id", "b-demo-1"),
             "items": [
-                {"external_id": "item-1", "group": "Compliance Tracker",
-                 "fields": {"compliance_item": "TG7 audit",
-                            "status": "In progress"}},
-                {"external_id": "item-2", "group": "Training Schedule",
-                 "fields": {"session": "IR-202 09:00",
-                            "owner": "instructor@aviato.test"}},
-                {"external_id": "item-3", "group": "Certificate Log",
-                 "fields": {"certificate": "PPL-2026-0042",
-                            "status": "Done"}},
+                {
+                    "external_id": "item-1",
+                    "group": "Compliance Tracker",
+                    "fields": {"compliance_item": "TG7 audit", "status": "In progress"},
+                },
+                {
+                    "external_id": "item-2",
+                    "group": "Training Schedule",
+                    "fields": {"session": "IR-202 09:00", "owner": "instructor@aviato.test"},
+                },
+                {
+                    "external_id": "item-3",
+                    "group": "Certificate Log",
+                    "fields": {"certificate": "PPL-2026-0042", "status": "Done"},
+                },
             ],
         }
     if operation == "push_update":
@@ -101,8 +109,7 @@ class MondayAdapter(framework.ConnectorAdapter):
 
     def _pull(self, entity: str) -> SyncResult:
         board = (self.row.settings_json or {}).get("board_id", "b-demo-1")
-        mapping = {(m.external_entity, m.external_field): m
-                   for m in self.row.mappings.all()}
+        mapping = {(m.external_entity, m.external_field): m for m in self.row.mappings.all()}
         data = _call("monday", "pull_board", {"board_id": board})
 
         result = SyncResult()
@@ -113,17 +120,20 @@ class MondayAdapter(framework.ConnectorAdapter):
                 m = mapping.get((entity, key))
                 if m is None:
                     result.skipped.append(
-                        {"external_id": item["external_id"], "field": key,
-                         "reason": "no_mapping"})
+                        {"external_id": item["external_id"], "field": key, "reason": "no_mapping"}
+                    )
                     continue
-                result.changes.append(Change(
-                    external_id=item["external_id"], entity=entity,
-                    platform_key=m.platform_field, platform_value=value))
+                result.changes.append(
+                    Change(
+                        external_id=item["external_id"],
+                        entity=entity,
+                        platform_key=m.platform_field,
+                        platform_value=value,
+                    )
+                )
                 applied += 1
             if not fields:
-                result.skipped.append(
-                    {"external_id": item["external_id"],
-                     "reason": "empty_item"})
+                result.skipped.append({"external_id": item["external_id"], "reason": "empty_item"})
             # an item with a mapping is a change even if every field is
             # unmapped only when it has no mapped field at all:
             _ = applied
@@ -131,14 +141,17 @@ class MondayAdapter(framework.ConnectorAdapter):
 
     def _push(self, entity: str) -> SyncResult:
         board = (self.row.settings_json or {}).get("board_id", "b-demo-1")
-        data = _call("monday", "push_update",
-                     {"board_id": board, "entity": entity})
+        data = _call("monday", "push_update", {"board_id": board, "entity": entity})
         result = SyncResult()
         if data.get("ok"):
-            result.changes.append(Change(
-                external_id=data.get("external_id") or "pushed",
-                entity=entity, platform_key="external_ref",
-                platform_value=data.get("external_id")))
+            result.changes.append(
+                Change(
+                    external_id=data.get("external_id") or "pushed",
+                    entity=entity,
+                    platform_key="external_ref",
+                    platform_value=data.get("external_id"),
+                )
+            )
         else:
             result.skipped.append({"reason": data.get("error", "unknown")})
         return result
@@ -154,13 +167,15 @@ def _local_banner(operation: str, payload: dict) -> dict:
         return {
             "course_ref": payload.get("course_ref", "AV101-A"),
             "rows": [
-                {"external_id": f"sis-{n:04d}", "email": email,
-                 "status": status}
-                for n, (email, status) in enumerate([
-                    ("sis.student1@aviato.test", "enrolled"),
-                    ("sis.student2@aviato.test", "enrolled"),
-                    ("sis.student3@aviato.test", "waitlisted"),
-                ], start=next(_SEQ))
+                {"external_id": f"sis-{n:04d}", "email": email, "status": status}
+                for n, (email, status) in enumerate(
+                    [
+                        ("sis.student1@aviato.test", "enrolled"),
+                        ("sis.student2@aviato.test", "enrolled"),
+                        ("sis.student3@aviato.test", "waitlisted"),
+                    ],
+                    start=next(_SEQ),
+                )
             ],
         }
     return {"rows": []}
@@ -178,18 +193,21 @@ class BannerAdapter(framework.ConnectorAdapter):
             raise framework.CapabilityUnsupported(
                 self.row.get_system_display(),
                 "push" if direction != "pull" else entity,
-                self.capabilities)
-        course_ref = (self.row.settings_json or {}).get(
-            "course_ref", "AV101-A")
+                self.capabilities,
+            )
+        course_ref = (self.row.settings_json or {}).get("course_ref", "AV101-A")
         data = _call("banner", "pull_roster", {"course_ref": course_ref})
         result = SyncResult()
         for row in data.get("rows", []):
-            result.changes.append(Change(
-                external_id=row["external_id"], entity="enrollment",
-                platform_key="student_email",
-                platform_value=row["email"],
-                action="upsert" if row.get("status") == "enrolled"
-                else "waitlist"))
+            result.changes.append(
+                Change(
+                    external_id=row["external_id"],
+                    entity="enrollment",
+                    platform_key="student_email",
+                    platform_value=row["email"],
+                    action="upsert" if row.get("status") == "enrolled" else "waitlist",
+                )
+            )
         return result
 
 
@@ -204,13 +222,15 @@ def _local_peoplesoft(operation: str, payload: dict) -> dict:
         return {
             "course_ref": payload.get("course_ref", "AV201-B"),
             "rows": [
-                {"external_id": f"ps-{n:04d}", "email": email,
-                 "status": status}
-                for n, (email, status) in enumerate([
-                    ("ps.student1@aviato.test", "enrolled"),
-                    ("ps.student2@aviato.test", "enrolled"),
-                    ("ps.student3@aviato.test", "enrolled"),
-                ], start=1)
+                {"external_id": f"ps-{n:04d}", "email": email, "status": status}
+                for n, (email, status) in enumerate(
+                    [
+                        ("ps.student1@aviato.test", "enrolled"),
+                        ("ps.student2@aviato.test", "enrolled"),
+                        ("ps.student3@aviato.test", "enrolled"),
+                    ],
+                    start=1,
+                )
             ],
         }
     return {"rows": []}
@@ -228,19 +248,21 @@ class PeopleSoftAdapter(framework.ConnectorAdapter):
             raise framework.CapabilityUnsupported(
                 self.row.get_system_display(),
                 "push" if direction != "pull" else entity,
-                self.capabilities)
-        course_ref = (self.row.settings_json or {}).get(
-            "course_ref", "AV201-B")
-        data = _call("peoplesoft", "pull_roster",
-                     {"course_ref": course_ref})
+                self.capabilities,
+            )
+        course_ref = (self.row.settings_json or {}).get("course_ref", "AV201-B")
+        data = _call("peoplesoft", "pull_roster", {"course_ref": course_ref})
         result = SyncResult()
         for row in data.get("rows", []):
-            result.changes.append(Change(
-                external_id=row["external_id"], entity="enrollment",
-                platform_key="student_email",
-                platform_value=row["email"],
-                action="upsert" if row.get("status") == "enrolled"
-                else "waitlist"))
+            result.changes.append(
+                Change(
+                    external_id=row["external_id"],
+                    entity="enrollment",
+                    platform_key="student_email",
+                    platform_value=row["email"],
+                    action="upsert" if row.get("status") == "enrolled" else "waitlist",
+                )
+            )
         return result
 
 
@@ -253,13 +275,15 @@ def _local_workday(operation: str, payload: dict) -> dict:
         return {
             "course_ref": payload.get("course_ref", "AV301-C"),
             "rows": [
-                {"external_id": f"wd-{n:04d}", "email": email,
-                 "status": status}
-                for n, (email, status) in enumerate([
-                    ("wd.student1@aviato.test", "enrolled"),
-                    ("wd.student2@aviato.test", "enrolled"),
-                    ("wd.student3@aviato.test", "enrolled"),
-                ], start=1)
+                {"external_id": f"wd-{n:04d}", "email": email, "status": status}
+                for n, (email, status) in enumerate(
+                    [
+                        ("wd.student1@aviato.test", "enrolled"),
+                        ("wd.student2@aviato.test", "enrolled"),
+                        ("wd.student3@aviato.test", "enrolled"),
+                    ],
+                    start=1,
+                )
             ],
         }
     return {"rows": []}
@@ -277,19 +301,21 @@ class WorkdayStudentAdapter(framework.ConnectorAdapter):
             raise framework.CapabilityUnsupported(
                 self.row.get_system_display(),
                 "push" if direction != "pull" else entity,
-                self.capabilities)
-        course_ref = (self.row.settings_json or {}).get(
-            "course_ref", "AV301-C")
-        data = _call("workday_student", "pull_roster",
-                     {"course_ref": course_ref})
+                self.capabilities,
+            )
+        course_ref = (self.row.settings_json or {}).get("course_ref", "AV301-C")
+        data = _call("workday_student", "pull_roster", {"course_ref": course_ref})
         result = SyncResult()
         for row in data.get("rows", []):
-            result.changes.append(Change(
-                external_id=row["external_id"], entity="enrollment",
-                platform_key="student_email",
-                platform_value=row["email"],
-                action="upsert" if row.get("status") == "enrolled"
-                else "waitlist"))
+            result.changes.append(
+                Change(
+                    external_id=row["external_id"],
+                    entity="enrollment",
+                    platform_key="student_email",
+                    platform_value=row["email"],
+                    action="upsert" if row.get("status") == "enrolled" else "waitlist",
+                )
+            )
         return result
 
 
@@ -304,12 +330,14 @@ def _local_sap(operation: str, payload: dict) -> dict:
         return {
             "company": payload.get("company", "AVIATOUK"),
             "rows": [
-                {"external_id": f"sap-{n:04d}", "email": email,
-                 "status": status}
-                for n, (email, status) in enumerate([
-                    ("sap.instructor1@aviato.test", "active"),
-                    ("sap.instructor2@aviato.test", "active"),
-                ], start=1)
+                {"external_id": f"sap-{n:04d}", "email": email, "status": status}
+                for n, (email, status) in enumerate(
+                    [
+                        ("sap.instructor1@aviato.test", "active"),
+                        ("sap.instructor2@aviato.test", "active"),
+                    ],
+                    start=1,
+                )
             ],
         }
     return {"rows": []}
@@ -327,21 +355,26 @@ class SAPAdapter(framework.ConnectorAdapter):
             raise framework.CapabilityUnsupported(
                 self.row.get_system_display(),
                 "push" if direction != "pull" else entity,
-                self.capabilities)
+                self.capabilities,
+            )
         company = (self.row.settings_json or {}).get("company", "AVIATOUK")
         data = _call("sap", "pull_employees", {"company": company})
         result = SyncResult()
         for row in data.get("rows", []):
-            result.changes.append(Change(
-                external_id=row["external_id"], entity=entity,
-                platform_key="employee_email",
-                platform_value=row["email"],
-                action="upsert" if row.get("status") == "active"
-                else "inactive"))
+            result.changes.append(
+                Change(
+                    external_id=row["external_id"],
+                    entity=entity,
+                    platform_key="employee_email",
+                    platform_value=row["email"],
+                    action="upsert" if row.get("status") == "active" else "inactive",
+                )
+            )
         return result
 
 
 # ── SAP S/4HANA — SAML 2.0 identity federation ─────────────────────────────
+
 
 def _parse_saml_auth_header(auth_header: str) -> dict[str, str]:
     """Normalise the SAP SAML federation header into a dict.
@@ -387,20 +420,24 @@ class SAPSAMLAuthAdapter(framework.ConnectorAdapter):
             raise framework.CapabilityUnsupported(
                 self.row.get_system_display(),
                 "push" if direction != "pull" else entity,
-                self.capabilities)
+                self.capabilities,
+            )
         auth_header = (self.row.settings_json or {}).get("auth_header", "")
         headers = _parse_saml_auth_header(auth_header or "")
         result = SyncResult()
         assertion = headers.get("SAML-Assertion") or headers.get("SAMLResponse")
         if not assertion:
-            result.skipped.append({
-                "external_id": "saml-parse",
-                "reason": "no_saml_assertion_in_auth_header"})
+            result.skipped.append(
+                {"external_id": "saml-parse", "reason": "no_saml_assertion_in_auth_header"}
+            )
             return result
-        result.changes.append(Change(
-            external_id="saml-parse",
-            entity="saml_assertion",
-            platform_key="saml_assertion",
-            platform_value=assertion,
-            action="upsert"))
+        result.changes.append(
+            Change(
+                external_id="saml-parse",
+                entity="saml_assertion",
+                platform_key="saml_assertion",
+                platform_value=assertion,
+                action="upsert",
+            )
+        )
         return result

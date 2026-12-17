@@ -30,6 +30,7 @@ answer keys are never included in either format; see
 ``assessment_result_service`` for why that is a whitelist rather than a
 filter.
 """
+
 from __future__ import annotations
 
 import logging
@@ -145,8 +146,7 @@ class AssessmentResultMixin:
         record_format = _requested_format(request)
         if record_format is None:
             return Response(
-                {"detail": "Unsupported format. Use "
-                           f"?format={{{'|'.join(RESULT_FORMATS)}}}."},
+                {"detail": f"Unsupported format. Use ?format={{{'|'.join(RESULT_FORMATS)}}}."},
                 status=status.HTTP_400_BAD_REQUEST,
             ), None
         limited = _rate_limited(request, "assessment_result")
@@ -154,13 +154,13 @@ class AssessmentResultMixin:
             return limited, None
         return None, record_format
 
-    def _handle(self, request, assessment, student, *, scope,
-                record_format):
-
+    def _handle(self, request, assessment, student, *, scope, record_format):
         if not _can_view_result(request.user, assessment, student):
             return Response(
-                {"detail": "You do not have a legitimate educational "
-                           "interest in this student's results."},
+                {
+                    "detail": "You do not have a legitimate educational "
+                    "interest in this student's results."
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -173,20 +173,25 @@ class AssessmentResultMixin:
         attempt = None
         if attempt_number is not None:
             attempt = AssessmentAttempt.objects.filter(
-                assessment=assessment, student=student,
+                assessment=assessment,
+                student=student,
                 attempt_number=attempt_number,
             ).first()
             if attempt is None:
                 return Response(
-                    {"detail": f"No attempt #{attempt_number} for this "
-                              "student on this assessment."},
+                    {
+                        "detail": f"No attempt #{attempt_number} for this "
+                        "student on this assessment."
+                    },
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
         try:
             document = ars.build_assessment_result(
-                assessment=assessment, student=student,
-                requester=request.user, attempt=attempt,
+                assessment=assessment,
+                student=student,
+                requester=request.user,
+                attempt=attempt,
             )
         except ars.ResultNotReleased as exc:
             # Denied reads are still audited — a burst of rejected
@@ -209,12 +214,10 @@ class AssessmentResultMixin:
                 status=status.HTTP_403_FORBIDDEN,
             )
         except LookupError as exc:
-            return Response(
-                {"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
 
         if record_format == "json":
-            frequency = guard_record_access(
-                request.user, student, request)
+            frequency = guard_record_access(request.user, student, request)
             _audit(
                 actor=request.user,
                 action=AuditEventAction.USER_RECORD_ACCESSED,
@@ -254,7 +257,8 @@ class AssessmentResultMixin:
         except Exception:
             logger.exception(
                 "assessment result PDF rendering failed for %s on %s",
-                student.id, assessment.id,
+                student.id,
+                assessment.id,
             )
             return Response(
                 {"detail": "Assessment result PDF generation failed."},
@@ -287,8 +291,8 @@ class AssessmentResultSelfView(AssessmentResultMixin, APIView):
             return error
         assessment = get_object_or_404(Assessment, pk=assessment_id)
         return self._handle(
-            request, assessment, request.user, scope="self",
-            record_format=record_format)
+            request, assessment, request.user, scope="self", record_format=record_format
+        )
 
 
 class AssessmentResultStudentView(AssessmentResultMixin, APIView):
@@ -302,5 +306,4 @@ class AssessmentResultStudentView(AssessmentResultMixin, APIView):
         assessment = get_object_or_404(Assessment, pk=assessment_id)
         student = get_object_or_404(CustomUser, id=student_id)
         scope = "self" if request.user.id == student.id else "staff"
-        return self._handle(request, assessment, student, scope=scope,
-                           record_format=record_format)
+        return self._handle(request, assessment, student, scope=scope, record_format=record_format)

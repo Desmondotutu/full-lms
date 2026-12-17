@@ -11,10 +11,9 @@ Covers the Unified Upgrade Sprint 2 deliverables (PHASE-1-FOUNDATION.md):
 4. GDPR: admin-captured consent (POST /students/{id}/consent/) and the
    legal-hold exception that blocks erasure while records must be retained.
 """
-import io
+
 import uuid
 
-import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
 
@@ -54,8 +53,7 @@ def _session_client(user):
     """Real session-authenticated client (needed for Login As flows, which
     swap the session user — force_authenticate would mask that)."""
     c = APIClient(SERVER_NAME=TEST_DOMAIN)
-    r = c.post(LOGIN_URL, {"email": user.email, "password": TEST_PASSWORD},
-               format="json")
+    r = c.post(LOGIN_URL, {"email": user.email, "password": TEST_PASSWORD}, format="json")
     assert r.status_code == 200, r.data
     return c
 
@@ -68,13 +66,30 @@ def _last_audit(action, **filters):
 
 # ── 1. User lifecycle ────────────────────────────────────────────────────────
 
+
 class TestUserLifecycle:
     def test_json_import_creates_users_with_unusable_password(self, db):
         admin = _user("ua", "institution_admin")
-        r = _client(admin).post(USERS_URL + "import/", {"rows": [
-            {"email": "one@example.edu", "first_name": "One", "last_name": "Row", "role": "student"},
-            {"email": "two@example.edu", "first_name": "Two", "last_name": "Row", "role": "examiner"},
-        ]}, format="json")
+        r = _client(admin).post(
+            USERS_URL + "import/",
+            {
+                "rows": [
+                    {
+                        "email": "one@example.edu",
+                        "first_name": "One",
+                        "last_name": "Row",
+                        "role": "student",
+                    },
+                    {
+                        "email": "two@example.edu",
+                        "first_name": "Two",
+                        "last_name": "Row",
+                        "role": "examiner",
+                    },
+                ]
+            },
+            format="json",
+        )
         assert r.status_code == 200, r.data
         assert r.data["created_count"] == 2 and r.data["error_count"] == 0
         user = CustomUser.objects.get(email="one@example.edu")
@@ -88,10 +103,8 @@ class TestUserLifecycle:
             "csv1@example.edu,Csv,One,student\n"
             "csv2@example.edu,Csv,Two,instructor\n"
         )
-        upload = SimpleUploadedFile("users.csv", csv_text.encode("utf-8"),
-                                    content_type="text/csv")
-        r = _client(admin).post(USERS_URL + "import/", {"file": upload},
-                                format="multipart")
+        upload = SimpleUploadedFile("users.csv", csv_text.encode("utf-8"), content_type="text/csv")
+        r = _client(admin).post(USERS_URL + "import/", {"file": upload}, format="multipart")
         assert r.status_code == 200, r.data
         assert r.data["created_count"] == 2
         assert CustomUser.objects.filter(email="csv1@example.edu").exists()
@@ -100,15 +113,35 @@ class TestUserLifecycle:
         admin = _user("ua", "institution_admin")
         _user("existing", "student")  # occupies a random email; dupe check via explicit insert
         CustomUser.objects.create_user(
-            email="dup@example.edu", password=TEST_PASSWORD,
-            first_name="Dup", last_name="User", role="student", is_active=True,
+            email="dup@example.edu",
+            password=TEST_PASSWORD,
+            first_name="Dup",
+            last_name="User",
+            role="student",
+            is_active=True,
         )
-        r = _client(admin).post(USERS_URL + "import/", {"rows": [
-            {"email": "not-an-email", "first_name": "Bad", "last_name": "Mail"},
-            {"email": "ok@example.edu", "first_name": "Good", "last_name": "Row", "role": "ninja"},
-            {"email": "dup@example.edu", "first_name": "Dup", "last_name": "User"},
-            {"email": "fine@example.edu", "first_name": "Fine", "last_name": "Row", "role": "student"},
-        ]}, format="json")
+        r = _client(admin).post(
+            USERS_URL + "import/",
+            {
+                "rows": [
+                    {"email": "not-an-email", "first_name": "Bad", "last_name": "Mail"},
+                    {
+                        "email": "ok@example.edu",
+                        "first_name": "Good",
+                        "last_name": "Row",
+                        "role": "ninja",
+                    },
+                    {"email": "dup@example.edu", "first_name": "Dup", "last_name": "User"},
+                    {
+                        "email": "fine@example.edu",
+                        "first_name": "Fine",
+                        "last_name": "Row",
+                        "role": "student",
+                    },
+                ]
+            },
+            format="json",
+        )
         assert r.status_code == 200
         assert r.data["created_count"] == 1
         assert r.data["error_count"] == 3
@@ -119,15 +152,25 @@ class TestUserLifecycle:
 
     def test_import_requires_permission(self, db):
         instructor = _user("ui", "instructor")
-        r = _client(instructor).post(USERS_URL + "import/", {"rows": []},
-                                     format="json")
+        r = _client(instructor).post(USERS_URL + "import/", {"rows": []}, format="json")
         assert r.status_code in (403, 401)
 
     def test_import_is_audited(self, db):
         admin = _user("ua", "institution_admin")
-        _client(admin).post(USERS_URL + "import/", {"rows": [
-            {"email": "aud@example.edu", "first_name": "Aud", "last_name": "It", "role": "student"},
-        ]}, format="json")
+        _client(admin).post(
+            USERS_URL + "import/",
+            {
+                "rows": [
+                    {
+                        "email": "aud@example.edu",
+                        "first_name": "Aud",
+                        "last_name": "It",
+                        "role": "student",
+                    },
+                ]
+            },
+            format="json",
+        )
         event = _last_audit("user.bulk_imported", actor_id=admin.id)
         assert event is not None
         assert event.metadata.get("created") == 1
@@ -147,8 +190,7 @@ class TestUserLifecycle:
         student = _user("stu", "student")
         _client(admin).delete(USERS_URL + f"{student.id}/")
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
-        r = c.post(LOGIN_URL, {"email": student.email, "password": TEST_PASSWORD},
-                   format="json")
+        r = c.post(LOGIN_URL, {"email": student.email, "password": TEST_PASSWORD}, format="json")
         assert r.status_code == 401
 
     def test_permanent_delete_is_platform_admin_only(self, db):
@@ -183,14 +225,14 @@ class TestUserLifecycle:
         admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         assert student.legal_hold is False
-        r = _client(admin).patch(USERS_URL + f"{student.id}/",
-                                 {"legal_hold": True}, format="json")
+        r = _client(admin).patch(USERS_URL + f"{student.id}/", {"legal_hold": True}, format="json")
         assert r.status_code == 200, r.data
         student.refresh_from_db()
         assert student.legal_hold is True
 
 
 # ── 2. Login As ──────────────────────────────────────────────────────────────
+
 
 class TestLoginAs:
     def test_reason_is_mandatory(self, db):
@@ -205,16 +247,18 @@ class TestLoginAs:
     def test_requires_manage_users_permission(self, db):
         instructor = _user("ins", "instructor")
         student = _user("stu", "student")
-        r = _client(instructor).post(USERS_URL + f"{student.id}/login-as/",
-                                     {"reason": "curiosity"}, format="json")
+        r = _client(instructor).post(
+            USERS_URL + f"{student.id}/login-as/", {"reason": "curiosity"}, format="json"
+        )
         assert r.status_code in (403, 401)
 
     def test_login_as_switches_session_and_me_reports_it(self, db):
         admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         c = _session_client(admin)
-        r = c.post(USERS_URL + f"{student.id}/login-as/",
-                   {"reason": "support ticket #4711"}, format="json")
+        r = c.post(
+            USERS_URL + f"{student.id}/login-as/", {"reason": "support ticket #4711"}, format="json"
+        )
         assert r.status_code == 200, r.data
 
         me = c.get(ME_URL)
@@ -227,8 +271,11 @@ class TestLoginAs:
         admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         c = _session_client(admin)
-        r = c.post(USERS_URL + f"{student.id}/login-as/",
-                   {"reason": "reproduce gradebook bug"}, format="json")
+        r = c.post(
+            USERS_URL + f"{student.id}/login-as/",
+            {"reason": "reproduce gradebook bug"},
+            format="json",
+        )
         assert r.status_code == 200
 
         event = _last_audit("auth.login_as", actor_id=admin.id)
@@ -241,8 +288,9 @@ class TestLoginAs:
         admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
         c = _session_client(admin)
-        c.post(USERS_URL + f"{student.id}/login-as/",
-               {"reason": "support ticket #8"}, format="json")
+        c.post(
+            USERS_URL + f"{student.id}/login-as/", {"reason": "support ticket #8"}, format="json"
+        )
         r = c.post(LOGIN_AS_EXIT_URL, format="json")
         assert r.status_code == 200, r.data
 
@@ -260,8 +308,7 @@ class TestLoginAs:
     def test_cannot_target_yourself(self, db):
         admin = _user("adm", "institution_admin")
         c = _session_client(admin)
-        r = c.post(USERS_URL + f"{admin.id}/login-as/", {"reason": "self loop"},
-                   format="json")
+        r = c.post(USERS_URL + f"{admin.id}/login-as/", {"reason": "self loop"}, format="json")
         assert r.status_code == 400
 
     def test_cannot_nest_login_as(self, db):
@@ -269,10 +316,13 @@ class TestLoginAs:
         s1 = _user("s1", "student")
         s2 = _user("s2", "student")
         c = _session_client(admin)
-        assert c.post(USERS_URL + f"{s1.id}/login-as/", {"reason": "first hop"},
-                      format="json").status_code == 200
-        r = c.post(USERS_URL + f"{s2.id}/login-as/", {"reason": "second hop"},
-                   format="json")
+        assert (
+            c.post(
+                USERS_URL + f"{s1.id}/login-as/", {"reason": "first hop"}, format="json"
+            ).status_code
+            == 200
+        )
+        r = c.post(USERS_URL + f"{s2.id}/login-as/", {"reason": "second hop"}, format="json")
         # The session now belongs to the impersonated student, so the RBAC
         # gate (403) fires before the nesting guard (400) — both are safe.
         assert r.status_code in (400, 403)
@@ -281,20 +331,23 @@ class TestLoginAs:
         institution_admin = _user("adm", "institution_admin")
         platform_admin = _user("pa", "platform_admin")
         c = _session_client(institution_admin)
-        r = c.post(USERS_URL + f"{platform_admin.id}/login-as/",
-                   {"reason": "escalation attempt"}, format="json")
+        r = c.post(
+            USERS_URL + f"{platform_admin.id}/login-as/",
+            {"reason": "escalation attempt"},
+            format="json",
+        )
         assert r.status_code == 403
 
     def test_cannot_impersonate_inactive_user(self, db):
         admin = _user("adm", "institution_admin")
         ghost = _user("gh", "student", is_active=False)
         c = _session_client(admin)
-        r = c.post(USERS_URL + f"{ghost.id}/login-as/", {"reason": "ghost hop"},
-                   format="json")
+        r = c.post(USERS_URL + f"{ghost.id}/login-as/", {"reason": "ghost hop"}, format="json")
         assert r.status_code == 400
 
 
 # ── 3. MCP user discovery ────────────────────────────────────────────────────
+
 
 class TestMcpUserDiscovery:
     def test_requires_view_users_permission(self, db):
@@ -330,15 +383,18 @@ class TestMcpUserDiscovery:
 
 # ── 4. GDPR — captured consent + legal hold ─────────────────────────────────
 
+
 class TestGdprSprint2:
     def test_admin_captures_consent_for_student(self, db):
         from accounts.models.privacy import ConsentRecord
 
         admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
-        r = _client(admin).post(f"/api/students/{student.id}/consent/",
-                                {"purpose": "third_party_sharing", "granted": True},
-                                format="json")
+        r = _client(admin).post(
+            f"/api/students/{student.id}/consent/",
+            {"purpose": "third_party_sharing", "granted": True},
+            format="json",
+        )
         assert r.status_code == 200, r.data
         record = ConsentRecord.objects.get(user=student, purpose="third_party_sharing")
         assert record.granted is True and record.source == "admin"
@@ -349,17 +405,21 @@ class TestGdprSprint2:
     def test_captured_consent_requires_permission(self, db):
         student = _user("stu", "student")
         other = _user("oth", "student")
-        r = _client(student).post(f"/api/students/{other.id}/consent/",
-                                  {"purpose": "analytics", "granted": True},
-                                  format="json")
+        r = _client(student).post(
+            f"/api/students/{other.id}/consent/",
+            {"purpose": "analytics", "granted": True},
+            format="json",
+        )
         assert r.status_code == 403
 
     def test_captured_consent_validates_purpose(self, db):
         admin = _user("adm", "institution_admin")
         student = _user("stu", "student")
-        r = _client(admin).post(f"/api/students/{student.id}/consent/",
-                                {"purpose": "brain_upload", "granted": True},
-                                format="json")
+        r = _client(admin).post(
+            f"/api/students/{student.id}/consent/",
+            {"purpose": "brain_upload", "granted": True},
+            format="json",
+        )
         assert r.status_code == 400
 
     def test_legal_hold_blocks_erasure(self, db):
@@ -367,10 +427,14 @@ class TestGdprSprint2:
 
         admin = _user("adm", "institution_admin")
         student = _user("stu", "student", legal_hold=True)
-        preq = PrivacyRequest.objects.create(user=student, request_type="erasure",
-                                             reason="please forget me")
-        r = _client(admin).post(f"/api/privacy/requests/{preq.id}/review/",
-                                {"action": "approve", "note": "ok"}, format="json")
+        preq = PrivacyRequest.objects.create(
+            user=student, request_type="erasure", reason="please forget me"
+        )
+        r = _client(admin).post(
+            f"/api/privacy/requests/{preq.id}/review/",
+            {"action": "approve", "note": "ok"},
+            format="json",
+        )
         assert r.status_code == 409, r.data
         preq.refresh_from_db()
         student.refresh_from_db()
@@ -383,10 +447,14 @@ class TestGdprSprint2:
 
         admin = _user("adm", "institution_admin")
         student = _user("stu", "student")  # no legal hold
-        preq = PrivacyRequest.objects.create(user=student, request_type="erasure",
-                                             reason="please forget me")
-        r = _client(admin).post(f"/api/privacy/requests/{preq.id}/review/",
-                                {"action": "approve", "note": "ok"}, format="json")
+        preq = PrivacyRequest.objects.create(
+            user=student, request_type="erasure", reason="please forget me"
+        )
+        r = _client(admin).post(
+            f"/api/privacy/requests/{preq.id}/review/",
+            {"action": "approve", "note": "ok"},
+            format="json",
+        )
         assert r.status_code == 200, r.data
         preq.refresh_from_db()
         assert preq.status == "completed"

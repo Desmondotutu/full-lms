@@ -8,6 +8,7 @@ Phase E API surface:
 
 The originality routes moved to ``academic.api.originality_views``.
 """
+
 import logging
 
 from django.core.exceptions import ValidationError
@@ -16,8 +17,6 @@ from rest_framework import serializers, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core_platform.audit import AuditLogger
-from core_platform.rbac import Permission, require_perm
 from academic.models import (
     CalendarEvent,
     CalendarFeedToken,
@@ -25,6 +24,8 @@ from academic.models import (
     SCORMPackage,
 )
 from academic.services import activity_stream_service, ics_service
+from core_platform.audit import AuditLogger
+from core_platform.rbac import Permission, require_perm
 
 logger = logging.getLogger(__name__)
 
@@ -34,12 +35,14 @@ class CalendarFeedTokenView(APIView):
 
     def get(self, request):
         token_obj, _ = CalendarFeedToken.objects.get_or_create(user=request.user)
-        return Response({
-            "token": token_obj.token,
-            "url": ics_service.feed_url(request, token_obj.token),
-            "include_course_events": token_obj.include_course_events,
-            "include_deadlines": token_obj.include_deadlines,
-        })
+        return Response(
+            {
+                "token": token_obj.token,
+                "url": ics_service.feed_url(request, token_obj.token),
+                "include_course_events": token_obj.include_course_events,
+                "include_deadlines": token_obj.include_deadlines,
+            }
+        )
 
     def post(self, request):
         """POST rotates the token (e.g. after a leak)."""
@@ -47,10 +50,12 @@ class CalendarFeedTokenView(APIView):
         token_obj.token = ics_service.generate_token()
         token_obj.save(update_fields=["token"])
         _audit(request.user, "calendarfeed.rotated", token_obj, {})
-        return Response({
-            "token": token_obj.token,
-            "url": ics_service.feed_url(request, token_obj.token),
-        })
+        return Response(
+            {
+                "token": token_obj.token,
+                "url": ics_service.feed_url(request, token_obj.token),
+            }
+        )
 
 
 class CalendarFeedICS(APIView):
@@ -71,7 +76,8 @@ class CalendarFeedICS(APIView):
         user = token_obj.user
         enrolled_offering_ids = list(
             Enrollment.objects.filter(
-                student=user, status="active",
+                student=user,
+                status="active",
             ).values_list("course_offering_id", flat=True)
         )
         taught_ids = list(user.courses_taught.values_list("id", flat=True))
@@ -89,9 +95,7 @@ class CalendarFeedICS(APIView):
         )
         token_obj.touch()
         response = HttpResponse(ics, content_type="text/calendar; charset=utf-8")
-        response["Content-Disposition"] = (
-            'attachment; filename="aviatolms-calendar.ics"'
-        )
+        response["Content-Disposition"] = 'attachment; filename="aviatolms-calendar.ics"'
         return response
 
 
@@ -100,9 +104,12 @@ class ActivityStreamView(APIView):
 
     def get(self, request):
         limit = min(int(request.query_params.get("limit", 30) or 30), 100)
-        return Response(activity_stream_service.activity_stream(
-            request.user, limit=limit,
-        ))
+        return Response(
+            activity_stream_service.activity_stream(
+                request.user,
+                limit=limit,
+            )
+        )
 
 
 class ReceiptPdfView(APIView):
@@ -112,21 +119,26 @@ class ReceiptPdfView(APIView):
         from assessment.models import SubmissionReceipt
         from assessment.services.receipt_service import generate_receipt_pdf
 
-        receipt = SubmissionReceipt.objects.select_related(
-            "attempt__assessment__course_offering__course", "attempt__student",
-        ).filter(pk=receipt_id).first()
+        receipt = (
+            SubmissionReceipt.objects.select_related(
+                "attempt__assessment__course_offering__course",
+                "attempt__student",
+            )
+            .filter(pk=receipt_id)
+            .first()
+        )
         if receipt is None:
             return Response({"detail": "Not found."}, status=404)
         # owner or assessment staff only
         is_owner = receipt.attempt.student_id == request.user.id
         is_staff = (
             request.user.role == "institution_admin"
-            or receipt.attempt.assessment.course_offering.instructor_id
-            == request.user.id
+            or receipt.attempt.assessment.course_offering.instructor_id == request.user.id
         )
         if not (is_owner or is_staff):
             return Response(
-                {"detail": "Not allowed."}, status=status.HTTP_403_FORBIDDEN,
+                {"detail": "Not allowed."},
+                status=status.HTTP_403_FORBIDDEN,
             )
         try:
             pdf = generate_receipt_pdf(receipt)
@@ -150,9 +162,17 @@ class SCORMPackageSerializer(serializers.ModelSerializer):
     class Meta:
         model = SCORMPackage
         fields = [
-            "id", "course", "course_code", "title", "version",
-            "manifest_identifier", "launch_file", "package_file", "uploaded_by",
-            "created_at", "updated_at",
+            "id",
+            "course",
+            "course_code",
+            "title",
+            "version",
+            "manifest_identifier",
+            "launch_file",
+            "package_file",
+            "uploaded_by",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["id", "uploaded_by", "created_at", "updated_at"]
 
@@ -172,14 +192,13 @@ class SCORMPackageViewSet(viewsets.ModelViewSet):
         if course_id:
             qs = qs.filter(course_id=course_id)
         if user.role != "institution_admin":
-            from academic.models import CourseOffering
             from academic.models.teaching import TeachingAssignment
+
             # courses_taught yields OFFERING ids — map to course ids
-            courses = set(
-                user.courses_taught.values_list("course_id", flat=True)
-            ) | set(
+            courses = set(user.courses_taught.values_list("course_id", flat=True)) | set(
                 TeachingAssignment.objects.filter(user=user).values_list(
-                    "offering__course_id", flat=True,
+                    "offering__course_id",
+                    flat=True,
                 )
             )
             qs = qs.filter(course_id__in=courses)
@@ -211,12 +230,13 @@ class SCORMPackageViewSet(viewsets.ModelViewSet):
                 scorm_service.import_package_zip(package, package_file)
             except ValidationError as exc:
                 package.delete()
-                raise serializers.ValidationError(
-                    {"package_file": exc.messages}
-                )
-        _audit(self.request.user, "scorm.imported", package,
-               {"course_id": package.course_id,
-                "launch_file": package.launch_file})
+                raise serializers.ValidationError({"package_file": exc.messages})
+        _audit(
+            self.request.user,
+            "scorm.imported",
+            package,
+            {"course_id": package.course_id, "launch_file": package.launch_file},
+        )
 
 
 def _audit(actor, action, target, metadata):

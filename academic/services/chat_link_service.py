@@ -4,6 +4,7 @@ dedicated chat channel for discussion (Blackboard Ultra
 conversation-per-activity parity; roadmap "per-item auto-linked chat
 channels").
 """
+
 from __future__ import annotations
 
 import logging
@@ -32,7 +33,8 @@ def ensure_item_channel(item: ContentItem, *, actor=None) -> ChatChannel:
 
     offering_ids = _offering_ids_for_item(item)
     existing = ChatChannel.objects.filter(
-        name=linked_channel_name(item), offering_id__in=offering_ids,
+        name=linked_channel_name(item),
+        offering_id__in=offering_ids,
     ).first()
     if existing:
         return existing
@@ -53,11 +55,10 @@ def find_item_channel(item: ContentItem):
     if not offering_ids:
         return None
     return ChatChannel.objects.filter(
-        name=linked_channel_name(item), offering_id__in=offering_ids,
+        name=linked_channel_name(item),
+        offering_id__in=offering_ids,
     ).first()
 
 
 def _offering_ids_for_item(item: ContentItem) -> list[int]:
-    return list(
-        item.module.course.offerings.order_by("id").values_list("id", flat=True)
-    )
+    return list(item.module.course.offerings.order_by("id").values_list("id", flat=True))

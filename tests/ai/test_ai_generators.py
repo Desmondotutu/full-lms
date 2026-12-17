@@ -31,8 +31,11 @@ def _user(prefix, role="instructor"):
 
     return CustomUser.objects.create_user(
         email=f"{prefix}_{uuid.uuid4().hex[:8]}@aviatolms.com",
-        password=TEST_PASSWORD, first_name=prefix.title(), last_name="Tester",
-        role=role, is_active=True,
+        password=TEST_PASSWORD,
+        first_name=prefix.title(),
+        last_name="Tester",
+        role=role,
+        is_active=True,
     )
 
 
@@ -47,8 +50,9 @@ def institution(db):
 def course(institution):
     from academic.models.course import Course
 
-    return Course.objects.create(code="CS101", title="Introduction to Programming",
-                                 institution=institution, credits=3)
+    return Course.objects.create(
+        code="CS101", title="Introduction to Programming", institution=institution, credits=3
+    )
 
 
 @pytest.fixture
@@ -56,14 +60,22 @@ def term(institution):
     from academic.models.institution import AcademicSession, Term
 
     session = AcademicSession.objects.create(
-        institution=institution, name="AY 2026-2027", code="AY2627",
-        start_date=date(2026, 9, 1), end_date=date(2027, 8, 31),
+        institution=institution,
+        name="AY 2026-2027",
+        code="AY2627",
+        start_date=date(2026, 9, 1),
+        end_date=date(2027, 8, 31),
     )
     return Term.objects.create(
-        session=session, name="Autumn 2026", code="A26",
-        start_date=date(2026, 9, 1), end_date=date(2026, 12, 18),
-        registration_open=date(2026, 6, 1), registration_close=date(2026, 9, 15),
-        add_deadline=date(2026, 9, 22), drop_deadline=date(2026, 10, 6),
+        session=session,
+        name="Autumn 2026",
+        code="A26",
+        start_date=date(2026, 9, 1),
+        end_date=date(2026, 12, 18),
+        registration_open=date(2026, 6, 1),
+        registration_close=date(2026, 9, 15),
+        add_deadline=date(2026, 9, 22),
+        drop_deadline=date(2026, 10, 6),
         grade_submission_deadline=date(2026, 12, 20),
     )
 
@@ -72,8 +84,7 @@ def term(institution):
 def offering(course, term):
     from academic.models.course import CourseOffering
 
-    return CourseOffering.objects.create(course=course, term=term, section="01",
-                                         status="open")
+    return CourseOffering.objects.create(course=course, term=term, section="01", status="open")
 
 
 @pytest.fixture
@@ -85,8 +96,7 @@ def instructor(db):
 def teaching(instructor, offering):
     from academic.models import TeachingAssignment
 
-    return TeachingAssignment.objects.create(user=instructor, offering=offering,
-                                             role="instructor")
+    return TeachingAssignment.objects.create(user=instructor, offering=offering, role="instructor")
 
 
 @pytest.fixture
@@ -99,9 +109,14 @@ def model():
     from ai.models import AIModel
 
     return AIModel.objects.create(
-        provider="openai", model_id="gpt-4o", display_name="GPT-4o", version="1",
-        capabilities=["writing_scoring"], deployment_status="production",
-        cost_per_1k_input_tokens="0.010000", cost_per_1k_output_tokens="0.030000",
+        provider="openai",
+        model_id="gpt-4o",
+        display_name="GPT-4o",
+        version="1",
+        capabilities=["writing_scoring"],
+        deployment_status="production",
+        cost_per_1k_input_tokens="0.010000",
+        cost_per_1k_output_tokens="0.030000",
     )
 
 
@@ -152,6 +167,7 @@ def routed(model):
 
 # ── Fixtures for well-formed replies ─────────────────────────────────────────
 
+
 def _course_structure(weeks=3):
     return {
         "title": "Introduction to Programming",
@@ -161,8 +177,12 @@ def _course_structure(weeks=3):
             {"text": "Trace a recursive call stack", "bloom": "analyse"},
         ],
         "modules": [
-            {"title": f"Week {n}", "week": n, "summary": "Material.",
-             "outcomes": ["Write a recursive function"]}
+            {
+                "title": f"Week {n}",
+                "week": n,
+                "summary": "Material.",
+                "outcomes": ["Write a recursive function"],
+            }
             for n in range(1, weeks + 1)
         ],
     }
@@ -170,10 +190,12 @@ def _course_structure(weeks=3):
 
 def _assessment(count=3):
     return {
-        "rubric": {"criteria": [
-            {"name": "Correctness", "weight": 0.6, "descriptor": "Right answer."},
-            {"name": "Clarity", "weight": 0.4, "descriptor": "Readable work."},
-        ]},
+        "rubric": {
+            "criteria": [
+                {"name": "Correctness", "weight": 0.6, "descriptor": "Right answer."},
+                {"name": "Clarity", "weight": 0.4, "descriptor": "Readable work."},
+            ]
+        },
         "questions": [
             {
                 "kind": "short_answer",
@@ -191,16 +213,24 @@ def _assessment(count=3):
 
 # ── I9: the design assistant ─────────────────────────────────────────────────
 
+
 class TestDesignAssistant:
     def test_a_valid_proposal_lands_as_an_editable_draft(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design
 
         _serving(_course_structure(weeks=3))
-        result = design.design_course(actor=instructor, course_offering=offering,
-                                      brief="A first course in programming.",
-                                      weeks=3)
+        result = design.design_course(
+            actor=instructor,
+            course_offering=offering,
+            brief="A first course in programming.",
+            weeks=3,
+        )
 
         assert result.draft.kind == "course_design"
         assert result.draft.status == "draft"
@@ -209,39 +239,50 @@ class TestDesignAssistant:
         assert result.model_name == "GPT-4o"
 
     def test_the_draft_is_not_published_merely_by_being_generated(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design
         from ai.models import AIContentDraft
 
         _serving(_course_structure(weeks=3))
-        result = design.design_course(actor=instructor, course_offering=offering,
-                                      brief="A first course.", weeks=3)
+        result = design.design_course(
+            actor=instructor, course_offering=offering, brief="A first course.", weeks=3
+        )
 
         assert result.draft.visible_to_student() is False
         assert AIContentDraft.objects.filter(status="published").count() == 0
 
     def test_prose_instead_of_json_is_refused_and_nothing_is_saved(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
-        from ai import design
+        from ai import design, ops
         from ai.models import AIContentDraft
 
-        from ai import ops
-
-        ops.set_transport(_returning("Sure! Here is a lovely course outline.",
-                                     as_json=False))
+        ops.set_transport(_returning("Sure! Here is a lovely course outline.", as_json=False))
 
         with pytest.raises(design.GenerationRefused) as exc:
-            design.design_course(actor=instructor, course_offering=offering,
-                                 brief="A first course.", weeks=3)
+            design.design_course(
+                actor=instructor, course_offering=offering, brief="A first course.", weeks=3
+            )
 
         assert exc.value.code == "not_json"
         assert exc.value.raw == "Sure! Here is a lovely course outline."
         assert AIContentDraft.objects.count() == 0
 
     def test_the_wrong_number_of_modules_is_refused(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         """
         A model that returns three modules when twelve were asked for does not
@@ -252,15 +293,20 @@ class TestDesignAssistant:
 
         _serving(_course_structure(weeks=2))
         with pytest.raises(design.GenerationRefused) as exc:
-            design.design_course(actor=instructor, course_offering=offering,
-                                 brief="A first course.", weeks=6)
+            design.design_course(
+                actor=instructor, course_offering=offering, brief="A first course.", weeks=6
+            )
 
         assert exc.value.code == "wrong_count"
         assert "Asked for 6 modules, the model returned 2" in exc.value.detail
         assert AIContentDraft.objects.count() == 0
 
     def test_a_module_citing_an_outcome_that_does_not_exist_is_refused(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design
 
@@ -269,14 +315,19 @@ class TestDesignAssistant:
         _serving(payload)
 
         with pytest.raises(design.GenerationRefused) as exc:
-            design.design_course(actor=instructor, course_offering=offering,
-                                 brief="A first course.", weeks=2)
+            design.design_course(
+                actor=instructor, course_offering=offering, brief="A first course.", weeks=2
+            )
 
         assert exc.value.code == "invalid_structure"
         assert "not in the course list" in exc.value.detail
 
     def test_a_bloom_level_outside_the_vocabulary_is_refused(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design
 
@@ -285,8 +336,9 @@ class TestDesignAssistant:
         _serving(payload)
 
         with pytest.raises(design.GenerationRefused) as exc:
-            design.design_course(actor=instructor, course_offering=offering,
-                                 brief="A first course.", weeks=2)
+            design.design_course(
+                actor=instructor, course_offering=offering, brief="A first course.", weeks=2
+            )
 
         assert exc.value.code == "invalid_structure"
 
@@ -295,14 +347,19 @@ class TestDesignAssistant:
 
         _serving(_course_structure(weeks=2))
         with pytest.raises(design.GenerationRefused) as exc:
-            design.design_course(actor=student, course_offering=offering,
-                                 brief="A first course.", weeks=2)
+            design.design_course(
+                actor=student, course_offering=offering, brief="A first course.", weeks=2
+            )
 
         assert exc.value.status == 403
         assert exc.value.code == "not_a_designer"
 
     def test_a_staff_member_from_another_course_cannot_design_this_one(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design
 
@@ -310,30 +367,37 @@ class TestDesignAssistant:
         _serving(_course_structure(weeks=2))
 
         with pytest.raises(design.GenerationRefused) as exc:
-            design.design_course(actor=stranger, course_offering=offering,
-                                 brief="A first course.", weeks=2)
+            design.design_course(
+                actor=stranger, course_offering=offering, brief="A first course.", weeks=2
+            )
 
         assert exc.value.status == 403
 
     def test_an_empty_brief_is_refused_before_spending(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
-        from ai import design
-        from ai import ops
+        from ai import design, ops
         from ai.models import AIUsageLog
 
         calls = []
         ops.set_transport(lambda *a: calls.append(a))
 
         with pytest.raises(design.GenerationRefused):
-            design.design_course(actor=instructor, course_offering=offering,
-                                 brief="   ", weeks=3)
+            design.design_course(actor=instructor, course_offering=offering, brief="   ", weeks=3)
 
         assert calls == []
         assert AIUsageLog.objects.count() == 0
 
     def test_the_brief_and_the_week_count_reach_the_model(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design, ops
 
@@ -345,8 +409,12 @@ class TestDesignAssistant:
 
         _serving(_course_structure(weeks=4))
         ops.set_transport(_capture)
-        design.design_course(actor=instructor, course_offering=offering,
-                             brief="Navigation for commercial pilots", weeks=4)
+        design.design_course(
+            actor=instructor,
+            course_offering=offering,
+            brief="Navigation for commercial pilots",
+            weeks=4,
+        )
 
         assert "Navigation for commercial pilots" in seen["prompt"]
         assert "exactly 4 modules" in seen["prompt"]
@@ -359,13 +427,20 @@ OUTCOMES = ["Write a recursive function", "Trace a recursive call stack"]
 
 class TestAssessmentGenerator:
     def test_a_valid_assessment_lands_as_a_draft(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design
 
         _serving(_assessment(count=3))
         result = design.generate_assessment(
-            actor=instructor, course_offering=offering, outcomes=OUTCOMES, count=3,
+            actor=instructor,
+            course_offering=offering,
+            outcomes=OUTCOMES,
+            count=3,
         )
 
         assert result.draft.kind == "assessment"
@@ -373,21 +448,32 @@ class TestAssessmentGenerator:
         assert result.draft.visible_to_student() is False
 
     def test_every_question_records_the_outcome_it_assesses(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         """Alignment is the thing that makes the bank reportable later."""
         from ai import design
 
         _serving(_assessment(count=2))
         result = design.generate_assessment(
-            actor=instructor, course_offering=offering, outcomes=OUTCOMES, count=2,
+            actor=instructor,
+            course_offering=offering,
+            outcomes=OUTCOMES,
+            count=2,
         )
 
         for question in result.body["questions"]:
             assert question["outcome"] in OUTCOMES
 
     def test_a_question_aligned_to_an_unstated_outcome_is_refused(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design
         from ai.models import AIContentDraft
@@ -397,14 +483,19 @@ class TestAssessmentGenerator:
         _serving(payload)
 
         with pytest.raises(design.GenerationRefused) as exc:
-            design.generate_assessment(actor=instructor, course_offering=offering,
-                                       outcomes=OUTCOMES, count=2)
+            design.generate_assessment(
+                actor=instructor, course_offering=offering, outcomes=OUTCOMES, count=2
+            )
 
         assert exc.value.code == "invalid_assessment"
         assert AIContentDraft.objects.count() == 0
 
     def test_a_rubric_whose_weights_do_not_sum_to_one_is_refused(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design
 
@@ -414,13 +505,18 @@ class TestAssessmentGenerator:
         _serving(payload)
 
         with pytest.raises(design.GenerationRefused) as exc:
-            design.generate_assessment(actor=instructor, course_offering=offering,
-                                       outcomes=OUTCOMES, count=2)
+            design.generate_assessment(
+                actor=instructor, course_offering=offering, outcomes=OUTCOMES, count=2
+            )
 
         assert "rubric weights sum to 1.80" in exc.value.detail
 
     def test_a_difficulty_outside_the_vocabulary_is_refused(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design
 
@@ -429,13 +525,18 @@ class TestAssessmentGenerator:
         _serving(payload)
 
         with pytest.raises(design.GenerationRefused) as exc:
-            design.generate_assessment(actor=instructor, course_offering=offering,
-                                       outcomes=OUTCOMES, count=2)
+            design.generate_assessment(
+                actor=instructor, course_offering=offering, outcomes=OUTCOMES, count=2
+            )
 
         assert "difficulty='tricky'" in exc.value.detail
 
     def test_the_requested_bloom_levels_reach_the_model(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design, ops
 
@@ -447,52 +548,75 @@ class TestAssessmentGenerator:
 
         _serving(_assessment(count=2))
         ops.set_transport(_capture)
-        design.generate_assessment(actor=instructor, course_offering=offering,
-                                   outcomes=OUTCOMES, count=2,
-                                   difficulty="advanced",
-                                   bloom_levels=["analyse", "evaluate"])
+        design.generate_assessment(
+            actor=instructor,
+            course_offering=offering,
+            outcomes=OUTCOMES,
+            count=2,
+            difficulty="advanced",
+            bloom_levels=["analyse", "evaluate"],
+        )
 
         assert "advanced" in seen["prompt"]
         assert "analyse, evaluate" in seen["prompt"]
 
     def test_an_unknown_bloom_level_is_refused_before_calling_anything(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
-        from ai import design
-        from ai import ops
+        from ai import design, ops
 
         calls = []
         ops.set_transport(lambda *a: calls.append(a))
 
         with pytest.raises(design.GenerationRefused) as exc:
-            design.generate_assessment(actor=instructor, course_offering=offering,
-                                       outcomes=OUTCOMES, count=2,
-                                       bloom_levels=["vibes"])
+            design.generate_assessment(
+                actor=instructor,
+                course_offering=offering,
+                outcomes=OUTCOMES,
+                count=2,
+                bloom_levels=["vibes"],
+            )
 
         assert exc.value.code == "bad_bloom_level"
         assert calls == []
 
     def test_generating_with_no_outcomes_is_refused(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import design
 
         with pytest.raises(design.GenerationRefused) as exc:
-            design.generate_assessment(actor=instructor, course_offering=offering,
-                                       outcomes=[], count=2)
+            design.generate_assessment(
+                actor=instructor, course_offering=offering, outcomes=[], count=2
+            )
 
         assert exc.value.code == "no_outcomes"
 
     def test_a_failed_over_generation_still_names_the_model_that_answered(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         """The student-facing label must be true about which model wrote it."""
         from ai import design, ops
         from ai.models import AIModel
 
         backup = AIModel.objects.create(
-            provider="anthropic", model_id="claude", display_name="Claude Sonnet",
-            version="1", capabilities=["writing_scoring"],
+            provider="anthropic",
+            model_id="claude",
+            display_name="Claude Sonnet",
+            version="1",
+            capabilities=["writing_scoring"],
             deployment_status="production",
             cost_per_1k_input_tokens="0.003000",
             cost_per_1k_output_tokens="0.015000",
@@ -507,7 +631,10 @@ class TestAssessmentGenerator:
 
         ops.set_transport(_primary_dead)
         result = design.generate_assessment(
-            actor=instructor, course_offering=offering, outcomes=OUTCOMES, count=2,
+            actor=instructor,
+            course_offering=offering,
+            outcomes=OUTCOMES,
+            count=2,
         )
 
         assert result.degraded is True
@@ -517,9 +644,14 @@ class TestAssessmentGenerator:
 
 # ── Generated content still needs a second pair of eyes ──────────────────────
 
+
 class TestGeneratorsStillNeedApproval:
     def test_generated_feedback_reaches_no_student_before_approval(
-        self, teaching, instructor, offering, routed,
+        self,
+        teaching,
+        instructor,
+        offering,
+        routed,
     ):
         from ai import drafts
 
@@ -527,7 +659,10 @@ class TestGeneratorsStillNeedApproval:
         from ai import design
 
         result = design.generate_assessment(
-            actor=instructor, course_offering=offering, outcomes=OUTCOMES, count=2,
+            actor=instructor,
+            course_offering=offering,
+            outcomes=OUTCOMES,
+            count=2,
         )
 
         assert drafts.student_visible("assessment") == []
@@ -542,13 +677,15 @@ class TestGeneratorsStillNeedApproval:
         drafts.publish(actor=reviewer, draft=result.draft)
         assert [d.pk for d in drafts.student_visible("assessment")] == [result.draft_id]
 
-    def test_the_draft_records_which_model_wrote_it(self,
-                                                   teaching, instructor, offering, routed):
+    def test_the_draft_records_which_model_wrote_it(self, teaching, instructor, offering, routed):
         from ai import design
 
         _serving(_assessment(count=2))
         result = design.generate_assessment(
-            actor=instructor, course_offering=offering, outcomes=OUTCOMES, count=2,
+            actor=instructor,
+            course_offering=offering,
+            outcomes=OUTCOMES,
+            count=2,
         )
 
         assert result.draft.model_name == "GPT-4o"
@@ -558,16 +695,25 @@ class TestGeneratorsStillNeedApproval:
 
 # ── I11: the model selector ──────────────────────────────────────────────────
 
+
 class TestModelSelector:
     def test_the_selector_offers_exactly_the_routed_models(
-        self, offering, routed, model, teaching, instructor,
+        self,
+        offering,
+        routed,
+        model,
+        teaching,
+        instructor,
     ):
         from ai import design, ops
         from ai.models import AIModel
 
         backup = AIModel.objects.create(
-            provider="anthropic", model_id="claude", display_name="Claude Sonnet",
-            version="1", capabilities=["writing_scoring"],
+            provider="anthropic",
+            model_id="claude",
+            display_name="Claude Sonnet",
+            version="1",
+            capabilities=["writing_scoring"],
             deployment_status="production",
             cost_per_1k_input_tokens="0.003000",
             cost_per_1k_output_tokens="0.015000",
@@ -580,7 +726,11 @@ class TestModelSelector:
         assert [o.pk for o in options] == [model.pk, backup.pk]
 
     def test_the_selector_never_offers_an_unrouted_model(
-        self, offering, routed, teaching, instructor,
+        self,
+        offering,
+        routed,
+        teaching,
+        instructor,
     ):
         """
         One source of truth for "may this model serve this feature".
@@ -593,8 +743,11 @@ class TestModelSelector:
         from ai.models import AIModel
 
         unrouted = AIModel.objects.create(
-            provider="openai", model_id="gpt-mystery", display_name="Mystery",
-            version="1", capabilities=["writing_scoring"],
+            provider="openai",
+            model_id="gpt-mystery",
+            display_name="Mystery",
+            version="1",
+            capabilities=["writing_scoring"],
             deployment_status="production",
         )
 
@@ -603,14 +756,22 @@ class TestModelSelector:
         assert unrouted.pk not in [o.pk for o in options]
 
     def test_the_first_route_is_recommended_and_the_rest_are_fallbacks(
-        self, offering, routed, model, teaching, instructor,
+        self,
+        offering,
+        routed,
+        model,
+        teaching,
+        instructor,
     ):
         from ai import design, ops
         from ai.models import AIModel
 
         backup = AIModel.objects.create(
-            provider="anthropic", model_id="claude", display_name="Claude Sonnet",
-            version="1", capabilities=["writing_scoring"],
+            provider="anthropic",
+            model_id="claude",
+            display_name="Claude Sonnet",
+            version="1",
+            capabilities=["writing_scoring"],
             deployment_status="production",
         )
         ops.assign_provider(feature="course_design", model=model, priority=1)
@@ -623,42 +784,49 @@ class TestModelSelector:
         assert options[1].recommended is False
         assert "Fallback 1" in options[1].reason
 
-    def test_the_cost_preview_is_shown_per_option(self, offering, routed,
-                                                  teaching, instructor):
+    def test_the_cost_preview_is_shown_per_option(self, offering, routed, teaching, instructor):
         from decimal import Decimal
 
         from ai import design
 
-        options = design.available_models(feature="course_design",
-                                          estimate_tokens=2000)
+        options = design.available_models(feature="course_design", estimate_tokens=2000)
 
         # 1500 in @ $0.01/1k + 500 out @ $0.03/1k
         assert options[0].estimated_cost == Decimal("0.030000")
 
-    def test_the_cost_preview_scales_with_the_estimate(self, offering, routed,
-                                                       teaching, instructor):
-        from decimal import Decimal
-
+    def test_the_cost_preview_scales_with_the_estimate(
+        self, offering, routed, teaching, instructor
+    ):
         from ai import design
 
-        small = design.available_models(feature="course_design",
-                                        estimate_tokens=1000)[0].estimated_cost
-        large = design.available_models(feature="course_design",
-                                        estimate_tokens=8000)[0].estimated_cost
+        small = design.available_models(feature="course_design", estimate_tokens=1000)[
+            0
+        ].estimated_cost
+        large = design.available_models(feature="course_design", estimate_tokens=8000)[
+            0
+        ].estimated_cost
 
         # Cost is linear in tokens, so eight times the tokens is eight times
         # the money — a preview that did not scale would be hiding something.
         assert large == small * 8
 
     def test_a_cheaper_model_is_cheaper_in_the_preview(
-        self, offering, routed, model, teaching, instructor,
+        self,
+        offering,
+        routed,
+        model,
+        teaching,
+        instructor,
     ):
         from ai import design, ops
         from ai.models import AIModel
 
         cheap = AIModel.objects.create(
-            provider="local", model_id="llama", display_name="Local Llama",
-            version="1", capabilities=["writing_scoring"],
+            provider="local",
+            model_id="llama",
+            display_name="Local Llama",
+            version="1",
+            capabilities=["writing_scoring"],
             deployment_status="production",
             cost_per_1k_input_tokens="0.000000",
             cost_per_1k_output_tokens="0.000000",
@@ -672,15 +840,23 @@ class TestModelSelector:
         assert options[0].estimated_cost > 0
 
     def test_a_pinned_choice_is_still_backed_by_failover(
-        self, offering, routed, model, teaching, instructor,
+        self,
+        offering,
+        routed,
+        model,
+        teaching,
+        instructor,
     ):
         """Picking a model must not remove the safety net behind it."""
         from ai import design, ops
         from ai.models import AIModel
 
         backup = AIModel.objects.create(
-            provider="anthropic", model_id="claude", display_name="Claude Sonnet",
-            version="1", capabilities=["writing_scoring"],
+            provider="anthropic",
+            model_id="claude",
+            display_name="Claude Sonnet",
+            version="1",
+            capabilities=["writing_scoring"],
             deployment_status="production",
         )
         ops.assign_provider(feature="course_design", model=model, priority=1)
@@ -692,8 +868,13 @@ class TestModelSelector:
             return ops.AICompletion(text=json.dumps(_course_structure(weeks=2)))
 
         ops.set_transport(_pinned_dead)
-        result = design.design_course(actor=instructor, course_offering=offering,
-                                      brief="A first course.", weeks=2, model=model)
+        result = design.design_course(
+            actor=instructor,
+            course_offering=offering,
+            brief="A first course.",
+            weeks=2,
+            model=model,
+        )
 
         assert result.degraded is True
         assert result.model_name == "Claude Sonnet"

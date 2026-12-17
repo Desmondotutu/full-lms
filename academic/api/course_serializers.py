@@ -1,9 +1,16 @@
 """
 DRF serializers for Course Catalog models (TG-2.2).
 """
+
 from rest_framework import serializers
+
 from academic.models import (
-    Course, CourseOffering, CourseModule, ContentItem, ContentBlock, CourseVersion,
+    ContentBlock,
+    ContentItem,
+    Course,
+    CourseModule,
+    CourseOffering,
+    CourseVersion,
 )
 
 
@@ -13,8 +20,13 @@ class ContentBlockSerializer(serializers.ModelSerializer):
     class Meta:
         model = ContentBlock
         fields = [
-            "id", "content_item", "block_type", "order", "content_json",
-            "created_at", "updated_at",
+            "id",
+            "content_item",
+            "block_type",
+            "order",
+            "content_json",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -36,9 +48,20 @@ class CourseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Course
         fields = [
-            "id", "institution", "department", "program", "code", "title",
-            "description", "learning_objectives", "credits", "level",
-            "grading_scale", "is_active", "created_at", "updated_at",
+            "id",
+            "institution",
+            "department",
+            "program",
+            "code",
+            "title",
+            "description",
+            "learning_objectives",
+            "credits",
+            "level",
+            "grading_scale",
+            "is_active",
+            "created_at",
+            "updated_at",
             "viewer",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
@@ -51,13 +74,16 @@ class CourseSerializer(serializers.ModelSerializer):
         silently programme-less.
         """
         institution = attrs.get("institution") or getattr(
-            self.instance, "institution", None,
+            self.instance,
+            "institution",
+            None,
         )
         # Create only: an update that leaves `program` out must not reset it.
         if self.instance is None and not attrs.get("program") and institution is not None:
             from academic.management.commands.assign_course_programs import (
                 default_program_for_institution,
             )
+
             attrs["program"] = default_program_for_institution(institution)
         return attrs
 
@@ -66,7 +92,9 @@ class CourseSerializer(serializers.ModelSerializer):
 
     def get_viewer(self, obj) -> dict:
         from academic.services.course_access import (
-            can_create_courses, can_delete_courses, course_access,
+            can_create_courses,
+            can_delete_courses,
+            course_access,
         )
 
         request = self.context.get("request")
@@ -85,13 +113,15 @@ class CourseSerializer(serializers.ModelSerializer):
             # instructor is staff here and still cannot delete the course.
             "can_delete_course": can_delete_courses(user),
             "can_create_courses": can_create_courses(
-                user, getattr(request, "tenant", None),
+                user,
+                getattr(request, "tenant", None),
             ),
         }
 
 
 class CourseListSerializer(serializers.ModelSerializer):
     """Compact representation for list views."""
+
     institution_name = serializers.CharField(source="institution.name", read_only=True)
     department_name = serializers.CharField(source="department.name", read_only=True)
     favorited = serializers.SerializerMethodField()
@@ -109,10 +139,21 @@ class CourseListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Course
         fields = [
-            "id", "code", "title", "credits", "level",
-            "institution_name", "department_name", "is_active", "favorited",
-            "banner_image", "banner_alt_text", "banner_is_decorative",
-            "section", "term_name", "offering_count",
+            "id",
+            "code",
+            "title",
+            "credits",
+            "level",
+            "institution_name",
+            "department_name",
+            "is_active",
+            "favorited",
+            "banner_image",
+            "banner_alt_text",
+            "banner_is_decorative",
+            "section",
+            "term_name",
+            "offering_count",
         ]
 
     def get_favorited(self, obj) -> bool:
@@ -135,9 +176,7 @@ class CourseListSerializer(serializers.ModelSerializer):
         """
         offerings = getattr(obj, self.PREFETCH_ATTR, None)
         if offerings is None:
-            offerings = list(
-                obj.offerings.select_related("term").order_by("-updated_at")
-            )
+            offerings = list(obj.offerings.select_related("term").order_by("-updated_at"))
         for off in offerings:
             if off.banner_image:
                 return off
@@ -180,10 +219,14 @@ class CourseOfferingDisplaySettingsSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseOffering
         fields = [
-            "banner_image", "remove_banner",
-            "banner_alt_text", "banner_is_decorative",
-            "course_image", "remove_image",
-            "course_image_alt_text", "course_image_is_decorative",
+            "banner_image",
+            "remove_banner",
+            "banner_alt_text",
+            "banner_is_decorative",
+            "course_image",
+            "remove_image",
+            "course_image_alt_text",
+            "course_image_is_decorative",
             "roster_visible_to_students",
         ]
         read_only_fields = []
@@ -208,7 +251,9 @@ class CourseOfferingDisplaySettingsSerializer(serializers.ModelSerializer):
                     alt = attrs.get(alt_key, "")
                     if not (alt or "").strip():
                         raise serializers.ValidationError(
-                            {alt_key: "Alternative text is required unless the image is marked decorative."}
+                            {
+                                alt_key: "Alternative text is required unless the image is marked decorative."
+                            }
                         )
         return attrs
 
@@ -276,16 +321,35 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseOffering
         fields = [
-            "id", "course", "course_code", "course_title", "term", "term_name",
-            "section", "instructor", "instructor_name", "viewer_role",
-            "status", "capacity",
-            "waitlist_capacity", "schedule_days", "schedule_start_time",
-            "schedule_end_time", "location", "banner_image",
-            "banner_alt_text", "banner_is_decorative",
-            "course_image", "course_image_alt_text", "course_image_is_decorative",
+            "id",
+            "course",
+            "course_code",
+            "course_title",
+            "term",
+            "term_name",
+            "section",
+            "instructor",
+            "instructor_name",
+            "viewer_role",
+            "status",
+            "capacity",
+            "waitlist_capacity",
+            "schedule_days",
+            "schedule_start_time",
+            "schedule_end_time",
+            "location",
+            "banner_image",
+            "banner_alt_text",
+            "banner_is_decorative",
+            "course_image",
+            "course_image_alt_text",
+            "course_image_is_decorative",
             "roster_visible_to_students",
-            "self_enrollment_enabled", "requires_access_code", "enrollment_count",
-            "created_at", "updated_at",
+            "self_enrollment_enabled",
+            "requires_access_code",
+            "enrollment_count",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -297,10 +361,25 @@ class CourseModuleSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseModule
         fields = [
-            "id", "course", "parent", "title", "description", "order",
-            "is_required", "is_published", "release_at", "hide_at", "appearance",
-            "container_type", "thumbnail", "forced_sequence", "progress_tracking_enabled",
-            "depth", "content_count", "created_at", "updated_at",
+            "id",
+            "course",
+            "parent",
+            "title",
+            "description",
+            "order",
+            "is_required",
+            "is_published",
+            "release_at",
+            "hide_at",
+            "appearance",
+            "container_type",
+            "thumbnail",
+            "forced_sequence",
+            "progress_tracking_enabled",
+            "depth",
+            "content_count",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -315,9 +394,7 @@ class CourseModuleSerializer(serializers.ModelSerializer):
         # bad id fails validation, not integrity.
         if value is not None and self.initial_data.get("course") is not None:
             if value.course_id != self.initial_data.get("course"):
-                raise serializers.ValidationError(
-                    "A parent module must belong to the same course."
-                )
+                raise serializers.ValidationError("A parent module must belong to the same course.")
         return value
 
     def validate(self, attrs):
@@ -326,9 +403,11 @@ class CourseModuleSerializer(serializers.ModelSerializer):
         amputates a subtree from the tree."""
         from django.core.exceptions import ValidationError as DjangoValidationError
 
-        module = self.instance or CourseModule(**{
-            "course_id": attrs.get("course").pk if attrs.get("course") else None,
-        })
+        module = self.instance or CourseModule(
+            **{
+                "course_id": attrs.get("course").pk if attrs.get("course") else None,
+            }
+        )
         parent = attrs.get("parent", module.parent)
         if parent is not None:
             if attrs.get("course") is not None and parent.course_id != attrs["course"].pk:
@@ -356,12 +435,26 @@ class ContentItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = ContentItem
         fields = [
-            "id", "module", "title", "content_type", "content_url",
-            "content_text", "order", "duration_minutes",
-            "is_published", "release_at", "hide_at", "is_formative",
-            "body", "video_url", "external_url", "document",
-            "activity_reference", "blocks",
-            "created_at", "updated_at",
+            "id",
+            "module",
+            "title",
+            "content_type",
+            "content_url",
+            "content_text",
+            "order",
+            "duration_minutes",
+            "is_published",
+            "release_at",
+            "hide_at",
+            "is_formative",
+            "body",
+            "video_url",
+            "external_url",
+            "document",
+            "activity_reference",
+            "blocks",
+            "created_at",
+            "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -385,14 +478,23 @@ class ContentItemSerializer(serializers.ModelSerializer):
 
 class CourseVersionSerializer(serializers.ModelSerializer):
     changed_by_name = serializers.CharField(
-        source="created_by.get_full_name", read_only=True,
+        source="created_by.get_full_name",
+        read_only=True,
     )
 
     class Meta:
         model = CourseVersion
         fields = [
-            "id", "course", "version_number", "state", "review_notes",
-            "snapshot", "created_by", "changed_by_name",
-            "published_at", "archived_at", "created_at",
+            "id",
+            "course",
+            "version_number",
+            "state",
+            "review_notes",
+            "snapshot",
+            "created_by",
+            "changed_by_name",
+            "published_at",
+            "archived_at",
+            "created_at",
         ]
         read_only_fields = ["id", "created_at"]

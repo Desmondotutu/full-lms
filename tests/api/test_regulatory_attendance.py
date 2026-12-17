@@ -38,8 +38,11 @@ def _user(prefix, role):
     suffix = uuid.uuid4().hex[:8]
     return CustomUser.objects.create_user(
         email=f"{prefix}_{suffix}@aviatolms.com",
-        password=TEST_PASSWORD, first_name=prefix.title(), last_name="Tester",
-        role=role, is_active=True,
+        password=TEST_PASSWORD,
+        first_name=prefix.title(),
+        last_name="Tester",
+        role=role,
+        is_active=True,
     )
 
 
@@ -66,33 +69,40 @@ def setup(db, instructor, student):
     from academic.models.institution import AcademicSession, Institution, Term
 
     suffix = uuid.uuid4().hex[:6]
-    institution = Institution.objects.create(
-        name=f"RF Inst {suffix}", short_name=f"RF{suffix}")
+    institution = Institution.objects.create(name=f"RF Inst {suffix}", short_name=f"RF{suffix}")
     session = AcademicSession.objects.create(
-        institution=institution, name="2026",
+        institution=institution,
+        name="2026",
         start_date=datetime.date(2026, 1, 1),
-        end_date=datetime.date(2026, 12, 31), is_current=True)
+        end_date=datetime.date(2026, 12, 31),
+        is_current=True,
+    )
     term = Term.objects.create(
-        session=session, name="Fall 2026", code=f"RF{suffix}",
+        session=session,
+        name="Fall 2026",
+        code=f"RF{suffix}",
         start_date=datetime.date(2026, 9, 1),
         end_date=datetime.date(2026, 12, 20),
         registration_open=datetime.date(2026, 8, 1),
         registration_close=datetime.date(2026, 9, 15),
         add_deadline=datetime.date(2027, 9, 10),
         drop_deadline=datetime.date(2027, 9, 20),
-        grade_submission_deadline=datetime.date(2027, 12, 20))
+        grade_submission_deadline=datetime.date(2027, 12, 20),
+    )
     course = Course.objects.create(
-        code=f"RF{suffix}", title="Flight Training",
-        institution=institution, credits=3)
+        code=f"RF{suffix}", title="Flight Training", institution=institution, credits=3
+    )
     offering = CourseOffering.objects.create(
-        course=course, term=term, section="01", instructor=instructor,
-        status="open", capacity=30)
+        course=course, term=term, section="01", instructor=instructor, status="open", capacity=30
+    )
     enrollment = Enrollment.objects.create(
-        student=student, course_offering=offering, status="active",
-        enrollment_source="test")
+        student=student, course_offering=offering, status="active", enrollment_source="test"
+    )
     return {
-        "offering": offering, "enrollment": enrollment,
-        "course": course, "term": term,
+        "offering": offering,
+        "enrollment": enrollment,
+        "course": course,
+        "term": term,
     }
 
 
@@ -100,9 +110,12 @@ def _meeting(setup, instructor, *, session_type, minutes, days_ago=0):
     from academic.models import AttendanceMeeting
 
     return AttendanceMeeting.objects.create(
-        offering=setup["offering"], session_type=session_type,
+        offering=setup["offering"],
+        session_type=session_type,
         meeting_date=timezone.now().date() - datetime.timedelta(days=days_ago),
-        duration_minutes=minutes, created_by=instructor)
+        duration_minutes=minutes,
+        created_by=instructor,
+    )
 
 
 def _mark(setup, instructor, meeting, status):
@@ -111,16 +124,15 @@ def _mark(setup, instructor, meeting, status):
     return attendance_service.mark_attendance(
         meeting=meeting,
         entries=[{"enrollment_id": setup["enrollment"].id, "status": status}],
-        actor=instructor)
+        actor=instructor,
+    )
 
 
 class TestHoursSummary:
-    def test_flight_session_credits_present_and_late_but_not_absent(
-            self, setup, instructor):
+    def test_flight_session_credits_present_and_late_but_not_absent(self, setup, instructor):
         from academic.services import attendance_service
 
-        flight = _meeting(setup, instructor, session_type="flight",
-                          minutes=90, days_ago=3)
+        flight = _meeting(setup, instructor, session_type="flight", minutes=90, days_ago=3)
         _mark(setup, instructor, flight, "present")
         summary = attendance_service.hours_summary(setup["enrollment"])
         assert summary["flight_hours"] == 1.5
@@ -128,8 +140,7 @@ class TestHoursSummary:
 
         # A late student still flew the sortie.
         _mark(setup, instructor, flight, "late")
-        assert attendance_service.hours_summary(
-            setup["enrollment"])["flight_hours"] == 1.5
+        assert attendance_service.hours_summary(setup["enrollment"])["flight_hours"] == 1.5
 
         # An absent student did not.
         _mark(setup, instructor, flight, "absent")
@@ -137,19 +148,26 @@ class TestHoursSummary:
         assert absent["flight_hours"] == 0.0
         assert absent["sessions_attended"] == 0
 
-    def test_ground_flight_and_simulator_hours_are_separated(
-            self, setup, instructor):
+    def test_ground_flight_and_simulator_hours_are_separated(self, setup, instructor):
         from academic.services import attendance_service
 
-        for offset, (session_type, minutes) in enumerate((
-                ("classroom", 60), ("briefing", 30),
-                ("flight", 120), ("simulator", 45))):
+        for offset, (session_type, minutes) in enumerate(
+            (("classroom", 60), ("briefing", 30), ("flight", 120), ("simulator", 45))
+        ):
             # One meeting per date: a date is unique per offering by
             # design, so each session sits on its own day.
-            _mark(setup, instructor,
-                  _meeting(setup, instructor, session_type=session_type,
-                           minutes=minutes, days_ago=5 + offset),
-                  "present")
+            _mark(
+                setup,
+                instructor,
+                _meeting(
+                    setup,
+                    instructor,
+                    session_type=session_type,
+                    minutes=minutes,
+                    days_ago=5 + offset,
+                ),
+                "present",
+            )
         summary = attendance_service.hours_summary(setup["enrollment"])
         assert summary["flight_hours"] == 2.0
         assert summary["simulator_hours"] == 0.75
@@ -157,19 +175,22 @@ class TestHoursSummary:
         assert summary["total_hours"] == 4.25
         assert summary["hours_by_type"]["flight"]["sessions_attended"] == 1
 
-    def test_session_without_duration_is_counted_not_guessed(
-            self, setup, instructor):
+    def test_session_without_duration_is_counted_not_guessed(self, setup, instructor):
         """No duration must never read as 'zero hours flown' silently."""
         from academic.services import attendance_service
 
-        _mark(setup, instructor,
-              _meeting(setup, instructor, session_type="flight",
-                       minutes=None, days_ago=1),
-              "present")
-        _mark(setup, instructor,
-              _meeting(setup, instructor, session_type="flight",
-                       minutes=60, days_ago=2),
-              "present")
+        _mark(
+            setup,
+            instructor,
+            _meeting(setup, instructor, session_type="flight", minutes=None, days_ago=1),
+            "present",
+        )
+        _mark(
+            setup,
+            instructor,
+            _meeting(setup, instructor, session_type="flight", minutes=60, days_ago=2),
+            "present",
+        )
         summary = attendance_service.hours_summary(setup["enrollment"])
         assert summary["flight_hours"] == 1.0
         assert summary["sessions_without_duration"] == 1
@@ -179,40 +200,61 @@ class TestHoursSummary:
         """The dashboard roll-up and the report read the same numbers."""
         from academic.services import attendance_service
 
-        _mark(setup, instructor,
-              _meeting(setup, instructor, session_type="simulator",
-                       minutes=120, days_ago=1),
-              "present")
+        _mark(
+            setup,
+            instructor,
+            _meeting(setup, instructor, session_type="simulator", minutes=120, days_ago=1),
+            "present",
+        )
         summary = attendance_service.attendance_summary(setup["enrollment"])
         assert summary["total_meetings"] == 1
         assert summary["simulator_hours"] == 2.0
         assert summary["attendance_ratio"] == 1.0
 
     def test_meeting_credited_hours_property(self, setup, instructor):
-        assert _meeting(setup, instructor, session_type="flight",
-                        minutes=90, days_ago=1).credited_hours == 1.5
-        assert _meeting(setup, instructor, session_type="flight",
-                        minutes=None, days_ago=2).credited_hours is None
-        assert _meeting(setup, instructor, session_type="simulator",
-                        minutes=30, days_ago=3).is_training_session is True
-        assert _meeting(setup, instructor, session_type="classroom",
-                        minutes=60, days_ago=4).is_training_session is False
+        assert (
+            _meeting(
+                setup, instructor, session_type="flight", minutes=90, days_ago=1
+            ).credited_hours
+            == 1.5
+        )
+        assert (
+            _meeting(
+                setup, instructor, session_type="flight", minutes=None, days_ago=2
+            ).credited_hours
+            is None
+        )
+        assert (
+            _meeting(
+                setup, instructor, session_type="simulator", minutes=30, days_ago=3
+            ).is_training_session
+            is True
+        )
+        assert (
+            _meeting(
+                setup, instructor, session_type="classroom", minutes=60, days_ago=4
+            ).is_training_session
+            is False
+        )
 
 
 class TestRegulatoryAttendanceReport:
     def _document(self, setup, instructor):
         from academic.services import attendance_service
 
-        _mark(setup, instructor,
-              _meeting(setup, instructor, session_type="flight",
-                       minutes=120, days_ago=1),
-              "present")
-        _mark(setup, instructor,
-              _meeting(setup, instructor, session_type="classroom",
-                       minutes=60, days_ago=2),
-              "present")
-        return attendance_service.regulatory_attendance_report(
-            offering=setup["offering"])
+        _mark(
+            setup,
+            instructor,
+            _meeting(setup, instructor, session_type="flight", minutes=120, days_ago=1),
+            "present",
+        )
+        _mark(
+            setup,
+            instructor,
+            _meeting(setup, instructor, session_type="classroom", minutes=60, days_ago=2),
+            "present",
+        )
+        return attendance_service.regulatory_attendance_report(offering=setup["offering"])
 
     def test_rows_and_totals(self, setup, instructor, student):
         document = self._document(setup, instructor)
@@ -248,8 +290,7 @@ class TestRegulatoryAttendanceReport:
     def test_csv_export_is_audited(self, setup, instructor):
         from communications.models import AuditEvent
 
-        url = (f"/api/courses/{setup['offering'].id}"
-               "/attendance/regulatory/?format=csv")
+        url = f"/api/courses/{setup['offering'].id}/attendance/regulatory/?format=csv"
         response = _client(instructor).get(url)
         assert response.status_code == 200
         assert response["Content-Type"].startswith("text/csv")

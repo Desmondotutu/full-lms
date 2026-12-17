@@ -11,7 +11,7 @@ Usage:
     python manage.py alert_licence_expiry --dry-run
 """
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):
@@ -22,11 +22,14 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--horizon-days", type=int, default=30,
+            "--horizon-days",
+            type=int,
+            default=30,
             help="Warn this many days before expiry (default 30).",
         )
         parser.add_argument(
-            "--dry-run", action="store_true",
+            "--dry-run",
+            action="store_true",
             help="Report what would be sent without sending.",
         )
 
@@ -39,8 +42,10 @@ class Command(BaseCommand):
             dry_run=options["dry_run"],
         )
         verb = "would alert" if options["dry_run"] else "alerted"
-        self.stdout.write(self.style.SUCCESS(
-            f"Scanned currency: {summary['pilots']} pilot(s) with expiries "
-            f"within {summary['horizon_days']} days — {verb} "
-            f"{summary['alerts']} recipient(s)."
-        ))
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"Scanned currency: {summary['pilots']} pilot(s) with expiries "
+                f"within {summary['horizon_days']} days — {verb} "
+                f"{summary['alerts']} recipient(s)."
+            )
+        )

@@ -27,8 +27,9 @@ Discovery is the registry itself: ``describe_tools()`` returns what
 by clients with no additional step (sprint task 2).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,7 @@ class ToolParam:
     """One argument a tool accepts, described for the client."""
 
     name: str
-    type: str                    # "string" | "integer" | "boolean"
+    type: str  # "string" | "integer" | "boolean"
     description: str
     required: bool = True
 
@@ -47,10 +48,10 @@ class Tool:
 
     name: str
     description: str
-    permission: str              # core_platform.rbac.Permission *value*
+    permission: str  # core_platform.rbac.Permission *value*
     handler: Callable[..., Any]
     params: tuple = field(default_factory=tuple)
-    mutates: bool = False        # True → human approval required
+    mutates: bool = False  # True → human approval required
     read_only_safe: bool = True  # False → the call itself is noteworthy
 
     def describe(self) -> dict:
@@ -61,8 +62,7 @@ class Tool:
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    p.name: {"type": p.type, "description": p.description}
-                    for p in self.params
+                    p.name: {"type": p.type, "description": p.description} for p in self.params
                 },
                 "required": [p.name for p in self.params if p.required],
             },
@@ -80,7 +80,7 @@ def register(tool: Tool) -> Tool:
     return tool
 
 
-def get_tool(name: str) -> Optional[Tool]:
+def get_tool(name: str) -> Tool | None:
     return _REGISTRY.get(name)
 
 
@@ -105,5 +105,6 @@ def _require_params(tool: Tool, arguments: dict) -> dict:
     if unknown:
         raise ValueError(
             f"Unknown argument(s) {sorted(unknown)}; "
-            f"this tool accepts {sorted(p.name for p in tool.params)}.")
+            f"this tool accepts {sorted(p.name for p in tool.params)}."
+        )
     return out

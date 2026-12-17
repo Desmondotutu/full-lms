@@ -13,6 +13,7 @@ QA-GATE-SEC-1: Critical security properties verified:
   9. Content-type validation
   10. SQL injection protection
 """
+
 import uuid
 
 import pytest
@@ -42,15 +43,20 @@ TEST_PASSWORD = "SecureTestPass123!"
 # Fixtures
 # ═══════════════════════════════════════════════════════════════════════════════
 
+
 @pytest.fixture
 def security_users(db):
     """Create one user per role with a known password."""
     users = {}
     for role in [
-        "platform_admin", "institution_admin", "instructor", "student",
+        "platform_admin",
+        "institution_admin",
+        "instructor",
+        "student",
         # `registrar`/`observer` were retired into `transcript_officer`/
         # `guest` per docs/role_extract_for_reference.txt Part VII.
-        "transcript_officer", "guest",
+        "transcript_officer",
+        "guest",
     ]:
         email = f"sec_{role}_{uuid.uuid4().hex[:6]}@security.test"
         user = User.objects.create_user(
@@ -81,6 +87,7 @@ def django_tenant_client():
 # ═══════════════════════════════════════════════════════════════════════════════
 # 1. Authentication Enforcement
 # ═══════════════════════════════════════════════════════════════════════════════
+
 
 class TestAuthenticationEnforcement:
     """All API endpoints require authentication (401 or 403 for unauthenticated)."""
@@ -122,9 +129,10 @@ class TestAuthenticationEnforcement:
         """Public GET endpoints return something other than 401/403."""
         for url in self.PUBLIC_GET_ENDPOINTS:
             response = tenant_api_client.get(url)
-            assert response.status_code not in (401, 403), (
-                f"Public endpoint {url} wrongly requires auth: got {response.status_code}"
-            )
+            assert response.status_code not in (
+                401,
+                403,
+            ), f"Public endpoint {url} wrongly requires auth: got {response.status_code}"
 
     def test_public_post_login_allows_unauthenticated(self, tenant_api_client):
         """Login POST is explicitly public."""
@@ -134,9 +142,9 @@ class TestAuthenticationEnforcement:
             format="json",
         )
         # Should get 401 (bad credentials) not 403 (auth required)
-        assert response.status_code == 401, (
-            f"Login endpoint should return 401 for bad credentials, got {response.status_code}"
-        )
+        assert (
+            response.status_code == 401
+        ), f"Login endpoint should return 401 for bad credentials, got {response.status_code}"
 
     def test_protected_get_denies_unauthenticated(self, tenant_api_client):
         """Protected GET endpoints reject unauthenticated requests with 401 or 403."""
@@ -159,23 +167,25 @@ class TestAuthenticationEnforcement:
     def test_auth_me_denies_unauthenticated(self, tenant_api_client):
         """/api/auth/me/ requires authentication."""
         response = tenant_api_client.get("/api/auth/me/")
-        assert response.status_code in (401, 403), (
-            f"/api/auth/me/ gave {response.status_code} for unauthenticated request"
-        )
+        assert response.status_code in (
+            401,
+            403,
+        ), f"/api/auth/me/ gave {response.status_code} for unauthenticated request"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # 2. CSRF Protection
 # ═══════════════════════════════════════════════════════════════════════════════
 
+
 class TestCSRFProtection:
     """POST / PUT / PATCH / DELETE without CSRF token return 403."""
 
     def test_csrf_middleware_installed(self):
         """CsrfViewMiddleware is in the middleware stack."""
-        assert "django.middleware.csrf.CsrfViewMiddleware" in settings.MIDDLEWARE, (
-            "CsrfViewMiddleware not in MIDDLEWARE"
-        )
+        assert (
+            "django.middleware.csrf.CsrfViewMiddleware" in settings.MIDDLEWARE
+        ), "CsrfViewMiddleware not in MIDDLEWARE"
 
     def test_csrf_cookie_settings_secure(self):
         """CSRF cookie security settings are hardened."""
@@ -183,21 +193,17 @@ class TestCSRFProtection:
         # the csrftoken cookie and attach it to X-CSRFToken headers.
         # This is safe because cookies are still SameSite=Lax and
         # the token is checked server-side on write operations.
-        assert settings.CSRF_COOKIE_HTTPONLY is False, (
-            "CSRF_COOKIE_HTTPONLY must be False for JS SPA CSRF support"
-        )
-        assert settings.CSRF_COOKIE_SAMESITE == "Lax", (
-            "CSRF_COOKIE_SAMESITE must be 'Lax'"
-        )
+        assert (
+            settings.CSRF_COOKIE_HTTPONLY is False
+        ), "CSRF_COOKIE_HTTPONLY must be False for JS SPA CSRF support"
+        assert settings.CSRF_COOKIE_SAMESITE == "Lax", "CSRF_COOKIE_SAMESITE must be 'Lax'"
 
     def test_csrf_endpoint_sets_cookie(self, tenant_api_client):
         """GET /api/auth/csrf/ sets the csrftoken cookie."""
         response = tenant_api_client.get("/api/auth/csrf/")
         assert response.status_code == 200
         csrf_cookie = response.cookies.get("csrftoken")
-        assert csrf_cookie is not None, (
-            "CSRF cookie (csrftoken) not set by csrf_view"
-        )
+        assert csrf_cookie is not None, "CSRF cookie (csrftoken) not set by csrf_view"
 
     def test_drf_session_auth_requires_csrf(self, security_users):
         """
@@ -208,8 +214,6 @@ class TestCSRFProtection:
         authentication without a CSRF token.
         """
         from django.test import RequestFactory
-        from rest_framework.test import force_authenticate
-        from accounts.api.views import me_update_view
 
         student = security_users["student"]
         factory = RequestFactory()
@@ -254,15 +258,16 @@ class TestCSRFProtection:
 # 3. Security Headers
 # ═══════════════════════════════════════════════════════════════════════════════
 
+
 class TestSecurityHeaders:
     """Responses must include essential security headers."""
 
     def test_content_type_nosniff(self, tenant_api_client):
         """X-Content-Type-Options: nosniff is set."""
         response = tenant_api_client.get("/api/auth/csrf/")
-        assert response.get("X-Content-Type-Options") is not None, (
-            "X-Content-Type-Options header missing"
-        )
+        assert (
+            response.get("X-Content-Type-Options") is not None
+        ), "X-Content-Type-Options header missing"
         assert response["X-Content-Type-Options"] == "nosniff"
 
     def test_x_frame_options(self, django_tenant_client):
@@ -283,9 +288,9 @@ class TestSecurityHeaders:
         response = django_tenant_client.get("/api/auth/csrf/")
         csp = response.get("Content-Security-Policy")
         rpt_only = response.get("Content-Security-Policy-Report-Only")
-        assert csp is not None or rpt_only is not None, (
-            "Neither Content-Security-Policy nor Report-Only header present"
-        )
+        assert (
+            csp is not None or rpt_only is not None
+        ), "Neither Content-Security-Policy nor Report-Only header present"
 
     def test_permissions_policy(self, django_tenant_client):
         """Permissions-Policy header is present."""
@@ -318,6 +323,7 @@ class TestSecurityHeaders:
 # 4. RBAC Deny-by-Default
 # ═══════════════════════════════════════════════════════════════════════════════
 
+
 class TestRBACDenyByDefault:
     """Verify the permission matrix is deny-by-default and correctly scoped."""
 
@@ -325,22 +331,29 @@ class TestRBACDenyByDefault:
         """Students only get COURSE_VIEW, ENROLLMENT_VIEW, ASSESSMENT_VIEW,
         GRADEBOOK_VIEW, FILE_DOWNLOAD -- nothing else."""
         student = security_users["student"]
-        expected = {Permission.COURSE_VIEW, Permission.ENROLLMENT_VIEW,
-                    Permission.ASSESSMENT_VIEW, Permission.GRADEBOOK_VIEW,
-                    Permission.FILE_DOWNLOAD}
+        expected = {
+            Permission.COURSE_VIEW,
+            Permission.ENROLLMENT_VIEW,
+            Permission.ASSESSMENT_VIEW,
+            Permission.GRADEBOOK_VIEW,
+            Permission.FILE_DOWNLOAD,
+        }
         for perm in Permission:
             if perm in expected:
-                assert has_permission(student, perm), (
-                    f"Student missing expected permission: {perm.value}"
-                )
+                assert has_permission(
+                    student, perm
+                ), f"Student missing expected permission: {perm.value}"
             else:
                 assert_deny_by_default(student, perm)
 
     def test_instructor_cannot_access_platform(self, security_users):
         """Instructor must NOT have any platform-level permissions."""
         instructor = security_users["instructor"]
-        for perm in [Permission.PLATFORM_MANAGE, Permission.PLATFORM_VIEW_TENANTS,
-                     Permission.PLATFORM_MANAGE_TENANTS]:
+        for perm in [
+            Permission.PLATFORM_MANAGE,
+            Permission.PLATFORM_VIEW_TENANTS,
+            Permission.PLATFORM_MANAGE_TENANTS,
+        ]:
             assert_deny_by_default(instructor, perm)
 
     def test_instructor_cannot_manage_users(self, security_users):
@@ -418,11 +431,16 @@ class TestRBACDenyByDefault:
         guest = security_users["guest"]
         assert_has_permission(guest, Permission.COURSE_VIEW)
         for perm in [
-            Permission.ASSESSMENT_VIEW, Permission.GRADEBOOK_VIEW,
-            Permission.COURSE_CREATE, Permission.COURSE_EDIT,
-            Permission.COURSE_DELETE, Permission.ENROLLMENT_MANAGE,
-            Permission.ASSESSMENT_CREATE, Permission.ASSESSMENT_GRADE,
-            Permission.FILE_UPLOAD, Permission.TRANSCRIPT_GENERATE,
+            Permission.ASSESSMENT_VIEW,
+            Permission.GRADEBOOK_VIEW,
+            Permission.COURSE_CREATE,
+            Permission.COURSE_EDIT,
+            Permission.COURSE_DELETE,
+            Permission.ENROLLMENT_MANAGE,
+            Permission.ASSESSMENT_CREATE,
+            Permission.ASSESSMENT_GRADE,
+            Permission.FILE_UPLOAD,
+            Permission.TRANSCRIPT_GENERATE,
         ]:
             assert_deny_by_default(guest, perm)
 
@@ -438,7 +456,8 @@ class TestRBACDenyByDefault:
             is_active=False,
         )
         for perm in [
-            Permission.COURSE_VIEW, Permission.COURSE_CREATE,
+            Permission.COURSE_VIEW,
+            Permission.COURSE_CREATE,
             Permission.ASSESSMENT_VIEW,
         ]:
             assert_deny_by_default(inactive, perm)
@@ -464,7 +483,8 @@ class TestRBACDenyByDefault:
         student = security_users["student"]
         ctx = AuthContext(user=student)
         result = authorize(
-            Permission.COURSE_DELETE, ctx,
+            Permission.COURSE_DELETE,
+            ctx,
             allow_same_user=True,
             target_user_id=student.id,
         )
@@ -484,18 +504,19 @@ class TestRBACDenyByDefault:
 # 5. Single-Schema Integrity
 # ═══════════════════════════════════════════════════════════════════════════════
 
+
 class TestSingleSchemaIntegrity:
     """The app is a single-schema (public) installation, not multi-tenant."""
 
     def test_no_tenant_router_or_apps(self):
         """No django-tenants router/config keys leak into settings."""
-        assert settings.DATABASE_ROUTERS == [], (
-            "DATABASE_ROUTERS must be empty in a single-app install"
-        )
+        assert (
+            settings.DATABASE_ROUTERS == []
+        ), "DATABASE_ROUTERS must be empty in a single-app install"
         installed = " ".join(settings.INSTALLED_APPS)
-        assert "django_tenants" not in installed and "tenants" not in installed, (
-            "django-tenants or a tenants app must not be installed"
-        )
+        assert (
+            "django_tenants" not in installed and "tenants" not in installed
+        ), "django-tenants or a tenants app must not be installed"
         assert not hasattr(settings, "SHARED_APPS")
         assert not hasattr(settings, "TENANT_APPS")
 
@@ -518,13 +539,15 @@ class TestSingleSchemaIntegrity:
 
     def test_connection_has_no_schema_name_attr(self):
         """django-tenants' schema extension is gone; the connection is plain."""
-        assert not hasattr(connection, "schema_name"), \
-            "connection.schema_name was a django_tenants extension"
+        assert not hasattr(
+            connection, "schema_name"
+        ), "connection.schema_name was a django_tenants extension"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # 6. Rate Limiting
 # ═══════════════════════════════════════════════════════════════════════════════
+
 
 class TestRateLimiting:
     """Verify rate-limit configuration and middleware are active."""
@@ -546,19 +569,21 @@ class TestRateLimiting:
     def test_rate_limit_middleware_registered(self):
         """RateLimitHeadersMiddleware is in MIDDLEWARE."""
         mw = settings.MIDDLEWARE
-        assert "flexicash.middleware.RateLimitHeadersMiddleware" in mw, (
-            "RateLimitHeadersMiddleware not in MIDDLEWARE"
-        )
+        assert (
+            "flexicash.middleware.RateLimitHeadersMiddleware" in mw
+        ), "RateLimitHeadersMiddleware not in MIDDLEWARE"
 
     def test_login_view_is_rate_limited(self):
         """The @rate_limit('login') decorator is applied to login_view."""
         from accounts.api.views import login_view
+
         # The decorator wraps the function — verify it's callable
         assert callable(login_view)
 
     def test_rate_limit_decorator_exists(self):
         """The core_platform.api.rate_limit decorator is importable."""
-        from core_platform.api import rate_limit, check_rate_limit
+        from core_platform.api import check_rate_limit, rate_limit
+
         assert callable(rate_limit)
         assert callable(check_rate_limit)
 
@@ -567,14 +592,15 @@ class TestRateLimiting:
 # 7. Sensitive Data Leakage
 # ═══════════════════════════════════════════════════════════════════════════════
 
+
 class TestSensitiveDataLeakage:
     """Error responses must not expose secrets, stack traces, or DB internals."""
 
     def test_debug_is_false_in_tests(self):
         """DEBUG must be False during security tests."""
-        assert settings.DEBUG is False, (
-            "DEBUG=True in tests -- would leak stack traces on error responses"
-        )
+        assert (
+            settings.DEBUG is False
+        ), "DEBUG=True in tests -- would leak stack traces on error responses"
 
     def test_404_response_no_stack_trace(self, tenant_api_client):
         """404 responses should not contain tracebacks or DB info."""
@@ -592,9 +618,9 @@ class TestSensitiveDataLeakage:
             "secret_key",
         ]
         for token in forbidden:
-            assert token not in body, (
-                f"Response body leaked '{token}' in 404 response: {body[:500]}"
-            )
+            assert (
+                token not in body
+            ), f"Response body leaked '{token}' in 404 response: {body[:500]}"
 
     def test_login_failure_no_leak(self, db):
         """Failed login response must not reveal whether email exists.
@@ -608,9 +634,9 @@ class TestSensitiveDataLeakage:
             {"email": "nonexistent@nothing.nowhere", "password": "wrong"},
             format="json",
         )
-        assert response.status_code == 401, (
-            f"Expected 401 for bad credentials, got {response.status_code}"
-        )
+        assert (
+            response.status_code == 401
+        ), f"Expected 401 for bad credentials, got {response.status_code}"
 
         data = getattr(response, "data", None)
         detail = ""
@@ -620,9 +646,9 @@ class TestSensitiveDataLeakage:
             body = response.content.decode("utf-8", errors="replace")
             detail = body.lower()
 
-        assert "not found" not in detail, (
-            f"Login response should not leak whether the email exists. Got: {detail}"
-        )
+        assert (
+            "not found" not in detail
+        ), f"Login response should not leak whether the email exists. Got: {detail}"
 
     def test_csrf_view_no_secrets(self, tenant_api_client):
         """CSRF cookie endpoint does not leak secrets/keys."""
@@ -650,6 +676,7 @@ class TestSensitiveDataLeakage:
 # 8. CORS Headers
 # ═══════════════════════════════════════════════════════════════════════════════
 
+
 class TestCORSHeaders:
     """django-cors-headers enforces appropriate Access-Control headers."""
 
@@ -661,9 +688,7 @@ class TestCORSHeaders:
         )
         acao = response.get("Access-Control-Allow-Origin")
         if acao is not None:
-            assert acao in ("http://localhost:3000", "*"), (
-                f"Unexpected ACAO: {acao}"
-            )
+            assert acao in ("http://localhost:3000", "*"), f"Unexpected ACAO: {acao}"
 
     def test_cors_headers_on_normal_request(self, tenant_api_client):
         """Normal GET with valid origin returns ACAO."""
@@ -673,9 +698,10 @@ class TestCORSHeaders:
         )
         acao = response.get("Access-Control-Allow-Origin")
         if acao is not None:
-            assert acao in ("http://localhost:3000", "*"), (
-                f"Unexpected ACAO header for valid origin: {acao}"
-            )
+            assert acao in (
+                "http://localhost:3000",
+                "*",
+            ), f"Unexpected ACAO header for valid origin: {acao}"
 
     def test_invalid_origin_denied(self, django_tenant_client):
         """Requests from disallowed origins should not have * as ACAO."""
@@ -685,9 +711,7 @@ class TestCORSHeaders:
         )
         acao = response.get("Access-Control-Allow-Origin")
         if acao is not None:
-            assert acao != "https://evil-attacker.com", (
-                f"CORS allowed evil origin: {acao}"
-            )
+            assert acao != "https://evil-attacker.com", f"CORS allowed evil origin: {acao}"
 
     def test_cors_allow_credentials_header(self, django_tenant_client):
         """Access-Control-Allow-Credentials is true."""
@@ -697,9 +721,9 @@ class TestCORSHeaders:
         )
         acac = response.get("Access-Control-Allow-Credentials")
         if acac is not None:
-            assert acac.lower() == "true", (
-                f"Access-Control-Allow-Credentials should be 'true', got '{acac}'"
-            )
+            assert (
+                acac.lower() == "true"
+            ), f"Access-Control-Allow-Credentials should be 'true', got '{acac}'"
 
     def test_cors_expose_headers(self, django_tenant_client):
         """Access-Control-Expose-Headers includes X-Correlation-ID and ratelimit headers."""
@@ -710,14 +734,13 @@ class TestCORSHeaders:
         aceh = response.get("Access-Control-Expose-Headers", "")
         if aceh:
             for expected in ["x-correlation-id", "retry-after"]:
-                assert expected in aceh.lower(), (
-                    f"Expose-Headers missing '{expected}': {aceh}"
-                )
+                assert expected in aceh.lower(), f"Expose-Headers missing '{expected}': {aceh}"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # 9. Content-Type Validation
 # ═══════════════════════════════════════════════════════════════════════════════
+
 
 class TestContentTypeValidation:
     """API endpoints reject invalid or missing Content-Type."""
@@ -726,9 +749,9 @@ class TestContentTypeValidation:
         """DRF has JSONParser as default -- other formats are rejected."""
         drf_settings = settings.REST_FRAMEWORK
         renderer_classes = drf_settings.get("DEFAULT_RENDERER_CLASSES", [])
-        assert any("JSONRenderer" in rc for rc in renderer_classes), (
-            "DEFAULT_RENDERER_CLASSES should include JSONRenderer"
-        )
+        assert any(
+            "JSONRenderer" in rc for rc in renderer_classes
+        ), "DEFAULT_RENDERER_CLASSES should include JSONRenderer"
 
     def test_wrong_content_type_returns_4xx(self, db, security_users):
         """POST with Content-Type: text/plain is rejected when JSON is expected.
@@ -756,9 +779,10 @@ class TestContentTypeValidation:
         )
         # DRF's JSONParser fails to parse, resulting in parse error
         # which Django renders as either 400 or 415
-        assert response.status_code in (400, 415), (
-            f"Expected 400/415 for text/plain Content-Type, got {response.status_code}"
-        )
+        assert response.status_code in (
+            400,
+            415,
+        ), f"Expected 400/415 for text/plain Content-Type, got {response.status_code}"
 
     def test_invalid_json_returns_400(self, db, security_users):
         """POST with application/json but invalid JSON body returns 400."""
@@ -777,14 +801,16 @@ class TestContentTypeValidation:
             data=b'{"broken json',
             content_type="application/json",
         )
-        assert response.status_code in (400, 415), (
-            f"Expected 400 for invalid JSON, got {response.status_code}"
-        )
+        assert response.status_code in (
+            400,
+            415,
+        ), f"Expected 400 for invalid JSON, got {response.status_code}"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # 10. SQL Injection Protection
 # ═══════════════════════════════════════════════════════════════════════════════
+
 
 class TestSQLInjectionProtection:
     """Parameterized queries; raw SQL injection vectors rejected by ORM."""
@@ -812,13 +838,13 @@ class TestSQLInjectionProtection:
                 "/api/users/search/",
                 {"q": payload},
             )
-            assert response.status_code < 500, (
-                f"SQLi payload '{payload}' caused server error: {response.status_code}"
-            )
+            assert (
+                response.status_code < 500
+            ), f"SQLi payload '{payload}' caused server error: {response.status_code}"
             data = response.json() if hasattr(response, "json") else response.data
-            assert isinstance(data, list), (
-                f"SQLi payload '{payload}' returned non-list: {type(data)}"
-            )
+            assert isinstance(
+                data, list
+            ), f"SQLi payload '{payload}' returned non-list: {type(data)}"
 
     def test_filter_param_sqli_not_executed(self, tenant_api_client, security_users):
         """Filter query parameters with SQLi payloads are handled safely."""
@@ -835,10 +861,8 @@ class TestSQLInjectionProtection:
                 "/api/courses/",
                 {"search": payload},
             )
-            assert response.status_code == 200, (
-                f"SQLi payload '{payload}' in search param returned {response.status_code}"
-            )
+            assert (
+                response.status_code == 200
+            ), f"SQLi payload '{payload}' in search param returned {response.status_code}"
             data = response.data
-            assert data is not None, (
-                f"SQLi payload '{payload}' produced null response"
-            )
+            assert data is not None, f"SQLi payload '{payload}' produced null response"

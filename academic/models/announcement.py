@@ -1,8 +1,9 @@
 """
 Announcement model for tenant-level and course-level announcements.
 """
-from django.db import models
+
 from django.conf import settings
+from django.db import models
 
 
 class Announcement(models.Model):
@@ -12,12 +13,13 @@ class Announcement(models.Model):
     tenant_wide = models.BooleanField(
         default=True,
         help_text="If True, visible to all users in the tenant. "
-                  "If False, filtered to a specific course offering.",
+        "If False, filtered to a specific course offering.",
     )
     course_offering = models.ForeignKey(
         "academic.CourseOffering",
         on_delete=models.CASCADE,
-        null=True, blank=True,
+        null=True,
+        blank=True,
         related_name="announcements",
     )
 

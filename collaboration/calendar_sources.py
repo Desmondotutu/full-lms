@@ -26,9 +26,9 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
-from typing import Callable, Optional
+from datetime import UTC, date, datetime, time, timedelta
 
 from django.db.models import Q
 
@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 
 # ── The event shape every adapter returns ────────────────────────────────────
+
 
 @dataclass(frozen=True)
 class UnifiedEvent:
@@ -65,7 +66,7 @@ class UnifiedEvent:
     row itself carries an author-chosen colour (a calendar event's, say), so
     that a per-source subscription override can still win where the source
     has no opinion of its own."""
-    course_offering_id: Optional[int] = None
+    course_offering_id: int | None = None
     course_code: str = ""
     editable: bool = False
     meta: dict = field(default_factory=dict)
@@ -121,7 +122,10 @@ def register(key: str, label: str, default_color: str):
 
     def wrap(fn):
         REGISTRY[key] = SourceSpec(
-            key=key, label=label, collect=fn, default_color=default_color,
+            key=key,
+            label=label,
+            collect=fn,
+            default_color=default_color,
         )
         return fn
 
@@ -139,15 +143,15 @@ def source_keys() -> list:
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
 
+
 def _utc(d: date) -> datetime:
     """Midnight UTC for an all-day event's DTSTART.
 
     ``django.utils.timezone.utc`` is deprecated and removed in Django 6, so
     the stdlib timezone is used directly.
     """
-    from datetime import timezone as std_tz
 
-    return datetime.combine(d, time(0, 0)).replace(tzinfo=std_tz.utc)
+    return datetime.combine(d, time(0, 0)).replace(tzinfo=UTC)
 
 
 def _day_end(d: date) -> datetime:
@@ -166,7 +170,7 @@ def _day_end(d: date) -> datetime:
 MEMBERSHIP_STATUSES = ("active", "completed")
 
 
-def offering_ids_for(user) -> Optional[list]:
+def offering_ids_for(user) -> list | None:
     """
     Course-offering ids the caller may see; ``None`` for *unrestricted*.
 
@@ -179,38 +183,37 @@ def offering_ids_for(user) -> Optional[list]:
     from academic.models.enrollment import Enrollment
     from academic.models.teaching import TeachingAssignment
 
-    ids = set(TeachingAssignment.objects.filter(
-        user=user).values_list("offering_id", flat=True))
-    ids.update(CourseOffering.objects.filter(
-        instructor=user).values_list("id", flat=True))
-    ids.update(Enrollment.objects.filter(
-        student=user,
-        status__in=MEMBERSHIP_STATUSES,
-    ).values_list("course_offering_id", flat=True))
+    ids = set(TeachingAssignment.objects.filter(user=user).values_list("offering_id", flat=True))
+    ids.update(CourseOffering.objects.filter(instructor=user).values_list("id", flat=True))
+    ids.update(
+        Enrollment.objects.filter(
+            student=user,
+            status__in=MEMBERSHIP_STATUSES,
+        ).values_list("course_offering_id", flat=True)
+    )
     return sorted(i for i in ids if i is not None)
 
 
-def offering_course_map(offering_ids: Optional[list]) -> dict:
+def offering_course_map(offering_ids: list | None) -> dict:
     """``{offering_id: course_code}`` for label decoration, one query."""
     if not offering_ids:
         return {}
     from academic.models.course import CourseOffering
 
     return dict(
-        CourseOffering.objects.filter(id__in=offering_ids)
-        .values_list("id", "course__code")
+        CourseOffering.objects.filter(id__in=offering_ids).values_list("id", "course__code")
     )
 
 
 # ── Source: flights, simulator sessions, ground lessons ─────────────────────
+
 
 @register("flight", "Flights, simulators & ground lessons", "#2563eb")
 def collect_flights(*, user, window: Window, offering_ids, **_):
     from aviation.models import ResourceBooking
 
     qs = (
-        ResourceBooking.objects
-        .filter(Q(student=user) | Q(instructor=user))
+        ResourceBooking.objects.filter(Q(student=user) | Q(instructor=user))
         .filter(start_at__lt=window.end, end_at__gt=window.start)
         .select_related("aircraft_type")
     )
@@ -227,23 +230,26 @@ def collect_flights(*, user, window: Window, offering_ids, **_):
         title = b.purpose or f"{label}: {what}"
         if b.tail_number:
             title = f"{title} ({b.tail_number})"
-        events.append(UnifiedEvent(
-            uid=f"flight:{b.pk}",
-            source="flight",
-            kind=kind,
-            title=title,
-            start=b.start_at,
-            end=b.end_at,
-            location=b.tail_number or what,
-            description=b.notes or "",
-            status=b.status,
-            editable=True,
-            meta={"booking_id": b.pk, "stage_id": b.stage_id},
-        ))
+        events.append(
+            UnifiedEvent(
+                uid=f"flight:{b.pk}",
+                source="flight",
+                kind=kind,
+                title=title,
+                start=b.start_at,
+                end=b.end_at,
+                location=b.tail_number or what,
+                description=b.notes or "",
+                status=b.status,
+                editable=True,
+                meta={"booking_id": b.pk, "stage_id": b.stage_id},
+            )
+        )
     return events
 
 
 # ── Source: classroom bookings ──────────────────────────────────────────────
+
 
 @register("classroom", "Classroom sessions", "#0ea5e9")
 def collect_classrooms(*, user, window: Window, offering_ids, course_codes=None, **_):
@@ -271,26 +277,29 @@ def collect_classrooms(*, user, window: Window, offering_ids, course_codes=None,
         if b.course_offering_id:
             offering = b.course_offering
             code = offering.course.code if offering else codes.get(b.course_offering_id, "")
-        events.append(UnifiedEvent(
-            uid=f"classroom:{b.pk}",
-            source="classroom",
-            kind="class",
-            title=b.title,
-            start=b.start_at,
-            end=b.end_at,
-            location=b.classroom.name if b.classroom_id else "",
-            description=b.notes or "",
-            url=b.meeting_url or "",
-            status=b.status,
-            course_offering_id=b.course_offering_id,
-            course_code=code,
-            editable=True,
-            meta={"booking_id": b.pk, "classroom_id": b.classroom_id},
-        ))
+        events.append(
+            UnifiedEvent(
+                uid=f"classroom:{b.pk}",
+                source="classroom",
+                kind="class",
+                title=b.title,
+                start=b.start_at,
+                end=b.end_at,
+                location=b.classroom.name if b.classroom_id else "",
+                description=b.notes or "",
+                url=b.meeting_url or "",
+                status=b.status,
+                course_offering_id=b.course_offering_id,
+                course_code=code,
+                editable=True,
+                meta={"booking_id": b.pk, "classroom_id": b.classroom_id},
+            )
+        )
     return events
 
 
 # ── Source: live sessions ───────────────────────────────────────────────────
+
 
 @register("live", "Live sessions", "#7c3aed")
 def collect_live(*, user, window: Window, offering_ids, course_codes=None, **_):
@@ -315,31 +324,47 @@ def collect_live(*, user, window: Window, offering_ids, course_codes=None, **_):
     for s in qs:
         offering = s.course_offering
         code = offering.course.code if offering else codes.get(s.course_offering_id, "")
-        events.append(UnifiedEvent(
-            uid=f"live:{s.pk}",
-            source="live",
-            kind="live_session",
-            title=s.title,
-            start=s.starts_at,
-            end=s.ends_at,
-            location=s.provider.name if s.provider_id else "",
-            description=s.agenda or "",
-            url=s.join_url or "",
-            status=s.status,
-            course_offering_id=s.course_offering_id,
-            course_code=code,
-            meta={"session_id": s.pk, "provider": s.provider.key if s.provider_id else ""},
-        ))
+        events.append(
+            UnifiedEvent(
+                uid=f"live:{s.pk}",
+                source="live",
+                kind="live_session",
+                title=s.title,
+                start=s.starts_at,
+                end=s.ends_at,
+                location=s.provider.name if s.provider_id else "",
+                description=s.agenda or "",
+                url=s.join_url or "",
+                status=s.status,
+                course_offering_id=s.course_offering_id,
+                course_code=code,
+                meta={"session_id": s.pk, "provider": s.provider.key if s.provider_id else ""},
+            )
+        )
     return events
 
 
 # ── Source: the published timetable ─────────────────────────────────────────
 
 _WEEKDAY_TOKENS = {
-    "mon": 0, "monday": 0, "tue": 1, "tues": 1, "tuesday": 1,
-    "wed": 2, "weds": 2, "wednesday": 2, "thu": 3, "thur": 3, "thurs": 3,
-    "thursday": 3, "fri": 4, "friday": 4, "sat": 5, "saturday": 5,
-    "sun": 6, "sunday": 6,
+    "mon": 0,
+    "monday": 0,
+    "tue": 1,
+    "tues": 1,
+    "tuesday": 1,
+    "wed": 2,
+    "weds": 2,
+    "wednesday": 2,
+    "thu": 3,
+    "thur": 3,
+    "thurs": 3,
+    "thursday": 3,
+    "fri": 4,
+    "friday": 4,
+    "sat": 5,
+    "saturday": 5,
+    "sun": 6,
+    "sunday": 6,
 }
 
 
@@ -348,9 +373,25 @@ _WEEKDAY_TOKENS = {
 #: Thursday is written out (``"TTh"``), because a bare "T" cannot say which.
 #: ``s`` and ``u`` are absent — Saturday and Sunday both start with S.
 _COMPACT_CODES = {
-    "mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6,
-    "mo": 0, "tu": 1, "we": 2, "th": 3, "fr": 4, "sa": 5, "su": 6,
-    "m": 0, "t": 1, "w": 2, "r": 3, "f": 4,
+    "mon": 0,
+    "tue": 1,
+    "wed": 2,
+    "thu": 3,
+    "fri": 4,
+    "sat": 5,
+    "sun": 6,
+    "mo": 0,
+    "tu": 1,
+    "we": 2,
+    "th": 3,
+    "fr": 4,
+    "sa": 5,
+    "su": 6,
+    "m": 0,
+    "t": 1,
+    "w": 2,
+    "r": 3,
+    "f": 4,
 }
 
 
@@ -369,7 +410,7 @@ def _parse_compact_days(token: str):
     index = 0
     while index < len(text):
         for size in (3, 2, 1):
-            code = text[index:index + size]
+            code = text[index : index + size]
             if len(code) == size and code in _COMPACT_CODES:
                 days.add(_COMPACT_CODES[code])
                 index += size
@@ -425,8 +466,7 @@ def collect_schedule(*, user, window: Window, offering_ids, course_codes=None, *
     if offering_ids is None:
         qs = CourseOffering.objects.exclude(schedule_days="")
     elif offering_ids:
-        qs = CourseOffering.objects.filter(
-            id__in=offering_ids).exclude(schedule_days="")
+        qs = CourseOffering.objects.filter(id__in=offering_ids).exclude(schedule_days="")
     else:
         return []
 
@@ -462,20 +502,23 @@ def collect_schedule(*, user, window: Window, offering_ids, course_codes=None, *
             if not window.overlaps(start, end):
                 continue
             code = offering.course.code if offering.course_id else codes.get(offering.id, "")
-            events.append(UnifiedEvent(
-                uid=f"schedule:{offering.id}:{day.isoformat()}",
-                source="schedule",
-                kind="class",
-                title=f"{offering.course.title} ({offering.section})"
-                      if offering.course_id else f"Section {offering.section}",
-                start=start,
-                end=end,
-                location=offering.location or "",
-                status=offering.status,
-                course_offering_id=offering.id,
-                course_code=code,
-                meta={"offering_id": offering.id, "synthetic": True},
-            ))
+            events.append(
+                UnifiedEvent(
+                    uid=f"schedule:{offering.id}:{day.isoformat()}",
+                    source="schedule",
+                    kind="class",
+                    title=f"{offering.course.title} ({offering.section})"
+                    if offering.course_id
+                    else f"Section {offering.section}",
+                    start=start,
+                    end=end,
+                    location=offering.location or "",
+                    status=offering.status,
+                    course_offering_id=offering.id,
+                    course_code=code,
+                    meta={"offering_id": offering.id, "synthetic": True},
+                )
+            )
     return events
 
 
@@ -487,6 +530,7 @@ def _daterange(first: date, last: date):
 
 
 # ── Source: deadlines ───────────────────────────────────────────────────────
+
 
 @register("deadline", "Deadlines", "#dc2626")
 def collect_deadlines(*, user, window: Window, offering_ids, **_):
@@ -504,8 +548,7 @@ def collect_deadlines(*, user, window: Window, offering_ids, **_):
         term_ids = set(Term.objects.values_list("id", flat=True))
     elif offering_ids:
         term_ids = set(
-            CourseOffering.objects.filter(
-                id__in=offering_ids).values_list("term_id", flat=True)
+            CourseOffering.objects.filter(id__in=offering_ids).values_list("term_id", flat=True)
         )
     else:
         term_ids = set()
@@ -525,20 +568,21 @@ def collect_deadlines(*, user, window: Window, offering_ids, **_):
             day = getattr(term, field_name, None)
             if not day or day < window_first or day > window_last:
                 continue
-            events.append(_all_day(
-                day,
-                f"{label} — {term.name}",
-                f"deadline:{term.pk}:{field_name}",
-                "deadline",
-                field_name,
-                description=f"{term.name} ({term.code})",
-                meta={"term_id": term.pk, "field": field_name},
-            ))
+            events.append(
+                _all_day(
+                    day,
+                    f"{label} — {term.name}",
+                    f"deadline:{term.pk}:{field_name}",
+                    "deadline",
+                    field_name,
+                    description=f"{term.name} ({term.code})",
+                    meta={"term_id": term.pk, "field": field_name},
+                )
+            )
     return events
 
 
-def _all_day(day: date, title: str, uid: str, source: str, kind: str,
-             **kw) -> UnifiedEvent:
+def _all_day(day: date, title: str, uid: str, source: str, kind: str, **kw) -> UnifiedEvent:
     return UnifiedEvent(
         uid=uid,
         source=source,
@@ -555,6 +599,7 @@ def _all_day(day: date, title: str, uid: str, source: str, kind: str,
 
 # ── Source: manually authored calendar events ───────────────────────────────
 
+
 @register("manual", "Calendar events", "#0d9488")
 def collect_manual(*, user, window: Window, offering_ids, **_):
     """
@@ -564,29 +609,32 @@ def collect_manual(*, user, window: Window, offering_ids, **_):
     from academic.models.calendar import CalendarEvent
 
     qs = CalendarEvent.objects.filter(
-        start_datetime__lt=window.end, end_datetime__gt=window.start,
+        start_datetime__lt=window.end,
+        end_datetime__gt=window.start,
     )
     events = []
     for ev in qs:
         if not _manual_visible(ev, user, offering_ids):
             continue
         for occ in expand_recurrence(ev, window):
-            events.append(UnifiedEvent(
-                uid=occ.uid,
-                source="manual",
-                kind=ev.event_type,
-                title=ev.title,
-                start=occ.start,
-                end=occ.end,
-                all_day=ev.all_day,
-                location=ev.description if ev.event_type == "class_session" else "",
-                description=ev.description,
-                color=ev.color,
-                status="confirmed",
-                course_offering_id=ev.course_offering_id,
-                meta={"calendar_event_id": ev.pk, "recurring": bool(ev.is_recurring)},
-                editable=True,
-            ))
+            events.append(
+                UnifiedEvent(
+                    uid=occ.uid,
+                    source="manual",
+                    kind=ev.event_type,
+                    title=ev.title,
+                    start=occ.start,
+                    end=occ.end,
+                    all_day=ev.all_day,
+                    location=ev.description if ev.event_type == "class_session" else "",
+                    description=ev.description,
+                    color=ev.color,
+                    status="confirmed",
+                    course_offering_id=ev.course_offering_id,
+                    meta={"calendar_event_id": ev.pk, "recurring": bool(ev.is_recurring)},
+                    editable=True,
+                )
+            )
     return events
 
 
@@ -644,10 +692,16 @@ def expand_recurrence(ev, window: Window, max_occurrences: int = 200) -> list:
     for start in rule.between(window.start - duration, window.end, inc=True):
         if len(out) >= max_occurrences:
             logger.warning(
-                "Recurring event %s hit the %d-occurrence cap", ev.pk, max_occurrences,
+                "Recurring event %s hit the %d-occurrence cap",
+                ev.pk,
+                max_occurrences,
             )
             break
-        out.append(Occurrence(
-            f"manual:{ev.pk}:{start.isoformat()}", start, start + duration,
-        ))
+        out.append(
+            Occurrence(
+                f"manual:{ev.pk}:{start.isoformat()}",
+                start,
+                start + duration,
+            )
+        )
     return out

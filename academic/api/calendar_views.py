@@ -9,19 +9,20 @@ narrower question asked of the same engine: one course's timetable, sessions,
 live sessions, deadlines and authored events, rather than the caller's own
 day across every course they belong to.
 """
+
 from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from datetime import datetime, time, timedelta, timezone as dt_timezone
+from datetime import UTC, datetime, time, timedelta
 
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
 from django.views import View
-from django.db.models import Q
-from rest_framework import viewsets, filters, status
+from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
@@ -35,15 +36,10 @@ from academic.services.course_access import (
     course_access,
     course_id_for_offering,
 )
-from core_platform.rbac import has_permission, require_perm, Permission
-# Rooms, instructor slots and the course calendar all mean the same thing by
-# "10:00": the campus wall clock (`settings.TIME_ZONE`), reported to the client
-# so it renders there rather than on the reader's laptop. One helper, so the
-# three surfaces cannot drift apart by an offset.
-from operations.services.classrooms import campus_timezone
 from collaboration.calendar_aggregate import assemble_events
 from collaboration.calendar_feed import ICS_CONTENT_TYPE, build_unified_ics, etag_for
 from collaboration.calendar_sources import REGISTRY, UnifiedEvent, Window
+
 # `_resolve_calendar_user` is imported rather than copied on purpose: the feed
 # endpoints share one credential check (session → ?token= → Basic), and a
 # second copy is how a token ends up unvalidated in one of them.
@@ -52,7 +48,15 @@ from collaboration.calendar_views import (
     _resolve_calendar_user,
     window_from_request,
 )
-from .calendar_serializers import CalendarEventSerializer, CalendarEventListSerializer
+from core_platform.rbac import Permission, has_permission, require_perm
+
+# Rooms, instructor slots and the course calendar all mean the same thing by
+# "10:00": the campus wall clock (`settings.TIME_ZONE`), reported to the client
+# so it renders there rather than on the reader's laptop. One helper, so the
+# three surfaces cannot drift apart by an offset.
+from operations.services.classrooms import campus_timezone
+
+from .calendar_serializers import CalendarEventListSerializer, CalendarEventSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +65,8 @@ class CalendarEventViewSet(viewsets.ModelViewSet):
     """CRUD for calendar events, scoped to tenant."""
 
     queryset = CalendarEvent.objects.select_related(
-        "course_offering__course", "created_by",
+        "course_offering__course",
+        "created_by",
     ).all()
     filter_backends = [filters.OrderingFilter]
     ordering_fields = ["start_datetime", "title", "created_at"]
@@ -143,9 +148,7 @@ class CalendarEventViewSet(viewsets.ModelViewSet):
             return
         if _may_edit_offering(self.request.user, event.course_offering):
             return
-        raise PermissionDenied(
-            "Only this section's staff can change its calendar events."
-        )
+        raise PermissionDenied("Only this section's staff can change its calendar events.")
 
     @require_perm(Permission.COURSE_EDIT)
     def update(self, request, *args, **kwargs):
@@ -193,7 +196,7 @@ def _ics_utc(value: datetime) -> str:
     """
     if timezone.is_naive(value):
         value = timezone.make_aware(value)
-    return timezone.localtime(value, dt_timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return timezone.localtime(value, UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _generate_ical(events) -> str:
@@ -210,13 +213,15 @@ def _generate_ical(events) -> str:
         start_str = _ics_utc(event.start_datetime)
         end_str = _ics_utc(event.end_datetime)
 
-        lines.extend([
-            "BEGIN:VEVENT",
-            f"UID:event-{event.id}@aviatolms",
-            f"DTSTART:{start_str}",
-            f"DTEND:{end_str}",
-            f"SUMMARY:{event.title}",
-        ])
+        lines.extend(
+            [
+                "BEGIN:VEVENT",
+                f"UID:event-{event.id}@aviatolms",
+                f"DTSTART:{start_str}",
+                f"DTEND:{end_str}",
+                f"SUMMARY:{event.title}",
+            ]
+        )
         if event.description:
             # Fold long lines per RFC 5545
             desc = event.description.replace("\n", "\\n").replace(",", "\\,")
@@ -275,27 +280,29 @@ def _sessions_for(offering, window: Window) -> list:
         if not window.overlaps(start, end):
             continue
         label = SESSION_LABELS.get(meeting.session_type, "Session")
-        events.append(UnifiedEvent(
-            uid=f"session:{meeting.pk}",
-            source=SESSION_SOURCE,
-            kind="class_session",
-            title=meeting.topic or label,
-            start=start,
-            end=end,
-            all_day=True,
-            location=(meeting.aircraft_type.code if meeting.aircraft_type_id else ""),
-            description=meeting.notes or "",
-            status="locked" if meeting.records_locked else "confirmed",
-            course_offering_id=offering.id,
-            course_code=offering.course.code if offering.course_id else "",
-            meta={
-                "meeting_id": meeting.pk,
-                "session_type": meeting.session_type,
-                "session_label": label,
-                "duration_minutes": meeting.duration_minutes,
-                "records_locked": meeting.records_locked,
-            },
-        ))
+        events.append(
+            UnifiedEvent(
+                uid=f"session:{meeting.pk}",
+                source=SESSION_SOURCE,
+                kind="class_session",
+                title=meeting.topic or label,
+                start=start,
+                end=end,
+                all_day=True,
+                location=(meeting.aircraft_type.code if meeting.aircraft_type_id else ""),
+                description=meeting.notes or "",
+                status="locked" if meeting.records_locked else "confirmed",
+                course_offering_id=offering.id,
+                course_code=offering.course.code if offering.course_id else "",
+                meta={
+                    "meeting_id": meeting.pk,
+                    "session_type": meeting.session_type,
+                    "session_label": label,
+                    "duration_minutes": meeting.duration_minutes,
+                    "records_locked": meeting.records_locked,
+                },
+            )
+        )
     return events
 
 
@@ -332,7 +339,10 @@ def collect_offering_events(user, offering, window: Window, requested: list):
     for key in requested:
         try:
             collected = _collect_course_source(
-                key, user=user, window=window, offering=offering,
+                key,
+                user=user,
+                window=window,
+                offering=offering,
             )
         except Exception as exc:  # noqa: BLE001 - one adapter must not 500
             logger.exception("Course calendar source %r failed", key)
@@ -381,9 +391,7 @@ def _feed_window(offering) -> Window:
     term = offering.term
     if term is not None and term.start_date and term.end_date:
         start = timezone.make_aware(datetime.combine(term.start_date, time(0, 0)))
-        end = timezone.make_aware(
-            datetime.combine(term.end_date + timedelta(days=1), time(0, 0))
-        )
+        end = timezone.make_aware(datetime.combine(term.end_date + timedelta(days=1), time(0, 0)))
         if end > start:
             return Window(start=start, end=end)
     return Window(start=now - timedelta(days=30), end=now + timedelta(days=335))
@@ -438,8 +446,7 @@ def _may_edit_offering(user, offering) -> bool:
     from academic.services.chat_service import is_offering_staff
 
     return bool(
-        getattr(user, "role", "") == "institution_admin"
-        or is_offering_staff(user, offering)
+        getattr(user, "role", "") == "institution_admin" or is_offering_staff(user, offering)
     )
 
 
@@ -469,7 +476,8 @@ class OfferingCalendarView(APIView):
     @require_perm(Permission.COURSE_VIEW)
     def get(self, request, offering_id, *args, **kwargs):
         offering = get_object_or_404(
-            CourseOffering.objects.select_related("course", "term"), pk=offering_id,
+            CourseOffering.objects.select_related("course", "term"),
+            pk=offering_id,
         )
 
         if not _may_view_offering(request.user, offering):
@@ -490,7 +498,10 @@ class OfferingCalendarView(APIView):
 
         requested = _requested_sources(request, [SESSION_SOURCE, *COURSE_SOURCES])
         events, degraded, queried = collect_offering_events(
-            request.user, offering, window, requested,
+            request.user,
+            offering,
+            window,
+            requested,
         )
 
         staff = _may_edit_offering(request.user, offering)
@@ -509,43 +520,43 @@ class OfferingCalendarView(APIView):
             row = event.as_dict()
             event_id = event.meta.get("calendar_event_id")
             row["id"] = event_id
-            row["editable"] = bool(
-                staff and event_id and event.course_offering_id == offering.id
-            )
+            row["editable"] = bool(staff and event_id and event.course_offering_id == offering.id)
             return row
 
         by_day = {}
         for event in events:
             by_day.setdefault(event.start.date().isoformat(), []).append(event)
 
-        return Response({
-            "offering": {
-                "id": offering.id,
-                "course_id": offering.course_id,
-                "code": offering.course.code if offering.course_id else "",
-                "title": offering.course.title if offering.course_id else "",
-                "section": offering.section,
-                "term_name": offering.term.name if offering.term_id else "",
-            },
-            "window": {"start": window.start, "end": window.end},
-            # The zone every ``start``/``end`` is read in: the timetable's wall
-            # clock. A client that formats instants in *its own* zone shows a
-            # 10:00 class at 11:00 the moment the two disagree.
-            "timezone": campus_timezone(),
-            "events": [payload(e) for e in events],
-            "by_day": [
-                {"date": day, "events": [payload(e) for e in by_day[day]]}
-                for day in sorted(by_day)
-            ],
-            "sources_queried": queried,
-            "sources_degraded": degraded,
-            "complete": not degraded,
-            "can_edit": staff,
-            # The same rows as ``events``, as a feed an external calendar can
-            # subscribe to. A calendar app has no session cookie, so the URL
-            # carries the caller's existing feed token.
-            "feed_url": _feed_url(request, offering),
-        })
+        return Response(
+            {
+                "offering": {
+                    "id": offering.id,
+                    "course_id": offering.course_id,
+                    "code": offering.course.code if offering.course_id else "",
+                    "title": offering.course.title if offering.course_id else "",
+                    "section": offering.section,
+                    "term_name": offering.term.name if offering.term_id else "",
+                },
+                "window": {"start": window.start, "end": window.end},
+                # The zone every ``start``/``end`` is read in: the timetable's wall
+                # clock. A client that formats instants in *its own* zone shows a
+                # 10:00 class at 11:00 the moment the two disagree.
+                "timezone": campus_timezone(),
+                "events": [payload(e) for e in events],
+                "by_day": [
+                    {"date": day, "events": [payload(e) for e in by_day[day]]}
+                    for day in sorted(by_day)
+                ],
+                "sources_queried": queried,
+                "sources_degraded": degraded,
+                "complete": not degraded,
+                "can_edit": staff,
+                # The same rows as ``events``, as a feed an external calendar can
+                # subscribe to. A calendar app has no session cookie, so the URL
+                # carries the caller's existing feed token.
+                "feed_url": _feed_url(request, offering),
+            }
+        )
 
 
 class OfferingCalendarFeedView(View):
@@ -575,7 +586,8 @@ class OfferingCalendarFeedView(View):
             )
 
         offering = get_object_or_404(
-            CourseOffering.objects.select_related("course", "term"), pk=offering_id,
+            CourseOffering.objects.select_related("course", "term"),
+            pk=offering_id,
         )
 
         # The same two gates the JSON view applies, in the same order: the
@@ -605,7 +617,9 @@ class OfferingCalendarFeedView(View):
             window = _feed_window(offering)
 
         events, degraded, _queried = collect_offering_events(
-            user, offering, window,
+            user,
+            offering,
+            window,
             _requested_sources(request, [SESSION_SOURCE, *COURSE_SOURCES]),
         )
         body = build_unified_ics(events, calendar_name=_feed_calendar_name(offering))
@@ -623,9 +637,7 @@ class OfferingCalendarFeedView(View):
         # channel a feed has for it.
         if degraded:
             response["X-AVIATO-DEGRADED"] = ", ".join(sorted(degraded))
-        response["Content-Disposition"] = (
-            f'attachment; filename="course-{offering.id}.ics"'
-        )
+        response["Content-Disposition"] = f'attachment; filename="course-{offering.id}.ics"'
         return response
 
 

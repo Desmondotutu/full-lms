@@ -7,14 +7,19 @@ Acceptance criteria (task design §3.4, T-BB-05):
 - The mode is visible to students only if set up and shown.
 - A test proves the two modes compute differently on the same data.
 """
+
 from decimal import Decimal
 
 import pytest
 from django.utils import timezone
 
 from academic.models import (
-    Institution, Department, AcademicSession, Term,
-    Course, CourseOffering, AssessmentComponent, ScoreEntry, Enrollment,
+    AcademicSession,
+    Course,
+    CourseOffering,
+    Department,
+    Institution,
+    Term,
 )
 from academic.models.gradebook import GradeCalculator
 
@@ -26,13 +31,19 @@ def course_data(db):
     inst = Institution.objects.create(name="Test Institution", short_name="TI")
     dept = Department.objects.create(name="Aviation", code="AVN", institution=inst)
     session = AcademicSession.objects.create(
-        institution=inst, name="2026-2027", code="AY26",
-        start_date="2026-09-01", end_date="2027-06-15",
+        institution=inst,
+        name="2026-2027",
+        code="AY26",
+        start_date="2026-09-01",
+        end_date="2027-06-15",
     )
     now = timezone.now().date()
     term = Term.objects.create(
-        session=session, name="Fall 2026", code="F26",
-        start_date=now, end_date=now + timezone.timedelta(days=120),
+        session=session,
+        name="Fall 2026",
+        code="F26",
+        start_date=now,
+        end_date=now + timezone.timedelta(days=120),
         registration_open=now - timezone.timedelta(days=30),
         registration_close=now + timezone.timedelta(days=30),
         add_deadline=now + timezone.timedelta(days=14),
@@ -40,12 +51,19 @@ def course_data(db):
         grade_submission_deadline=now + timezone.timedelta(days=135),
     )
     course = Course.objects.create(
-        institution=inst, department=dept,
-        code="AVN101", title="Aviation Fundamentals", credits=3,
+        institution=inst,
+        department=dept,
+        code="AVN101",
+        title="Aviation Fundamentals",
+        credits=3,
         level="undergraduate",
     )
     offering = CourseOffering.objects.create(
-        course=course, term=term, section="A1", capacity=30, status="open",
+        course=course,
+        term=term,
+        section="A1",
+        capacity=30,
+        status="open",
     )
     return {"course": course, "offering": offering}
 
@@ -53,10 +71,20 @@ def course_data(db):
 def _scores():
     """Same data for both modes: components with different max/points."""
     return [
-        {"name": "Quiz", "earned": Decimal("8"), "maximum": Decimal("10"),
-         "weight": Decimal("50"), "status": "graded"},
-        {"name": "Exam", "earned": Decimal("40"), "maximum": Decimal("50"),
-         "weight": Decimal("50"), "status": "graded"},
+        {
+            "name": "Quiz",
+            "earned": Decimal("8"),
+            "maximum": Decimal("10"),
+            "weight": Decimal("50"),
+            "status": "graded",
+        },
+        {
+            "name": "Exam",
+            "earned": Decimal("40"),
+            "maximum": Decimal("50"),
+            "weight": Decimal("50"),
+            "status": "graded",
+        },
     ]
 
 
@@ -79,10 +107,20 @@ class TestGradeModes:
     def test_points_mode_differs_when_maxima_differ(self):
         """With unequal ratios the two modes genuinely differ."""
         scores = [
-            {"name": "A", "earned": Decimal("10"), "maximum": Decimal("10"),
-             "weight": Decimal("50"), "status": "graded"},
-            {"name": "B", "earned": Decimal("10"), "maximum": Decimal("100"),
-             "weight": Decimal("50"), "status": "graded"},
+            {
+                "name": "A",
+                "earned": Decimal("10"),
+                "maximum": Decimal("10"),
+                "weight": Decimal("50"),
+                "status": "graded",
+            },
+            {
+                "name": "B",
+                "earned": Decimal("10"),
+                "maximum": Decimal("100"),
+                "weight": Decimal("50"),
+                "status": "graded",
+            },
         ]
         calc = GradeCalculator()
         weighted = calc.calculate_total(scores, mode="weighted")

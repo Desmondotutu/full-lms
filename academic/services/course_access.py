@@ -22,11 +22,12 @@ This module is that missing layer. Membership in a course means one of:
 The rule is fail-closed: an unrecognised role, a missing row, or an
 exception during lookup all mean "not a member".
 """
+
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from core_platform.rbac import COURSE_ROLE_PERMISSIONS, Permission
 
@@ -43,11 +44,13 @@ logger = logging.getLogger(__name__)
 #: access (including admin access) requires a course-level assignment
 #: (TeachingAssignment or primary instructor). Only compliance/records
 #: officers who need cross-course visibility retain course-wide access.
-COURSE_WIDE_SYSTEM_ROLES: frozenset[str] = frozenset({
-    "transcript_officer",
-    "compliance_officer",
-    "chief_flight_instructor",
-})
+COURSE_WIDE_SYSTEM_ROLES: frozenset[str] = frozenset(
+    {
+        "transcript_officer",
+        "compliance_officer",
+        "chief_flight_instructor",
+    }
+)
 
 #: Course roles that confer *learner* standing rather than staff standing.
 #: `student` and `guest` are the two non-staff entries in
@@ -115,7 +118,8 @@ def _course_role_rows(user: Any, course_id: int) -> list[tuple[int, str]]:
 
     return list(
         TeachingAssignment.objects.filter(
-            offering__course_id=course_id, user_id=getattr(user, "id", None),
+            offering__course_id=course_id,
+            user_id=getattr(user, "id", None),
         ).values_list("offering_id", "role")
     )
 
@@ -125,7 +129,8 @@ def _primary_instructor_offering_ids(user: Any, course_id: int) -> list[int]:
 
     return list(
         CourseOffering.objects.filter(
-            course_id=course_id, instructor_id=getattr(user, "id", None),
+            course_id=course_id,
+            instructor_id=getattr(user, "id", None),
         ).values_list("id", flat=True)
     )
 
@@ -174,9 +179,7 @@ def course_access(user: Any, course_id: int) -> CourseAccess:
 
     roleset = set(system_roles)
     is_admin_wide = bool(roleset & COURSE_WIDE_SYSTEM_ROLES)
-    is_learner = bool(enrolled_in) or any(
-        r in LEARNER_COURSE_ROLES for r in course_roles
-    )
+    is_learner = bool(enrolled_in) or any(r in LEARNER_COURSE_ROLES for r in course_roles)
     # Staff-ness comes from an *assignment to this course* (a teaching row,
     # or being the offering's primary instructor), or from a system role
     # that is staff everywhere. Never from a system permission alone — see
@@ -211,9 +214,14 @@ def assignable_teaching_roles() -> list[str]:
     the assignment serializer's validation, so the two cannot drift.
     """
     return [
-        "platform_admin", "institution_admin", "instructor",
-        "chief_flight_instructor", "course_admin",
-        "training_coordinator", "examiner", "student",
+        "platform_admin",
+        "institution_admin",
+        "instructor",
+        "chief_flight_instructor",
+        "course_admin",
+        "training_coordinator",
+        "examiner",
+        "student",
     ]
 
 
@@ -238,13 +246,11 @@ def can_create_courses(user: Any, tenant: Any = None) -> bool:
     roles = _system_roles(user)
     if any(Permission.COURSE_CREATE in ROLE_PERMISSIONS.get(r, set()) for r in roles):
         return True
-    if (
+    return bool(
         tenant is not None
         and getattr(tenant, "allow_instructor_course_creation", False)
         and "instructor" in roles
-    ):
-        return True
-    return False
+    )
 
 
 def can_delete_courses(user: Any) -> bool:
@@ -276,22 +282,16 @@ def can_view_course_content(user: Any, course_id: int) -> bool:
 def offering_ids_for_course(course_id: int) -> list[int]:
     from academic.models.course import CourseOffering
 
-    return list(
-        CourseOffering.objects.filter(course_id=course_id).values_list("id", flat=True)
-    )
+    return list(CourseOffering.objects.filter(course_id=course_id).values_list("id", flat=True))
 
 
-def course_id_for_offering(offering_id: int) -> Optional[int]:
+def course_id_for_offering(offering_id: int) -> int | None:
     from academic.models.course import CourseOffering
 
-    return (
-        CourseOffering.objects.filter(id=offering_id)
-        .values_list("course_id", flat=True)
-        .first()
-    )
+    return CourseOffering.objects.filter(id=offering_id).values_list("course_id", flat=True).first()
 
 
-def accessible_course_ids(user: Any) -> Optional[list[int]]:
+def accessible_course_ids(user: Any) -> list[int] | None:
     """Course ids this user may open — for filtering list endpoints.
 
     ``None`` means *unrestricted* (an institution-wide role). An empty list
@@ -318,7 +318,8 @@ def accessible_course_ids(user: Any) -> Optional[list[int]]:
             instructor_id=uid,
         ).values_list("course_id", flat=True)
         learner = Enrollment.objects.filter(
-            student_id=uid, status="active",
+            student_id=uid,
+            status="active",
         ).values_list("course_offering__course_id", flat=True)
     except Exception:
         logger.exception("accessible_course_ids lookup failed for user %s", uid)

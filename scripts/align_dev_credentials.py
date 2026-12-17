@@ -10,6 +10,7 @@ Run from ``flexicash-saas``:
     .venv/Scripts/python.exe scripts/align_dev_credentials.py          # report only
     .venv/Scripts/python.exe scripts/align_dev_credentials.py --apply  # reset drifted rows
 """
+
 import os
 import sys
 from pathlib import Path

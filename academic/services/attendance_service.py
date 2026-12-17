@@ -18,13 +18,14 @@ model, so an offering that never opens the panel still grades as:
     present = 100%, late = 50%, absent = 0%, excused excluded
     ratio = (present + late*0.5) / (total_marked_meetings - excused)
 """
+
+import contextlib
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from core_platform.audit import AuditLogger
 from academic.models import (
     AttendanceMeeting,
     AttendancePolicy,
@@ -32,14 +33,21 @@ from academic.models import (
     Enrollment,
     GradingScale,
 )
+from core_platform.audit import AuditLogger
 
 #: One gradebook column per offering is the attendance column's name.
 ATTENDANCE_COMPONENT_NAME = "Attendance"
 
 #: Fields the settings panel is allowed to change.
 POLICY_FIELDS = (
-    "present_value", "late_value", "absent_value", "excused_value",
-    "include_excused", "use_as_grade", "gradebook_weight", "grading_scale",
+    "present_value",
+    "late_value",
+    "absent_value",
+    "excused_value",
+    "include_excused",
+    "use_as_grade",
+    "gradebook_weight",
+    "grading_scale",
 )
 
 #: FK fields are snapshotted by id — the trail has to keep reading correctly
@@ -87,6 +95,7 @@ def can_mark(user, meeting: AttendanceMeeting) -> bool:
     if user.role == "institution_admin":
         return True
     from academic.services.chat_service import offering_staff_ids
+
     return user.id in offering_staff_ids(meeting.offering)
 
 
@@ -113,8 +122,9 @@ def mark_attendance(
     enrollment_ids = {e["enrollment_id"] for e in entries}
     found = {
         e.id: e
-        for e in Enrollment.objects.filter(id__in=enrollment_ids)
-        .select_related("student", "course_offering")
+        for e in Enrollment.objects.filter(id__in=enrollment_ids).select_related(
+            "student", "course_offering"
+        )
     }
 
     records = []
@@ -203,12 +213,7 @@ def scale_for(offering, *, policy=None) -> "GradingScale | None":
     scale_id = policy.grading_scale_id or offering.course.grading_scale_id
     if not scale_id:
         return None
-    return (
-        GradingScale.objects
-        .filter(pk=scale_id)
-        .prefetch_related("grade_points")
-        .first()
-    )
+    return GradingScale.objects.filter(pk=scale_id).prefetch_related("grade_points").first()
 
 
 def attendance_grade(scale, percentage) -> dict:
@@ -237,10 +242,7 @@ def attendance_grade(scale, percentage) -> dict:
     """
     has_figure = percentage is not None
     percentage = round(float(percentage), 2) if has_figure else None
-    band = (
-        scale.grade_for_percentage(percentage)
-        if scale is not None and has_figure else None
-    )
+    band = scale.grade_for_percentage(percentage) if scale is not None and has_figure else None
     scale_type = scale.scale_type if scale is not None else "percentage"
     letter = band.letter_grade if band is not None else None
     points = band.grade_point if band is not None else None
@@ -266,9 +268,7 @@ def attendance_grade(scale, percentage) -> dict:
         "scale_id": scale.pk if scale is not None else None,
         "scale_name": scale.name if scale is not None else None,
         "scale_type": scale_type,
-        "scale_type_display": (
-            scale.get_scale_type_display() if scale is not None else None
-        ),
+        "scale_type_display": (scale.get_scale_type_display() if scale is not None else None),
         "letter_grade": letter,
         "grade_point": f"{points:.2f}" if points is not None else None,
         "is_passing": band.is_passing if band is not None else None,
@@ -277,13 +277,13 @@ def attendance_grade(scale, percentage) -> dict:
                 "min_percentage": str(band.min_percentage),
                 "max_percentage": str(band.max_percentage),
             }
-            if band is not None else None
+            if band is not None
+            else None
         ),
     }
 
 
-def attendance_summary(enrollment: Enrollment, *, policy=None,
-                       scale=_UNRESOLVED) -> dict:
+def attendance_summary(enrollment: Enrollment, *, policy=None, scale=_UNRESOLVED) -> dict:
     """Per-student attendance roll-up used by the grid and reports.
 
     Reads the offering's policy so the panel's numbers and the grade the
@@ -304,9 +304,7 @@ def attendance_summary(enrollment: Enrollment, *, policy=None,
     # Excused sessions drop out of the denominator unless the panel says
     # they are counted — the default (off) matches the pre-policy contract.
     denominator = total if policy.include_excused else total - counts["excused"]
-    numerator = sum(
-        Decimal(counts[status]) * values[status] for status in counts
-    )
+    numerator = sum(Decimal(counts[status]) * values[status] for status in counts)
     ratio = float(numerator / Decimal(denominator)) if denominator > 0 else 0.0
     return {
         "total_meetings": total,
@@ -357,7 +355,9 @@ def save_attendance_policy(*, offering, values: dict, actor=None):
     component = None
     if policy.use_as_grade:
         component = sync_to_gradebook(
-            offering, weight=policy.gradebook_weight, actor=actor,
+            offering,
+            weight=policy.gradebook_weight,
+            actor=actor,
         )
     else:
         remove_gradebook_column(offering, actor=actor)
@@ -412,10 +412,15 @@ def hours_summary(enrollment: Enrollment) -> dict:
 
     for record in records:
         meeting = meetings.get(record.meeting_id) or record.meeting
-        bucket = by_type.setdefault(meeting.session_type, {
-            "sessions_attended": 0, "minutes": 0, "hours": 0.0,
-            "without_duration": 0,
-        })
+        bucket = by_type.setdefault(
+            meeting.session_type,
+            {
+                "sessions_attended": 0,
+                "minutes": 0,
+                "hours": 0.0,
+                "without_duration": 0,
+            },
+        )
         if record.status not in ("present", "late"):
             continue
         attended_sessions += 1
@@ -439,8 +444,8 @@ def hours_summary(enrollment: Enrollment) -> dict:
         "simulator_hours": round(credited["simulator"] / 60.0, 2),
         "ground_hours": round(credited["ground"] / 60.0, 2),
         "total_hours": round(
-            (credited["flight"] + credited["simulator"] + credited["ground"])
-            / 60.0, 2),
+            (credited["flight"] + credited["simulator"] + credited["ground"]) / 60.0, 2
+        ),
         "hours_by_type": by_type,
         "sessions_without_duration": without_duration,
     }
@@ -459,37 +464,41 @@ def regulatory_attendance_report(*, offering=None, student=None) -> dict:
     if offering is None and student is None:
         raise ValueError("Either offering or student is required.")
 
-    enrollments = Enrollment.objects.filter(
-        course_offering=offering) if offering is not None else Enrollment.objects.filter(student=student)
     enrollments = (
-        enrollments.select_related(
-            "student", "course_offering", "course_offering__course",
-            "course_offering__term",
-        )
-        .order_by("student__last_name", "student__first_name")
+        Enrollment.objects.filter(course_offering=offering)
+        if offering is not None
+        else Enrollment.objects.filter(student=student)
     )
+    enrollments = enrollments.select_related(
+        "student",
+        "course_offering",
+        "course_offering__course",
+        "course_offering__term",
+    ).order_by("student__last_name", "student__first_name")
 
     rows = []
     for enrollment in enrollments:
         summary = hours_summary(enrollment)
         attendance = attendance_summary(enrollment)
-        rows.append({
-            "enrollment_id": enrollment.id,
-            "student_id": enrollment.student_id,
-            "student_name": enrollment.student.get_full_name(),
-            "staff_id": getattr(enrollment.student, "staff_id", ""),
-            "course_code": enrollment.course_offering.course.code,
-            "course_title": enrollment.course_offering.course.title,
-            "term": enrollment.course_offering.term.name,
-            "enrollment_status": enrollment.status,
-            "sessions_attended": summary["sessions_attended"],
-            "flight_hours": summary["flight_hours"],
-            "simulator_hours": summary["simulator_hours"],
-            "ground_hours": summary["ground_hours"],
-            "total_hours": summary["total_hours"],
-            "sessions_without_duration": summary["sessions_without_duration"],
-            "attendance_ratio": attendance["attendance_ratio"],
-        })
+        rows.append(
+            {
+                "enrollment_id": enrollment.id,
+                "student_id": enrollment.student_id,
+                "student_name": enrollment.student.get_full_name(),
+                "staff_id": getattr(enrollment.student, "staff_id", ""),
+                "course_code": enrollment.course_offering.course.code,
+                "course_title": enrollment.course_offering.course.title,
+                "term": enrollment.course_offering.term.name,
+                "enrollment_status": enrollment.status,
+                "sessions_attended": summary["sessions_attended"],
+                "flight_hours": summary["flight_hours"],
+                "simulator_hours": summary["simulator_hours"],
+                "ground_hours": summary["ground_hours"],
+                "total_hours": summary["total_hours"],
+                "sessions_without_duration": summary["sessions_without_duration"],
+                "attendance_ratio": attendance["attendance_ratio"],
+            }
+        )
 
     return {
         "format": "aviatolms-regulatory-attendance/1",
@@ -497,18 +506,20 @@ def regulatory_attendance_report(*, offering=None, student=None) -> dict:
         "scope": "offering" if offering is not None else "student",
         "sessions": {
             "flight": AttendanceMeeting.objects.filter(
-                offering_id=offering.id if offering else None,
-                session_type="flight").count() if offering else None,
-        } if offering is not None else None,
+                offering_id=offering.id if offering else None, session_type="flight"
+            ).count()
+            if offering
+            else None,
+        }
+        if offering is not None
+        else None,
         "rows": rows,
         "totals": {
             "students": len(rows),
             "flight_hours": round(sum(r["flight_hours"] for r in rows), 2),
-            "simulator_hours": round(
-                sum(r["simulator_hours"] for r in rows), 2),
+            "simulator_hours": round(sum(r["simulator_hours"] for r in rows), 2),
             "ground_hours": round(sum(r["ground_hours"] for r in rows), 2),
-            "sessions_without_duration": sum(
-                r["sessions_without_duration"] for r in rows),
+            "sessions_without_duration": sum(r["sessions_without_duration"] for r in rows),
         },
         "caveat": (
             "Hours are derived from session duration × attendance. "
@@ -557,10 +568,7 @@ def sync_to_gradebook(offering, *, max_score=100, weight=None, actor=None):
             target_id=component.id,
             metadata={"offering_id": offering.id, "weight": str(weight_decimal)},
         )
-    elif (
-        component.weight != weight_decimal
-        or component.max_score != max_score_decimal
-    ):
+    elif component.weight != weight_decimal or component.max_score != max_score_decimal:
         # A weight change has to move the column itself, not just the
         # ratio — otherwise the panel would show a number the gradebook
         # disagrees with.
@@ -573,8 +581,11 @@ def sync_to_gradebook(offering, *, max_score=100, weight=None, actor=None):
             action="attendance.gradebook_component_updated",
             target_type="assessment_component",
             target_id=component.id,
-            metadata={"offering_id": offering.id, "previous": previous,
-                      "weight": str(weight_decimal)},
+            metadata={
+                "offering_id": offering.id,
+                "previous": previous,
+                "weight": str(weight_decimal),
+            },
         )
 
     for enrollment in offering.enrollments.filter(status="active"):
@@ -605,7 +616,8 @@ def remove_gradebook_column(offering, *, actor=None) -> int:
     from academic.models.gradebook import AssessmentComponent
 
     deleted, _ = AssessmentComponent.objects.filter(
-        course_offering=offering, name=ATTENDANCE_COMPONENT_NAME,
+        course_offering=offering,
+        name=ATTENDANCE_COMPONENT_NAME,
     ).delete()
     if deleted:
         _audit(
@@ -629,29 +641,48 @@ def regulatory_attendance_csv(document: dict) -> str:
     import io
 
     headers = [
-        "Course", "Title", "Term", "Student", "Staff ID", "Enrollment",
-        "Sessions attended", "Flight hours", "Simulator hours",
-        "Ground hours", "Total hours", "Sessions without duration",
+        "Course",
+        "Title",
+        "Term",
+        "Student",
+        "Staff ID",
+        "Enrollment",
+        "Sessions attended",
+        "Flight hours",
+        "Simulator hours",
+        "Ground hours",
+        "Total hours",
+        "Sessions without duration",
         "Attendance %",
     ]
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(headers)
     for row in document["rows"]:
-        writer.writerow([
-            row["course_code"], row["course_title"], row["term"],
-            row["student_name"], row["staff_id"], row["enrollment_status"],
-            row["sessions_attended"], row["flight_hours"],
-            row["simulator_hours"], row["ground_hours"],
-            row["total_hours"], row["sessions_without_duration"],
-            round(row["attendance_ratio"] * 100, 2),
-        ])
+        writer.writerow(
+            [
+                row["course_code"],
+                row["course_title"],
+                row["term"],
+                row["student_name"],
+                row["staff_id"],
+                row["enrollment_status"],
+                row["sessions_attended"],
+                row["flight_hours"],
+                row["simulator_hours"],
+                row["ground_hours"],
+                row["total_hours"],
+                row["sessions_without_duration"],
+                round(row["attendance_ratio"] * 100, 2),
+            ]
+        )
     return buffer.getvalue()
 
 
-def _audit(*, actor, action, target_type, target_id, metadata=None,
-           before_state=None, after_state=None):
-    try:
+def _audit(
+    *, actor, action, target_type, target_id, metadata=None, before_state=None, after_state=None
+):
+    with contextlib.suppress(Exception):
         AuditLogger().log(
             actor=actor,
             action=action,
@@ -661,5 +692,3 @@ def _audit(*, actor, action, target_type, target_id, metadata=None,
             after_state=after_state,
             metadata=metadata or {},
         )
-    except Exception:
-        pass

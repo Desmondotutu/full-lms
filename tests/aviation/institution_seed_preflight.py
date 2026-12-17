@@ -40,6 +40,7 @@ Escape hatch: put ``# preflight-skip`` on the line of the POST (or the
 
 Usage:  python -m tests.aviation.institution_seed_preflight [paths...]
 """
+
 from __future__ import annotations
 
 import ast
@@ -62,15 +63,16 @@ class Violation:
     reason: str
 
     def format(self) -> str:
-        return (f"{self.file}:{self.line}: {self.test} POSTs to "
-                f"{self.endpoint} without seeding an Institution "
-                f"({self.reason})")
+        return (
+            f"{self.file}:{self.line}: {self.test} POSTs to "
+            f"{self.endpoint} without seeding an Institution "
+            f"({self.reason})"
+        )
 
 
 # ── Endpoint scoping, derived from the repo itself ──────────────────────────
 
-_ROUTER_RE = re.compile(
-    r'router\.register\(\s*r?"(aviation/[\w-]+)"\s*,\s*([A-Za-z_]\w*)\s*,')
+_ROUTER_RE = re.compile(r'router\.register\(\s*r?"(aviation/[\w-]+)"\s*,\s*([A-Za-z_]\w*)\s*,')
 
 
 def _router_prefixes(urls_text: str) -> dict[str, str]:
@@ -83,11 +85,13 @@ def _class_creates_institution(class_node: ast.ClassDef) -> bool:
     for node in ast.walk(class_node):
         if isinstance(node, ast.Call):
             func = node.func
-            if isinstance(func, ast.Name) and func.id == (
-                    "resolve_write_institution"):
+            if isinstance(func, ast.Name) and func.id == ("resolve_write_institution"):
                 return True
-            if (isinstance(func, ast.Attribute) and func.attr == "save"
-                    and any(kw.arg == "institution" for kw in node.keywords)):
+            if (
+                isinstance(func, ast.Attribute)
+                and func.attr == "save"
+                and any(kw.arg == "institution" for kw in node.keywords)
+            ):
                 return True
     return False
 
@@ -106,8 +110,7 @@ def scoped_segments(repo_root: Path = REPO_ROOT) -> set[str]:
         except SyntaxError:
             continue
         for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef) and _class_creates_institution(
-                    node):
+            if isinstance(node, ast.ClassDef) and _class_creates_institution(node):
                 scoped_viewsets.add(node.name)
 
     return {
@@ -122,8 +125,9 @@ def scoped_segments(repo_root: Path = REPO_ROOT) -> set[str]:
 _DYNAMIC = "{?}"
 
 
-def _module_constants(tree: ast.Module, module_dir: Path | None = None,
-                      _seen: frozenset = frozenset()) -> dict[str, str]:
+def _module_constants(
+    tree: ast.Module, module_dir: Path | None = None, _seen: frozenset = frozenset()
+) -> dict[str, str]:
     """Resolve module-level string constants, following one another
     (``API = "/api/aviation"`` then ``AUDITS = f"{API}/compliance-audits"``).
     Constants imported from sibling test modules (a common pattern here:
@@ -139,16 +143,13 @@ def _module_constants(tree: ast.Module, module_dir: Path | None = None,
             if sibling in _seen or not sibling.is_file():
                 continue
             try:
-                sibling_tree = ast.parse(
-                    sibling.read_text(encoding="utf-8"))
+                sibling_tree = ast.parse(sibling.read_text(encoding="utf-8"))
             except SyntaxError:
                 continue
-            imported = _module_constants(
-                sibling_tree, module_dir, _seen | {sibling})
+            imported = _module_constants(sibling_tree, module_dir, _seen | {sibling})
             for alias in node.names:
                 if alias.name in imported:
-                    constants[alias.asname or alias.name] = imported[
-                        alias.name]
+                    constants[alias.asname or alias.name] = imported[alias.name]
 
     def resolve(node: ast.expr) -> str | None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -170,8 +171,11 @@ def _module_constants(tree: ast.Module, module_dir: Path | None = None,
         return None
 
     for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 \
-                and isinstance(node.targets[0], ast.Name):
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+        ):
             value = resolve(node.value)
             if value is not None:
                 constants[node.targets[0].id] = value
@@ -218,7 +222,7 @@ def _collection_segment(url: str, scoped: set[str]) -> str | None:
     idx = url.find(AVIATION_PREFIX)
     if idx == -1:
         return None
-    rest = url[idx + len(AVIATION_PREFIX):]
+    rest = url[idx + len(AVIATION_PREFIX) :]
     components = [c for c in rest.split("/") if c]
     if not components or len(components) > 2:
         return None
@@ -241,8 +245,9 @@ def _is_fixture(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 
 def _is_test(node: ast.AST) -> bool:
-    return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
-        and node.name.startswith("test")
+    return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
+        "test"
+    )
 
 
 def _dotted_names(node: ast.expr) -> set[str]:
@@ -284,9 +289,9 @@ def _line_has_skip(node: ast.Call, source_lines: list[str]) -> bool:
     return 0 < line <= len(source_lines) and SKIP_MARKER in source_lines[line - 1]
 
 
-def _fixture_seeds(fixture: ast.FunctionDef,
-                   registry: dict[str, ast.FunctionDef],
-                   seen: set[str] | None = None) -> bool:
+def _fixture_seeds(
+    fixture: ast.FunctionDef, registry: dict[str, ast.FunctionDef], seen: set[str] | None = None
+) -> bool:
     """Does this fixture (transitively through other fixtures it requests)
     cause an Institution to be created?"""
     if seen is None:
@@ -303,8 +308,7 @@ def _fixture_seeds(fixture: ast.FunctionDef,
     return False
 
 
-def _test_seeds_institution(test: ast.FunctionDef,
-                            registry: dict[str, ast.FunctionDef]) -> bool:
+def _test_seeds_institution(test: ast.FunctionDef, registry: dict[str, ast.FunctionDef]) -> bool:
     if _body_seeds_institution(test.body):
         return True
     for param in _fixture_params(test):
@@ -316,13 +320,11 @@ def _test_seeds_institution(test: ast.FunctionDef,
     return False
 
 
-def _class_seeds_institution(cls: ast.ClassDef,
-                             registry: dict[str, ast.FunctionDef]) -> bool:
+def _class_seeds_institution(cls: ast.ClassDef, registry: dict[str, ast.FunctionDef]) -> bool:
     """setup_method / autouse fixtures at class scope that seed."""
     for node in cls.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if node.name.startswith("setup") and _body_seeds_institution(
-                    node.body):
+            if node.name.startswith("setup") and _body_seeds_institution(node.body):
                 return True
             if _is_fixture(node) and _fixture_seeds(node, registry):
                 return True
@@ -335,13 +337,14 @@ def _module_helpers(tree: ast.Module) -> dict[str, ast.FunctionDef]:
         node.name: node
         for node in tree.body
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and not _is_test(node) and not _is_fixture(node)
+        and not _is_test(node)
+        and not _is_fixture(node)
     }
 
 
-def _collect_posts(body: list[ast.stmt],
-                   helpers: dict[str, ast.FunctionDef],
-                   visited: set[int] | None = None) -> list[ast.Call]:
+def _collect_posts(
+    body: list[ast.stmt], helpers: dict[str, ast.FunctionDef], visited: set[int] | None = None
+) -> list[ast.Call]:
     """Every ``...post(...)`` call in the statements, following calls into
     helper functions defined in the same module (by simple name match)."""
     if visited is None:
@@ -351,12 +354,13 @@ def _collect_posts(body: list[ast.stmt],
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Attribute) and node.func.attr == "post":
                 found.append(node)
-            elif isinstance(node.func, ast.Name) \
-                    and node.func.id in helpers \
-                    and id(node.func) not in visited:
+            elif (
+                isinstance(node.func, ast.Name)
+                and node.func.id in helpers
+                and id(node.func) not in visited
+            ):
                 visited.add(id(node.func))
-                found.extend(_collect_posts(helpers[node.func.id].body,
-                                            helpers, visited))
+                found.extend(_collect_posts(helpers[node.func.id].body, helpers, visited))
     return found
 
 
@@ -373,15 +377,13 @@ def analyze_file(path: Path, scoped: set[str]) -> list[Violation]:
     fixtures = {
         node.name: node
         for node in tree.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and _is_fixture(node)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _is_fixture(node)
     }
     helpers = _module_helpers(tree)
 
     violations: list[Violation] = []
 
-    def check(body_owner: str, owner: str, body: list[ast.stmt],
-              seeded: bool) -> None:
+    def check(body_owner: str, owner: str, body: list[ast.stmt], seeded: bool) -> None:
         if seeded:
             return
         for call in _collect_posts(body, helpers):
@@ -393,26 +395,26 @@ def analyze_file(path: Path, scoped: set[str]) -> list[Violation]:
             segment = _collection_segment(url, scoped)
             if segment is None:
                 continue
-            violations.append(Violation(
-                file=path,
-                line=call.lineno,
-                test=body_owner,
-                endpoint=url,
-                reason=f"no institution fixture/seed found in scope "
-                       f"(segment '{segment}' is institution-scoped)"))
+            violations.append(
+                Violation(
+                    file=path,
+                    line=call.lineno,
+                    test=body_owner,
+                    endpoint=url,
+                    reason=f"no institution fixture/seed found in scope "
+                    f"(segment '{segment}' is institution-scoped)",
+                )
+            )
 
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
             class_seeds = _class_seeds_institution(node, fixtures)
             for member in node.body:
                 if _is_test(member):
-                    seeded = class_seeds or _test_seeds_institution(
-                        member, fixtures)
-                    check(f"{node.name}.{member.name}", node.name,
-                          member.body, seeded)
+                    seeded = class_seeds or _test_seeds_institution(member, fixtures)
+                    check(f"{node.name}.{member.name}", node.name, member.body, seeded)
         elif _is_test(node):
-            check(node.name, "", node.body,
-                  _test_seeds_institution(node, fixtures))
+            check(node.name, "", node.body, _test_seeds_institution(node, fixtures))
     return violations
 
 

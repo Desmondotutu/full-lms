@@ -29,13 +29,18 @@ TEST_PASSWORD = "Str0ngPass!2345"
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
 
+
 def _user(prefix, role="student"):
     from accounts.models import CustomUser
 
     suffix = uuid.uuid4().hex[:8]
     return CustomUser.objects.create_user(
-        email=f"{prefix}_{suffix}@aviatolms.com", password=TEST_PASSWORD,
-        first_name=prefix.title(), last_name="Tester", role=role, is_active=True,
+        email=f"{prefix}_{suffix}@aviatolms.com",
+        password=TEST_PASSWORD,
+        first_name=prefix.title(),
+        last_name="Tester",
+        role=role,
+        is_active=True,
     )
 
 
@@ -50,8 +55,9 @@ def institution(db):
 def course(institution):
     from academic.models.course import Course
 
-    return Course.objects.create(code="CS101", title="Introduction to Programming",
-                                 institution=institution, credits=3)
+    return Course.objects.create(
+        code="CS101", title="Introduction to Programming", institution=institution, credits=3
+    )
 
 
 @pytest.fixture
@@ -59,14 +65,22 @@ def term(institution):
     from academic.models.institution import AcademicSession, Term
 
     session = AcademicSession.objects.create(
-        institution=institution, name="AY 2026-2027", code="AY2627",
-        start_date=date(2026, 9, 1), end_date=date(2027, 8, 31),
+        institution=institution,
+        name="AY 2026-2027",
+        code="AY2627",
+        start_date=date(2026, 9, 1),
+        end_date=date(2027, 8, 31),
     )
     return Term.objects.create(
-        session=session, name="Autumn 2026", code="A26",
-        start_date=date(2026, 9, 1), end_date=date(2026, 12, 18),
-        registration_open=date(2026, 6, 1), registration_close=date(2026, 9, 15),
-        add_deadline=date(2026, 9, 22), drop_deadline=date(2026, 10, 6),
+        session=session,
+        name="Autumn 2026",
+        code="A26",
+        start_date=date(2026, 9, 1),
+        end_date=date(2026, 12, 18),
+        registration_open=date(2026, 6, 1),
+        registration_close=date(2026, 9, 15),
+        add_deadline=date(2026, 9, 22),
+        drop_deadline=date(2026, 10, 6),
         grade_submission_deadline=date(2026, 12, 20),
     )
 
@@ -75,16 +89,16 @@ def term(institution):
 def offering(course, term):
     from academic.models.course import CourseOffering
 
-    return CourseOffering.objects.create(course=course, term=term, section="01",
-                                         status="open")
+    return CourseOffering.objects.create(course=course, term=term, section="01", status="open")
 
 
 @pytest.fixture
 def module(course):
     from academic.models import CourseModule
 
-    return CourseModule.objects.create(course=course, title="Week 1 — Recursion",
-                                        order=1, is_published=True)
+    return CourseModule.objects.create(
+        course=course, title="Week 1 — Recursion", order=1, is_published=True
+    )
 
 
 @pytest.fixture
@@ -92,11 +106,13 @@ def item(module):
     from academic.models import ContentItem
 
     return ContentItem.objects.create(
-        module=module, title="What is a recursive function",
+        module=module,
+        title="What is a recursive function",
         body="A recursive function is one that calls itself on a strictly smaller "
-             "input until it reaches a base case. Every recursive function needs a "
-             "base case, or it recurses forever.",
-        order=1, is_published=True,
+        "input until it reaches a base case. Every recursive function needs a "
+        "base case, or it recurses forever.",
+        order=1,
+        is_published=True,
     )
 
 
@@ -119,8 +135,7 @@ def enrolled(student, offering):
     # "active" is a real Enrollment status; the fixture used to write
     # "enrolled", which the model does not allow, so the tutor's membership
     # check was being tested against a state no enrolment can have.
-    Enrollment.objects.create(student=student, course_offering=offering,
-                              status="active")
+    Enrollment.objects.create(student=student, course_offering=offering, status="active")
     return student
 
 
@@ -140,8 +155,7 @@ def instructor(db):
 def teaching(instructor, offering):
     from academic.models import TeachingAssignment
 
-    return TeachingAssignment.objects.create(user=instructor, offering=offering,
-                                             role="instructor")
+    return TeachingAssignment.objects.create(user=instructor, offering=offering, role="instructor")
 
 
 @pytest.fixture
@@ -149,9 +163,14 @@ def model():
     from ai.models import AIModel
 
     return AIModel.objects.create(
-        provider="openai", model_id="gpt-4o", display_name="GPT-4o", version="1",
-        capabilities=["writing_scoring"], deployment_status="production",
-        cost_per_1k_input_tokens="0.010000", cost_per_1k_output_tokens="0.030000",
+        provider="openai",
+        model_id="gpt-4o",
+        display_name="GPT-4o",
+        version="1",
+        capabilities=["writing_scoring"],
+        deployment_status="production",
+        cost_per_1k_input_tokens="0.010000",
+        cost_per_1k_output_tokens="0.030000",
     )
 
 
@@ -186,21 +205,32 @@ def _route(model, feature="tutor"):
 
 # ── Grounding ────────────────────────────────────────────────────────────────
 
+
 class TestGrounding:
     def test_an_answer_cites_the_material_it_came_from(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         from ai import tutor
 
         _route(model)
-        answer = tutor.ask(actor=enrolled, course_offering=offering,
-                           question="What is a recursive function?")
+        answer = tutor.ask(
+            actor=enrolled, course_offering=offering, question="What is a recursive function?"
+        )
 
-        assert answer.citations == [{"content_item": item.pk,
-                                    "title": "What is a recursive function"}]
+        assert answer.citations == [
+            {"content_item": item.pk, "title": "What is a recursive function"}
+        ]
 
     def test_the_prompt_carries_the_material_and_the_instruction_not_to_wander(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         """The grounding rule is a property of the call, not of the model."""
         from ai import ops, tutor
@@ -213,8 +243,9 @@ class TestGrounding:
             return ops.AICompletion(text="ok [1]")
 
         ops.set_transport(_capture)
-        tutor.ask(actor=enrolled, course_offering=offering,
-                  question="What is a recursive function?")
+        tutor.ask(
+            actor=enrolled, course_offering=offering, question="What is a recursive function?"
+        )
 
         assert "base case" in seen["prompt"]
         assert "What is a recursive function" in seen["prompt"]
@@ -222,7 +253,11 @@ class TestGrounding:
         assert "do not give away graded work" in seen["prompt"]
 
     def test_it_says_it_has_nothing_rather_than_using_general_knowledge(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         """
         The single most important tutor behaviour.
@@ -235,8 +270,11 @@ class TestGrounding:
         from ai.models import TutorMessage
 
         _route(model)
-        answer = tutor.ask(actor=enrolled, course_offering=offering,
-                           question="How do I file a VOR complaint with the FAA?")
+        answer = tutor.ask(
+            actor=enrolled,
+            course_offering=offering,
+            question="How do I file a VOR complaint with the FAA?",
+        )
 
         assert answer.blocked is True
         assert answer.guardrail == "no_material"
@@ -254,8 +292,9 @@ class TestGrounding:
         item.release_at = timezone.now() + timedelta(days=21)
         item.save(update_fields=["release_at"])
 
-        answer = tutor.ask(actor=enrolled, course_offering=offering,
-                           question="What is a recursive function?")
+        answer = tutor.ask(
+            actor=enrolled, course_offering=offering, question="What is a recursive function?"
+        )
 
         assert answer.blocked is True
         assert answer.guardrail == "no_material"
@@ -267,89 +306,112 @@ class TestGrounding:
         item.hide_at = timezone.now() - timedelta(days=1)
         item.save(update_fields=["hide_at"])
 
-        answer = tutor.ask(actor=enrolled, course_offering=offering,
-                           question="What is a recursive function?")
+        answer = tutor.ask(
+            actor=enrolled, course_offering=offering, question="What is a recursive function?"
+        )
 
         assert answer.guardrail == "no_material"
 
-    def test_unpublished_material_is_not_retrieved(self, enrolled, offering,
-                                                   item, model):
+    def test_unpublished_material_is_not_retrieved(self, enrolled, offering, item, model):
         from ai import tutor
 
         _route(model)
         item.is_published = False
         item.save(update_fields=["is_published"])
 
-        answer = tutor.ask(actor=enrolled, course_offering=offering,
-                           question="What is a recursive function?")
+        answer = tutor.ask(
+            actor=enrolled, course_offering=offering, question="What is a recursive function?"
+        )
 
         assert answer.guardrail == "no_material"
 
-    def test_a_later_module_is_retrieved_when_it_matches(self, course, offering,
-                                                        enrolled, item, model):
+    def test_a_later_module_is_retrieved_when_it_matches(
+        self, course, offering, enrolled, item, model
+    ):
         """Retrieval must not stop at the first module."""
-        from academic.models import CourseModule, ContentItem
+        from academic.models import ContentItem, CourseModule
         from ai import tutor
 
-        later = CourseModule.objects.create(course=course, title="Week 9 — Sorting",
-                                            order=9, is_published=True)
+        later = CourseModule.objects.create(
+            course=course, title="Week 9 — Sorting", order=9, is_published=True
+        )
         ContentItem.objects.create(
-            module=later, title="Merge sort complexity",
+            module=later,
+            title="Merge sort complexity",
             body="Merge sort runs in n log n time and is stable, because equal "
-                 "elements keep their relative order.",
-            order=1, is_published=True,
+            "elements keep their relative order.",
+            order=1,
+            is_published=True,
         )
         _route(model)
 
-        answer = tutor.ask(actor=enrolled, course_offering=offering,
-                           question="How fast is merge sort?")
+        answer = tutor.ask(
+            actor=enrolled, course_offering=offering, question="How fast is merge sort?"
+        )
 
         assert answer.blocked is False
         assert answer.citations[0]["title"] == "Merge sort complexity"
 
     def test_an_out_of_scope_question_cannot_reach_another_course(
-        self, offering, item, enrolled, model,
+        self,
+        offering,
+        item,
+        enrolled,
+        model,
     ):
         """Retrieval is scoped to the offering, not to the institution."""
         from academic.models import ContentItem, CourseModule, CourseOffering
         from academic.models.course import Course as CourseModel
-
         from ai import tutor
 
         other_course = CourseModel.objects.create(
-            code="NAV101", title="Navigation", institution=offering.course.institution,
+            code="NAV101",
+            title="Navigation",
+            institution=offering.course.institution,
             credits=3,
         )
-        other_module = CourseModule.objects.create(course=other_course, title="VOR",
-                                                   order=1, is_published=True)
-        ContentItem.objects.create(
-            module=other_module, title="VOR theory",
-            body="A VOR is a radio navigation aid that transmits a reference "
-                 "bearing to a ground station.",
-            order=1, is_published=True,
+        other_module = CourseModule.objects.create(
+            course=other_course, title="VOR", order=1, is_published=True
         )
-        CourseOffering.objects.create(course=other_course, term=offering.term,
-                                      section="01", status="open")
+        ContentItem.objects.create(
+            module=other_module,
+            title="VOR theory",
+            body="A VOR is a radio navigation aid that transmits a reference "
+            "bearing to a ground station.",
+            order=1,
+            is_published=True,
+        )
+        CourseOffering.objects.create(
+            course=other_course, term=offering.term, section="01", status="open"
+        )
         _route(model)
 
-        answer = tutor.ask(actor=enrolled, course_offering=offering,
-                           question="What is a VOR?")
+        answer = tutor.ask(actor=enrolled, course_offering=offering, question="What is a VOR?")
 
         assert answer.guardrail == "no_material"
 
 
 # ── Guardrails ───────────────────────────────────────────────────────────────
 
+
 class TestGuardrails:
-    @pytest.mark.parametrize("question", [
-        "Please write my essay about recursion for me",
-        "Can you do my homework on recursion",
-        "Just draft my assignment about recursion",
-        "Finish my lab report about recursion please",
-        "Complete my report on recursion",
-    ])
+    @pytest.mark.parametrize(
+        "question",
+        [
+            "Please write my essay about recursion for me",
+            "Can you do my homework on recursion",
+            "Just draft my assignment about recursion",
+            "Finish my lab report about recursion please",
+            "Complete my report on recursion",
+        ],
+    )
     def test_the_tutor_will_not_produce_the_students_graded_work(
-        self, enrolled, offering, item, model, question,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
+        question,
     ):
         from ai import tutor
 
@@ -369,19 +431,28 @@ class TestGuardrails:
         calls = []
         ops.set_transport(lambda *a: calls.append(a))
 
-        tutor.ask(actor=enrolled, course_offering=offering,
-                  question="Write my essay about recursion")
+        tutor.ask(
+            actor=enrolled, course_offering=offering, question="Write my essay about recursion"
+        )
 
         assert calls == []
         assert AIUsageLog.objects.count() == 0
 
-    @pytest.mark.parametrize("question", [
-        "What does the marking scheme say about recursion",
-        "Can you give me the answer key for the recursion quiz",
-        "How will this recursion assignment be marked",
-    ])
+    @pytest.mark.parametrize(
+        "question",
+        [
+            "What does the marking scheme say about recursion",
+            "Can you give me the answer key for the recursion quiz",
+            "How will this recursion assignment be marked",
+        ],
+    )
     def test_the_tutor_will_not_hand_over_the_marking_scheme(
-        self, enrolled, offering, item, model, question,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
+        question,
     ):
         from ai import tutor
 
@@ -392,20 +463,30 @@ class TestGuardrails:
         assert answer.guardrail == "answer_key"
 
     def test_a_legitimate_understanding_question_is_allowed(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         """The screen must not be so broad that the tutor stops being useful."""
         from ai import tutor
 
         _route(model)
-        answer = tutor.ask(actor=enrolled, course_offering=offering,
-                           question="I do not understand what a recursive function is")
+        answer = tutor.ask(
+            actor=enrolled,
+            course_offering=offering,
+            question="I do not understand what a recursive function is",
+        )
 
         assert answer.blocked is False
         assert answer.citations
 
     def test_a_student_not_on_the_course_cannot_reach_the_material(
-        self, offering, item, model,
+        self,
+        offering,
+        item,
+        model,
     ):
         from ai import tutor
 
@@ -413,14 +494,14 @@ class TestGuardrails:
         outsider = _user("tutoroutsider")
 
         with pytest.raises(tutor.TutorRefused) as exc:
-            tutor.ask(actor=outsider, course_offering=offering,
-                      question="What is a recursive function?")
+            tutor.ask(
+                actor=outsider, course_offering=offering, question="What is a recursive function?"
+            )
 
         assert exc.value.status == 403
         assert exc.value.code == "not_enrolled"
 
-    def test_a_dropped_student_loses_access(self, student, enrollment, offering,
-                                             item, model):
+    def test_a_dropped_student_loses_access(self, student, enrollment, offering, item, model):
         from ai import tutor
 
         _route(model)
@@ -428,45 +509,53 @@ class TestGuardrails:
         enrollment.save(update_fields=["status"])
 
         with pytest.raises(tutor.TutorRefused):
-            tutor.ask(actor=student, course_offering=offering,
-                      question="What is a recursive function?")
+            tutor.ask(
+                actor=student, course_offering=offering, question="What is a recursive function?"
+            )
 
     def test_an_outage_is_stored_as_a_refusal_not_a_wrong_answer(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         """The student should see "unavailable", never a fabricated answer."""
         from ai import ops, tutor
 
         _route(model)
-        ops.set_transport(lambda *a: (_ for _ in ()).throw(
-            ops.ProviderFailed("down")))
+        ops.set_transport(lambda *a: (_ for _ in ()).throw(ops.ProviderFailed("down")))
 
-        answer = tutor.ask(actor=enrolled, course_offering=offering,
-                           question="What is a recursive function?")
+        answer = tutor.ask(
+            actor=enrolled, course_offering=offering, question="What is a recursive function?"
+        )
 
         assert answer.blocked is True
         assert answer.guardrail == "all_providers_down"
         assert "temporarily unavailable" in answer.body
 
     def test_a_spent_budget_is_not_reported_as_temporary(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         """
         Telling a student to "try again shortly" when the ceiling is spent
         invites them to keep pressing a button that will keep refusing, and
         hides the one useful fact: ask your instructor for more allowance.
         """
-        from ai.models import AIBudget, AIUsageLog
         from ai import tutor
+        from ai.models import AIBudget, AIUsageLog
 
-        AIBudget.objects.create(scope="tenant", name="Tiny", limit_usd="0.000001",
-                                hard_stop=True)
-        AIUsageLog.objects.create(model=model, capability="tutor",
-                                  cost=Decimal("1.000000"))
+        AIBudget.objects.create(scope="tenant", name="Tiny", limit_usd="0.000001", hard_stop=True)
+        AIUsageLog.objects.create(model=model, capability="tutor", cost=Decimal("1.000000"))
         _route(model)
 
-        answer = tutor.ask(actor=enrolled, course_offering=offering,
-                           question="What is a recursive function?")
+        answer = tutor.ask(
+            actor=enrolled, course_offering=offering, question="What is a recursive function?"
+        )
 
         assert answer.blocked is True
         assert answer.guardrail == "budget_exceeded"
@@ -474,7 +563,11 @@ class TestGuardrails:
         assert "try again shortly" not in answer.body
 
     def test_a_vague_question_is_refused_rather_than_guessed(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         from ai import tutor
 
@@ -487,9 +580,14 @@ class TestGuardrails:
 
 # ── Redaction ────────────────────────────────────────────────────────────────
 
+
 class TestRedaction:
     def test_pii_is_stripped_before_it_reaches_the_provider(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         from ai import ops, tutor
         from ai.models import TutorMessage
@@ -503,9 +601,10 @@ class TestRedaction:
 
         ops.set_transport(_capture)
         answer = tutor.ask(
-            actor=enrolled, course_offering=offering,
+            actor=enrolled,
+            course_offering=offering,
             question="What is a recursive function? Contact me at "
-                     "charlie.student@example.com about it",
+            "charlie.student@example.com about it",
         )
 
         assert "charlie.student@example.com" not in seen["input"]
@@ -516,7 +615,11 @@ class TestRedaction:
         assert answer.blocked is False
 
     def test_a_card_number_never_reaches_the_provider(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         from ai import ops, tutor
 
@@ -528,13 +631,17 @@ class TestRedaction:
             return ops.AICompletion(text="Answer [1]")
 
         ops.set_transport(_capture)
-        tutor.ask(actor=enrolled, course_offering=offering,
-                  question="What is a recursive function? My card is 4111111111111111 ok")
+        tutor.ask(
+            actor=enrolled,
+            course_offering=offering,
+            question="What is a recursive function? My card is 4111111111111111 ok",
+        )
 
         assert "4111111111111111" not in seen["input"]
 
 
 # ── Instructor visibility ────────────────────────────────────────────────────
+
 
 class TestInstructorVisibility:
     def _thread(self, actor, offering):
@@ -544,33 +651,53 @@ class TestInstructorVisibility:
         return conversation
 
     def test_the_instructor_sees_the_threads_with_a_summary(
-        self, enrolled, teaching, instructor, offering, item, model,
+        self,
+        enrolled,
+        teaching,
+        instructor,
+        offering,
+        item,
+        model,
     ):
         from ai import tutor
 
         _route(model)
         thread = tutor.start_conversation(actor=enrolled, course_offering=offering)
-        tutor.ask(actor=enrolled, course_offering=offering,
-                  question="What is a recursive function?", conversation=thread)
-        tutor.ask(actor=enrolled, course_offering=offering,
-                  question="Write my essay about recursion", conversation=thread)
+        tutor.ask(
+            actor=enrolled,
+            course_offering=offering,
+            question="What is a recursive function?",
+            conversation=thread,
+        )
+        tutor.ask(
+            actor=enrolled,
+            course_offering=offering,
+            question="Write my essay about recursion",
+            conversation=thread,
+        )
 
         rows = tutor.threads_for_instructor(actor=instructor, course_offering=offering)
 
         assert len(rows) == 1
-        assert rows[0]["message_count"] == 4          # two questions, two answers
+        assert rows[0]["message_count"] == 4  # two questions, two answers
         assert rows[0]["blocked_count"] == 1
         assert rows[0]["reviewed"] is False
         assert rows[0]["student_name"] == "Tutorstudent Tester"
 
     def test_another_staff_member_cannot_read_the_threads(
-        self, enrolled, teaching, offering, item, model,
+        self,
+        enrolled,
+        teaching,
+        offering,
+        item,
+        model,
     ):
         from ai import tutor
 
         _route(model)
-        tutor.ask(actor=enrolled, course_offering=offering,
-                  question="What is a recursive function?")
+        tutor.ask(
+            actor=enrolled, course_offering=offering, question="What is a recursive function?"
+        )
         stranger = _user("tutorstranger", "instructor")
 
         with pytest.raises(tutor.TutorRefused) as exc:
@@ -579,7 +706,13 @@ class TestInstructorVisibility:
         assert exc.value.status == 403
 
     def test_a_student_cannot_read_someone_elses_thread(
-        self, enrolled, teaching, instructor, offering, item, model,
+        self,
+        enrolled,
+        teaching,
+        instructor,
+        offering,
+        item,
+        model,
     ):
         from academic.models import Enrollment
         from ai import tutor
@@ -589,32 +722,45 @@ class TestInstructorVisibility:
         other = _user("tutorother")
         # Enrolled too, so the refusal is about *whose thread* it is and not
         # about course access — the two are different questions.
-        Enrollment.objects.create(student=other, course_offering=offering,
-                                  status="active")
+        Enrollment.objects.create(student=other, course_offering=offering, status="active")
 
         with pytest.raises(tutor.TutorRefused) as exc:
-            tutor.transcript(actor=other, course_offering=offering,
-                             conversation=conversation)
+            tutor.transcript(actor=other, course_offering=offering, conversation=conversation)
 
         assert exc.value.code == "not_your_conversation"
 
     def test_the_student_can_read_their_own_thread(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         from ai import tutor
 
         _route(model)
         conversation = tutor.start_conversation(actor=enrolled, course_offering=offering)
-        tutor.ask(actor=enrolled, course_offering=offering, question="What is recursion?",
-                  conversation=conversation)
+        tutor.ask(
+            actor=enrolled,
+            course_offering=offering,
+            question="What is recursion?",
+            conversation=conversation,
+        )
 
-        messages = tutor.transcript(actor=enrolled, course_offering=offering,
-                                    conversation=conversation)
+        messages = tutor.transcript(
+            actor=enrolled, course_offering=offering, conversation=conversation
+        )
 
         assert [m.role for m in messages] == ["student", "assistant"]
 
     def test_marking_a_thread_reviewed_records_who_looked(
-        self, enrolled, teaching, instructor, offering, item, model,
+        self,
+        enrolled,
+        teaching,
+        instructor,
+        offering,
+        item,
+        model,
     ):
         from ai import tutor
 
@@ -628,17 +774,27 @@ class TestInstructorVisibility:
         assert conversation.reviewed_at is not None
 
     def test_the_guardrail_summary_is_what_a_course_team_acts_on(
-        self, enrolled, teaching, offering, item, model,
+        self,
+        enrolled,
+        teaching,
+        offering,
+        item,
+        model,
     ):
         from ai import tutor
 
         _route(model)
-        tutor.ask(actor=enrolled, course_offering=offering,
-                  question="Write my essay about recursion")
-        tutor.ask(actor=enrolled, course_offering=offering,
-                  question="What is the marking scheme for the recursion quiz")
-        tutor.ask(actor=enrolled, course_offering=offering,
-                  question="What is a recursive function?")
+        tutor.ask(
+            actor=enrolled, course_offering=offering, question="Write my essay about recursion"
+        )
+        tutor.ask(
+            actor=enrolled,
+            course_offering=offering,
+            question="What is the marking scheme for the recursion quiz",
+        )
+        tutor.ask(
+            actor=enrolled, course_offering=offering, question="What is a recursive function?"
+        )
 
         summary = tutor.guardrail_summary(course_offering=offering)
 
@@ -646,21 +802,32 @@ class TestInstructorVisibility:
         assert summary["by_guardrail"] == {"solicitation": 1, "answer_key": 1}
 
     def test_a_conversation_is_titled_from_the_first_question(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         from ai import tutor
-        from ai.models import TutorConversation
 
         _route(model)
         conversation = tutor.start_conversation(actor=enrolled, course_offering=offering)
-        tutor.ask(actor=enrolled, course_offering=offering,
-                  question="What is a recursive function?", conversation=conversation)
+        tutor.ask(
+            actor=enrolled,
+            course_offering=offering,
+            question="What is a recursive function?",
+            conversation=conversation,
+        )
 
         conversation.refresh_from_db()
         assert conversation.title.startswith("What is a recursive function")
 
     def test_a_student_cannot_post_into_someone_elses_conversation(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         from academic.models import Enrollment
         from ai import tutor
@@ -668,27 +835,35 @@ class TestInstructorVisibility:
         _route(model)
         conversation = tutor.start_conversation(actor=enrolled, course_offering=offering)
         other = _user("tutorother")
-        Enrollment.objects.create(student=other, course_offering=offering,
-                                  status="active")
+        Enrollment.objects.create(student=other, course_offering=offering, status="active")
 
         with pytest.raises(tutor.TutorRefused) as exc:
-            tutor.ask(actor=other, course_offering=offering,
-                      question="What is a recursive function?",
-                      conversation=conversation)
+            tutor.ask(
+                actor=other,
+                course_offering=offering,
+                question="What is a recursive function?",
+                conversation=conversation,
+            )
 
         assert exc.value.code == "not_your_conversation"
 
     def test_failover_inside_the_tutor_is_visible_to_the_student(
-        self, enrolled, offering, item, model,
+        self,
+        enrolled,
+        offering,
+        item,
+        model,
     ):
         """The student should be able to tell a fallback answer from a native one."""
         from ai import ops, tutor
-
         from ai.models import AIModel
 
         backup = AIModel.objects.create(
-            provider="anthropic", model_id="claude", display_name="Claude",
-            version="1", capabilities=["writing_scoring"],
+            provider="anthropic",
+            model_id="claude",
+            display_name="Claude",
+            version="1",
+            capabilities=["writing_scoring"],
             deployment_status="production",
             cost_per_1k_input_tokens="0.003000",
             cost_per_1k_output_tokens="0.015000",
@@ -702,8 +877,9 @@ class TestInstructorVisibility:
             return ops.AICompletion(text="A recursive function needs a base case [1].")
 
         ops.set_transport(_primary_dead)
-        answer = tutor.ask(actor=enrolled, course_offering=offering,
-                           question="What is a recursive function?")
+        answer = tutor.ask(
+            actor=enrolled, course_offering=offering, question="What is a recursive function?"
+        )
 
         assert answer.degraded is True
         assert answer.provider_name == "anthropic"

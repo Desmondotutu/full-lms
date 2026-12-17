@@ -78,7 +78,9 @@ class Conversation(models.Model):
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
     visibility = models.CharField(
-        max_length=20, choices=Visibility.choices, default=Visibility.COURSE,
+        max_length=20,
+        choices=Visibility.choices,
+        default=Visibility.COURSE,
     )
     # Class Conversations (Blackboard parity): anchor the thread to a specific
     # content item (Document/Assignment). Null for ordinary course-wide
@@ -139,10 +141,7 @@ class Conversation(models.Model):
         ]
         constraints = [
             models.CheckConstraint(
-                check=(
-                    models.Q(tenant_wide=True)
-                    | models.Q(course_offering__isnull=False)
-                ),
+                check=(models.Q(tenant_wide=True) | models.Q(course_offering__isnull=False)),
                 name="collab_conversation_scoped",
             ),
         ]
@@ -164,7 +163,9 @@ class ConversationOfferingShare(models.Model):
     """
 
     conversation = models.ForeignKey(
-        Conversation, on_delete=models.CASCADE, related_name="share_rows",
+        Conversation,
+        on_delete=models.CASCADE,
+        related_name="share_rows",
     )
     offering = models.ForeignKey(
         "academic.CourseOffering",
@@ -197,7 +198,9 @@ class ConversationParticipant(models.Model):
         OBSERVER = "observer", "Observer"
 
     conversation = models.ForeignKey(
-        Conversation, on_delete=models.CASCADE, related_name="participant_rows",
+        Conversation,
+        on_delete=models.CASCADE,
+        related_name="participant_rows",
     )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -230,7 +233,9 @@ class Post(models.Model):
     """
 
     conversation = models.ForeignKey(
-        Conversation, on_delete=models.CASCADE, related_name="posts",
+        Conversation,
+        on_delete=models.CASCADE,
+        related_name="posts",
     )
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -238,7 +243,11 @@ class Post(models.Model):
         related_name="conversation_posts",
     )
     parent = models.ForeignKey(
-        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="replies",
+        "self",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="replies",
     )
     body = models.TextField(max_length=20000)
     is_deleted = models.BooleanField(
@@ -279,13 +288,17 @@ class WikiRevision(models.Model):
     """
 
     conversation = models.ForeignKey(
-        Conversation, on_delete=models.CASCADE, related_name="revisions",
+        Conversation,
+        on_delete=models.CASCADE,
+        related_name="revisions",
     )
     number = models.PositiveIntegerField()
     title = models.CharField(max_length=255)
     body = models.TextField()
     summary = models.CharField(
-        max_length=255, blank=True, help_text="Edit note shown in the history.",
+        max_length=255,
+        blank=True,
+        help_text="Edit note shown in the history.",
     )
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -315,7 +328,8 @@ class Mention(models.Model):
         related_name="conversation_mentions",
     )
     token = models.CharField(
-        max_length=150, help_text="The literal text that resolved, e.g. '@j.okafor'.",
+        max_length=150,
+        help_text="The literal text that resolved, e.g. '@j.okafor'.",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -348,7 +362,9 @@ class CalendarSubscription(models.Model):
     )
     is_enabled = models.BooleanField(default=True)
     color_override = models.CharField(
-        max_length=7, blank=True, help_text="#rrggbb, empty to use the source default.",
+        max_length=7,
+        blank=True,
+        help_text="#rrggbb, empty to use the source default.",
     )
 
     class Meta:
@@ -465,7 +481,9 @@ class PushDelivery(models.Model):
         SKIPPED = "skipped", "Skipped (no device or suppressed)"
 
     device = models.ForeignKey(
-        PushDevice, on_delete=models.CASCADE, related_name="deliveries",
+        PushDevice,
+        on_delete=models.CASCADE,
+        related_name="deliveries",
     )
     notification_type = models.CharField(max_length=60)
     title = models.CharField(max_length=255)

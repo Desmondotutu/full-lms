@@ -2,6 +2,7 @@
 Submission receipt PDF (Blackboard parity row #65): a printable proof of
 submission with the receipt id, timing, and question counts.
 """
+
 from django.utils import timezone
 
 

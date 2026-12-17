@@ -4,6 +4,7 @@ LTI 1.3 platform services: JWT signing, JWKS document, and claim mapping.
 Signing keys belong to LtiPlatformConfig (per tenant). Tool keys are
 validated from the tool's JWKS URL or registered PEM.
 """
+
 import json
 import logging
 import time
@@ -20,12 +21,12 @@ HTTP_TIMEOUT = 10
 
 # ── Platform signing ─────────────────────────────────────────────────────────
 
+
 def platform_jwks() -> dict:
     """JWKS document exposing this tenant's platform public key(s)."""
     import base64
 
     from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric import rsa
 
     from .models import LtiPlatformConfig
 
@@ -38,14 +39,16 @@ def platform_jwks() -> dict:
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
     return {
-        "keys": [{
-            "kty": "RSA",
-            "use": "sig",
-            "alg": "RS256",
-            "kid": config.key_id,
-            "n": _b64uint(numbers.n),
-            "e": _b64uint(numbers.e),
-        }]
+        "keys": [
+            {
+                "kty": "RSA",
+                "use": "sig",
+                "alg": "RS256",
+                "kid": config.key_id,
+                "n": _b64uint(numbers.n),
+                "e": _b64uint(numbers.e),
+            }
+        ]
     }
 
 
@@ -57,13 +60,13 @@ def sign_platform_id_token(claims: dict) -> tuple[str, str]:
 
     config = LtiPlatformConfig.get_solo()
     private_key = serialization.load_pem_private_key(config.private_key.encode(), password=None)
-    token = jwt.encode(claims, private_key, algorithm="RS256",
-                       headers={"kid": config.key_id})
+    token = jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": config.key_id})
     return token, config.key_id
 
 
 def platform_issuer(request) -> str:
     from .models import LtiPlatformConfig
+
     config = LtiPlatformConfig.get_solo()
     if not config.issuer:
         config.issuer = request.build_absolute_uri("/").rstrip("/")
@@ -75,17 +78,22 @@ def platform_client_id(request) -> str:
     """The platform's client_id, auto-seeded from the deployment name when
     blank so instances configured before seeding still work."""
     from .models import LtiPlatformConfig
+
     config = LtiPlatformConfig.get_solo()
     if not config.client_id:
         from django.conf import settings
-        config.client_id = (getattr(settings, "LTI_CLIENT_ID", "")
-                            or getattr(settings, "PLATFORM_NAME", "").strip().lower()
-                            .replace(" ", "-") or "platform")
+
+        config.client_id = (
+            getattr(settings, "LTI_CLIENT_ID", "")
+            or getattr(settings, "PLATFORM_NAME", "").strip().lower().replace(" ", "-")
+            or "platform"
+        )
         config.save(update_fields=["client_id"])
     return config.client_id
 
 
 # ── Tool key resolution & validation ─────────────────────────────────────────
+
 
 def get_tool_public_key(tool) -> str:
     """PEM for the tool's public key: fetch JWKS or use registered PEM."""
@@ -100,6 +108,7 @@ def get_tool_public_key(tool) -> str:
             raise ValueError("Tool JWKS contains no keys.")
         key_data = keys[0]
         from jwt.algorithms import RSAAlgorithm
+
         return RSAAlgorithm.from_jwk(json.dumps(key_data))
     raise ValueError("Tool has neither jwks_url nor a registered public key.")
 
@@ -118,9 +127,12 @@ def validate_tool_message(tool, id_token: str) -> dict:
     config = LtiPlatformConfig.get_solo()
     if not config.client_id:
         from django.conf import settings as django_settings
-        config.client_id = (getattr(django_settings, "LTI_CLIENT_ID", "")
-                            or getattr(django_settings, "PLATFORM_NAME", "").strip().lower()
-                            .replace(" ", "-") or "platform")
+
+        config.client_id = (
+            getattr(django_settings, "LTI_CLIENT_ID", "")
+            or getattr(django_settings, "PLATFORM_NAME", "").strip().lower().replace(" ", "-")
+            or "platform"
+        )
         config.save(update_fields=["client_id"])
     platform_audiences = [config.client_id]
 
@@ -139,28 +151,40 @@ def validate_tool_message(tool, id_token: str) -> dict:
 
 # ── Claim mapping ────────────────────────────────────────────────────────────
 
+
 def lti_role_for(user) -> list[str]:
     """Map an AviatoLMS role onto LTI LIS context roles (simple system + context roles)."""
     from core_platform.rbac import resolve_role_slug
 
     mapping = {
-        "instructor": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Instructor",
-                       "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
+        "instructor": [
+            "http://purl.imsglobal.org/vocab/lis/v2/institution/person#Instructor",
+            "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor",
+        ],
         "chief_flight_instructor": [
             "http://purl.imsglobal.org/vocab/lis/v2/institution/person#Instructor",
-            "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
-        "institution_admin": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator",
-                         "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
-        "platform_admin": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator",
-                           "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
+            "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor",
+        ],
+        "institution_admin": [
+            "http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator",
+            "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor",
+        ],
+        "platform_admin": [
+            "http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator",
+            "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor",
+        ],
         # `registrar` was retired into `transcript_officer`; LIS has no
         # transcript role, so it stays #Staff.
         "transcript_officer": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Staff"],
         "course_admin": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator"],
         "user_admin": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator"],
-        "training_coordinator": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Instructor",
-                                 "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor"],
-        "compliance_officer": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Observer"],
+        "training_coordinator": [
+            "http://purl.imsglobal.org/vocab/lis/v2/institution/person#Instructor",
+            "http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor",
+        ],
+        "compliance_officer": [
+            "http://purl.imsglobal.org/vocab/lis/v2/institution/person#Observer"
+        ],
         "examiner": ["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Evaluator"],
         "student": ["http://purl.imsglobal.org/vocab/lis/v2/membership#Learner"],
         # `observer` was retired into `guest`; both are non-participating.
@@ -172,8 +196,9 @@ def lti_role_for(user) -> list[str]:
     )
 
 
-def build_launch_claims(request, *, user, deployment, nonce: str,
-                        resource_link_id: str, deep_linking: bool = False) -> dict:
+def build_launch_claims(
+    request, *, user, deployment, nonce: str, resource_link_id: str, deep_linking: bool = False
+) -> dict:
     """Assemble the LTI 1.3 core + DL claim set for a launch."""
     offering = deployment.course_offering
     course = offering.course
@@ -192,9 +217,12 @@ def build_launch_claims(request, *, user, deployment, nonce: str,
         # LTI core
         "https://purl.imsglobal.org/spec/lti/claim/deployment_id": deployment.deployment_id,
         "https://purl.imsglobal.org/spec/lti/claim/message_type": "LtiDeepLinkingRequest"
-        if deep_linking else "LtiResourceLinkRequest",
+        if deep_linking
+        else "LtiResourceLinkRequest",
         "https://purl.imsglobal.org/spec/lti/claim/version": "1.3.0",
-        "https://purl.imsglobal.org/spec/lti/claim/target_link_uri": _target_link_uri(request, deployment),
+        "https://purl.imsglobal.org/spec/lti/claim/target_link_uri": _target_link_uri(
+            request, deployment
+        ),
         "https://purl.imsglobal.org/spec/lti/claim/resource_link": {
             "id": resource_link_id,
             "title": course.title,
@@ -220,7 +248,8 @@ def build_launch_claims(request, *, user, deployment, nonce: str,
 
     if user.email:
         claims["https://purl.imsglobal.org/spec/lti/claim/for_user"] = {
-            "user_id": str(user.id), "email": user.email,
+            "user_id": str(user.id),
+            "email": user.email,
         }
 
     if deep_linking:
@@ -230,7 +259,8 @@ def build_launch_claims(request, *, user, deployment, nonce: str,
             "accept_multiple": True,
             "auto_create": True,
             "deep_link_return_url": request.build_absolute_uri(
-                f"/api/lti/deep-linking/return/{deployment.deployment_id}/"),
+                f"/api/lti/deep-linking/return/{deployment.deployment_id}/"
+            ),
             "title": f"Add content to {course.code}",
             "data": {"deployment_id": deployment.deployment_id},
         }
@@ -238,7 +268,8 @@ def build_launch_claims(request, *, user, deployment, nonce: str,
     if deployment.tool.allow_ags:
         claims["https://purl.imsglobal.org/spec/lti-ags/claim/endpoint"] = {
             "lineitems": request.build_absolute_uri(
-                f"/api/lti/ags/lineitems/{deployment.deployment_id}/"),
+                f"/api/lti/ags/lineitems/{deployment.deployment_id}/"
+            ),
             # lineitem URLs include the id; tools create via POST lineitems
             "scope": [
                 "https://purl.imsglobal.org/spec/lti-ags/scope/lineitem",
@@ -250,7 +281,8 @@ def build_launch_claims(request, *, user, deployment, nonce: str,
     if deployment.tool.allow_nrps:
         claims["https://purl.imsglobal.org/spec/lti-nrps/claim/namesroles"] = {
             "context_memberships_url": request.build_absolute_uri(
-                f"/api/lti/nrps/membership/{deployment.deployment_id}/"),
+                f"/api/lti/nrps/membership/{deployment.deployment_id}/"
+            ),
             "service_versions": ["2.0"],
         }
 
@@ -263,7 +295,9 @@ def _target_link_uri(request, deployment) -> str:
     from urllib.parse import urlencode
 
     sep = "&" if "?" in deployment.tool.launch_url else "?"
-    return f"{deployment.tool.launch_url}{sep}{urlencode({'deployment_id': deployment.deployment_id})}"
+    return (
+        f"{deployment.tool.launch_url}{sep}{urlencode({'deployment_id': deployment.deployment_id})}"
+    )
 
 
 # ── Service tokens (OAuth2 client_credentials, private_key_jwt) ─────────────
@@ -324,7 +358,9 @@ def service_token_scopes(token: str) -> list[str] | None:
         config = LtiPlatformConfig.get_solo()
         public_key = serialization.load_pem_public_key(config.public_key.encode())
         claims = jwt.decode(
-            token, public_key, algorithms=["RS256"],
+            token,
+            public_key,
+            algorithms=["RS256"],
             audience="aviatolms-lti-services",
             options={"require": ["exp", "iat", "scopes", "tool_id"]},
         )
@@ -345,7 +381,9 @@ def service_token_tool_id(token: str) -> int | None:
         config = LtiPlatformConfig.get_solo()
         public_key = serialization.load_pem_public_key(config.public_key.encode())
         claims = jwt.decode(
-            token, public_key, algorithms=["RS256"],
+            token,
+            public_key,
+            algorithms=["RS256"],
             audience="aviatolms-lti-services",
             options={"require": ["exp", "tool_id"]},
         )

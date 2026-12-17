@@ -48,8 +48,11 @@ def admin(db):
 
     user = CustomUser.objects.create_user(
         email=f"eaadmin_{abs(hash(db)) % 99999:05d}@aviatolms.com",
-        password="ConnTest123!", role="institution_admin", is_staff=True,
-        is_active=True)
+        password="ConnTest123!",
+        role="institution_admin",
+        is_staff=True,
+        is_active=True,
+    )
     client = Client(SERVER_NAME=TEST_DOMAIN)
     client.force_login(user)
     return client, user
@@ -65,18 +68,26 @@ def offering(db):
     today = datetime.date.today()
     inst = Institution.objects.create(name="Ent Academy", short_name="EA")
     session = AcademicSession.objects.create(
-        institution=inst, name="S", code="S1", start_date=today,
-        end_date=today.replace(year=today.year + 1))
+        institution=inst,
+        name="S",
+        code="S1",
+        start_date=today,
+        end_date=today.replace(year=today.year + 1),
+    )
     term = Term.objects.create(
-        session=session, name="T", code="T1", start_date=today,
-        end_date=today.replace(year=today.year + 1), registration_open=today,
+        session=session,
+        name="T",
+        code="T1",
+        start_date=today,
+        end_date=today.replace(year=today.year + 1),
+        registration_open=today,
         registration_close=today.replace(year=today.year + 1),
-        add_deadline=today, drop_deadline=today,
-        grade_submission_deadline=today.replace(year=today.year + 1))
-    course = Course.objects.create(institution=inst, code="ENT101",
-                                   title="Enterprise Ground Ops")
-    return CourseOffering.objects.create(course=course, term=term,
-                                         section="A")
+        add_deadline=today,
+        drop_deadline=today,
+        grade_submission_deadline=today.replace(year=today.year + 1),
+    )
+    course = Course.objects.create(institution=inst, code="ENT101", title="Enterprise Ground Ops")
+    return CourseOffering.objects.create(course=course, term=term, section="A")
 
 
 # ── SIS roster import
@@ -89,24 +100,31 @@ def sis_connector(db, offering, system):
         "sap": {"company": "AVIATOUK"},
     }
     return ExternalConnector.objects.create(
-        system=system, is_authorised=True,
-        settings_json=defaults.get(system, {}))
+        system=system, is_authorised=True, settings_json=defaults.get(system, {})
+    )
 
 
-@pytest.mark.parametrize("system,emails", [
-    ("peoplesoft", ["ps.student1@aviato.test", "ps.student2@aviato.test"]),
-    ("workday_student", ["wd.student1@aviato.test", "wd.student2@aviato.test"]),
-])
+@pytest.mark.parametrize(
+    "system,emails",
+    [
+        ("peoplesoft", ["ps.student1@aviato.test", "ps.student2@aviato.test"]),
+        ("workday_student", ["wd.student1@aviato.test", "wd.student2@aviato.test"]),
+    ],
+)
 class TestSISRosterImport:
     """The §5.3.8 acceptance criterion, per SIS system.
 
     SKIPPED: requires the connectors 0003 migration to be applied to the
     test tenant schema (see file header docstring).
     """
-    pytestmark = pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
 
-    def test_roster_import_creates_enrollments(self, admin, sis_connector,
-                                               offering, system, emails):
+    pytestmark = pytest.mark.skip(
+        reason="connectors 0003 migration not applied to test tenant schema yet"
+    )
+
+    def test_roster_import_creates_enrollments(
+        self, admin, sis_connector, offering, system, emails
+    ):
         from academic.models.enrollment import Enrollment
         from accounts.models import CustomUser
 
@@ -114,11 +132,14 @@ class TestSISRosterImport:
         # The fixture already created the connector for this system.
         for email in emails:
             CustomUser.objects.create_user(
-                email=email, password="x", role="student", is_active=True)
+                email=email, password="x", role="student", is_active=True
+            )
 
         response = client.post(
             f"/api/connectors/{system}/import-roster/",
-            {"offering": offering.pk}, content_type="application/json")
+            {"offering": offering.pk},
+            content_type="application/json",
+        )
         assert response.status_code == 200, response.content
         report = response.json()
         assert len(report["applied"]) == 2
@@ -127,51 +148,60 @@ class TestSISRosterImport:
         # The third roster email is a stand-in for a student with no
         # platform account: reported with a reason, never dropped.
         assert report["skipped"] == [
-            {"external_id": ("ps-0003" if system == "peoplesoft"
-                              else "wd-0003"),
-             "email": ("ps.student3@aviato.test" if system == "peoplesoft"
-                       else "wd.student3@aviato.test"),
-             "reason": "no_platform_account"}]
+            {
+                "external_id": ("ps-0003" if system == "peoplesoft" else "wd-0003"),
+                "email": (
+                    "ps.student3@aviato.test"
+                    if system == "peoplesoft"
+                    else "wd.student3@aviato.test"
+                ),
+                "reason": "no_platform_account",
+            }
+        ]
 
-    def test_reimport_is_idempotent(self, admin, sis_connector, offering,
-                                      system, emails):
+    def test_reimport_is_idempotent(self, admin, sis_connector, offering, system, emails):
         from academic.models.enrollment import Enrollment
         from accounts.models import CustomUser
 
         client, _ = admin
         CustomUser.objects.create_user(
-            email=emails[0], password="x",
-            role="student", is_active=True)
+            email=emails[0], password="x", role="student", is_active=True
+        )
         first = client.post(
             f"/api/connectors/{system}/import-roster/",
-            {"offering": offering.pk}, content_type="application/json").json()
+            {"offering": offering.pk},
+            content_type="application/json",
+        ).json()
         second = client.post(
             f"/api/connectors/{system}/import-roster/",
-            {"offering": offering.pk}, content_type="application/json").json()
+            {"offering": offering.pk},
+            content_type="application/json",
+        ).json()
         assert first["applied"][0]["created"] is True
         assert second["applied"][0]["created"] is False
         assert Enrollment.objects.filter(course_offering=offering).count() == 1
 
-    def test_unauthorised_sis_is_403(self, admin, sis_connector, offering,
-                                      system, emails):
+    def test_unauthorised_sis_is_403(self, admin, sis_connector, offering, system, emails):
         client, _ = admin
         sis_connector.is_authorised = False
         sis_connector.save(update_fields=["is_authorised"])
         response = client.post(
             f"/api/connectors/{system}/import-roster/",
-            {"offering": offering.pk}, content_type="application/json")
+            {"offering": offering.pk},
+            content_type="application/json",
+        )
         assert response.status_code == 403
         assert response.json()["remediation"]["system"] == system
 
-    def test_push_roster_is_400_and_names_the_capability(self, admin,
-                                                         sis_connector,
-                                                         offering, system,
-                                                         emails):
+    def test_push_roster_is_400_and_names_the_capability(
+        self, admin, sis_connector, offering, system, emails
+    ):
         client, _ = admin
         response = client.post(
             f"/api/connectors/{system}/sync/",
             {"direction": "push", "entity": "enrollment"},
-            content_type="application/json")
+            content_type="application/json",
+        )
         assert response.status_code == 400
         body = response.json()
         assert body["code"] == "capability_unsupported"
@@ -180,29 +210,30 @@ class TestSISRosterImport:
 
 # ── SAP HCM (employee pull) ──────────────────────────────────────────────────
 
+
 class TestSAPAdapter:
     @pytest.fixture
     def sap_connector(self, db, offering):
         return ExternalConnector.objects.create(
-            system="sap", is_authorised=True,
-            settings_json={"company": "AVIATOUK"})
+            system="sap", is_authorised=True, settings_json={"company": "AVIATOUK"}
+        )
 
     @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
-    def test_sap_pulls_employees_into_synced_store(self, admin, sap_connector,
-                                                   offering):
+    def test_sap_pulls_employees_into_synced_store(self, admin, sap_connector, offering):
         from accounts.models import CustomUser
         from connectors.models import SyncedExternalItem
 
         client, _ = admin
-        for email in ("sap.instructor1@aviato.test",
-                      "sap.instructor2@aviato.test"):
+        for email in ("sap.instructor1@aviato.test", "sap.instructor2@aviato.test"):
             CustomUser.objects.create_user(
-                email=email, password="x", role="instructor", is_active=True)
+                email=email, password="x", role="instructor", is_active=True
+            )
 
         response = client.post(
             "/api/connectors/sap/sync/",
             {"direction": "pull", "entity": "employee"},
-            content_type="application/json")
+            content_type="application/json",
+        )
         assert response.status_code == 200, response.content
         report = response.json()
         assert len(report["applied"]) == 2
@@ -219,7 +250,8 @@ class TestSAPAdapter:
         response = client.post(
             "/api/connectors/sap/sync/",
             {"direction": "pull", "entity": "enrollment"},
-            content_type="application/json")
+            content_type="application/json",
+        )
         assert response.status_code == 400
         assert response.json()["code"] == "capability_unsupported"
 
@@ -229,7 +261,8 @@ class TestSAPAdapter:
         response = client.post(
             "/api/connectors/sap/sync/",
             {"direction": "push", "entity": "employee"},
-            content_type="application/json")
+            content_type="application/json",
+        )
         assert response.status_code == 400
         assert response.json()["code"] == "capability_unsupported"
 
@@ -241,11 +274,11 @@ class TestSAPAdapter:
         from connectors.models import ExternalConnector
 
         people = ExternalConnector.objects.create(
-            system="peoplesoft", is_authorised=True,
-            settings_json={"course_ref": "AV101-A"})
+            system="peoplesoft", is_authorised=True, settings_json={"course_ref": "AV101-A"}
+        )
         workday = ExternalConnector.objects.create(
-            system="workday_student", is_authorised=True,
-            settings_json={"course_ref": "AV101-A"})
+            system="workday_student", is_authorised=True, settings_json={"course_ref": "AV101-A"}
+        )
 
         calls = []
 
@@ -271,14 +304,17 @@ class TestSAPAdapter:
 
 # ── SAP SAML 2.0 identity federation ─────────────────────────────────────────
 
+
 class TestSAPSAMLAuthAdapter:
     @pytest.fixture
     def saml_connector(self, db):
         return ExternalConnector.objects.create(
-            system="sap_saml", is_authorised=True,
+            system="sap_saml",
+            is_authorised=True,
             settings_json={
                 "auth_header": "SAML-Assertion: _assertion_placeholder_",
-            })
+            },
+        )
 
     def test_sap_saml_adapter_registers(self):
         systems = framework.adapter_systems()
@@ -296,14 +332,16 @@ class TestSAPSAMLAuthAdapter:
     @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_sap_saml_rejects_missing_assertion(self, db):
         connector = ExternalConnector.objects.create(
-            system="sap_saml", is_authorised=True,
-            settings_json={"auth_header": "Bearer nothing-here"})
+            system="sap_saml",
+            is_authorised=True,
+            settings_json={"auth_header": "Bearer nothing-here"},
+        )
         adapter = framework.get_adapter(connector)
         result = adapter.sync(direction="pull", entity="saml_assertion")
         assert result.change_count == 0
-        assert result.skipped == [{
-            "external_id": "saml-parse",
-            "reason": "no_saml_assertion_in_auth_header"}]
+        assert result.skipped == [
+            {"external_id": "saml-parse", "reason": "no_saml_assertion_in_auth_header"}
+        ]
 
     @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_sap_saml_refuses_push_and_wrong_entity(self, saml_connector):
@@ -316,8 +354,10 @@ class TestSAPSAMLAuthAdapter:
     @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_sap_saml_refuses_non_authorised(self, db):
         connector = ExternalConnector.objects.create(
-            system="sap_saml", is_authorised=False,
-            settings_json={"auth_header": "SAML-Assertion: x"})
+            system="sap_saml",
+            is_authorised=False,
+            settings_json={"auth_header": "SAML-Assertion: x"},
+        )
         adapter = framework.get_adapter(connector)
         with pytest.raises(framework.NotAuthorised) as caught:
             adapter.sync(direction="pull", entity="saml_assertion")
@@ -328,10 +368,12 @@ class TestSAPSAMLAuthAdapter:
         from connectors import adapters
 
         connector = ExternalConnector.objects.create(
-            system="sap_saml", is_authorised=True,
+            system="sap_saml",
+            is_authorised=True,
             settings_json={
                 "auth_header": "SAML-Assertion: _real_assertion_",
-            })
+            },
+        )
 
         calls = []
 
@@ -350,10 +392,10 @@ class TestSAPSAMLAuthAdapter:
 
 # ── framework-level adapter contract ─────────────────────────────────────────
 
+
 class TestEnterpriseAdapterContract:
     def test_all_enterprise_systems_register(self):
         """The enterprise + SAP SAML adapters all register on the framework."""
-        from connectors import adapters  # ensure registration at call time
         systems = framework.adapter_systems()
         for system in ("peoplesoft", "workday_student", "sap", "sap_saml"):
             assert system in systems
@@ -361,7 +403,6 @@ class TestEnterpriseAdapterContract:
     def test_unauthorised_system_listed_in_refusal(self):
         # Non-DB contract test: the refusal message uses the system display
         # name. The refused systems are already registered on the framework.
-        from connectors import adapters  # ensure registration at call time
         from connectors.framework import NotAuthorised
 
         for system in ("peoplesoft", "workday_student", "sap", "sap_saml"):
@@ -374,5 +415,4 @@ class TestEnterpriseAdapterContract:
                 adapter.sync(direction="pull", entity="employee")
             assert caught.value.code == "not_authorised"
             # The refusal names the human-readable system, not the key.
-            assert (caught.value.remediation["system"]
-                    == row.get_system_display())
+            assert caught.value.remediation["system"] == row.get_system_display()

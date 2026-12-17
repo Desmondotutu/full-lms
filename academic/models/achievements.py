@@ -27,6 +27,7 @@ but a manual award (`awarded_by` set) is a human decision and is never revoked
 by a recalculation. Revoking is soft (``revoked_at``), so the row remains as
 history rather than disappearing.
 """
+
 from __future__ import annotations
 
 from django.conf import settings
@@ -57,7 +58,8 @@ class Achievement(models.Model):
     ICONS = ("star", "medal", "trophy", "check", "clock", "chart", "award")
 
     offering = models.ForeignKey(
-        "academic.CourseOffering", on_delete=models.CASCADE,
+        "academic.CourseOffering",
+        on_delete=models.CASCADE,
         related_name="achievements",
     )
     code = models.SlugField(
@@ -67,10 +69,15 @@ class Achievement(models.Model):
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True)
     criterion = models.CharField(
-        max_length=32, choices=Criterion.choices, default=Criterion.ATTENDANCE_RATE,
+        max_length=32,
+        choices=Criterion.choices,
+        default=Criterion.ATTENDANCE_RATE,
     )
     threshold = models.DecimalField(
-        max_digits=5, decimal_places=2, null=True, blank=True,
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
         help_text=(
             "Percentage the criterion must reach, for the criteria that read "
             "one. Blank for criteria that are a state rather than a rate "
@@ -78,7 +85,8 @@ class Achievement(models.Model):
         ),
     )
     points = models.PositiveSmallIntegerField(
-        default=0, help_text="Weight of this achievement, for a future total.",
+        default=0,
+        help_text="Weight of this achievement, for a future total.",
     )
     icon = models.CharField(max_length=16, choices=[(i, i) for i in ICONS], default="star")
     is_active = models.BooleanField(
@@ -89,7 +97,10 @@ class Achievement(models.Model):
         ),
     )
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="achievements_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -100,7 +111,8 @@ class Achievement(models.Model):
         ordering = ["offering", "name"]
         constraints = [
             models.UniqueConstraint(
-                fields=["offering", "code"], name="academic_achievement_offering_code",
+                fields=["offering", "code"],
+                name="academic_achievement_offering_code",
             ),
         ]
 
@@ -116,33 +128,39 @@ class Achievement(models.Model):
         needs_threshold = self.criterion in self.THRESHOLD_CRITERIA
         if needs_threshold and self.threshold is None:
             raise ValidationError(
-                {"threshold": f"A {self.get_criterion_display().lower()} "
-                              "criterion needs a percentage threshold."}
+                {
+                    "threshold": f"A {self.get_criterion_display().lower()} "
+                    "criterion needs a percentage threshold."
+                }
             )
         if not needs_threshold and self.threshold is not None:
             raise ValidationError(
-                {"threshold": f"{self.get_criterion_display()} is not a rate, "
-                              "so it takes no threshold."}
+                {
+                    "threshold": f"{self.get_criterion_display()} is not a rate, "
+                    "so it takes no threshold."
+                }
             )
         if self.threshold is not None and not (0 <= self.threshold <= 100):
-            raise ValidationError(
-                {"threshold": "A threshold is a percentage between 0 and 100."}
-            )
+            raise ValidationError({"threshold": "A threshold is a percentage between 0 and 100."})
 
 
 class AchievementAward(models.Model):
     """One learner meeting one criterion, with the figures that satisfied it."""
 
     achievement = models.ForeignKey(
-        Achievement, on_delete=models.CASCADE, related_name="awards",
+        Achievement,
+        on_delete=models.CASCADE,
+        related_name="awards",
     )
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
         related_name="achievement_awards",
     )
     awarded_at = models.DateTimeField(auto_now_add=True)
     evidence = models.JSONField(
-        default=dict, blank=True,
+        default=dict,
+        blank=True,
         help_text=(
             "The figures that satisfied the criterion at award time "
             "(e.g. attendance_ratio, threshold). A policy change must not "
@@ -150,7 +168,10 @@ class AchievementAward(models.Model):
         ),
     )
     awarded_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="achievement_awards_granted",
         help_text=(
             "Who granted it. Blank means the platform did, by criterion — "
@@ -165,7 +186,8 @@ class AchievementAward(models.Model):
         ordering = ["-awarded_at"]
         constraints = [
             models.UniqueConstraint(
-                fields=["achievement", "student"], name="academic_achievement_award_unique",
+                fields=["achievement", "student"],
+                name="academic_achievement_award_unique",
             ),
         ]
 

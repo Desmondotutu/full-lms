@@ -3,10 +3,12 @@ Read-only EnrollmentAudit ViewSet (moved from tenant_admin_views.py).
 
 - EnrollmentAuditViewSet: read-only audit trail (append-only by design).
 """
-from rest_framework import viewsets, filters
+
+from rest_framework import filters, viewsets
 
 from academic.models import EnrollmentAudit
-from core_platform.rbac import require_perm, Permission as Perm
+from core_platform.rbac import Permission as Perm
+from core_platform.rbac import require_perm
 
 from .admin_serializers import EnrollmentAuditSerializer
 
@@ -20,12 +22,10 @@ class EnrollmentAuditViewSet(viewsets.ReadOnlyModelViewSet):
 
     Append-only by design — no create/update/delete.
     """
-    queryset = (
-        EnrollmentAudit.objects
-        .select_related("enrollment", "enrollment__student",
-                        "enrollment__course_offering__course", "actor")
-        .order_by("-timestamp")
-    )
+
+    queryset = EnrollmentAudit.objects.select_related(
+        "enrollment", "enrollment__student", "enrollment__course_offering__course", "actor"
+    ).order_by("-timestamp")
     serializer_class = EnrollmentAuditSerializer
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = [

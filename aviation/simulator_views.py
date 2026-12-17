@@ -26,6 +26,7 @@ Sprint 10 scheduling refusal and the Sprint 14 assignment refusal: **409**
 with ``{code, detail, alternatives}`` — and here the alternatives are the
 *other units of the same type* that are free right now.
 """
+
 from __future__ import annotations
 
 import logging
@@ -40,21 +41,21 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models import CustomUser
 from academic.models.institution import Institution
+from accounts.models import CustomUser
+from aviation.services import simulators as sim_service
+from aviation.services.institutions import resolve_write_institution
+from aviation.services.scheduling import SchedulingRefusal
 from aviation.simulator_models import Simulator, SimulatorMaintenance, SimulatorSession
 from aviation.simulator_serializers import (
     MaintenanceCompletionSerializer,
-    SimulatorBookingRequestSerializer,
     SimulatorBoardRowSerializer,
+    SimulatorBookingRequestSerializer,
     SimulatorMaintenanceSerializer,
     SimulatorSerializer,
     SimulatorSessionLogSerializer,
     SimulatorSessionSerializer,
 )
-from aviation.services import simulators as sim_service
-from aviation.services.institutions import resolve_write_institution
-from aviation.services.scheduling import SchedulingRefusal
 
 logger = logging.getLogger(__name__)
 
@@ -78,22 +79,22 @@ def _maintenance_payload(record: SimulatorMaintenance) -> dict:
         "kind": record.kind,
         "status": record.status,
         "scheduled_for": record.scheduled_for.isoformat(),
-        "completed_at": (
-            record.completed_at.isoformat() if record.completed_at else None),
-        "next_due": (
-            record.next_due.isoformat() if record.next_due else None),
+        "completed_at": (record.completed_at.isoformat() if record.completed_at else None),
+        "next_due": (record.next_due.isoformat() if record.next_due else None),
         "duration_minutes": record.duration_minutes,
         "reference": record.reference,
         "notes": record.notes,
-        "performed_by": (
-            record.performed_by.email if record.performed_by_id else None),
+        "performed_by": (record.performed_by.email if record.performed_by_id else None),
     }
 
 
 def _refusal(refusal) -> Response:
     return Response(
-        refusal.as_dict() if hasattr(refusal, "as_dict") else {
-            "code": refusal.code, "detail": refusal.detail,
+        refusal.as_dict()
+        if hasattr(refusal, "as_dict")
+        else {
+            "code": refusal.code,
+            "detail": refusal.detail,
             "alternatives": refusal.alternatives,
         },
         status=status.HTTP_409_CONFLICT,
@@ -153,16 +154,16 @@ class SimulatorViewSet(viewsets.ModelViewSet):
         """
         aircraft_type = serializer.validated_data.get("aircraft_type")
         institution = resolve_write_institution(
-            fallback=(
-                aircraft_type.institution
-                if aircraft_type is not None else None
-            ),
+            fallback=(aircraft_type.institution if aircraft_type is not None else None),
             refusal="No institution exists to register a unit in.",
         )
         simulator = serializer.save(institution=institution)
         sim_service._audit(
-            "aviation.simulator_registered", "simulator", simulator.pk,
-            self.request.user, code=simulator.code,
+            "aviation.simulator_registered",
+            "simulator",
+            simulator.pk,
+            self.request.user,
+            code=simulator.code,
             aircraft_type=simulator.aircraft_type_id,
             qualification_level=simulator.qualification_level,
         )
@@ -180,7 +181,8 @@ class SimulatorViewSet(viewsets.ModelViewSet):
         institution = _institution(request)
         payload = sim_service.fleet(at, institution=institution)
         payload["rows"] = SimulatorBoardRowSerializer(
-            payload["rows"], many=True,
+            payload["rows"],
+            many=True,
         ).data
         return Response(payload)
 
@@ -218,9 +220,14 @@ class SimulatorViewSet(viewsets.ModelViewSet):
 
         try:
             booking, issues = sim_service.book_session(
-                simulator=simulator, student=student, instructor=instructor,
-                stage=stage, start=data["start_at"], end=data["end_at"],
-                purpose=data.get("purpose", ""), notes=data.get("notes", ""),
+                simulator=simulator,
+                student=student,
+                instructor=instructor,
+                stage=stage,
+                start=data["start_at"],
+                end=data["end_at"],
+                purpose=data.get("purpose", ""),
+                notes=data.get("notes", ""),
                 actor=request.user,
             )
         except (sim_service.SimulatorRefusal, SchedulingRefusal) as refusal:
@@ -243,7 +250,10 @@ class SimulatorSessionViewSet(viewsets.ReadOnlyModelViewSet):
     """
 
     queryset = SimulatorSession.objects.select_related(
-        "simulator", "booking", "booking__student", "booking__instructor",
+        "simulator",
+        "booking",
+        "booking__student",
+        "booking__instructor",
         "log_entry",
     ).all()
     serializer_class = SimulatorSessionSerializer
@@ -282,7 +292,8 @@ class SimulatorSessionViewSet(viewsets.ReadOnlyModelViewSet):
         payload.is_valid(raise_exception=True)
         try:
             session = sim_service.log_session(
-                booking=booking, actor=request.user,
+                booking=booking,
+                actor=request.user,
                 duration_minutes=payload.validated_data.get("duration_minutes"),
                 scenario=payload.validated_data.get("scenario", ""),
                 remarks=payload.validated_data.get("remarks", ""),
@@ -295,8 +306,7 @@ class SimulatorSessionViewSet(viewsets.ReadOnlyModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
-    @action(detail=False, methods=["post"],
-            url_path=r"(?P<booking_id>\d+)/cancel")
+    @action(detail=False, methods=["post"], url_path=r"(?P<booking_id>\d+)/cancel")
     def cancel(self, request, booking_id=None):
         """POST /simulator-sessions/{booking_id}/cancel/ — release the unit."""
         from aviation.models import ResourceBooking
@@ -314,7 +324,8 @@ class SimulatorMaintenanceViewSet(viewsets.ModelViewSet):
     """Inspections, calibrations, repairs and qualification checks."""
 
     queryset = SimulatorMaintenance.objects.select_related(
-        "simulator", "performed_by",
+        "simulator",
+        "performed_by",
     ).all()
     serializer_class = SimulatorMaintenanceSerializer
 
@@ -343,19 +354,30 @@ class SimulatorMaintenanceViewSet(viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
-        record = serializer.save(performed_by=serializer.validated_data.get(
-            "performed_by") or self.request.user)
+        record = serializer.save(
+            performed_by=serializer.validated_data.get("performed_by") or self.request.user
+        )
         sim_service._audit(
-            "aviation.simulator_maintenance_created", "simulator_maintenance",
-            record.pk, self.request.user, simulator=record.simulator_id,
-            kind=record.kind, scheduled_for=record.scheduled_for.isoformat(),
+            "aviation.simulator_maintenance_created",
+            "simulator_maintenance",
+            record.pk,
+            self.request.user,
+            simulator=record.simulator_id,
+            kind=record.kind,
+            scheduled_for=record.scheduled_for.isoformat(),
         )
         if record.status == "completed":
-            _emit("maintenance.completed", _maintenance_payload(record),
-                  event_id=f"maintenance-completed-{record.pk}")
+            _emit(
+                "maintenance.completed",
+                _maintenance_payload(record),
+                event_id=f"maintenance-completed-{record.pk}",
+            )
         else:
-            _emit("maintenance.scheduled", _maintenance_payload(record),
-                  event_id=f"maintenance-scheduled-{record.pk}")
+            _emit(
+                "maintenance.scheduled",
+                _maintenance_payload(record),
+                event_id=f"maintenance-scheduled-{record.pk}",
+            )
 
     def perform_update(self, serializer):
         """A PATCH may complete a record (the serializer allows it); the
@@ -363,8 +385,11 @@ class SimulatorMaintenanceViewSet(viewsets.ModelViewSet):
         previous = serializer.instance.status
         record = serializer.save()
         if record.status == "completed" and previous != "completed":
-            _emit("maintenance.completed", _maintenance_payload(record),
-                  event_id=f"maintenance-completed-{record.pk}")
+            _emit(
+                "maintenance.completed",
+                _maintenance_payload(record),
+                event_id=f"maintenance-completed-{record.pk}",
+            )
 
     @action(detail=True, methods=["post"])
     def complete(self, request, pk=None):
@@ -393,12 +418,18 @@ class SimulatorMaintenanceViewSet(viewsets.ModelViewSet):
         record.performed_by = request.user
         record.save()
         sim_service._audit(
-            "aviation.simulator_maintenance_completed", "simulator_maintenance",
-            record.pk, request.user, simulator=record.simulator_id,
+            "aviation.simulator_maintenance_completed",
+            "simulator_maintenance",
+            record.pk,
+            request.user,
+            simulator=record.simulator_id,
             next_due=record.next_due.isoformat() if record.next_due else None,
         )
-        _emit("maintenance.completed", _maintenance_payload(record),
-              event_id=f"maintenance-completed-{record.pk}")
+        _emit(
+            "maintenance.completed",
+            _maintenance_payload(record),
+            event_id=f"maintenance-completed-{record.pk}",
+        )
         return Response(SimulatorMaintenanceSerializer(record).data)
 
 
@@ -419,8 +450,7 @@ class SimulatorComplianceView(APIView):
         authority = (request.query_params.get("authority") or "easa").lower()
         if authority not in authorities:
             return Response(
-                {"detail": f"Unknown authority '{authority}'.",
-                 "authorities": authorities},
+                {"detail": f"Unknown authority '{authority}'.", "authorities": authorities},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -430,8 +460,10 @@ class SimulatorComplianceView(APIView):
         else:
             if not sim_service.may_manage_fleet(request.user):
                 return Response(
-                    {"detail": "Reading another student's simulator hours "
-                               "requires schedule.manage."},
+                    {
+                        "detail": "Reading another student's simulator hours "
+                        "requires schedule.manage."
+                    },
                     status=status.HTTP_403_FORBIDDEN,
                 )
             target = get_object_or_404(CustomUser, pk=target_param)

@@ -24,8 +24,8 @@ every subscribed calendar instead of appearing twice.
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timezone as dt_timezone
-from typing import Iterable
+from collections.abc import Iterable
+from datetime import UTC, datetime
 
 from django.utils import timezone
 
@@ -34,6 +34,7 @@ PRODUCT_ID = "-//AviatoLMS//Unified Schedule//EN"
 
 
 # ── RFC 5545 primitives ─────────────────────────────────────────────────────
+
 
 def ics_escape(text: str) -> str:
     """
@@ -83,13 +84,13 @@ def fold(line: str) -> list:
 def _dt_utc(value: datetime) -> str:
     if timezone.is_naive(value):
         value = timezone.make_aware(value)
-    return timezone.localtime(value, dt_timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return timezone.localtime(value, UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _date_utc(value: datetime) -> str:
     if timezone.is_naive(value):
         value = timezone.make_aware(value)
-    return timezone.localtime(value, dt_timezone.utc).strftime("%Y%m%d")
+    return timezone.localtime(value, UTC).strftime("%Y%m%d")
 
 
 def ics_uid(raw_uid: str) -> str:
@@ -104,6 +105,7 @@ def ics_uid(raw_uid: str) -> str:
 
 
 # ── Event rendering ─────────────────────────────────────────────────────────
+
 
 def event_to_vevent(ev, stamp: datetime, uid_domain: str = "aviatolms") -> list:
     """Render one :class:`UnifiedEvent` as VCALENDAR content lines."""
@@ -201,7 +203,7 @@ def _data_stamp(events: list) -> datetime:
     point is that identical data produces identical bytes.
     """
     if not events:
-        return datetime(1970, 1, 1, tzinfo=dt_timezone.utc)
+        return datetime(1970, 1, 1, tzinfo=UTC)
     starts = []
     for ev in events:
         value = ev.start

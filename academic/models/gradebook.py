@@ -9,11 +9,12 @@ Total Score = Σ(Earned_i / Maximum_i × Weight_i)
 Rounding: intermediate calculations use Decimal(10,5), final grade
 rounded to configured precision (default 2 decimal places).
 """
-import logging
 
-from decimal import Decimal, ROUND_HALF_UP
-from django.db import models
+import logging
+from decimal import ROUND_HALF_UP, Decimal
+
 from django.core.exceptions import ValidationError
+from django.db import models
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ def _decimal_to_float(obj):
 # Assessment Component
 # ---------------------------------------------------------------------------
 
+
 class AssessmentComponent(models.Model):
     """
     An assessable component within a course offering.
@@ -52,14 +54,16 @@ class AssessmentComponent(models.Model):
     ]
 
     course_offering = models.ForeignKey(
-        "academic.CourseOffering", on_delete=models.CASCADE,
+        "academic.CourseOffering",
+        on_delete=models.CASCADE,
         related_name="assessment_components",
     )
     name = models.CharField(max_length=255, help_text="e.g. 'Final Exam', 'Homework 1'")
     description = models.TextField(blank=True)
     max_score = models.DecimalField(max_digits=7, decimal_places=2, default=100)
     weight = models.DecimalField(
-        max_digits=5, decimal_places=2,
+        max_digits=5,
+        decimal_places=2,
         help_text="Weight as percentage, e.g. 30.00 for 30%",
     )
     order = models.PositiveSmallIntegerField(default=0)
@@ -88,12 +92,9 @@ class AssessmentComponent(models.Model):
 
     def clean(self):
         # Validate weight totals within the course offering
-        total = (
-            AssessmentComponent.objects
-            .filter(course_offering=self.course_offering)
-            .exclude(pk=self.pk)
-            .aggregate(total=models.Sum("weight"))["total"] or Decimal("0")
-        )
+        total = AssessmentComponent.objects.filter(course_offering=self.course_offering).exclude(
+            pk=self.pk
+        ).aggregate(total=models.Sum("weight"))["total"] or Decimal("0")
         total += self.weight
         if total > Decimal("100"):
             raise ValidationError(
@@ -104,6 +105,7 @@ class AssessmentComponent(models.Model):
 # ---------------------------------------------------------------------------
 # Score Entry
 # ---------------------------------------------------------------------------
+
 
 class ScoreEntry(models.Model):
     """
@@ -127,11 +129,13 @@ class ScoreEntry(models.Model):
     ]
 
     student = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.CASCADE,
+        "accounts.CustomUser",
+        on_delete=models.CASCADE,
         related_name="score_entries",
     )
     component = models.ForeignKey(
-        AssessmentComponent, on_delete=models.CASCADE,
+        AssessmentComponent,
+        on_delete=models.CASCADE,
         related_name="score_entries",
     )
     earned_score = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
@@ -141,13 +145,19 @@ class ScoreEntry(models.Model):
     # Moderation
     is_moderated = models.BooleanField(default=False)
     moderated_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="moderated_scores",
     )
     moderated_at = models.DateTimeField(null=True, blank=True)
 
     graded_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="grades_assigned",
     )
     graded_at = models.DateTimeField(null=True, blank=True)
@@ -165,6 +175,7 @@ class ScoreEntry(models.Model):
 # ---------------------------------------------------------------------------
 # Grade Calculation Engine
 # ---------------------------------------------------------------------------
+
 
 class GradeCalculator:
     """
@@ -248,12 +259,14 @@ class GradeCalculator:
             # Excused/exempt components are excluded entirely
             if s["status"] in ("excused", "exempt"):
                 excluded += 1
-                breakdown.append({
-                    "name": s.get("name", ""),
-                    "ratio": Decimal("0"),
-                    "contribution": Decimal("0"),
-                    "status": s["status"],
-                })
+                breakdown.append(
+                    {
+                        "name": s.get("name", ""),
+                        "ratio": Decimal("0"),
+                        "contribution": Decimal("0"),
+                        "status": s["status"],
+                    }
+                )
                 continue
 
             # Missing = 0 (counted but zero contribution)
@@ -261,22 +274,22 @@ class GradeCalculator:
             if earned is None:
                 earned = Decimal("0")
 
-            contribution = self.calculate_component_contribution(
-                earned, s["maximum"], s["weight"]
-            )
+            contribution = self.calculate_component_contribution(earned, s["maximum"], s["weight"])
             ratio = self.calculate_component_ratio(earned, s["maximum"])
             total += contribution
             counted += 1
 
-            breakdown.append({
-                "name": s.get("name", ""),
-                "ratio": ratio.quantize(Decimal("0.00001"), rounding=ROUND_HALF_UP),
-                "contribution": contribution,
-                "status": s["status"],
-            })
+            breakdown.append(
+                {
+                    "name": s.get("name", ""),
+                    "ratio": ratio.quantize(Decimal("0.00001"), rounding=ROUND_HALF_UP),
+                    "contribution": contribution,
+                    "status": s["status"],
+                }
+            )
 
         final_total = total.quantize(self.precision, rounding=ROUND_HALF_UP)
-        max_possible = Decimal("100")  # Weights sum to 100
+        Decimal("100")  # Weights sum to 100
 
         return {
             "total": final_total,
@@ -299,12 +312,14 @@ class GradeCalculator:
         for s in scores:
             if s["status"] in ("excused", "exempt"):
                 excluded += 1
-                breakdown.append({
-                    "name": s.get("name", ""),
-                    "ratio": Decimal("0"),
-                    "contribution": Decimal("0"),
-                    "status": s["status"],
-                })
+                breakdown.append(
+                    {
+                        "name": s.get("name", ""),
+                        "ratio": Decimal("0"),
+                        "contribution": Decimal("0"),
+                        "status": s["status"],
+                    }
+                )
                 continue
             earned = s["earned"] if s["status"] != "missing" else Decimal("0")
             if earned is None:
@@ -313,12 +328,14 @@ class GradeCalculator:
             max_total += s["maximum"]
             counted += 1
             ratio = self.calculate_component_ratio(earned, s["maximum"])
-            breakdown.append({
-                "name": s.get("name", ""),
-                "ratio": ratio.quantize(Decimal("0.00001"), rounding=ROUND_HALF_UP),
-                "contribution": earned,
-                "status": s["status"],
-            })
+            breakdown.append(
+                {
+                    "name": s.get("name", ""),
+                    "ratio": ratio.quantize(Decimal("0.00001"), rounding=ROUND_HALF_UP),
+                    "contribution": earned,
+                    "status": s["status"],
+                }
+            )
 
         percentage = Decimal("0")
         if max_total > 0:
@@ -338,8 +355,9 @@ class GradeCalculator:
         }
 
     @classmethod
-    def from_scores_for_student(cls, course_offering_id: int, student_id: int,
-                                mode: str = "weighted") -> dict:
+    def from_scores_for_student(
+        cls, course_offering_id: int, student_id: int, mode: str = "weighted"
+    ) -> dict:
         """
         Convenience method: calculate total grade for a student
         in a course offering from ScoreEntry records.
@@ -368,6 +386,7 @@ class GradeCalculator:
 # Grade Moderation & Publication
 # ---------------------------------------------------------------------------
 
+
 class GradeRecord(models.Model):
     """
     Published grade record for a student in a course offering.
@@ -387,11 +406,13 @@ class GradeRecord(models.Model):
     ]
 
     student = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.CASCADE,
+        "accounts.CustomUser",
+        on_delete=models.CASCADE,
         related_name="grade_records",
     )
     course_offering = models.ForeignKey(
-        "academic.CourseOffering", on_delete=models.CASCADE,
+        "academic.CourseOffering",
+        on_delete=models.CASCADE,
         related_name="grade_records",
     )
     total_score = models.DecimalField(max_digits=6, decimal_places=2)
@@ -407,13 +428,19 @@ class GradeRecord(models.Model):
 
     # Correction tracking
     corrected_from = models.ForeignKey(
-        "self", on_delete=models.SET_NULL, null=True, blank=True,
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="corrections",
         help_text="Original record this corrects",
     )
     correction_reason = models.TextField(blank=True)
     correction_authorized_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="grade_corrections_authorized",
     )
 
@@ -422,7 +449,10 @@ class GradeRecord(models.Model):
 
     published_at = models.DateTimeField(null=True, blank=True)
     published_by = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="grades_published",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -446,9 +476,7 @@ class GradeRecord(models.Model):
     def publish(self, published_by, grading_scale=None):
         """Publish this grade record. Freezes the current state."""
         if self.state not in ("draft", "moderation_rejected"):
-            raise ValidationError(
-                f"Cannot publish grade in '{self.state}' state."
-            )
+            raise ValidationError(f"Cannot publish grade in '{self.state}' state.")
 
         # Store grading scale snapshot for historical audit
         if grading_scale:
@@ -497,11 +525,15 @@ class GradeRecord(models.Model):
         try:
             from connectors.dispatch import emit
 
-            emit("grade.published", {
-                "student_email": self.student.email,
-                "course_code": self.course_offering.course.code,
-                "grade": self.letter_grade,
-            }, event_id=f"grade-{self.pk}")
+            emit(
+                "grade.published",
+                {
+                    "student_email": self.student.email,
+                    "course_code": self.course_offering.course.code,
+                    "grade": self.letter_grade,
+                },
+                event_id=f"grade-{self.pk}",
+            )
         except Exception:  # noqa: BLE001 — outbound side effects never crash the write
             logger.exception("grade.published webhook emit failed")
 

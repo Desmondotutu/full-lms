@@ -4,10 +4,11 @@ TG-3.2: Assessment Attempt Engine
 Server-authoritative timing, idempotent autosave, resume-after-disconnect,
 attempt snapshots, and submission handling.
 """
-from django.db import models
-from django.core.exceptions import ValidationError
-from django.utils import timezone
+
 from uuid import uuid4
+
+from django.db import models
+from django.utils import timezone
 
 
 def _new_receipt_id() -> str:
@@ -22,6 +23,7 @@ def _new_receipt_id() -> str:
 # ---------------------------------------------------------------------------
 # Assessment Attempt
 # ---------------------------------------------------------------------------
+
 
 class AssessmentAttempt(models.Model):
     """
@@ -39,10 +41,14 @@ class AssessmentAttempt(models.Model):
     ]
 
     assessment = models.ForeignKey(
-        "Assessment", on_delete=models.CASCADE, related_name="attempts",
+        "Assessment",
+        on_delete=models.CASCADE,
+        related_name="attempts",
     )
     student = models.ForeignKey(
-        "accounts.CustomUser", on_delete=models.CASCADE, related_name="assessment_attempts",
+        "accounts.CustomUser",
+        on_delete=models.CASCADE,
+        related_name="assessment_attempts",
     )
     # Sprint 27 (Mapping §15.1 row #5) — group attempts. When the
     # assessment is a group assignment this attempt is *shared*: every
@@ -50,7 +56,10 @@ class AssessmentAttempt(models.Model):
     # what each member's gradebook row receives. ``student`` stays as the
     # creator so the auditable "who started it" fact is never lost.
     group = models.ForeignKey(
-        "academic.CourseGroup", on_delete=models.SET_NULL, null=True, blank=True,
+        "academic.CourseGroup",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="group_assessment_attempts",
         help_text="The course group this attempt is shared by (group assessments only).",
     )
@@ -78,7 +87,10 @@ class AssessmentAttempt(models.Model):
     # Submission
     submitted_at = models.DateTimeField(null=True, blank=True)
     idempotency_key = models.CharField(
-        max_length=64, unique=True, null=True, blank=True,
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
         help_text="Prevents duplicate submissions.",
     )
 
@@ -140,6 +152,7 @@ class AssessmentAttempt(models.Model):
 # Attempt Snapshot (immutable record of assessment state at start)
 # ---------------------------------------------------------------------------
 
+
 class AttemptSnapshot(models.Model):
     """
     Immutable snapshot of the full assessment configuration at attempt start.
@@ -149,7 +162,9 @@ class AttemptSnapshot(models.Model):
     """
 
     attempt = models.OneToOneField(
-        AssessmentAttempt, on_delete=models.CASCADE, related_name="snapshot",
+        AssessmentAttempt,
+        on_delete=models.CASCADE,
+        related_name="snapshot",
     )
     # Full assessment structure frozen at attempt start
     assessment_data = models.JSONField(
@@ -168,6 +183,7 @@ class AttemptSnapshot(models.Model):
 # Attempt Answer
 # ---------------------------------------------------------------------------
 
+
 class AttemptAnswer(models.Model):
     """
     A student's answer to a single question within an attempt.
@@ -181,10 +197,14 @@ class AttemptAnswer(models.Model):
     ]
 
     attempt = models.ForeignKey(
-        AssessmentAttempt, on_delete=models.CASCADE, related_name="answers",
+        AssessmentAttempt,
+        on_delete=models.CASCADE,
+        related_name="answers",
     )
     question_version = models.ForeignKey(
-        "QuestionVersion", on_delete=models.SET_NULL, null=True,
+        "QuestionVersion",
+        on_delete=models.SET_NULL,
+        null=True,
         related_name="attempt_answers",
     )
     section_order = models.PositiveIntegerField(default=0)
@@ -209,11 +229,15 @@ class AttemptAnswer(models.Model):
     # marked types (essay, passage) — the grader never invents a score
     # a human marker should give.
     score = models.DecimalField(
-        max_digits=7, decimal_places=2, null=True, blank=True,
+        max_digits=7,
+        decimal_places=2,
+        null=True,
+        blank=True,
         help_text="Awarded points for this answer (objective auto-grade).",
     )
     is_correct = models.BooleanField(
-        null=True, blank=True,
+        null=True,
+        blank=True,
         help_text="Whether the answer matched the key (objective types only).",
     )
 
@@ -223,7 +247,8 @@ class AttemptAnswer(models.Model):
     # Autosave metadata
     last_saved_at = models.DateTimeField(null=True, blank=True)
     save_version = models.PositiveIntegerField(
-        default=0, help_text="Incremented on each save.",
+        default=0,
+        help_text="Incremented on each save.",
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -241,6 +266,7 @@ class AttemptAnswer(models.Model):
 # Autosave Record (receipt tracking)
 # ---------------------------------------------------------------------------
 
+
 class AttemptAutosave(models.Model):
     """
     Record of an autosave operation for idempotency verification.
@@ -248,7 +274,9 @@ class AttemptAutosave(models.Model):
     """
 
     attempt = models.ForeignKey(
-        AssessmentAttempt, on_delete=models.CASCADE, related_name="autosave_records",
+        AssessmentAttempt,
+        on_delete=models.CASCADE,
+        related_name="autosave_records",
     )
     idempotency_key = models.CharField(max_length=64, unique=True)
     # Snapshot of saved state at this point
@@ -271,13 +299,16 @@ class AttemptAutosave(models.Model):
 # Submission Receipt
 # ---------------------------------------------------------------------------
 
+
 class SubmissionReceipt(models.Model):
     """
     Proof of final submission — returned to the student as confirmation.
     """
 
     attempt = models.OneToOneField(
-        AssessmentAttempt, on_delete=models.CASCADE, related_name="receipt",
+        AssessmentAttempt,
+        on_delete=models.CASCADE,
+        related_name="receipt",
     )
     # Named callable rather than ``default=uuid4().hex``: the latter evaluates
     # ONCE at import, so every ``makemigrations`` run saw a brand-new literal
@@ -285,7 +316,9 @@ class SubmissionReceipt(models.Model):
     # accumulated, each pinning a different random hex — and every row created
     # without an explicit receipt_id got the same colliding value).
     receipt_id = models.CharField(
-        max_length=64, unique=True, default=_new_receipt_id,
+        max_length=64,
+        unique=True,
+        default=_new_receipt_id,
     )
     submitted_at = models.DateTimeField(default=timezone.now)
 

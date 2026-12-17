@@ -43,7 +43,6 @@ from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core_platform.rbac import Permission, has_permission
 from aviation.compliance_serializers import (
     ComplianceAuditSerializer,
     ComplianceFindingSerializer,
@@ -81,7 +80,7 @@ from aviation.services.qms import (
     risk_summary,
     transition_corrective_action,
 )
-
+from core_platform.rbac import Permission, has_permission
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +90,11 @@ def _audit(action: str, target_type: str, target_id, actor, **metadata) -> None:
         from core_platform.audit import AuditLogger
 
         AuditLogger().log(
-            actor=actor, action=action, target_type=target_type,
-            target_id=target_id, metadata=metadata,
+            actor=actor,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            metadata=metadata,
         )
     except Exception:
         pass
@@ -143,7 +145,8 @@ def may_write_compliance(user) -> bool:
     if has_permission(user, Permission.AUDIT_EXPORT):
         return True
     return getattr(user, "role", None) in (
-        "chief_flight_instructor", "platform_admin",
+        "chief_flight_instructor",
+        "platform_admin",
     )
 
 
@@ -174,30 +177,40 @@ class ComplianceAuditViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, ComplianceWriter]
 
     def perform_create(self, serializer):
-        institution = resolve_write_institution(
-            refusal="No institution exists to audit.")
-        audit = serializer.save(institution=institution,
-                                created_by=self.request.user)
-        _audit("aviation.compliance_audit_created", "compliance_audit",
-               audit.id, self.request.user, standard=audit.standard,
-               tier=audit.tier)
-        _emit("compliance.audit.created", {
-            "audit_id": audit.pk,
-            "reference": audit.reference,
-            "title": audit.title,
-            "tier": audit.tier,
-            "standard": audit.standard,
-            "status": audit.status,
-            "scheduled_for": (
-                audit.scheduled_for.isoformat()
-                if audit.scheduled_for else None),
-            "created_by": audit.created_by.email if audit.created_by_id else None,
-        }, event_id=f"compliance-audit-{audit.pk}")
+        institution = resolve_write_institution(refusal="No institution exists to audit.")
+        audit = serializer.save(institution=institution, created_by=self.request.user)
+        _audit(
+            "aviation.compliance_audit_created",
+            "compliance_audit",
+            audit.id,
+            self.request.user,
+            standard=audit.standard,
+            tier=audit.tier,
+        )
+        _emit(
+            "compliance.audit.created",
+            {
+                "audit_id": audit.pk,
+                "reference": audit.reference,
+                "title": audit.title,
+                "tier": audit.tier,
+                "standard": audit.standard,
+                "status": audit.status,
+                "scheduled_for": (audit.scheduled_for.isoformat() if audit.scheduled_for else None),
+                "created_by": audit.created_by.email if audit.created_by_id else None,
+            },
+            event_id=f"compliance-audit-{audit.pk}",
+        )
 
     def perform_update(self, serializer):
         audit = serializer.save()
-        _audit("aviation.compliance_audit_updated", "compliance_audit",
-               audit.id, self.request.user, status=audit.status)
+        _audit(
+            "aviation.compliance_audit_updated",
+            "compliance_audit",
+            audit.id,
+            self.request.user,
+            status=audit.status,
+        )
 
     @action(detail=True, methods=["post"])
     def close(self, request, pk=None):
@@ -214,8 +227,7 @@ class ComplianceAuditViewSet(viewsets.ModelViewSet):
         """GET /compliance-audits/{id}/report/ — findings, actions, overdue work."""
         audit = self.get_object()
         payload = audit_report(audit)
-        _audit("aviation.compliance_audit_exported", "compliance_audit",
-               audit.id, request.user)
+        _audit("aviation.compliance_audit_exported", "compliance_audit", audit.id, request.user)
         return Response(payload)
 
     @action(detail=True, methods=["get", "post"])
@@ -224,31 +236,38 @@ class ComplianceAuditViewSet(viewsets.ModelViewSet):
         audit = self.get_object()
         if request.method == "GET":
             rows = audit.findings.select_related("closed_by").all()
-            return Response(ComplianceFindingSerializer(
-                rows, many=True).data)
+            return Response(ComplianceFindingSerializer(rows, many=True).data)
         serializer = ComplianceFindingSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         finding = serializer.save(audit=audit, created_by=request.user)
-        _audit("aviation.compliance_finding_created", "compliance_finding",
-               finding.id, request.user, audit_id=audit.id,
-               severity=finding.severity)
+        _audit(
+            "aviation.compliance_finding_created",
+            "compliance_finding",
+            finding.id,
+            request.user,
+            audit_id=audit.id,
+            severity=finding.severity,
+        )
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
 class ComplianceFindingViewSet(viewsets.ModelViewSet):
     """Findings, with closure gated on their corrective actions."""
 
-    queryset = ComplianceFinding.objects.select_related(
-        "audit", "closed_by"
-    ).all()
+    queryset = ComplianceFinding.objects.select_related("audit", "closed_by").all()
     serializer_class = ComplianceFindingSerializer
     permission_classes = [IsAuthenticated, ComplianceWriter]
 
     def perform_create(self, serializer):
         finding = serializer.save(created_by=self.request.user)
-        _audit("aviation.compliance_finding_created", "compliance_finding",
-               finding.id, self.request.user, audit_id=finding.audit_id,
-               severity=finding.severity)
+        _audit(
+            "aviation.compliance_finding_created",
+            "compliance_finding",
+            finding.id,
+            self.request.user,
+            audit_id=finding.audit_id,
+            severity=finding.severity,
+        )
 
     @action(detail=True, methods=["post"])
     def close(self, request, pk=None):
@@ -265,10 +284,12 @@ class ComplianceFindingViewSet(viewsets.ModelViewSet):
         """GET/POST /compliance-findings/{id}/actions/ — raise corrective work."""
         finding = self.get_object()
         if request.method == "GET":
-            return Response(CorrectiveActionSerializer(
-                finding.corrective_actions.select_related("owner").all(),
-                many=True,
-            ).data)
+            return Response(
+                CorrectiveActionSerializer(
+                    finding.corrective_actions.select_related("owner").all(),
+                    many=True,
+                ).data
+            )
         title = (request.data.get("title") or "").strip()
         owner_id = request.data.get("owner")
         owner = None
@@ -289,7 +310,9 @@ class ComplianceFindingViewSet(viewsets.ModelViewSet):
             due_on = None
         try:
             action_row = create_corrective_action(
-                finding=finding, actor=request.user, owner=owner,
+                finding=finding,
+                actor=request.user,
+                owner=owner,
                 title=title,
                 description=request.data.get("description", ""),
                 due_on=due_on,
@@ -331,7 +354,8 @@ class CorrectiveActionViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         finding = serializer.validated_data["finding"]
         action_row = create_corrective_action(
-            finding=finding, actor=self.request.user,
+            finding=finding,
+            actor=self.request.user,
             owner=serializer.validated_data.get("owner"),
             title=serializer.validated_data["title"],
             description=serializer.validated_data.get("description", ""),
@@ -357,13 +381,17 @@ class CorrectiveActionViewSet(viewsets.ModelViewSet):
         )
         if not (may_write_compliance(user) or owner_may_progress):
             return Response(
-                {"detail": "Only compliance staff may move this action "
-                           "beyond in-progress/evidence."},
+                {
+                    "detail": "Only compliance staff may move this action "
+                    "beyond in-progress/evidence."
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
         try:
             transition_corrective_action(
-                action_row, to_status, user,
+                action_row,
+                to_status,
+                user,
                 notes=request.data.get("notes", ""),
                 evidence=request.data.get("evidence"),
                 verification_notes=request.data.get("verification_notes", ""),
@@ -381,29 +409,36 @@ class CorrectiveActionViewSet(viewsets.ModelViewSet):
 class SafetyRiskViewSet(viewsets.ModelViewSet):
     """SMS risk register — likelihood × severity, controls, residual risk."""
 
-    queryset = SafetyRiskEntry.objects.select_related(
-        "institution", "owner", "accepted_by"
-    ).all()
+    queryset = SafetyRiskEntry.objects.select_related("institution", "owner", "accepted_by").all()
     serializer_class = SafetyRiskSerializer
     permission_classes = [IsAuthenticated, ComplianceWriter]
 
     def perform_create(self, serializer):
         institution = resolve_write_institution(
-            refusal="No institution exists to register risks in.")
-        entry = serializer.save(institution=institution,
-                                created_by=self.request.user)
-        _audit("aviation.safety_risk_registered", "safety_risk_entry",
-               entry.id, self.request.user, band=entry.risk_band,
-               score=entry.initial_risk)
-        _emit("risk.created", _risk_payload(entry),
-              event_id=f"risk-created-{entry.pk}")
+            refusal="No institution exists to register risks in."
+        )
+        entry = serializer.save(institution=institution, created_by=self.request.user)
+        _audit(
+            "aviation.safety_risk_registered",
+            "safety_risk_entry",
+            entry.id,
+            self.request.user,
+            band=entry.risk_band,
+            score=entry.initial_risk,
+        )
+        _emit("risk.created", _risk_payload(entry), event_id=f"risk-created-{entry.pk}")
 
     def perform_update(self, serializer):
         previous = serializer.instance.status
         entry = serializer.save()
-        _audit("aviation.safety_risk_updated", "safety_risk_entry",
-               entry.id, self.request.user, status=entry.status,
-               residual_band=entry.residual_band)
+        _audit(
+            "aviation.safety_risk_updated",
+            "safety_risk_entry",
+            entry.id,
+            self.request.user,
+            status=entry.status,
+            residual_band=entry.residual_band,
+        )
         if entry.status == "closed" and previous != "closed":
             self._emit_risk_closed(entry)
 
@@ -413,13 +448,13 @@ class SafetyRiskViewSet(viewsets.ModelViewSet):
         closed again, so the event id is unique per closure."""
         when = entry.closed_at or timezone.now()
         payload = _risk_payload(entry)
-        payload["closed_at"] = (
-            entry.closed_at.isoformat() if entry.closed_at else None)
-        payload["closed_by"] = (
-            entry.closed_by.email if entry.closed_by_id else None)
-        _emit("risk.closed", payload,
-              event_id=(f"risk-closed-{entry.pk}-"
-                        f"{when.strftime('%Y%m%d%H%M%S%f')}"))
+        payload["closed_at"] = entry.closed_at.isoformat() if entry.closed_at else None
+        payload["closed_by"] = entry.closed_by.email if entry.closed_by_id else None
+        _emit(
+            "risk.closed",
+            payload,
+            event_id=(f"risk-closed-{entry.pk}-{when.strftime('%Y%m%d%H%M%S%f')}"),
+        )
 
     def _set_status(self, request, status_value, **extra):
         entry = self.get_object()
@@ -428,8 +463,13 @@ class SafetyRiskViewSet(viewsets.ModelViewSet):
         for field, value in extra.items():
             setattr(entry, field, value)
         entry.save()
-        _audit(f"aviation.safety_risk_{status_value}", "safety_risk_entry",
-               entry.id, request.user, residual_band=entry.residual_band)
+        _audit(
+            f"aviation.safety_risk_{status_value}",
+            "safety_risk_entry",
+            entry.id,
+            request.user,
+            residual_band=entry.residual_band,
+        )
         if status_value == "closed" and previous != "closed":
             self._emit_risk_closed(entry)
         return Response(self.get_serializer(entry).data)
@@ -443,15 +483,16 @@ class SafetyRiskViewSet(viewsets.ModelViewSet):
     def accept(self, request, pk=None):
         """POST /safety-risks/{id}/accept/ — a named person accepts the risk."""
         return self._set_status(
-            request, "accepted", accepted_by=request.user,
+            request,
+            "accepted",
+            accepted_by=request.user,
             accepted_at=timezone.now(),
         )
 
     @action(detail=True, methods=["post"])
     def close(self, request, pk=None):
         """POST /safety-risks/{id}/close/"""
-        return self._set_status(request, "closed", closed_by=request.user,
-                                closed_at=timezone.now())
+        return self._set_status(request, "closed", closed_by=request.user, closed_at=timezone.now())
 
     @action(detail=False, methods=["get"])
     def summary(self, request):
@@ -493,19 +534,20 @@ class _CredentialViewSet(viewsets.ModelViewSet):
             # ``expiry_state`` is derived per row (not a column), so match
             # in Python and hand the ids back to the queryset — returning a
             # list here would break pagination.
-            matching = [
-                row.pk for row in qs
-                if row.expiry_state() == state
-            ]
+            matching = [row.pk for row in qs if row.expiry_state() == state]
             qs = qs.filter(pk__in=matching)
         return qs
 
     def perform_create(self, serializer):
         row = serializer.save(recorded_by=self.request.user)
-        _audit(f"aviation.{self.audit_prefix}_recorded",
-               self.target_type, row.id, self.request.user,
-               pilot_id=getattr(row, "pilot_id", None),
-               expires_on=str(row.expires_on or ""))
+        _audit(
+            f"aviation.{self.audit_prefix}_recorded",
+            self.target_type,
+            row.id,
+            self.request.user,
+            pilot_id=getattr(row, "pilot_id", None),
+            expires_on=str(row.expires_on or ""),
+        )
 
 
 class PilotLicenseViewSet(_CredentialViewSet):
@@ -516,18 +558,14 @@ class PilotLicenseViewSet(_CredentialViewSet):
 
 
 class MedicalCertificateViewSet(_CredentialViewSet):
-    queryset = MedicalCertificate.objects.select_related(
-        "pilot", "recorded_by"
-    ).all()
+    queryset = MedicalCertificate.objects.select_related("pilot", "recorded_by").all()
     serializer_class = MedicalCertificateSerializer
     audit_prefix = "medical_certificate"
     target_type = "medical_certificate"
 
 
 class TypeRatingViewSet(_CredentialViewSet):
-    queryset = TypeRating.objects.select_related(
-        "pilot", "aircraft_type", "recorded_by"
-    ).all()
+    queryset = TypeRating.objects.select_related("pilot", "aircraft_type", "recorded_by").all()
     serializer_class = TypeRatingSerializer
     audit_prefix = "type_rating"
     target_type = "type_rating"
@@ -551,8 +589,7 @@ class CurrencyView(APIView):
         if target_param and str(target_param) != str(user.pk):
             if not may_write_compliance(user):
                 return Response(
-                    {"detail": "Only compliance staff may read another "
-                               "pilot's currency."},
+                    {"detail": "Only compliance staff may read another pilot's currency."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
             target = get_object_or_404(CustomUser, pk=target_param)
@@ -567,8 +604,9 @@ class CurrencyView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         report = currency_report(target, horizon_days)
-        _audit("aviation.currency_viewed", "user", target.id, request.user,
-               horizon_days=horizon_days)
+        _audit(
+            "aviation.currency_viewed", "user", target.id, request.user, horizon_days=horizon_days
+        )
         return Response(report)
 
 
@@ -592,7 +630,8 @@ class ExpiryAlertsView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         summary = send_expiry_alerts(
-            horizon_days=horizon_days, actor=request.user,
+            horizon_days=horizon_days,
+            actor=request.user,
             dry_run=bool(request.data.get("dry_run")),
         )
         return Response(summary)
@@ -654,9 +693,13 @@ class RequirementEvidenceViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         evidence = serializer.save(recorded_by=self.request.user)
-        _audit("aviation.requirement_evidence_recorded", "requirement_evidence",
-               evidence.id, self.request.user,
-               requirement=evidence.requirement.code)
+        _audit(
+            "aviation.requirement_evidence_recorded",
+            "requirement_evidence",
+            evidence.id,
+            self.request.user,
+            requirement=evidence.requirement.code,
+        )
 
 
 class ComplianceCoverageView(APIView):
@@ -678,20 +721,26 @@ class ComplianceCoverageView(APIView):
         partial = [r for r in requirements if r.coverage_state == "partial"]
         gaps = [r for r in requirements if r.coverage_state == "gap"]
         mandatory_gaps = [r for r in gaps if r.mandatory]
-        return Response({
-            "authority": authority,
-            "total": len(requirements),
-            "met": len(met),
-            "partial": len(partial),
-            "gap": len(gaps),
-            "mandatory_gaps": len(mandatory_gaps),
-            "coverage_percent": (
-                round(len(met) / len(requirements) * 100, 1)
-                if requirements else 0.0
-            ),
-            "gaps": [
-                {"code": r.code, "title": r.title, "category": r.category,
-                 "authority": r.authority, "mandatory": r.mandatory}
-                for r in mandatory_gaps
-            ],
-        })
+        return Response(
+            {
+                "authority": authority,
+                "total": len(requirements),
+                "met": len(met),
+                "partial": len(partial),
+                "gap": len(gaps),
+                "mandatory_gaps": len(mandatory_gaps),
+                "coverage_percent": (
+                    round(len(met) / len(requirements) * 100, 1) if requirements else 0.0
+                ),
+                "gaps": [
+                    {
+                        "code": r.code,
+                        "title": r.title,
+                        "category": r.category,
+                        "authority": r.authority,
+                        "mandatory": r.mandatory,
+                    }
+                    for r in mandatory_gaps
+                ],
+            }
+        )

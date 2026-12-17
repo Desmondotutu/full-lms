@@ -97,8 +97,9 @@ def members_response(
     """
     parts = [
         '<?xml version="1.0" encoding="utf-8"?>',
-        '<D:multistatus xmlns:D="DAV:" xmlns:C="%s" xmlns:CS="%s" '
-        'xmlns:I="%s">' % (CALDAV_NS, "http://calendarserver.org/ns/", ICAL_NS),
+        '<D:multistatus xmlns:D="DAV:" xmlns:C="{}" xmlns:CS="{}" ' 'xmlns:I="{}">'.format(
+            CALDAV_NS, "http://calendarserver.org/ns/", ICAL_NS
+        ),
     ]
 
     if depth == "0":

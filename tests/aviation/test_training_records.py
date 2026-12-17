@@ -17,6 +17,7 @@ Every denial is asserted in both directions where it matters (staff can, a
 student cannot) so a test does not pass merely because the endpoint is
 broken.
 """
+
 import datetime
 import uuid
 
@@ -98,7 +99,9 @@ def c172(db, institution):
     from aviation.models import AircraftType
 
     return AircraftType.objects.create(
-        institution=institution, code="C172", manufacturer="Cessna",
+        institution=institution,
+        code="C172",
+        manufacturer="Cessna",
     )
 
 
@@ -107,7 +110,9 @@ def sim_only(db, institution):
     from aviation.models import AircraftType
 
     return AircraftType.objects.create(
-        institution=institution, code="FNPT2", simulator_only=True,
+        institution=institution,
+        code="FNPT2",
+        simulator_only=True,
     )
 
 
@@ -148,43 +153,31 @@ class TestFlightLog:
         assert r.data["hours"] == 1.25
 
     def test_student_cannot_log_for_someone_else(self, student, other_student, c172):
-        r = _create_log(
-            _client(student), **_log_payload(other_student, c172)
-        )
+        r = _create_log(_client(student), **_log_payload(other_student, c172))
         assert r.status_code == 201, r.content
         assert r.data["student"] == student.id  # coerced back to self
 
     def test_staff_logs_for_a_student(self, coordinator, student, c172):
-        r = _create_log(
-            _client(coordinator), **_log_payload(student, c172)
-        )
+        r = _create_log(_client(coordinator), **_log_payload(student, c172))
         assert r.status_code == 201, r.content
         assert r.data["student"] == student.id
 
     def test_flight_on_simulator_only_type_rejected(self, student, sim_only):
-        r = _create_log(
-            _client(student), **_log_payload(student, sim_only)
-        )
+        r = _create_log(_client(student), **_log_payload(student, sim_only))
         assert r.status_code == 400
         assert "simulator-only" in str(r.content)
 
     def test_simulator_session_on_sim_only_type_allowed(self, student, sim_only):
-        r = _create_log(
-            _client(student), **_log_payload(student, sim_only, kind="simulator")
-        )
+        r = _create_log(_client(student), **_log_payload(student, sim_only, kind="simulator"))
         assert r.status_code == 201, r.content
 
     def test_future_date_rejected(self, student, c172):
         future = (_today() + datetime.timedelta(days=3)).isoformat()
-        r = _create_log(
-            _client(student), **_log_payload(student, c172, date=future)
-        )
+        r = _create_log(_client(student), **_log_payload(student, c172, date=future))
         assert r.status_code == 400
 
     def test_zero_duration_rejected(self, student, c172):
-        r = _create_log(
-            _client(student), **_log_payload(student, c172, duration_minutes=0)
-        )
+        r = _create_log(_client(student), **_log_payload(student, c172, duration_minutes=0))
         assert r.status_code == 400
 
     def test_student_sees_only_own_log(self, student, other_student, coordinator, c172):
@@ -198,9 +191,7 @@ class TestFlightLog:
 
     def test_staff_can_filter_by_student(self, coordinator, student, c172):
         _create_log(_client(coordinator), **_log_payload(student, c172))
-        r = _client(coordinator).get(
-            f"{API}/flight-logs/?student={student.id}"
-        )
+        r = _client(coordinator).get(f"{API}/flight-logs/?student={student.id}")
         assert r.status_code == 200
         assert r.data["count"] == 1
 
@@ -214,9 +205,7 @@ class TestOfflineSync:
     def test_sync_creates_offline_entries(self, student, c172):
         payload = _log_payload(student, c172, scenario="XC nav")
         payload["client_uuid"] = str(uuid.uuid4())
-        r = _client(student).post(
-            f"{API}/flight-logs/sync/", {"entries": [payload]}, format="json"
-        )
+        r = _client(student).post(f"{API}/flight-logs/sync/", {"entries": [payload]}, format="json")
         assert r.status_code == 200, r.content
         assert len(r.data["created"]) == 1
         assert r.data["failed"] == []
@@ -228,15 +217,11 @@ class TestOfflineSync:
         payload["client_uuid"] = str(uuid.uuid4())
         body = {"entries": [payload]}
 
-        first = _client(student).post(
-            f"{API}/flight-logs/sync/", body, format="json"
-        )
+        first = _client(student).post(f"{API}/flight-logs/sync/", body, format="json")
         assert first.status_code == 200
         assert len(first.data["created"]) == 1
 
-        second = _client(student).post(
-            f"{API}/flight-logs/sync/", body, format="json"
-        )
+        second = _client(student).post(f"{API}/flight-logs/sync/", body, format="json")
         assert second.status_code == 200
         assert second.data["created"] == []
         assert len(second.data["duplicated"]) == 1
@@ -250,16 +235,12 @@ class TestOfflineSync:
 
         payload = _log_payload(student, c172)
         payload["client_uuid"] = str(uuid.uuid4())
-        _client(student).post(
-            f"{API}/flight-logs/sync/", {"entries": [payload]}, format="json"
-        )
+        _client(student).post(f"{API}/flight-logs/sync/", {"entries": [payload]}, format="json")
         entry = FlightLogEntry.objects.get(client_uuid=payload["client_uuid"])
         assert entry.source == "offline"
 
     def test_sync_rejects_non_list_body(self, student):
-        r = _client(student).post(
-            f"{API}/flight-logs/sync/", {"entries": "nope"}, format="json"
-        )
+        r = _client(student).post(f"{API}/flight-logs/sync/", {"entries": "nope"}, format="json")
         assert r.status_code == 400
 
 
@@ -322,9 +303,7 @@ class TestEndorsements:
         payload = {
             "student": student.id,
             "endorsement_type": "solo",
-            "statement": "I endorse {name} for supervised solo on the C172.".format(
-                name=student.get_full_name()
-            ),
+            "statement": f"I endorse {student.get_full_name()} for supervised solo on the C172.",
         }
         payload.update(overrides)
         return client.post(f"{API}/endorsements/", payload, format="json")
@@ -361,16 +340,17 @@ class TestEndorsements:
             statement="I endorse this student for something they did not do."
         )
         endorsement.refresh_from_db()
-        assert endorsement.verify() is False, (
-            "A tampered statement must fail signature verification."
-        )
+        assert (
+            endorsement.verify() is False
+        ), "A tampered statement must fail signature verification."
 
     def test_signed_endorsement_is_immutable_via_api(self, instructor, student):
         r = self._endorse(_client(instructor), student)
         assert r.status_code == 201
         pk = r.data["id"]
         edit = _client(instructor).patch(
-            f"{API}/endorsements/{pk}/", {"statement": "Rewrite history."},
+            f"{API}/endorsements/{pk}/",
+            {"statement": "Rewrite history."},
             format="json",
         )
         assert edit.status_code in (400, 405)  # rejected or no route
@@ -430,10 +410,15 @@ class TestTrainingRecord:
         _create_log(_client(coordinator), **_log_payload(student, c172))
         _create_log(
             _client(coordinator),
-            **_log_payload(student, c172, kind="simulator",
-                           time_of_day="night", conditions="imc",
-                           duration_minutes=30,
-                           scenario="Night IMC approaches"),
+            **_log_payload(
+                student,
+                c172,
+                kind="simulator",
+                time_of_day="night",
+                conditions="imc",
+                duration_minutes=30,
+                scenario="Night IMC approaches",
+            ),
         )
         _client(coordinator).post(
             f"{API}/training-checks/",
@@ -484,7 +469,9 @@ class TestTrainingRecord:
         assert r.status_code == 200
         assert r.data["student"]["id"] == student.id
 
-    def test_student_cannot_read_someone_elses_record(self, other_student, student, instructor, c172):
+    def test_student_cannot_read_someone_elses_record(
+        self, other_student, student, instructor, c172
+    ):
         self._populate(instructor, student, instructor, c172)
         r = _client(other_student).get(f"{API}/training-records/{student.id}/")
         assert r.status_code == 403, r.content

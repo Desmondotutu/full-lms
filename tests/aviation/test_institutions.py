@@ -6,6 +6,7 @@ contract (never returns None; raises ValidationError when the tenant has
 no institution at all) and its precedence order (explicit id, then
 fallback, then the tenant's first institution).
 """
+
 import uuid
 
 import pytest
@@ -43,8 +44,7 @@ class TestResolveWriteInstitution:
     def test_fallback_wins_over_first_institution(self, db):
         first = _make_institution("First Academy")
         campus = _make_institution("Campus Academy")
-        resolved = resolve_write_institution(
-            fallback=campus, refusal=REFUSAL)
+        resolved = resolve_write_institution(fallback=campus, refusal=REFUSAL)
         assert resolved.pk == campus.pk
         assert resolved.pk != first.pk
 
@@ -52,7 +52,8 @@ class TestResolveWriteInstitution:
         campus = _make_institution("Campus Academy")
         wanted = _make_institution("Wanted Academy")
         resolved = resolve_write_institution(
-            explicit_id=wanted.pk, fallback=campus, refusal=REFUSAL)
+            explicit_id=wanted.pk, fallback=campus, refusal=REFUSAL
+        )
         assert resolved.pk == wanted.pk
 
     def test_unknown_explicit_id_raises_http404(self, db):
@@ -60,8 +61,7 @@ class TestResolveWriteInstitution:
         inline get_object_or_404 behavior this helper replaced."""
         _make_institution("Rescue Academy")
         with pytest.raises(Http404):
-            resolve_write_institution(
-                explicit_id=10_000_000, refusal=REFUSAL)
+            resolve_write_institution(explicit_id=10_000_000, refusal=REFUSAL)
 
     def test_falsy_fallback_is_ignored_not_error(self, db):
         """A fallback of None (e.g. an aircraft type with no campus) must

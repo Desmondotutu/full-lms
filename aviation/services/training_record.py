@@ -19,6 +19,7 @@ E-signature verification is surfaced through ``signature_status`` so a caller
 reading the record also learns whether every signature on it still checks
 out — a tamper-evident record that nobody verifies is decoration.
 """
+
 from django.db.models import Count, Sum
 from django.utils import timezone
 
@@ -49,15 +50,11 @@ SIGNER_ROLES = {
 
 
 def is_training_staff(user) -> bool:
-    return bool(
-        user and user.is_authenticated and user.role in TRAINING_STAFF_ROLES
-    )
+    return bool(user and user.is_authenticated and user.role in TRAINING_STAFF_ROLES)
 
 
 def may_sign_endorsements(user) -> bool:
-    return bool(
-        user and user.is_authenticated and user.role in SIGNER_ROLES
-    )
+    return bool(user and user.is_authenticated and user.role in SIGNER_ROLES)
 
 
 def can_view_record(user, student) -> bool:
@@ -93,9 +90,7 @@ def hours_summary(student, *, kind: str | None = None):
         qs = qs.filter(kind=kind)
 
     def _total(**filters):
-        row = qs.filter(**filters).aggregate(
-            minutes=Sum("duration_minutes"), count=Count("id")
-        )
+        row = qs.filter(**filters).aggregate(minutes=Sum("duration_minutes"), count=Count("id"))
         return {
             "hours": round((row["minutes"] or 0) / 60.0, 2),
             "count": row["count"],
@@ -110,12 +105,14 @@ def hours_summary(student, *, kind: str | None = None):
         )
         .order_by("aircraft_type__code")
     ):
-        by_type.append({
-            "aircraft_type_id": row["aircraft_type_id"],
-            "code": row["aircraft_type__code"],
-            "hours": round((row["minutes"] or 0) / 60.0, 2),
-            "count": row["count"],
-        })
+        by_type.append(
+            {
+                "aircraft_type_id": row["aircraft_type_id"],
+                "code": row["aircraft_type__code"],
+                "hours": round((row["minutes"] or 0) / 60.0, 2),
+                "count": row["count"],
+            }
+        )
 
     return {
         "total": _total(),
@@ -191,9 +188,9 @@ def build_training_record(student, viewer=None):
             "instructor", "flight_log", "training_check"
         )
     )
-    certificates = AircraftTypeCertificate.objects.filter(
-        pilot=student
-    ).select_related("aircraft_type", "recorded_by")
+    certificates = AircraftTypeCertificate.objects.filter(pilot=student).select_related(
+        "aircraft_type", "recorded_by"
+    )
     progression = ProgressionRecord.objects.filter(student=student).select_related(
         "stage__syllabus", "student", "waiver", "entered_by"
     )
@@ -212,12 +209,11 @@ def build_training_record(student, viewer=None):
             InstructorEndorsement, InstructorEndorsementSerializer, endorsements
         ),
         "type_certificates": _serialize(
-            AircraftTypeCertificate, AircraftTypeCertificateSerializer,
+            AircraftTypeCertificate,
+            AircraftTypeCertificateSerializer,
             certificates,
         ),
-        "progression": _serialize(
-            ProgressionRecord, ProgressionRecordSerializer, progression
-        ),
+        "progression": _serialize(ProgressionRecord, ProgressionRecordSerializer, progression),
         "signature_status": signature_status(endorsements),
         "generated_at": timezone.now(),
         "viewer": getattr(viewer, "id", None),

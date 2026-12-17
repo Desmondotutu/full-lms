@@ -10,20 +10,23 @@ Precedence for results visibility:
     exception.show_results_at  beats  assessment.show_results_after
     exception.hide_results_at  hides results from that time onwards
 """
+
 from django.conf import settings
-from django.db import models
 from django.core.exceptions import ValidationError
+from django.db import models
 
 
 class AssessmentException(models.Model):
     """An instructor-granted exception for one student on one assessment."""
 
     assessment = models.ForeignKey(
-        "assessment.Assessment", on_delete=models.CASCADE,
+        "assessment.Assessment",
+        on_delete=models.CASCADE,
         related_name="exceptions",
     )
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
         related_name="assessment_exceptions",
         limit_choices_to={"role": "student"},
     )
@@ -32,17 +35,22 @@ class AssessmentException(models.Model):
         help_text="Additional attempts granted on top of max_attempts.",
     )
     show_results_at = models.DateTimeField(
-        null=True, blank=True,
+        null=True,
+        blank=True,
         help_text="Release results to this student at this time "
-                  "(overrides assessment.show_results_after).",
+        "(overrides assessment.show_results_after).",
     )
     hide_results_at = models.DateTimeField(
-        null=True, blank=True,
+        null=True,
+        blank=True,
         help_text="Hide results from this student at this time.",
     )
     reason = models.CharField(max_length=255, blank=True)
     granted_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="assessment_exceptions_granted",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -77,6 +85,4 @@ class AssessmentException(models.Model):
             and self.hide_results_at
             and self.show_results_at >= self.hide_results_at
         ):
-            raise ValidationError(
-                "show_results_at must be earlier than hide_results_at."
-            )
+            raise ValidationError("show_results_at must be earlier than hide_results_at.")

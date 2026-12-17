@@ -2,6 +2,7 @@
 Integration models — calendar feed tokens, SCORM packages, originality
 reports (Blackboard parity rows #6–7, #18, #34).
 """
+
 from django.conf import settings
 from django.db import models
 
@@ -15,7 +16,8 @@ class CalendarFeedToken(models.Model):
     """
 
     user = models.OneToOneField(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
         related_name="calendar_feed_token",
     )
     token = models.CharField(max_length=64, unique=True, editable=False)
@@ -37,6 +39,7 @@ class CalendarFeedToken(models.Model):
 
     def touch(self):
         from django.utils import timezone
+
         self.last_accessed_at = timezone.now()
         self.save(update_fields=["last_accessed_at"])
 
@@ -50,23 +53,32 @@ class SCORMPackage(models.Model):
     """
 
     course = models.ForeignKey(
-        "academic.Course", on_delete=models.CASCADE, related_name="scorm_packages",
+        "academic.Course",
+        on_delete=models.CASCADE,
+        related_name="scorm_packages",
     )
     title = models.CharField(max_length=255)
     version = models.CharField(
-        max_length=10, default="1.2",
+        max_length=10,
+        default="1.2",
         help_text="SCORM version: '1.2' or '2004'.",
     )
     manifest_identifier = models.CharField(max_length=255, blank=True)
     launch_file = models.CharField(
-        max_length=500, blank=True,
+        max_length=500,
+        blank=True,
         help_text="Relative path of the launchable resource (from imsmanifest.xml).",
     )
     package_file = models.FileField(
-        upload_to="scorm_packages/%Y/%m/", null=True, blank=True,
+        upload_to="scorm_packages/%Y/%m/",
+        null=True,
+        blank=True,
     )
     uploaded_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="scorm_packages_uploaded",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -100,20 +112,30 @@ class SCORMAttempt(models.Model):
         UNKNOWN = "unknown", "Unknown"
 
     package = models.ForeignKey(
-        SCORMPackage, on_delete=models.CASCADE, related_name="attempts",
+        SCORMPackage,
+        on_delete=models.CASCADE,
+        related_name="attempts",
     )
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
         related_name="scorm_attempts",
     )
     completion_status = models.CharField(
-        max_length=15, choices=Completion.choices, default=Completion.UNKNOWN,
+        max_length=15,
+        choices=Completion.choices,
+        default=Completion.UNKNOWN,
     )
     success_status = models.CharField(
-        max_length=10, choices=Success.choices, default=Success.UNKNOWN,
+        max_length=10,
+        choices=Success.choices,
+        default=Success.UNKNOWN,
     )
     score_raw = models.DecimalField(
-        max_digits=5, decimal_places=2, null=True, blank=True,
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
         help_text="Learner's raw score, normalised to 0–100.",
     )
     session_seconds = models.PositiveIntegerField(default=0)
@@ -150,16 +172,21 @@ class OriginalityReport(models.Model):
     ]
 
     attempt = models.ForeignKey(
-        "assessment.AssessmentAttempt", on_delete=models.CASCADE,
+        "assessment.AssessmentAttempt",
+        on_delete=models.CASCADE,
         related_name="originality_reports",
     )
     provider = models.CharField(
-        max_length=50, default="internal",
+        max_length=50,
+        default="internal",
         help_text="Which originality service produced this report.",
     )
     status = models.CharField(max_length=15, choices=STATUS_CHOICES, default="pending")
     similarity_score = models.DecimalField(
-        max_digits=5, decimal_places=2, null=True, blank=True,
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
         help_text="0–100% similarity to existing sources.",
     )
     report_url = models.URLField(blank=True)
@@ -170,11 +197,13 @@ class OriginalityReport(models.Model):
     #: With one internal provider there was nothing to poll against and no
     #: column was required; adding a vendor adapter made the gap concrete.
     external_reference = models.CharField(
-        max_length=255, blank=True,
+        max_length=255,
+        blank=True,
         help_text="The provider's own submission id, for polling.",
     )
     matches = models.JSONField(
-        default=list, blank=True,
+        default=list,
+        blank=True,
         help_text="Provider-specific match details (source, %, url).",
     )
     checked_at = models.DateTimeField(null=True, blank=True)

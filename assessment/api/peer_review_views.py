@@ -6,6 +6,7 @@ Student: GET  /api/peer-reviews/my_reviews/    → assigned reviews
          GET  /api/peer-reviews/{id}/payload/  → anonymized attempt
          POST /api/peer-reviews/{id}/submit/    {score, rubric_scores, comments}
 """
+
 import logging
 
 from django.core.exceptions import ValidationError
@@ -13,28 +14,37 @@ from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from core_platform.rbac import Permission, require_perm
 from assessment.models import Assessment, PeerReview
 from assessment.services import peer_review_service
+from core_platform.rbac import Permission, require_perm
 
 logger = logging.getLogger(__name__)
 
 
 class PeerReviewSerializer(serializers.ModelSerializer):
     reviewer_name = serializers.CharField(
-        source="reviewer.get_full_name", read_only=True,
+        source="reviewer.get_full_name",
+        read_only=True,
     )
     attempt_student_name = serializers.SerializerMethodField()
 
     class Meta:
         model = PeerReview
         fields = [
-            "id", "assessment", "reviewer", "reviewer_name",
-            "reviewee_attempt", "attempt_student_name", "rubric", "status",
-            "score", "rubric_scores", "comments", "submitted_at",
+            "id",
+            "assessment",
+            "reviewer",
+            "reviewer_name",
+            "reviewee_attempt",
+            "attempt_student_name",
+            "rubric",
+            "status",
+            "score",
+            "rubric_scores",
+            "comments",
+            "submitted_at",
         ]
-        read_only_fields = ["id", "status", "score", "rubric_scores",
-                            "comments", "submitted_at"]
+        read_only_fields = ["id", "status", "score", "rubric_scores", "comments", "submitted_at"]
 
     def get_attempt_student_name(self, obj):
         # Staff-only anonymity mask (row #32): reviewers never receive this
@@ -57,7 +67,9 @@ class PeerReviewViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         user = self.request.user
         qs = PeerReview.objects.select_related(
-            "assessment__course_offering", "reviewer", "reviewee_attempt__student",
+            "assessment__course_offering",
+            "reviewer",
+            "reviewee_attempt__student",
         )
         assessment_id = self.request.query_params.get("assessment")
         if assessment_id:
@@ -91,41 +103,49 @@ class PeerReviewViewSet(viewsets.ReadOnlyModelViewSet):
         assessment = Assessment.objects.filter(pk=assessment_id).first()
         if assessment is None:
             return Response(
-                {"detail": "Assessment not found."}, status=404,
+                {"detail": "Assessment not found."},
+                status=404,
             )
         try:
             created = peer_review_service.distribute(
-                assessment=assessment, actor=request.user,
+                assessment=assessment,
+                actor=request.user,
             )
         except PermissionError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except ValidationError as exc:
             return Response(
-                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
+                {"detail": exc.messages},
+                status=status.HTTP_400_BAD_REQUEST,
             )
-        return Response({
-            "created": len(created),
-            "assessment_id": assessment.id,
-        })
+        return Response(
+            {
+                "created": len(created),
+                "assessment_id": assessment.id,
+            }
+        )
 
     @action(detail=False, methods=["get"])
     def my_reviews(self, request):
         """The requesting student's assigned (anonymized) reviews."""
         reviews = (
-            self.get_queryset().filter(reviewer=request.user)
+            self.get_queryset()
+            .filter(reviewer=request.user)
             .exclude(reviewee_attempt__student=request.user)
         )
-        return Response([
-            {
-                "review_id": r.id,
-                "assessment_id": r.assessment_id,
-                "assessment_title": r.assessment.title,
-                "status": r.status,
-                "submitted": r.status == "submitted",
-                "my_score": r.score,
-            }
-            for r in reviews
-        ])
+        return Response(
+            [
+                {
+                    "review_id": r.id,
+                    "assessment_id": r.assessment_id,
+                    "assessment_title": r.assessment.title,
+                    "status": r.status,
+                    "submitted": r.status == "submitted",
+                    "my_score": r.score,
+                }
+                for r in reviews
+            ]
+        )
 
     @action(detail=True, methods=["get"])
     def payload(self, request, pk=None):
@@ -152,6 +172,7 @@ class PeerReviewViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except ValidationError as exc:
             return Response(
-                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
+                {"detail": exc.messages},
+                status=status.HTTP_400_BAD_REQUEST,
             )
         return Response({"id": review.id, "status": review.status})
