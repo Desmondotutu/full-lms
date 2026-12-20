@@ -1,42 +1,40 @@
 """
 Language Test Framework API routes — TG-3.4 + Phase 5 (SRS, diagnostics, analytics, AI).
 """
-
 from django.urls import path
 from rest_framework.routers import DefaultRouter
-
-from .audio_views import audio_chunk_finalize, audio_chunk_status, audio_chunk_upload
+from .views import (
+    LanguageTestViewSet,
+    LanguageTestSectionViewSet,
+    CEFRMappingViewSet,
+    ScoreConversionTableViewSet,
+    LanguageTestAttemptViewSet,
+    SpeakingAudioRecordingViewSet,
+    LanguageTestReportViewSet,
+)
+from .audio_views import audio_chunk_upload, audio_chunk_finalize, audio_chunk_status
 from .phase5_views import (
-    AIEvaluationResultViewSet,
-    AIFeatureFlagViewSet,
-    AIModelViewSet,
-    AIUsageLogViewSet,
-    CardItemViewSet,
-    CardProgressViewSet,
-    CohortPerformanceViewSet,
     DeckViewSet,
-    DiagnosticTestViewSet,
-    InstructorAnalyticsViewSet,
-    ItemAnalysisViewSet,
-    LearningPathViewSet,
+    CardItemViewSet,
+    PracticeSessionViewSet,
+    CardProgressViewSet,
+    ReviewLogViewSet,
     MasteryCurveViewSet,
-    ModelCardViewSet,
+    DiagnosticTestViewSet,
+    SkillProfileViewSet,
+    RecommendationRuleViewSet,
+    LearningPathViewSet,
     PathStepViewSet,
     PerformanceSnapshotViewSet,
-    PracticeSessionViewSet,
+    CohortPerformanceViewSet,
+    InstructorAnalyticsViewSet,
+    ItemAnalysisViewSet,
+    AIModelViewSet,
     PromptTemplateViewSet,
-    RecommendationRuleViewSet,
-    ReviewLogViewSet,
-    SkillProfileViewSet,
-)
-from .views import (
-    CEFRMappingViewSet,
-    LanguageTestAttemptViewSet,
-    LanguageTestReportViewSet,
-    LanguageTestSectionViewSet,
-    LanguageTestViewSet,
-    ScoreConversionTableViewSet,
-    SpeakingAudioRecordingViewSet,
+    AIEvaluationResultViewSet,
+    AIFeatureFlagViewSet,
+    AIUsageLogViewSet,
+    ModelCardViewSet,
 )
 
 router = DefaultRouter()
@@ -67,9 +65,7 @@ router.register(r"diagnostics/steps", PathStepViewSet, basename="path-step")
 # TG-5.3: Analytics engine
 router.register(r"analytics/snapshots", PerformanceSnapshotViewSet, basename="performance-snapshot")
 router.register(r"analytics/cohorts", CohortPerformanceViewSet, basename="cohort-performance")
-router.register(
-    r"analytics/instructor", InstructorAnalyticsViewSet, basename="instructor-analytics"
-)
+router.register(r"analytics/instructor", InstructorAnalyticsViewSet, basename="instructor-analytics")
 router.register(r"analytics/items", ItemAnalysisViewSet, basename="item-analysis")
 
 # TG-5.2 + TG-5.4: AI infrastructure

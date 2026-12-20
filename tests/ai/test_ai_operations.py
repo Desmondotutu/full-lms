@@ -22,6 +22,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from django.utils import timezone
 
 pytestmark = pytest.mark.django_db
 
@@ -41,10 +42,8 @@ def _user(prefix, role="student"):
     return CustomUser.objects.create_user(
         email=f"{prefix}_{suffix}@aviatolms.com",
         password=TEST_PASSWORD,
-        first_name=prefix.title(),
-        last_name="Tester",
-        role=role,
-        is_active=True,
+        first_name=prefix.title(), last_name="Tester",
+        role=role, is_active=True,
     )
 
 
@@ -59,9 +58,8 @@ def institution(db):
 def course(institution):
     from academic.models.course import Course
 
-    return Course.objects.create(
-        code="CS101", title="Introduction to Programming", institution=institution, credits=3
-    )
+    return Course.objects.create(code="CS101", title="Introduction to Programming",
+                                 institution=institution, credits=3)
 
 
 @pytest.fixture
@@ -69,22 +67,14 @@ def term(institution):
     from academic.models.institution import AcademicSession, Term
 
     session = AcademicSession.objects.create(
-        institution=institution,
-        name="AY 2026-2027",
-        code="AY2627",
-        start_date=date(2026, 9, 1),
-        end_date=date(2027, 8, 31),
+        institution=institution, name="AY 2026-2027", code="AY2627",
+        start_date=date(2026, 9, 1), end_date=date(2027, 8, 31),
     )
     return Term.objects.create(
-        session=session,
-        name="Autumn 2026",
-        code="A26",
-        start_date=date(2026, 9, 1),
-        end_date=date(2026, 12, 18),
-        registration_open=date(2026, 6, 1),
-        registration_close=date(2026, 9, 15),
-        add_deadline=date(2026, 9, 22),
-        drop_deadline=date(2026, 10, 6),
+        session=session, name="Autumn 2026", code="A26",
+        start_date=date(2026, 9, 1), end_date=date(2026, 12, 18),
+        registration_open=date(2026, 6, 1), registration_close=date(2026, 9, 15),
+        add_deadline=date(2026, 9, 22), drop_deadline=date(2026, 10, 6),
         grade_submission_deadline=date(2026, 12, 20),
     )
 
@@ -93,7 +83,8 @@ def term(institution):
 def offering(course, term):
     from academic.models.course import CourseOffering
 
-    return CourseOffering.objects.create(course=course, term=term, section="01", status="open")
+    return CourseOffering.objects.create(course=course, term=term, section="01",
+                                         status="open")
 
 
 @pytest.fixture
@@ -111,25 +102,14 @@ def admin(db):
     return _user("aiopsadmin", "admin")
 
 
-def _model(
-    name,
-    provider="openai",
-    *,
-    default=False,
-    cost_in="0.010000",
-    cost_out="0.030000",
-    status="production",
-):
+def _model(name, provider="openai", *, default=False, cost_in="0.010000",
+           cost_out="0.030000", status="production"):
     from ai.models import AIModel
 
     return AIModel.objects.create(
-        provider=provider,
-        model_id=name.lower(),
-        display_name=name,
-        version="1",
-        capabilities=["writing_scoring"],
-        deployment_status=status,
-        is_default=default,
+        provider=provider, model_id=name.lower(), display_name=name,
+        version="1", capabilities=["writing_scoring"],
+        deployment_status=status, is_default=default,
         cost_per_1k_input_tokens=Decimal(cost_in),
         cost_per_1k_output_tokens=Decimal(cost_out),
     )
@@ -182,7 +162,6 @@ def _ok(text="generated"):
 
 # ── Feature-to-provider mapping (task 1) ─────────────────────────────────────
 
-
 class TestRouting:
     def test_a_feature_with_no_route_has_no_implicit_default(self, primary):
         """
@@ -209,9 +188,8 @@ class TestRouting:
         assign_provider(feature="tutor", model=secondary, priority=2)
 
         assert AIFeatureRoute.objects.filter(feature="tutor").count() == 2
-        assert [
-            r.priority for r in AIFeatureRoute.objects.filter(feature="tutor").order_by("priority")
-        ] == [1, 2]
+        assert [r.priority for r in
+                AIFeatureRoute.objects.filter(feature="tutor").order_by("priority")] == [1, 2]
 
     def test_chain_follows_priority_not_insertion_order(self, primary, secondary):
         from ai.ops import assign_provider, route_chain
@@ -244,18 +222,13 @@ class TestRouting:
 
 # ── Budgets and cost governance (task 2) ─────────────────────────────────────
 
-
 class TestBudgets:
     def _spend(self, *, model, cost="1.000000", offering=None, user=None):
         from ai.models import AIUsageLog
 
         AIUsageLog.objects.create(
-            model=model,
-            capability="tutor",
-            cost=Decimal(cost),
-            course_offering=offering,
-            actor=user,
-            success=True,
+            model=model, capability="tutor", cost=Decimal(cost),
+            course_offering=offering, actor=user, success=True,
         )
 
     def test_a_budget_under_its_limit_allows_the_call(self, primary, student):
@@ -274,9 +247,8 @@ class TestBudgets:
         from ai.models import AIBudget, AIBudgetAlert
         from ai.ops import check_budget
 
-        AIBudget.objects.create(
-            scope="tenant", name="Monthly", limit_usd="10.000000", warning_threshold=Decimal("0.80")
-        )
+        AIBudget.objects.create(scope="tenant", name="Monthly", limit_usd="10.000000",
+                                warning_threshold=Decimal("0.80"))
         self._spend(model=primary, cost="8.500000")
 
         first = check_budget(model=primary, user_id=student.pk, feature="tutor")
@@ -285,7 +257,7 @@ class TestBudgets:
         assert first.allowed
         assert len(first.alerts) == 1
         assert second.allowed
-        assert second.alerts == []  # deduplicated
+        assert second.alerts == []          # deduplicated
         assert AIBudgetAlert.objects.count() == 1
         assert first.alerts[0].level == "warning"
 
@@ -294,9 +266,8 @@ class TestBudgets:
         from ai.models import AIBudget, AIBudgetAlert
         from ai.ops import AIRefused, assign_provider, generate
 
-        AIBudget.objects.create(
-            scope="tenant", name="Monthly", limit_usd="10.000000", hard_stop=True
-        )
+        AIBudget.objects.create(scope="tenant", name="Monthly", limit_usd="10.000000",
+                                hard_stop=True)
         # Already at the ceiling, and this call would take it over.
         self._spend(model=primary, cost="10.000000")
         assign_provider(feature="tutor", model=primary, priority=1)
@@ -309,10 +280,11 @@ class TestBudgets:
         _transport(_counting)
 
         with pytest.raises(AIRefused) as exc:
-            generate(feature="tutor", prompt="p", actor=student, estimated_cost=Decimal("0.010000"))
+            generate(feature="tutor", prompt="p", actor=student,
+                     estimated_cost=Decimal("0.010000"))
 
         assert exc.value.code == "budget_exceeded"
-        assert calls == []  # the provider was never called
+        assert calls == []                       # the provider was never called
         assert AIBudgetAlert.objects.filter(level="blocked").count() == 1
 
     def test_a_projected_cost_tips_a_call_that_would_otherwise_fit(self, primary, student):
@@ -331,13 +303,15 @@ class TestBudgets:
         _transport(_ok())
 
         with pytest.raises(AIRefused):
-            generate(feature="tutor", prompt="p", actor=student, estimated_cost=Decimal("1.000000"))
+            generate(feature="tutor", prompt="p", actor=student,
+                     estimated_cost=Decimal("1.000000"))
 
     def test_a_soft_budget_warns_but_does_not_block(self, primary, student):
         from ai.models import AIBudget, AIBudgetAlert
         from ai.ops import check_budget
 
-        AIBudget.objects.create(scope="tenant", name="Soft", limit_usd="1.000000", hard_stop=False)
+        AIBudget.objects.create(scope="tenant", name="Soft", limit_usd="1.000000",
+                                hard_stop=False)
         self._spend(model=primary, cost="5.000000")
 
         verdict = check_budget(model=primary, user_id=student.pk, feature="tutor")
@@ -350,17 +324,14 @@ class TestBudgets:
         from ai.models import AIBudget
         from ai.ops import check_budget
 
-        AIBudget.objects.create(
-            scope="course", name="CS101 cap", course_offering=offering, limit_usd="1.000000"
-        )
+        AIBudget.objects.create(scope="course", name="CS101 cap",
+                                course_offering=offering, limit_usd="1.000000")
         self._spend(model=primary, cost="0.500000", offering=offering)
 
-        charged = check_budget(
-            model=primary, course_offering_id=offering.pk, user_id=student.pk, feature="tutor"
-        )
-        elsewhere = check_budget(
-            model=primary, course_offering_id=None, user_id=student.pk, feature="tutor"
-        )
+        charged = check_budget(model=primary, course_offering_id=offering.pk,
+                               user_id=student.pk, feature="tutor")
+        elsewhere = check_budget(model=primary, course_offering_id=None,
+                                 user_id=student.pk, feature="tutor")
 
         assert charged.spend == Decimal("0.500000")
         assert elsewhere.allowed and elsewhere.spend == Decimal("0")
@@ -370,7 +341,8 @@ class TestBudgets:
         from ai.ops import check_budget
 
         other = _user("aiopsother")
-        AIBudget.objects.create(scope="user", name="Per student", user=other, limit_usd="1.000000")
+        AIBudget.objects.create(scope="user", name="Per student",
+                                user=other, limit_usd="1.000000")
         self._spend(model=primary, cost="1.500000", user=other)
 
         # The budget is `other`'s, so `other` is blocked and `student` is not
@@ -387,22 +359,19 @@ class TestBudgets:
         from ai.ops import check_budget
 
         AIBudget.objects.create(scope="tenant", name="Tenant", limit_usd="100.000000")
-        AIBudget.objects.create(
-            scope="course", name="Course", course_offering=offering, limit_usd="1.000000"
-        )
+        AIBudget.objects.create(scope="course", name="Course", course_offering=offering,
+                                limit_usd="1.000000")
         self._spend(model=primary, cost="2.000000", offering=offering)
 
-        assert not check_budget(
-            model=primary, course_offering_id=offering.pk, user_id=student.pk
-        ).allowed
+        assert not check_budget(model=primary, course_offering_id=offering.pk,
+                                user_id=student.pk).allowed
 
     def test_an_inactive_budget_governs_nothing(self, primary, student):
         from ai.models import AIBudget
         from ai.ops import check_budget
 
-        AIBudget.objects.create(
-            scope="tenant", name="Retired", limit_usd="0.000001", is_active=False
-        )
+        AIBudget.objects.create(scope="tenant", name="Retired", limit_usd="0.000001",
+                                is_active=False)
         self._spend(model=primary, cost="99.000000")
 
         assert check_budget(model=primary, user_id=student.pk).allowed
@@ -410,18 +379,14 @@ class TestBudgets:
     def test_a_budget_that_names_nothing_in_its_scope_is_rejected(self, student):
         """A provider budget with no model would silently govern nothing."""
         from django.core.exceptions import ValidationError
-
         from ai.models import AIBudget
 
         with pytest.raises(ValidationError):
-            AIBudget.objects.create(
-                scope="provider", name="Broken", limit_usd="10.000000"
-            ).full_clean()
+            AIBudget.objects.create(scope="provider", name="Broken",
+                                    limit_usd="10.000000").full_clean()
 
     def test_a_breached_budget_does_not_suppress_another_budgets_warning(
-        self,
-        primary,
-        student,
+        self, primary, student,
     ):
         """
         Blocking must short-circuit the decision, not the alerting.
@@ -435,20 +400,10 @@ class TestBudgets:
         from ai.models import AIBudget, AIBudgetAlert
         from ai.ops import check_budget
 
-        AIBudget.objects.create(
-            scope="provider",
-            name="Spent ceiling",
-            model=primary,
-            limit_usd="1.000000",
-            hard_stop=True,
-        )
-        AIBudget.objects.create(
-            scope="tenant",
-            name="Tenant",
-            limit_usd="10.000000",
-            warning_threshold=Decimal("0.80"),
-            hard_stop=False,
-        )
+        AIBudget.objects.create(scope="provider", name="Spent ceiling",
+                                model=primary, limit_usd="1.000000", hard_stop=True)
+        AIBudget.objects.create(scope="tenant", name="Tenant", limit_usd="10.000000",
+                                warning_threshold=Decimal("0.80"), hard_stop=False)
         # 1.50 against the provider's 1.00 (breached) and 9.70 against the
         # tenant's 10.00 (97%, past 80%).
         self._spend(model=primary, cost="9.700000")
@@ -460,46 +415,35 @@ class TestBudgets:
         assert levels == {"blocked", "warning"}
 
     def test_every_applicable_budget_is_still_reported_when_one_blocks(
-        self,
-        primary,
-        student,
-        offering,
+        self, primary, student, offering,
     ):
         from ai.models import AIBudget
         from ai.ops import check_budget
 
-        AIBudget.objects.create(
-            scope="provider",
-            name="Spent ceiling",
-            model=primary,
-            limit_usd="1.000000",
-            hard_stop=True,
-        )
+        AIBudget.objects.create(scope="provider", name="Spent ceiling",
+                                model=primary, limit_usd="1.000000", hard_stop=True)
         course_budget = AIBudget.objects.create(
-            scope="course", name="Course", course_offering=offering, limit_usd="100.000000"
-        )
+            scope="course", name="Course", course_offering=offering,
+            limit_usd="100.000000")
         self._spend(model=primary, cost="2.000000", offering=offering)
 
-        verdict = check_budget(
-            model=primary, course_offering_id=offering.pk, user_id=student.pk, feature="tutor"
-        )
+        verdict = check_budget(model=primary, course_offering_id=offering.pk,
+                               user_id=student.pk, feature="tutor")
 
         assert verdict.allowed is False
-        assert verdict.budget is not course_budget  # the blocker, not the widest
+        assert verdict.budget is not course_budget   # the blocker, not the widest
 
     def test_cost_report_groups_by_model_and_feature(self, primary, secondary, offering):
-        from ai.models import AIUsageLog
         from ai.ops import cost_report
 
-        AIUsageLog.objects.create(
-            model=primary, capability="tutor", cost=Decimal("2.000000"), course_offering=offering
-        )
-        AIUsageLog.objects.create(
-            model=primary, capability="tutor", cost=Decimal("1.000000"), course_offering=offering
-        )
-        AIUsageLog.objects.create(
-            model=secondary, capability="grading_feedback", cost=Decimal("4.000000")
-        )
+        from ai.models import AIUsageLog
+
+        AIUsageLog.objects.create(model=primary, capability="tutor",
+                                  cost=Decimal("2.000000"), course_offering=offering)
+        AIUsageLog.objects.create(model=primary, capability="tutor",
+                                  cost=Decimal("1.000000"), course_offering=offering)
+        AIUsageLog.objects.create(model=secondary, capability="grading_feedback",
+                                  cost=Decimal("4.000000"))
 
         report = cost_report(course_offering_id=offering.pk)
 
@@ -514,13 +458,9 @@ class TestBudgets:
 
 # ── Failover (task 3) ────────────────────────────────────────────────────────
 
-
 class TestFailover:
     def test_a_dead_primary_is_stepped_over_and_the_incident_is_logged(
-        self,
-        primary,
-        secondary,
-        student,
+        self, primary, secondary, student,
     ):
         """AC1: kill the primary mid-generation → failover serves, and logs."""
         from ai import ops
@@ -532,7 +472,8 @@ class TestFailover:
         def _primary_dead(model, prompt, input_content, context):
             if model.provider == "openai":
                 raise ops.ProviderFailed("upstream timeout", code="timeout")
-            return ops.AICompletion(text="served by the fallback", input_tokens=10, output_tokens=5)
+            return ops.AICompletion(text="served by the fallback", input_tokens=10,
+                                    output_tokens=5)
 
         _transport(_primary_dead)
 
@@ -553,10 +494,7 @@ class TestFailover:
         assert incident.attempted_chain == ["gpt-4o (priority 1) — timeout"]
 
     def test_every_attempt_is_logged_so_the_chain_is_reconstructable(
-        self,
-        primary,
-        secondary,
-        student,
+        self, primary, secondary, student,
     ):
         from ai import ops
         from ai.models import AIIncident
@@ -579,9 +517,7 @@ class TestFailover:
         assert len(degraded.attempted_chain) == 2
 
     def test_when_every_provider_is_down_the_request_is_refused_not_faked(
-        self,
-        primary,
-        student,
+        self, primary, student,
     ):
         """
         Graceful degradation means saying so.
@@ -638,10 +574,7 @@ class TestFailover:
         assert result.text == "local served"
 
     def test_a_pinned_model_keeps_the_rest_of_the_chain_behind_it(
-        self,
-        primary,
-        secondary,
-        student,
+        self, primary, secondary, student,
     ):
         """
         The model selector pins a model; it must not remove the safety net.
@@ -668,10 +601,7 @@ class TestFailover:
         assert result.attempts == 2
 
     def test_the_caller_cannot_name_its_own_unrouted_model(
-        self,
-        primary,
-        secondary,
-        student,
+        self, primary, secondary, student,
     ):
         """
         Passing a model pins a route; it does not create one.
@@ -687,10 +617,7 @@ class TestFailover:
             ops.generate(feature="tutor", prompt="p", actor=student, model=secondary)
 
     def test_a_success_writes_the_cost_ledger_with_its_attribution(
-        self,
-        primary,
-        student,
-        offering,
+        self, primary, student, offering,
     ):
         """
         Course and user budgets can only work if every cost row says who it was
@@ -702,7 +629,8 @@ class TestFailover:
         ops.assign_provider(feature="tutor", model=primary, priority=1)
         _transport(_ok())
 
-        result = ops.generate(feature="tutor", prompt="p", actor=student, course_offering=offering)
+        result = ops.generate(feature="tutor", prompt="p", actor=student,
+                              course_offering=offering)
 
         row = AIUsageLog.objects.get()
         assert row.model_id == primary.pk
@@ -714,10 +642,7 @@ class TestFailover:
         assert row.cost == Decimal("0.025000")
 
     def test_incident_summary_separates_degraded_from_recovered(
-        self,
-        primary,
-        secondary,
-        student,
+        self, primary, secondary, student,
     ):
         from ai import ops
 
@@ -747,7 +672,6 @@ class TestFailover:
 
 # ── Human in the loop (task 8) ───────────────────────────────────────────────
 
-
 class TestTheRealTransport:
     """
     The one path no test installs over.
@@ -760,14 +684,14 @@ class TestTheRealTransport:
     """
 
     def test_an_unconfigured_provider_fails_the_call_rather_than_crashing(
-        self,
-        primary,
+        self, primary,
     ):
         from ai import ops
 
         ops.set_transport(None)
         try:
-            ops._default_transport(primary, "prompt", "input", {"actor": None, "feature": "tutor"})
+            ops._default_transport(primary, "prompt", "input",
+                                   {"actor": None, "feature": "tutor"})
         except ops.ProviderFailed as exc:
             # The message names both halves, because "no backend" without them
             # sends an operator hunting through the wrong configuration.
@@ -781,9 +705,7 @@ class TestTheRealTransport:
             pytest.skip("this environment has a real provider configured")
 
     def test_generate_supplies_the_actor_and_feature_to_the_transport(
-        self,
-        primary,
-        student,
+        self, primary, student,
     ):
         """The invocation log needs both, so `generate` merges them centrally."""
         from ai import ops
@@ -812,13 +734,8 @@ class TestTheRealTransport:
             return ops.AICompletion(text="ok")
 
         ops.set_transport(_capture)
-        ops.generate(
-            feature="tutor",
-            prompt="p",
-            input_content="i",
-            actor=student,
-            context={"citations": [{"content_item": 7}]},
-        )
+        ops.generate(feature="tutor", prompt="p", input_content="i", actor=student,
+                     context={"citations": [{"content_item": 7}]})
 
         assert seen["citations"] == [{"content_item": 7}]
         assert seen["feature"] == "tutor"
@@ -830,14 +747,12 @@ class TestHumanInTheLoop:
     def _draft(self, **kwargs):
         from ai.ops_models import AIContentDraft
 
-        return AIContentDraft.objects.create(
-            **{
-                "kind": "grading_feedback",
-                "title": "Feedback on essay 1",
-                "body": {"text": "Strong structure; the second paragraph needs a topic sentence."},
-                **kwargs,
-            }
-        )
+        return AIContentDraft.objects.create(**{
+            "kind": "grading_feedback", "title": "Feedback on essay 1",
+            "body": {"text": "Strong structure; the second paragraph needs a topic "
+                             "sentence."},
+            **kwargs,
+        })
 
     def test_nothing_is_visible_to_a_student_before_approval(self):
         draft = self._draft()
@@ -934,7 +849,8 @@ class TestHumanInTheLoop:
         first = self._draft(requested_by=author)
         submit_for_review(actor=author, draft=first)
 
-        second = revise(actor=author, draft=first, body={"text": "Rewritten after the review."})
+        second = revise(actor=author, draft=first,
+                        body={"text": "Rewritten after the review."})
 
         first.refresh_from_db()
         assert second.pk != first.pk
@@ -971,11 +887,8 @@ class TestHumanInTheLoop:
 
         draft = self._draft()
         submit_for_review(actor=_user("aireviewer", "instructor"), draft=draft)
-        reject(
-            actor=_user("aireviewer", "instructor"),
-            draft=draft,
-            reason="The model misread the marking scheme.",
-        )
+        reject(actor=_user("aireviewer", "instructor"), draft=draft,
+               reason="The model misread the marking scheme.")
 
         assert draft.status == "rejected"
         assert draft.visible_to_student() is False
@@ -1020,12 +933,8 @@ class TestHumanInTheLoop:
 
         author = _user("airequester", "instructor")
         reviewer = _user("aireviewer", "instructor")
-        draft = create_draft(
-            kind="grading_feedback",
-            body={"text": "Nice work."},
-            title="Feedback on essay 1",
-            actor=author,
-        )
+        draft = create_draft(kind="grading_feedback", body={"text": "Nice work."},
+                             title="Feedback on essay 1", actor=author)
         submit_for_review(actor=author, draft=draft)
         approve(actor=reviewer, draft=draft)
         publish(actor=reviewer, draft=draft)
@@ -1050,6 +959,5 @@ class TestHumanInTheLoop:
 def _revise_with_change(actor, draft):
     from ai.drafts import revise
 
-    return revise(
-        actor=actor, draft=draft, body={"text": "A completely different piece of feedback."}
-    )
+    return revise(actor=actor, draft=draft,
+                  body={"text": "A completely different piece of feedback."})

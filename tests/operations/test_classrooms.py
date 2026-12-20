@@ -29,8 +29,8 @@ import pytest
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from academic.models.institution import Institution
 from accounts.models.custom_user import CustomUser
+from academic.models.institution import Institution
 from operations.classroom_models import Classroom, ClassroomBooking
 
 TEST_DOMAIN = "test.localhost"
@@ -124,12 +124,8 @@ def institution(db):
 @pytest.fixture
 def lecture_room(institution):
     return Classroom.objects.create(
-        institution=institution,
-        code="B-101",
-        name="Lecture Hall A",
-        room_type="physical",
-        location="Building B, floor 1",
-        capacity=120,
+        institution=institution, code="B-101", name="Lecture Hall A",
+        room_type="physical", location="Building B, floor 1", capacity=120,
         equipment=["projector", "whiteboard"],
         accessibility_features=["wheelchair_ramp"],
     )
@@ -138,23 +134,16 @@ def lecture_room(institution):
 @pytest.fixture
 def small_room(institution):
     return Classroom.objects.create(
-        institution=institution,
-        code="B-204",
-        name="Seminar Room",
-        room_type="physical",
-        location="Building B, floor 2",
-        capacity=12,
+        institution=institution, code="B-204", name="Seminar Room",
+        room_type="physical", location="Building B, floor 2", capacity=12,
     )
 
 
 @pytest.fixture
 def virtual_room(institution):
     return Classroom.objects.create(
-        institution=institution,
-        code="V-01",
-        name="Zoom Studio",
-        room_type="virtual",
-        capacity=0,
+        institution=institution, code="V-01", name="Zoom Studio",
+        room_type="virtual", capacity=0,
     )
 
 
@@ -202,9 +191,7 @@ class TestRegistry:
             CLASSROOMS,
             {
                 "institution": lecture_room.institution_id,
-                "code": "B-101",
-                "name": "Clash",
-                "room_type": "physical",
+                "code": "B-101", "name": "Clash", "room_type": "physical",
                 "capacity": 10,
             },
             format="json",
@@ -218,11 +205,8 @@ class TestRegistry:
         response = client.post(
             CLASSROOMS,
             {
-                "institution": institution.pk,
-                "code": "P-1",
-                "name": "Nowhere",
-                "room_type": "physical",
-                "capacity": 0,
+                "institution": institution.pk, "code": "P-1", "name": "Nowhere",
+                "room_type": "physical", "capacity": 0,
             },
             format="json",
         )
@@ -234,11 +218,8 @@ class TestRegistry:
         response = client.post(
             CLASSROOMS,
             {
-                "institution": institution.pk,
-                "code": "V-99",
-                "name": "Teams Room",
-                "room_type": "virtual",
-                "capacity": 0,
+                "institution": institution.pk, "code": "V-99", "name": "Teams Room",
+                "room_type": "virtual", "capacity": 0,
             },
             format="json",
         )
@@ -273,25 +254,14 @@ class TestRegistry:
 class TestConflicts:
     def test_a_double_booking_is_refused_with_the_clash(self, coordinator, lecture_room):
         client = _client(coordinator)
-        assert (
-            _book(
-                client,
-                lecture_room,
-                _tomorrow(9),
-                _tomorrow(11),
-                title="Instrumentation",
-                expected_attendance=40,
-            ).status_code
-            == 201
-        )
+        assert _book(
+            client, lecture_room, _tomorrow(9), _tomorrow(11),
+            title="Instrumentation", expected_attendance=40,
+        ).status_code == 201
 
         response = _book(
-            client,
-            lecture_room,
-            _tomorrow(10),
-            _tomorrow(12),
-            title="Navigation",
-            expected_attendance=40,
+            client, lecture_room, _tomorrow(10), _tomorrow(12),
+            title="Navigation", expected_attendance=40,
         )
         assert response.status_code == 409
         assert response.data["code"] == "conflict"
@@ -306,12 +276,8 @@ class TestConflicts:
         _book(client, lecture_room, _tomorrow(9), _tomorrow(11), expected_attendance=40)
 
         response = _book(
-            client,
-            lecture_room,
-            _tomorrow(9),
-            _tomorrow(11),
-            title="Navigation",
-            expected_attendance=10,
+            client, lecture_room, _tomorrow(9), _tomorrow(11),
+            title="Navigation", expected_attendance=10,
         )
         assert response.status_code == 409
         rooms = {a["code"] for a in response.data["alternatives"] if a["kind"] == "room"}
@@ -324,23 +290,19 @@ class TestConflicts:
         client = _client(coordinator)
         _book(client, lecture_room, _tomorrow(9), _tomorrow(11), expected_attendance=40)
         response = _book(
-            client,
-            lecture_room,
-            _tomorrow(9),
-            _tomorrow(11),
+            client, lecture_room, _tomorrow(9), _tomorrow(11),
             expected_attendance=40,
         )
         assert all(a["capacity"] >= 40 for a in response.data["alternatives"])
 
-    def test_the_same_room_offers_free_slots_when_no_room_is_free(self, coordinator, lecture_room):
+    def test_the_same_room_offers_free_slots_when_no_room_is_free(
+        self, coordinator, lecture_room
+    ):
         """With one room in the estate the way out must be a *time*, not a room."""
         client = _client(coordinator)
         _book(client, lecture_room, _tomorrow(9), _tomorrow(20), expected_attendance=10)
         response = _book(
-            client,
-            lecture_room,
-            _tomorrow(9),
-            _tomorrow(10),
+            client, lecture_room, _tomorrow(9), _tomorrow(10),
             expected_attendance=10,
         )
         assert response.status_code == 409
@@ -352,16 +314,10 @@ class TestConflicts:
         """Half-open intervals: 10:00–11:00 and 11:00–12:00 are fine."""
         client = _client(coordinator)
         assert _book(client, lecture_room, _tomorrow(10), _tomorrow(11)).status_code == 201
-        assert (
-            _book(
-                client,
-                lecture_room,
-                _tomorrow(11),
-                _tomorrow(12),
-                title="Back to back",
-            ).status_code
-            == 201
-        )
+        assert _book(
+            client, lecture_room, _tomorrow(11), _tomorrow(12),
+            title="Back to back",
+        ).status_code == 201
 
     def test_a_thirty_minute_overlap_does_clash(self, coordinator, lecture_room):
         client = _client(coordinator)
@@ -369,37 +325,31 @@ class TestConflicts:
         response = _book(client, lecture_room, _tomorrow(11, 30), _tomorrow(13))
         assert response.status_code == 409
 
-    def test_cancelling_releases_the_slot_for_a_neighbour(self, coordinator, lecture_room):
+    def test_cancelling_releases_the_slot_for_a_neighbour(
+        self, coordinator, lecture_room
+    ):
         client = _client(coordinator)
-        first = _book(client, lecture_room, _tomorrow(9), _tomorrow(11), title="Navigation")
+        first = _book(client, lecture_room, _tomorrow(9), _tomorrow(11),
+                      title="Navigation")
         booking_id = first.data["id"]
 
         assert _book(client, lecture_room, _tomorrow(10), _tomorrow(12)).status_code == 409
-        assert (
-            client.post(
-                f"{BOOKINGS}{booking_id}/cancel/",
-                {"reason": "Room closed"},
-                format="json",
-            ).status_code
-            == 200
-        )
+        assert client.post(
+            f"{BOOKINGS}{booking_id}/cancel/", {"reason": "Room closed"},
+            format="json",
+        ).status_code == 200
         assert _book(client, lecture_room, _tomorrow(10), _tomorrow(12)).status_code == 201
 
-    def test_a_cancelled_booking_cannot_be_cancelled_twice(self, coordinator, lecture_room):
+    def test_a_cancelled_booking_cannot_be_cancelled_twice(
+        self, coordinator, lecture_room
+    ):
         client = _client(coordinator)
         created = _book(client, lecture_room, _tomorrow(9), _tomorrow(10))
-        assert (
-            client.post(
-                f"{BOOKINGS}{created.data['id']}/cancel/",
-                {},
-                format="json",
-            ).status_code
-            == 200
-        )
+        assert client.post(
+            f"{BOOKINGS}{created.data['id']}/cancel/", {}, format="json",
+        ).status_code == 200
         second = client.post(
-            f"{BOOKINGS}{created.data['id']}/cancel/",
-            {},
-            format="json",
+            f"{BOOKINGS}{created.data['id']}/cancel/", {}, format="json",
         )
         assert second.status_code == 409
         assert second.data["code"] == "already_cancelled"
@@ -408,23 +358,10 @@ class TestConflicts:
         self, coordinator, lecture_room, virtual_room
     ):
         client = _client(coordinator)
-        assert (
-            _book(
-                client,
-                virtual_room,
-                _tomorrow(9),
-                _tomorrow(11),
-                expected_attendance=900,
-                title="Cohort lecture",
-            ).status_code
-            == 201
-        )
-        assert (
-            _book(
-                client, lecture_room, _tomorrow(9), _tomorrow(11), expected_attendance=50
-            ).status_code
-            == 201
-        )
+        assert _book(client, virtual_room, _tomorrow(9), _tomorrow(11),
+                     expected_attendance=900, title="Cohort lecture").status_code == 201
+        assert _book(client, lecture_room, _tomorrow(9), _tomorrow(11),
+                     expected_attendance=50).status_code == 201
 
 
 # ---------------------------------------------------------------------------
@@ -436,11 +373,7 @@ class TestStructuralRefusals:
     def test_a_room_too_small_is_a_400(self, coordinator, small_room):
         client = _client(coordinator)
         response = _book(
-            client,
-            small_room,
-            _tomorrow(9),
-            _tomorrow(11),
-            expected_attendance=30,
+            client, small_room, _tomorrow(9), _tomorrow(11), expected_attendance=30,
         )
         assert response.status_code == 400
         assert "12" in str(response.data)
@@ -449,9 +382,7 @@ class TestStructuralRefusals:
         client = _client(coordinator)
         yesterday = timezone.now() - datetime.timedelta(days=1)
         response = _book(
-            client,
-            lecture_room,
-            yesterday,
+            client, lecture_room, yesterday,
             yesterday + datetime.timedelta(hours=2),
         )
         assert response.status_code == 400
@@ -475,7 +406,9 @@ class TestStructuralRefusals:
 
 
 class TestAvailability:
-    def test_the_grid_marks_every_hour_free_or_in_use(self, coordinator, lecture_room):
+    def test_the_grid_marks_every_hour_free_or_in_use(
+        self, coordinator, lecture_room
+    ):
         client = _client(coordinator)
         _book(client, lecture_room, _tomorrow(9), _tomorrow(11))
 
@@ -491,7 +424,9 @@ class TestAvailability:
         assert slots[15]["state"] == "free"
         assert len(response.data["slots"]) == 14  # 07:00–21:00
 
-    def test_utilisation_is_derived_from_the_bookings(self, coordinator, lecture_room):
+    def test_utilisation_is_derived_from_the_bookings(
+        self, coordinator, lecture_room
+    ):
         client = _client(coordinator)
         _book(client, lecture_room, _tomorrow(9), _tomorrow(11))  # 2h of 14h
         data = client.get(
@@ -511,7 +446,9 @@ class TestAvailability:
 
     def test_an_empty_day_is_all_free(self, coordinator, lecture_room):
         client = _client(coordinator)
-        data = client.get(f"{CLASSROOMS}{lecture_room.pk}/availability/?date=2030-01-15").data
+        data = client.get(
+            f"{CLASSROOMS}{lecture_room.pk}/availability/?date=2030-01-15"
+        ).data
         assert data["bookings"] == []
         assert all(slot["state"] == "free" for slot in data["slots"])
         assert data["utilisation_percent"] == 0
@@ -539,16 +476,12 @@ class TestDayConflicts:
         can still produce one. The audit aid must surface it.
         """
         ClassroomBooking.objects.create(
-            classroom=lecture_room,
-            title="Direct A",
-            start_at=_tomorrow(9),
-            end_at=_tomorrow(12),
+            classroom=lecture_room, title="Direct A",
+            start_at=_tomorrow(9), end_at=_tomorrow(12),
         )
         ClassroomBooking.objects.create(
-            classroom=lecture_room,
-            title="Direct B",
-            start_at=_tomorrow(11),
-            end_at=_tomorrow(13),
+            classroom=lecture_room, title="Direct B",
+            start_at=_tomorrow(11), end_at=_tomorrow(13),
         )
         client = _client(coordinator)
         response = client.get(f"{CONFLICTS}?date={_tomorrow(0).date()}")
@@ -560,16 +493,12 @@ class TestDayConflicts:
 
     def test_a_cancelled_overlap_does_not_count(self, coordinator, lecture_room):
         first = ClassroomBooking.objects.create(
-            classroom=lecture_room,
-            title="Direct A",
-            start_at=_tomorrow(9),
-            end_at=_tomorrow(12),
+            classroom=lecture_room, title="Direct A",
+            start_at=_tomorrow(9), end_at=_tomorrow(12),
         )
         ClassroomBooking.objects.create(
-            classroom=lecture_room,
-            title="Direct B",
-            start_at=_tomorrow(11),
-            end_at=_tomorrow(13),
+            classroom=lecture_room, title="Direct B",
+            start_at=_tomorrow(11), end_at=_tomorrow(13),
         )
         first.cancel(None, "withdrawn")
         client = _client(coordinator)
@@ -609,7 +538,8 @@ class TestRoomCalendar:
 
     def test_the_instructor_travels_with_the_entry(self, coordinator, instructor, lecture_room):
         client = _client(coordinator)
-        _book(client, lecture_room, _tomorrow(9), _tomorrow(11), instructor_id=instructor.pk)
+        _book(client, lecture_room, _tomorrow(9), _tomorrow(11),
+              instructor_id=instructor.pk)
         entry = client.get(CALENDAR).data["entries"][0]
         assert entry["instructor"] == instructor.get_full_name()
 
@@ -649,13 +579,8 @@ class TestAuthority:
         client = _client(student)
         response = client.post(
             CLASSROOMS,
-            {
-                "institution": institution.pk,
-                "code": "X-1",
-                "name": "Mine",
-                "room_type": "physical",
-                "capacity": 10,
-            },
+            {"institution": institution.pk, "code": "X-1", "name": "Mine",
+             "room_type": "physical", "capacity": 10},
             format="json",
         )
         assert response.status_code == 403
@@ -678,12 +603,8 @@ class TestBookingWrites:
 
         client = _client(coordinator)
         response = _book(
-            client,
-            lecture_room,
-            _tomorrow(9),
-            _tomorrow(11),
-            instructor_id=instructor.pk,
-            title="Hazard Perception",
+            client, lecture_room, _tomorrow(9), _tomorrow(11),
+            instructor_id=instructor.pk, title="Hazard Perception",
         )
         assert response.status_code == 201, response.data
         assert response.data["instructor_name"] == instructor.get_full_name()
@@ -703,7 +624,9 @@ class TestBookingWrites:
         assert response.data["status"] == "completed"
         assert response.data["is_active"] is False
 
-    def test_a_completed_booking_cannot_be_completed_again(self, coordinator, lecture_room):
+    def test_a_completed_booking_cannot_be_completed_again(
+        self, coordinator, lecture_room
+    ):
         client = _client(coordinator)
         created = _book(client, lecture_room, _tomorrow(9), _tomorrow(11))
         client.post(f"{BOOKINGS}{created.data['id']}/complete/", {}, format="json")
@@ -711,7 +634,9 @@ class TestBookingWrites:
         assert again.status_code == 409
         assert again.data["code"] == "not_scheduled"
 
-    def test_a_completed_session_releases_the_slot(self, coordinator, lecture_room):
+    def test_a_completed_session_releases_the_slot(
+        self, coordinator, lecture_room
+    ):
         """
         Only ``scheduled`` holds a room. A session marked complete is history,
         so it must not keep blocking a future booking in the same window.
@@ -719,16 +644,9 @@ class TestBookingWrites:
         client = _client(coordinator)
         created = _book(client, lecture_room, _tomorrow(9), _tomorrow(11))
         client.post(f"{BOOKINGS}{created.data['id']}/complete/", {}, format="json")
-        assert (
-            _book(
-                client,
-                lecture_room,
-                _tomorrow(10),
-                _tomorrow(11),
-                title="Second sitting",
-            ).status_code
-            == 201
-        )
+        assert _book(
+            client, lecture_room, _tomorrow(10), _tomorrow(11), title="Second sitting",
+        ).status_code == 201
 
     def test_the_booking_list_filters_by_room_and_status(
         self, coordinator, lecture_room, small_room
@@ -758,31 +676,25 @@ class TestModelInvariants:
     def test_duration_and_overlaps(self, lecture_room):
         def _window(start_hour, end_hour, minutes=0):
             return ClassroomBooking(
-                classroom=lecture_room,
-                title="x",
-                start_at=_tomorrow(start_hour, minutes),
-                end_at=_tomorrow(end_hour),
+                classroom=lecture_room, title="x",
+                start_at=_tomorrow(start_hour, minutes), end_at=_tomorrow(end_hour),
             )
 
         long_booking = ClassroomBooking(
-            classroom=lecture_room,
-            title="x",
-            start_at=_tomorrow(9),
-            end_at=_tomorrow(11, 30),
+            classroom=lecture_room, title="x",
+            start_at=_tomorrow(9), end_at=_tomorrow(11, 30),
         )
         assert long_booking.duration_minutes == 150
 
         # Half-open: touching at 11:00 does not overlap.
         assert not long_booking.overlaps(
-            ClassroomBooking(
-                classroom=lecture_room, title="y", start_at=_tomorrow(11, 30), end_at=_tomorrow(12)
-            )
+            ClassroomBooking(classroom=lecture_room, title="y",
+                             start_at=_tomorrow(11, 30), end_at=_tomorrow(12))
         )
         # A 15-minute intrusion does.
         assert long_booking.overlaps(
-            ClassroomBooking(
-                classroom=lecture_room, title="z", start_at=_tomorrow(11, 15), end_at=_tomorrow(12)
-            )
+            ClassroomBooking(classroom=lecture_room, title="z",
+                             start_at=_tomorrow(11, 15), end_at=_tomorrow(12))
         )
 
     def test_fits_is_capacity_aware(self, lecture_room, virtual_room):
@@ -793,10 +705,8 @@ class TestModelInvariants:
 
     def test_cancelling_stamps_the_auditor(self, lecture_room, coordinator):
         booking = ClassroomBooking.objects.create(
-            classroom=lecture_room,
-            title="x",
-            start_at=_tomorrow(9),
-            end_at=_tomorrow(10),
+            classroom=lecture_room, title="x",
+            start_at=_tomorrow(9), end_at=_tomorrow(10),
         )
         booking.cancel(coordinator, "instructor off sick")
         booking.refresh_from_db()

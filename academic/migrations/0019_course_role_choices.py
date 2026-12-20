@@ -2,9 +2,9 @@
 
 import sys
 
-import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
+import django.db.models.deletion
 
 
 def _drop_assignments_with_long_role(apps, schema_editor):
@@ -39,6 +39,7 @@ def _drop_assignments_with_long_role(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+
     # The rollback guard below deletes rows before the role column narrows.
     # Keeping the data operation and the ALTER TYPE in one atomic block is
     # what trips Postgres's "pending trigger events" check (see the same

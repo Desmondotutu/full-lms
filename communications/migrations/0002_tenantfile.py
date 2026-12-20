@@ -6,6 +6,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         ("communications", "0001_initial"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
@@ -87,7 +88,9 @@ class Migration(migrations.Migration):
                         fields=["uploaded_by", "-created_at"],
                         name="tenant_file_uploade_c9b63a_idx",
                     ),
-                    models.Index(fields=["upload_purpose"], name="tenant_file_upload__9b9aff_idx"),
+                    models.Index(
+                        fields=["upload_purpose"], name="tenant_file_upload__9b9aff_idx"
+                    ),
                 ],
             },
         ),

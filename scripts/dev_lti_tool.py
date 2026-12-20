@@ -10,7 +10,6 @@ Serves on http://localhost:9001 with its own RSA keypair:
 
 Run:  .venv/Scripts/python scripts/dev_lti_tool.py
 """
-
 import base64
 import json
 import time
@@ -27,18 +26,10 @@ PORT = 9001
 TOOL_ORIGIN = f"http://localhost:{PORT}"
 
 PRIVATE_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-JWKS = {
-    "keys": [
-        dict(
-            RSAAlgorithm.to_jwk(PRIVATE_KEY.public_key(), as_dict=True),
-            kid="tool-key-1",
-            use="sig",
-            alg="RS256",
-        )
-    ]
-}
+JWKS = {"keys": [dict(RSAAlgorithm.to_jwk(PRIVATE_KEY.public_key(), as_dict=True),
+                      kid="tool-key-1", use="sig", alg="RS256")]}
 
-_last_launch = {}  # deployment_id -> claims summary (for the demo page)
+_last_launch = {}   # deployment_id -> claims summary (for the demo page)
 
 
 def _b64url(data: bytes) -> str:
@@ -56,7 +47,8 @@ def _validate_platform_token(id_token: str, platform_base: str) -> dict:
     header = jwt.get_unverified_header(id_token)
     key_data = next(k for k in jwks["keys"] if k.get("kid") == header.get("kid"))
     public_key = jwt.PyJWK.from_dict(key_data).key
-    return jwt.decode(id_token, public_key, algorithms=["RS256"], options={"verify_aud": False})
+    return jwt.decode(id_token, public_key, algorithms=["RS256"],
+                      options={"verify_aud": False})
 
 
 def _page(title: str, body: str, status: int = 200) -> tuple[int, bytes]:
@@ -103,7 +95,8 @@ class ToolHandler(BaseHTTPRequestHandler):
 
     def _form(self):
         length = int(self.headers.get("Content-Length") or 0)
-        return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(length).decode()).items()}
+        return {k: v[0] for k, v in
+                urllib.parse.parse_qs(self.rfile.read(length).decode()).items()}
 
     def _platform_base(self) -> str:
         """Platform origin from the Referer of the form POST (the platform's
@@ -117,7 +110,7 @@ class ToolHandler(BaseHTTPRequestHandler):
             if parts.scheme and parts.netloc:
                 host = parts.netloc
                 if host.endswith(":3000"):
-                    host = host[: -len(":3000")] + ":8000"
+                    host = host[:-len(":3000")] + ":8000"
                 return f"{parts.scheme}://{host}"
         return _last_launch.get("__platform", "http://demo.localhost:8000")
 
@@ -134,22 +127,17 @@ class ToolHandler(BaseHTTPRequestHandler):
             # through to the platform launch endpoint with the received state.
             platform = q.get("platform_base", "http://localhost:8000")
             _last_launch["__platform"] = platform
-            launch_url = (
-                f"{platform}/api/lti/launch/?state={urllib.parse.quote(q.get('state', ''))}"
-            )
+            launch_url = f"{platform}/api/lti/launch/?state={urllib.parse.quote(q.get('state', ''))}"
             self._send_html(302, b"", headers={"Location": launch_url})
 
         elif parsed.path == "/":
-            _, body = _page(
-                "Reference LTI tool",
-                """
+            _, body = _page("Reference LTI tool", """
 <p>This fake tool validates real platform id_tokens and demonstrates
 Deep Linking + AGS. Register it in AviatoLMS with:</p>
 <pre>OIDC initiation: http://localhost:9001/oidc/login
 Launch URL:      http://localhost:9001/launch
 Deep Linking:    http://localhost:9001/deep-linking
-JWKS:            http://localhost:9001/jwks.json</pre>""",
-            )
+JWKS:            http://localhost:9001/jwks.json</pre>""")
             self._send_html(200, body)
 
         else:
@@ -174,43 +162,34 @@ JWKS:            http://localhost:9001/jwks.json</pre>""",
             roles = claims.get("https://purl.imsglobal.org/spec/lti/claim/roles", [])
             dep = claims.get("https://purl.imsglobal.org/spec/lti/claim/deployment_id", "")
             _last_launch[dep] = {
-                "sub": claims.get("sub"),
-                "context": ctx.get("label", ""),
+                "sub": claims.get("sub"), "context": ctx.get("label", ""),
                 "roles": [r.rsplit("#", 1)[-1] for r in roles],
                 "aud": claims.get("aud"),
             }
             ags = claims.get("https://purl.imsglobal.org/spec/lti-ags/claim/endpoint")
             body_rows = "".join(
                 f"<tr><td>{k}</td><td><code>{v}</code></td></tr>"
-                for k, v in [
-                    ("user (sub)", claims.get("sub")),
-                    ("context", ctx.get("label", "")),
-                    ("roles", ", ".join(r.rsplit("#", 1)[-1] for r in roles)),
-                    ("deployment", dep),
-                    (
-                        "message_type",
-                        claims.get("https://purl.imsglobal.org/spec/lti/claim/message_type", ""),
-                    ),
-                ]
-            )
+                for k, v in [("user (sub)", claims.get("sub")),
+                             ("context", ctx.get("label", "")),
+                             ("roles", ", ".join(r.rsplit('#', 1)[-1] for r in roles)),
+                             ("deployment", dep),
+                             ("message_type", claims.get(
+                                 "https://purl.imsglobal.org/spec/lti/claim/message_type", ""))])
             ags_html = ""
             if ags:
                 ags_html = f"""
 <h2>Send a demo grade (AGS)</h2>
 <form method="post" action="/ags/send-score">
   <input type="hidden" name="deployment_id" value="{dep}">
-  <input type="hidden" name="lineitems" value="{ags.get("lineitems", "")}">
+  <input type="hidden" name="lineitems" value="{ags.get('lineitems', '')}">
   <input type="hidden" name="platform" value="{platform}">
-  <label>User id <input name="user_id" value="{claims.get("sub", "")}"></label>
+  <label>User id <input name="user_id" value="{claims.get('sub', '')}"></label>
   <label>Score <input name="score" value="9"></label>
   <button type="submit">Send 9/10 via AGS</button>
 </form>"""
-            _, body = _page(
-                "Launch accepted ✔",
-                f"""
+            _, body = _page("Launch accepted ✔", f"""
 <p>The platform's id_token passed JWKS validation.</p>
-<table>{body_rows}</table>{ags_html}""",
-            )
+<table>{body_rows}</table>{ags_html}""")
             self._send_html(200, body)
 
         elif parsed.path == "/deep-linking":
@@ -223,62 +202,39 @@ JWKS:            http://localhost:9001/jwks.json</pre>""",
                 self._send_html(status, body)
                 return
 
-            dl_settings = (
-                claims.get("https://purl.imsglobal.org/spec/lti-dl/claim/deep_linking_settings")
-                or {}
-            )
+            dl_settings = claims.get(
+                "https://purl.imsglobal.org/spec/lti-dl/claim/deep_linking_settings") or {}
             return_url = dl_settings.get("deep_link_return_url", "")
             now = int(time.time())
-            content_jwt = jwt.encode(
-                {
-                    "iss": _tool_client_id(platform),
-                    "aud": [claims.get("aud")],
-                    "exp": now + 300,
-                    "iat": now,
-                    "nonce": uuid.uuid4().hex,
-                    "https://purl.imsglobal.org/spec/lti-dl/claim/msg_type": "LtiDeepLinkingResponse",
-                    "https://purl.imsglobal.org/spec/lti-dl/claim/content_items": [
-                        {
-                            "type": "ltiResourceLink",
-                            "title": "Chapter 1: Practice Set",
-                            "url": f"{TOOL_ORIGIN}/content/quiz-1",
-                            "custom": {"resource_id": "quiz-1"},
-                        },
-                        {
-                            "type": "link",
-                            "title": "Reference Reading",
-                            "url": "https://example.com/reading",
-                        },
-                    ],
-                    "https://purl.imsglobal.org/spec/lti-dl/claim/data": dl_settings.get(
-                        "data", {}
-                    ),
-                },
-                PRIVATE_KEY,
-                algorithm="RS256",
-                headers={"kid": "tool-key-1"},
-            )
+            content_jwt = jwt.encode({
+                "iss": _tool_client_id(platform),
+                "aud": [claims.get("aud")],
+                "exp": now + 300, "iat": now,
+                "nonce": uuid.uuid4().hex,
+                "https://purl.imsglobal.org/spec/lti-dl/claim/msg_type": "LtiDeepLinkingResponse",
+                "https://purl.imsglobal.org/spec/lti-dl/claim/content_items": [
+                    {"type": "ltiResourceLink", "title": "Chapter 1: Practice Set",
+                     "url": f"{TOOL_ORIGIN}/content/quiz-1", "custom": {"resource_id": "quiz-1"}},
+                    {"type": "link", "title": "Reference Reading",
+                     "url": "https://example.com/reading"},
+                ],
+                "https://purl.imsglobal.org/spec/lti-dl/claim/data": dl_settings.get("data", {}),
+            }, PRIVATE_KEY, algorithm="RS256", headers={"kid": "tool-key-1"})
 
-            self._send_html(
-                200,
-                f"""<!doctype html><html><body>
+            self._send_html(200, f"""<!doctype html><html><body>
 <form id="f" method="post" action="{return_url}">
 <input type="hidden" name="id_token" value="{content_jwt}">
-<input type="hidden" name="state" value="{form.get("state", "")}">
+<input type="hidden" name="state" value="{form.get('state', '')}">
 </form>
 <p>Returning content to the platform…</p>
 <script>document.getElementById('f').submit()</script>
-</body></html>""".encode(),
-            )
+</body></html>""".encode())
 
         elif parsed.path == "/ags/send-score":
             # lineitems URL is absolute and carries the platform origin
             lineitems_origin = urllib.parse.urlparse(form.get("lineitems", ""))
-            platform = (
-                f"{lineitems_origin.scheme}://{lineitems_origin.netloc}"
-                if lineitems_origin.netloc
+            platform = f"{lineitems_origin.scheme}://{lineitems_origin.netloc}" if lineitems_origin.netloc \
                 else self._platform_base()
-            )
             try:
                 self._ags_send(platform, form)
             except Exception as exc:
@@ -294,97 +250,59 @@ JWKS:            http://localhost:9001/jwks.json</pre>""",
         now = int(time.time())
         token_url = f"{platform}/api/lti/token/"
         client_id = _tool_client_id(platform)
-        assertion = jwt.encode(
-            {
-                "iss": client_id,
-                "sub": client_id,
-                "aud": token_url,
-                "exp": now + 300,
-                "iat": now,
-                "jti": uuid.uuid4().hex,
-            },
-            PRIVATE_KEY,
-            algorithm="RS256",
-            headers={"kid": "tool-key-1"},
-        )
+        assertion = jwt.encode({
+            "iss": client_id, "sub": client_id, "aud": token_url,
+            "exp": now + 300, "iat": now, "jti": uuid.uuid4().hex,
+        }, PRIVATE_KEY, algorithm="RS256", headers={"kid": "tool-key-1"})
 
-        resp = requests.post(
-            token_url,
-            data={
-                "grant_type": "client_credentials",
-                "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-                "client_assertion": assertion,
-                "scope": "https://purl.imsglobal.org/spec/lti-ags/scope/lineitem "
-                "https://purl.imsglobal.org/spec/lti-ags/scope/score",
-            },
-            timeout=10,
-        )
+        resp = requests.post(token_url, data={
+            "grant_type": "client_credentials",
+            "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            "client_assertion": assertion,
+            "scope": "https://purl.imsglobal.org/spec/lti-ags/scope/lineitem "
+                     "https://purl.imsglobal.org/spec/lti-ags/scope/score",
+        }, timeout=10)
         token = resp.json().get("access_token")
         if not token:
             raise RuntimeError(f"token endpoint said: {resp.text[:200]}")
 
         lineitems = form.get("lineitems", "").rstrip("/")
         # Reuse our lineitem when it already exists (idempotent demo)
-        list_resp = requests.get(
-            lineitems + "/",
-            headers={
-                "Authorization": f"Bearer {token}",
-            },
-            timeout=10,
-        )
-        existing = next(
-            (
-                li
-                for li in list_resp.json().get("lineItems", [])
-                if li.get("label") == "Tool demo quiz"
-            ),
-            None,
-        )
+        list_resp = requests.get(lineitems + "/", headers={
+            "Authorization": f"Bearer {token}",
+        }, timeout=10)
+        existing = next((li for li in list_resp.json().get("lineItems", [])
+                         if li.get("label") == "Tool demo quiz"), None)
         if existing:
             lineitem = existing
         else:
-            create_resp = requests.post(
-                lineitems + "/",
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Content-Type": "application/json",
-                },
-                json={"scoreMaximum": 10, "label": "Tool demo quiz"},
-                timeout=10,
-            )
+            create_resp = requests.post(lineitems + "/", headers={
+                "Authorization": f"Bearer {token}", "Content-Type": "application/json",
+            }, json={"scoreMaximum": 10, "label": "Tool demo quiz"}, timeout=10)
             lineitem = create_resp.json()
         li_id = lineitem.get("id", "").rstrip("/").rsplit("/", 1)[-1]
 
         score_resp = requests.post(
             f"{platform}/api/lti/ags/lineitems/{form.get('deployment_id')}/{li_id}/scores/",
             headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-            json={
-                "userId": form.get("user_id"),
-                "scoreGiven": float(form.get("score", 9)),
-                "timestamp": "2026-09-29T12:00:00Z",
-            },
-            timeout=10,
-        )
-        status, body = _page(
-            "AGS grade sent ✔",
-            f"""
+            json={"userId": form.get("user_id"), "scoreGiven": float(form.get("score", 9)),
+                  "timestamp": "2026-09-29T12:00:00Z"},
+            timeout=10)
+        status, body = _page("AGS grade sent ✔", f"""
 <table>
 <tr><th>Step</th><th>Result</th></tr>
 <tr><td>Token (private_key_jwt)</td><td>OK</td></tr>
-<tr><td>Lineitem</td><td><code>{lineitem.get("id", "(no id returned)")}</code></td></tr>
+<tr><td>Lineitem</td><td><code>{lineitem.get('id', '(no id returned)')}</code></td></tr>
 <tr><td>Score posted</td><td><code>{score_resp.status_code} {score_resp.text[:120]}</code></td></tr>
-</table><p>Check the AviatoLMS gradebook for the new score.</p>""",
-        )
+</table><p>Check the AviatoLMS gradebook for the new score.</p>""")
         self._send_html(status, body)
 
 
 def _tool_client_id(platform: str) -> str:
     """Our client_id as registered on the platform (dev registry file)."""
     import os
-
-    registry = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), os.pardir, ".lti_tool_registry.json"
-    )
+    registry = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            os.pardir, ".lti_tool_registry.json")
     try:
         with open(registry, encoding="utf-8") as fh:
             return json.load(fh).get(platform.rstrip("/"), "tool-dev")

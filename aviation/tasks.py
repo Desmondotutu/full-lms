@@ -11,7 +11,6 @@ Tenancy follows the pattern academic.tasks established: the task runs in
 the worker's schema context, and per-tenant sweeps use the management
 command. Beat schedule: flexicash/settings.py CELERY_BEAT_SCHEDULE.
 """
-
 import logging
 
 from celery import shared_task
@@ -31,7 +30,9 @@ def sweep_licence_expiry(horizon_days: int = DEFAULT_HORIZON_DAYS) -> dict:
     from .services.licensing import send_expiry_alerts
 
     result = send_expiry_alerts(horizon_days=horizon_days)
-    logger.info("licence expiry sweep: %(pilots)s pilots, %(alerts)s alerts", result)
+    logger.info(
+        "licence expiry sweep: %(pilots)s pilots, %(alerts)s alerts",
+        result)
     return result
 
 

@@ -1,5 +1,4 @@
 from django.core.management.base import BaseCommand
-
 from core_platform.models import AdminSetting, set_setting
 
 
@@ -13,10 +12,12 @@ class Command(BaseCommand):
                 "course_map_covered_rule",
                 {
                     "rule": "content_completed_and_graded_submitted",
-                    "description": "Option A: content completed + graded item submitted",
-                },
+                    "description": "Option A: content completed + graded item submitted"
+                }
             )
-            self.stdout.write(self.style.SUCCESS("[OK] Set course_map_covered_rule to Option A"))
+            self.stdout.write(self.style.SUCCESS(
+                "[OK] Set course_map_covered_rule to Option A"
+            ))
         else:
             self.stdout.write("[INFO] course_map_covered_rule already exists")
 
@@ -26,10 +27,12 @@ class Command(BaseCommand):
                 "workflow_authoring_roles",
                 {
                     "roles": ["platform_admin", "head_of_training", "qm"],
-                    "description": "Admin, Head of Training, and Quality Manager may author templates",
-                },
+                    "description": "Admin, Head of Training, and Quality Manager may author templates"
+                }
             )
-            self.stdout.write(self.style.SUCCESS("[OK] Set workflow_authoring_roles"))
+            self.stdout.write(self.style.SUCCESS(
+                "[OK] Set workflow_authoring_roles"
+            ))
         else:
             self.stdout.write("[INFO] workflow_authoring_roles already exists")
 
@@ -39,11 +42,11 @@ class Command(BaseCommand):
                 "workflow_custom_events_allowed",
                 {
                     "allowed": False,
-                    "description": "Custom templates may only reference existing KNOWN_EVENTS",
-                },
+                    "description": "Custom templates may only reference existing KNOWN_EVENTS"
+                }
             )
-            self.stdout.write(
-                self.style.SUCCESS("[OK] Set workflow_custom_events_allowed to False")
-            )
+            self.stdout.write(self.style.SUCCESS(
+                "[OK] Set workflow_custom_events_allowed to False"
+            ))
         else:
             self.stdout.write("[INFO] workflow_custom_events_allowed already exists")

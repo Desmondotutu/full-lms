@@ -1,7 +1,6 @@
 """Auth API views — login, logout, current-user, CSRF, platform-info."""
-
-from django.conf import settings
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
+from django.conf import settings
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -10,9 +9,6 @@ from rest_framework.response import Response
 
 from accounts.models.custom_user import CustomUser
 from accounts.models.custom_user_profile import Profile
-from core_platform.api import rate_limit
-from core_platform.audit import AuditEventAction, AuditEventSeverity, AuditLogger
-
 from .serializers import (
     ChangePasswordSerializer,
     LoginSerializer,
@@ -22,6 +18,8 @@ from .serializers import (
     avatar_url_for,
     avatar_url_for_profile,
 )
+from core_platform.api import rate_limit
+from core_platform.audit import AuditLogger, AuditEventSeverity, AuditEventAction
 
 
 @api_view(["GET"])
@@ -44,8 +42,11 @@ def i18n_view(request):
     pack localises the course UI without touching the learner's personal
     preference.
     """
+    from django.utils.translation import get_language
 
-    languages = [{"code": code, "name": str(name)} for code, name in settings.LANGUAGES]
+    languages = [
+        {"code": code, "name": str(name)} for code, name in settings.LANGUAGES
+    ]
 
     language = None
     user = getattr(request, "user", None)
@@ -54,8 +55,8 @@ def i18n_view(request):
     if not language:
         offering_pk = request.query_params.get("course_offering")
         if offering_pk:
-            from academic.models.course import CourseOffering
             from accounts.language_packs import approved_language_for
+            from academic.models.course import CourseOffering
 
             offering = CourseOffering.objects.filter(pk=offering_pk).first()
             if offering is not None:
@@ -78,18 +79,15 @@ def language_update_view(request):
     language = (request.data.get("language") or "").strip()
     valid_codes = {code for code, _ in settings.LANGUAGES}
     if language and language not in valid_codes:
-        return Response(
-            {"language": [f"Unsupported language. Valid: {', '.join(sorted(valid_codes))}."]},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        return Response({"language": [f"Unsupported language. Valid: {', '.join(sorted(valid_codes))}."]},
+                        status=status.HTTP_400_BAD_REQUEST)
 
     request.user.preferred_language = language
     request.user.save(update_fields=["preferred_language"])
     if language:
         activate(language)
-    return Response(
-        {"language": language or get_language(), "detail": "Language preference saved."}
-    )
+    return Response({"language": language or get_language(),
+                     "detail": "Language preference saved."})
 
 
 @api_view(["GET"])
@@ -105,30 +103,25 @@ def platform_info_view(request):
     # Public SSO availability so the SPA can render the sign-in button
     # without leaking any configuration details.
     from accounts.models.sso_config import SsoConfig
-
     sso = SsoConfig.objects.filter(enabled=True).first()
 
-    return Response(
-        {
-            "organization_name": settings.PLATFORM_NAME,
-            "logo_url": logo_url,
-            "brand_color": settings.BRAND_COLOR or "#000000",
-            "features": {
-                "allow_instructor_course_creation": settings.INSTRUCTOR_COURSE_CREATION_ENABLED,
-                "sso_enabled": bool(sso),
-                "sso_label": (sso.label if sso and sso.label else "Sign in with SSO")
-                if sso
-                else "",
-            },
-            # Whether *this caller* may add or remove catalogue courses, decided
-            # server-side from their system roles plus the deployment flag above.
-            # The SPA used to re-derive it as `role === 'institution_admin' ||
-            # (role === 'instructor' && flag)`, duplicating the rule in two
-            # languages and getting it wrong for the Part VII roles (a
-            # course_admin can create courses and is neither).
-            "permissions": _caller_course_permissions(request.user),
-        }
-    )
+    return Response({
+        "organization_name": settings.PLATFORM_NAME,
+        "logo_url": logo_url,
+        "brand_color": settings.BRAND_COLOR or "#000000",
+        "features": {
+            "allow_instructor_course_creation": settings.INSTRUCTOR_COURSE_CREATION_ENABLED,
+            "sso_enabled": bool(sso),
+            "sso_label": (sso.label if sso and sso.label else "Sign in with SSO") if sso else "",
+        },
+        # Whether *this caller* may add or remove catalogue courses, decided
+        # server-side from their system roles plus the deployment flag above.
+        # The SPA used to re-derive it as `role === 'institution_admin' ||
+        # (role === 'instructor' && flag)`, duplicating the rule in two
+        # languages and getting it wrong for the Part VII roles (a
+        # course_admin can create courses and is neither).
+        "permissions": _caller_course_permissions(request.user),
+    })
 
 
 def _caller_course_permissions(user) -> dict:
@@ -184,9 +177,7 @@ def login_view(request):
             metadata={"retry_after": int(locked_until - time.time())},
         )
         return Response(
-            {
-                "detail": "Account temporarily locked after repeated failed sign-ins. Try again later."
-            },
+            {"detail": "Account temporarily locked after repeated failed sign-ins. Try again later."},
             status=status.HTTP_423_LOCKED,
             headers={"Retry-After": str(max(int(locked_until - time.time()), 1))},
         )
@@ -211,9 +202,7 @@ def login_view(request):
                 metadata={"failed_attempts": fails, "locked_seconds": LOCKOUT_DURATION},
             )
             return Response(
-                {
-                    "detail": "Account temporarily locked after repeated failed sign-ins. Try again later."
-                },
+                {"detail": "Account temporarily locked after repeated failed sign-ins. Try again later."},
                 status=status.HTTP_423_LOCKED,
                 headers={"Retry-After": str(LOCKOUT_DURATION)},
             )
@@ -247,13 +236,9 @@ def login_view(request):
     # /api/auth/passkey/auth/{begin,finish}/ (WebAuthn assertion) to upgrade
     # the session to fully verified.
     from django_otp.plugins.otp_totp.models import TOTPDevice
-
     from accounts.models import PasskeyCredential
-
-    if (
-        TOTPDevice.objects.filter(user=user, confirmed=True).exists()
-        or PasskeyCredential.objects.filter(user=user).exists()
-    ):
+    if (TOTPDevice.objects.filter(user=user, confirmed=True).exists()
+            or PasskeyCredential.objects.filter(user=user).exists()):
         request.session["mfa_pending"] = True
         request.session.pop("mfa_verified", None)
         return Response(
@@ -309,7 +294,9 @@ def me_update_view(request):
                    linkedin_url, office_location, phone_number_secondary }
       - avatar: file upload; send avatar=null (JSON 'null') to remove.
     """
-    user_serializer = UserUpdateSerializer(request.user, data=request.data, partial=True)
+    user_serializer = UserUpdateSerializer(
+        request.user, data=request.data, partial=True
+    )
     user_serializer.is_valid(raise_exception=True)
     user_serializer.save()
 
@@ -317,7 +304,6 @@ def me_update_view(request):
     profile_data = request.data.get("profile")
     if profile_data is not None:
         import json as _json
-
         if isinstance(profile_data, str):
             try:
                 profile_data = _json.loads(profile_data)
@@ -329,14 +315,8 @@ def me_update_view(request):
     else:
         # Multipart without an explicit profile block: accept flat keys.
         profile_fields = {
-            "bio",
-            "job_title",
-            "pronouns",
-            "phone_number_secondary",
-            "timezone",
-            "website_url",
-            "linkedin_url",
-            "office_location",
+            "bio", "job_title", "pronouns", "phone_number_secondary",
+            "timezone", "website_url", "linkedin_url", "office_location",
         }
         flat = {k: v for k, v in request.data.items() if k in profile_fields}
         profile_data = flat or None
@@ -357,20 +337,13 @@ def me_update_view(request):
         profile_serializer.is_valid(raise_exception=True)
         try:
             profile_serializer.save()
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
             # Storage-level failure (disk/quota/permission): the DB pointer is
             # untouched, so the user keeps their existing photo. Surface a
             # friendly, localized message instead of a raw 500.
             from django.utils.translation import gettext as _
-
             return Response(
-                {
-                    "avatar": [
-                        _(
-                            "Upload failed. Your existing photo was kept — please try a smaller image."
-                        )
-                    ]
-                },
+                {"avatar": [_("Upload failed. Your existing photo was kept — please try a smaller image.")]},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -392,7 +365,9 @@ def change_password_view(request):
     the new password, keeps the session alive (update_session_auth_hash) and
     writes an audit event.
     """
-    serializer = ChangePasswordSerializer(data=request.data, context={"request": request})
+    serializer = ChangePasswordSerializer(
+        data=request.data, context={"request": request}
+    )
     serializer.is_valid(raise_exception=True)
     serializer.save()
 
@@ -419,30 +394,21 @@ def user_search_view(request):
     qs = CustomUser.objects.filter(is_active=True)
     if query:
         from django.db.models import Q
-
         qs = qs.filter(
-            Q(email__icontains=query)
-            | Q(first_name__icontains=query)
-            | Q(last_name__icontains=query)
-            | Q(staff_id__icontains=query)
+            Q(email__icontains=query) |
+            Q(first_name__icontains=query) |
+            Q(last_name__icontains=query) |
+            Q(staff_id__icontains=query)
         )
     if role:
         qs = qs.filter(role=role)
     qs = qs[:20]
-    return Response(
-        [
-            {
-                "id": u.id,
-                "email": u.email,
-                "first_name": u.first_name,
-                "last_name": u.last_name,
-                "role": u.role,
-                "staff_id": u.staff_id,
-                "avatar_url": avatar_url_for(u),
-            }
-            for u in qs
-        ]
-    )
+    return Response([
+        {"id": u.id, "email": u.email, "first_name": u.first_name,
+         "last_name": u.last_name, "role": u.role, "staff_id": u.staff_id,
+         "avatar_url": avatar_url_for(u)}
+        for u in qs
+    ])
 
 
 @api_view(["POST"])
@@ -452,9 +418,8 @@ def login_as_exit_view(request):
     restore the original staff account. Audited (Sprint 2 task 2)."""
     info = request.session.get("login_as")
     if not info:
-        return Response(
-            {"detail": "No active Login As session."}, status=status.HTTP_400_BAD_REQUEST
-        )
+        return Response({"detail": "No active Login As session."},
+                        status=status.HTTP_400_BAD_REQUEST)
 
     target_id = info.get("target_id")
     original = CustomUser.objects.filter(id=info.get("original_user_id")).first()
@@ -467,9 +432,7 @@ def login_as_exit_view(request):
         who = info.get("original_email") or "unknown"
 
     AuditLogger().log(
-        actor=original
-        if (original and original.is_active)
-        else CustomUser(id=0, email=who, role="unknown"),
+        actor=original if (original and original.is_active) else CustomUser(id=0, email=who, role="unknown"),
         action=AuditEventAction.LOGIN_AS_EXIT,
         target_type="user",
         target_id=target_id,
@@ -496,14 +459,11 @@ def mcp_user_discovery_view(request):
     - Hard result cap (max 50).
     - Every call is audit-logged (FERPA directory access).
     """
-    from core_platform.rbac import Permission as Perm
-    from core_platform.rbac import has_permission
+    from core_platform.rbac import has_permission, Permission as Perm
 
     if not has_permission(request.user, Perm.TENANT_VIEW_USERS):
-        return Response(
-            {"detail": "You do not have permission to browse the user directory."},
-            status=status.HTTP_403_FORBIDDEN,
-        )
+        return Response({"detail": "You do not have permission to browse the user directory."},
+                        status=status.HTTP_403_FORBIDDEN)
 
     query = request.query_params.get("q", "").strip()
     role = request.query_params.get("role", "").strip()
@@ -513,14 +473,11 @@ def mcp_user_discovery_view(request):
         limit = 25
 
     from django.db.models import Q
-
     qs = CustomUser.objects.filter(is_active=True)
     if query:
         qs = qs.filter(
-            Q(email__icontains=query)
-            | Q(first_name__icontains=query)
-            | Q(last_name__icontains=query)
-            | Q(staff_id__icontains=query)
+            Q(email__icontains=query) | Q(first_name__icontains=query) |
+            Q(last_name__icontains=query) | Q(staff_id__icontains=query)
         )
     if role:
         qs = qs.filter(role=role)
@@ -547,7 +504,6 @@ def mcp_user_discovery_view(request):
 
 # ── Instructor language-pack control (§15.1 gap #1) ─────────────────────────
 
-
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
 def language_packs_view(request):
@@ -559,16 +515,14 @@ def language_packs_view(request):
     """
     from django.core.exceptions import ValidationError as DjangoValidationError
 
-    from academic.models.course import CourseOffering
     from accounts import language_packs
     from accounts.api.serializers import LanguagePackRequestSerializer
     from accounts.models.language_pack import LanguagePackRequest
+    from academic.models.course import CourseOffering
 
     if request.method == "GET":
         rows = language_packs.pending_requests(request.user).select_related(
-            "offering",
-            "requested_by",
-            "decided_by",
+            "offering", "requested_by", "decided_by",
         )
         return Response(LanguagePackRequestSerializer(rows, many=True).data)
 
@@ -576,9 +530,8 @@ def language_packs_view(request):
         pk=request.data.get("offering"),
     ).first()
     if offering is None:
-        return Response(
-            {"offering": ["No such course offering."]}, status=status.HTTP_400_BAD_REQUEST
-        )
+        return Response({"offering": ["No such course offering."]},
+                        status=status.HTTP_400_BAD_REQUEST)
     try:
         language_packs.request_language_pack(
             actor=request.user,
@@ -587,16 +540,14 @@ def language_packs_view(request):
             note=request.data.get("note") or "",
         )
     except DjangoValidationError as exc:
-        return Response({"detail": "; ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
-    created = (
-        LanguagePackRequest.objects.filter(
-            offering=offering,
-            language=(request.data.get("language") or "").strip(),
-        )
-        .order_by("-created_at")
-        .first()
-    )
-    return Response(LanguagePackRequestSerializer(created).data, status=status.HTTP_201_CREATED)
+        return Response({"detail": "; ".join(exc.messages)},
+                        status=status.HTTP_400_BAD_REQUEST)
+    created = LanguagePackRequest.objects.filter(
+        offering=offering,
+        language=(request.data.get("language") or "").strip(),
+    ).order_by("-created_at").first()
+    return Response(LanguagePackRequestSerializer(created).data,
+                    status=status.HTTP_201_CREATED)
 
 
 @api_view(["POST"])
@@ -614,10 +565,13 @@ def language_pack_decide_view(request, pk, decision):
     from accounts.api.serializers import LanguagePackRequestSerializer
 
     if decision not in ("approve", "reject"):
-        return Response({"detail": "Unknown decision."}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"detail": "Unknown decision."},
+                        status=status.HTTP_404_NOT_FOUND)
     try:
         fn = language_packs.approve if decision == "approve" else language_packs.reject
-        row = fn(pk, request.user, decision_note=request.data.get("note") or "")
+        row = fn(pk, request.user,
+                 decision_note=request.data.get("note") or "")
     except DjangoValidationError as exc:
-        return Response({"detail": "; ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"detail": "; ".join(exc.messages)},
+                        status=status.HTTP_400_BAD_REQUEST)
     return Response(LanguagePackRequestSerializer(row).data)

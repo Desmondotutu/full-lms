@@ -11,7 +11,7 @@ why so a dispatcher can act on it without a lookup.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, Optional
 
 from django.utils import timezone
 
@@ -26,23 +26,21 @@ class TypeCertificateError(Exception):
         self.aircraft_type = aircraft_type
         self.reason = reason
         super().__init__(
-            f"{getattr(pilot, 'email', pilot)} may not act on {aircraft_type.code}: {reason}"
+            f"{getattr(pilot, 'email', pilot)} may not act on "
+            f"{aircraft_type.code}: {reason}"
         )
 
 
-def certificate_for(
-    pilot: Any, aircraft_type: AircraftType, *, at: date | None = None
-) -> AircraftTypeCertificate | None:
+def certificate_for(pilot: Any, aircraft_type: AircraftType,
+                    *, at: Optional[date] = None) -> Optional[AircraftTypeCertificate]:
     """The pilot's certificate record for this type, or None."""
     return AircraftTypeCertificate.objects.filter(
-        pilot=pilot,
-        aircraft_type=aircraft_type,
+        pilot=pilot, aircraft_type=aircraft_type,
     ).first()
 
 
-def can_act_on_type(
-    pilot: Any, aircraft_type: AircraftType, *, at: date | None = None
-) -> tuple[bool, str]:
+def can_act_on_type(pilot: Any, aircraft_type: AircraftType,
+                    *, at: Optional[date] = None) -> tuple[bool, str]:
     """(ok, reason) — the answer and, when refused, the dispatcher-facing why."""
     cert = certificate_for(pilot, aircraft_type)
     if cert is None:
@@ -57,9 +55,8 @@ def can_act_on_type(
     return True, "certificated"
 
 
-def assert_can_act_on_type(
-    pilot: Any, aircraft_type: AircraftType, *, at: date | None = None
-) -> AircraftTypeCertificate:
+def assert_can_act_on_type(pilot: Any, aircraft_type: AircraftType,
+                           *, at: Optional[date] = None) -> AircraftTypeCertificate:
     """Return the certificate or raise :class:`TypeCertificateError`."""
     ok, reason = can_act_on_type(pilot, aircraft_type, at=at)
     if not ok:

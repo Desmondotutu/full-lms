@@ -24,7 +24,7 @@ people who have to act.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from typing import Iterable, Optional
 
 from django.utils import timezone
 
@@ -85,9 +85,8 @@ def _notify(template_key: str, recipient, variables: dict) -> None:
             priority=NotificationPriority.NORMAL,
         )
     except Exception:  # notification failures must not fail the QMS action
-        logger.warning(
-            "QMS notification %s failed for %s", template_key, getattr(recipient, "email", "?")
-        )
+        logger.warning("QMS notification %s failed for %s",
+                       template_key, getattr(recipient, "email", "?"))
 
 
 def _audit(action: str, target_type: str, target_id, actor, **metadata) -> None:
@@ -95,11 +94,8 @@ def _audit(action: str, target_type: str, target_id, actor, **metadata) -> None:
         from core_platform.audit import AuditLogger
 
         AuditLogger().log(
-            actor=actor,
-            action=action,
-            target_type=target_type,
-            target_id=target_id,
-            metadata=metadata,
+            actor=actor, action=action, target_type=target_type,
+            target_id=target_id, metadata=metadata,
         )
     except Exception:
         pass
@@ -123,40 +119,33 @@ def _mark_finding_actioned(finding: ComplianceFinding) -> None:
         finding.save(update_fields=["status"])
 
 
-def create_corrective_action(
-    *, finding: ComplianceFinding, actor, owner=None, title: str, description: str = "", due_on=None
-) -> CorrectiveAction:
+def create_corrective_action(*, finding: ComplianceFinding, actor,
+                             owner=None, title: str, description: str = "",
+                             due_on=None) -> CorrectiveAction:
     """Raise a corrective action against a finding and notify the owner.
 
     ``due_on`` defaults to the finding's due date, then to 30 days out —
     an un-dated corrective action is how QMS findings die quietly.
     """
     if not title.strip():
-        raise QmsTransitionError("title_required", "A corrective action needs a title.")
+        raise QmsTransitionError(
+            "title_required", "A corrective action needs a title."
+        )
     if due_on is None:
-        due_on = finding.due_on or (timezone.localdate() + timezone.timedelta(days=30))
+        due_on = finding.due_on or (
+            timezone.localdate() + timezone.timedelta(days=30)
+        )
     action = CorrectiveAction.objects.create(
-        finding=finding,
-        owner=owner,
-        title=title,
-        description=description,
-        due_on=due_on,
-        created_by=actor,
+        finding=finding, owner=owner, title=title, description=description,
+        due_on=due_on, created_by=actor,
     )
     _mark_finding_actioned(finding)
-    _audit(
-        "aviation.corrective_action_created",
-        "corrective_action",
-        action.id,
-        actor,
-        finding_id=finding.id,
-        owner_id=owner.id if owner else None,
-        due_on=str(due_on),
-    )
+    _audit("aviation.corrective_action_created", "corrective_action",
+           action.id, actor, finding_id=finding.id, owner_id=owner.id if owner else None,
+           due_on=str(due_on))
     if owner is not None:
         _notify(
-            "corrective_action_assigned",
-            owner,
+            "corrective_action_assigned", owner,
             {
                 "action_title": action.title,
                 "finding_code": finding.code or f"#{finding.id}",
@@ -168,15 +157,9 @@ def create_corrective_action(
     return action
 
 
-def transition_corrective_action(
-    action: CorrectiveAction,
-    to_status: str,
-    actor,
-    *,
-    notes: str = "",
-    evidence: str | None = None,
-    verification_notes: str = "",
-) -> CorrectiveAction:
+def transition_corrective_action(action: CorrectiveAction, to_status: str, actor, *,
+                                 notes: str = "", evidence: Optional[str] = None,
+                                 verification_notes: str = "") -> CorrectiveAction:
     """Move a corrective action along the legal state machine.
 
     Evidence (a note, a document reference) must exist before the action
@@ -197,13 +180,11 @@ def transition_corrective_action(
 
     if evidence:
         entries = list(action.evidence or [])
-        entries.append(
-            {
-                "note": evidence,
-                "recorded_by": getattr(actor, "email", None),
-                "recorded_at": timezone.now().isoformat(),
-            }
-        )
+        entries.append({
+            "note": evidence,
+            "recorded_by": getattr(actor, "email", None),
+            "recorded_at": timezone.now().isoformat(),
+        })
         action.evidence = entries
 
     if to_status in ("verified", "closed") and not action.evidence:
@@ -216,10 +197,8 @@ def transition_corrective_action(
     if to_status == "verified":
         from core_platform.rbac import Permission, has_permission
 
-        if (
-            action.owner_id
-            and action.owner_id == actor.id
-            and not has_permission(actor, Permission.AUDIT_EXPORT)
+        if action.owner_id and action.owner_id == actor.id and not has_permission(
+            actor, Permission.AUDIT_EXPORT
         ):
             raise QmsTransitionError(
                 "segregation_of_duties",
@@ -243,39 +222,30 @@ def transition_corrective_action(
     action.status = to_status
     action.save()
 
-    _audit(
-        "aviation.corrective_action_transition",
-        "corrective_action",
-        action.id,
-        actor,
-        **{"from": current, "to": to_status},
-        finding_id=action.finding_id,
-        evidence_count=len(action.evidence or []),
-    )
+    _audit("aviation.corrective_action_transition", "corrective_action",
+           action.id, actor, **{"from": current, "to": to_status},
+           finding_id=action.finding_id,
+           evidence_count=len(action.evidence or []))
 
     # §4.7 outbound event. The id is unique per occurrence: legal moves
     # can repeat (evidence → more work → evidence again), and a
     # re-emission of a *different* closure must never be deduplicated
     # away just because an earlier one used the same pair.
-    _emit_event(
-        "corrective_action.transitioned",
-        {
-            "action_id": action.pk,
-            "title": action.title,
-            "finding_id": action.finding_id,
-            "finding_code": action.finding.code or "",
-            "from_status": current,
-            "to_status": to_status,
-            "owner": action.owner.email if action.owner_id else None,
-            "due_on": action.due_on.isoformat(),
-            "evidence_count": len(action.evidence or []),
-            "verified_by": (action.verified_by.email if action.verified_by_id else None),
-            "closed_by": action.closed_by.email if action.closed_by_id else None,
-        },
-        event_id=(
-            f"corrective-action-{action.pk}-{to_status}-{timezone.now().strftime('%Y%m%d%H%M%S%f')}"
-        ),
-    )
+    _emit_event("corrective_action.transitioned", {
+        "action_id": action.pk,
+        "title": action.title,
+        "finding_id": action.finding_id,
+        "finding_code": action.finding.code or "",
+        "from_status": current,
+        "to_status": to_status,
+        "owner": action.owner.email if action.owner_id else None,
+        "due_on": action.due_on.isoformat(),
+        "evidence_count": len(action.evidence or []),
+        "verified_by": (
+            action.verified_by.email if action.verified_by_id else None),
+        "closed_by": action.closed_by.email if action.closed_by_id else None,
+    }, event_id=(f"corrective-action-{action.pk}-{to_status}-"
+                f"{timezone.now().strftime('%Y%m%d%H%M%S%f')}"))
 
     # Tell the auditor somebody moved the work, and tell the owner it is
     # done — the two notifications the QMS actually depends on.
@@ -283,8 +253,7 @@ def transition_corrective_action(
         audit_row = action.finding.audit
         auditor = audit_row.conducted_by or audit_row.created_by
         _notify(
-            "corrective_action_evidence",
-            auditor,
+            "corrective_action_evidence", auditor,
             {
                 "action_title": action.title,
                 "finding_code": action.finding.code or f"#{action.finding_id}",
@@ -294,8 +263,7 @@ def transition_corrective_action(
         )
     if to_status == "closed":
         _notify(
-            "corrective_action_closed",
-            action.owner,
+            "corrective_action_closed", action.owner,
             {
                 "action_title": action.title,
                 "finding_code": action.finding.code or f"#{action.finding_id}",
@@ -330,14 +298,8 @@ def close_finding(finding: ComplianceFinding, actor) -> ComplianceFinding:
     finding.closed_by = actor
     finding.closed_at = timezone.now()
     finding.save(update_fields=["status", "closed_by", "closed_at"])
-    _audit(
-        "aviation.compliance_finding_closed",
-        "compliance_finding",
-        finding.id,
-        actor,
-        audit_id=finding.audit_id,
-        severity=finding.severity,
-    )
+    _audit("aviation.compliance_finding_closed", "compliance_finding",
+           finding.id, actor, audit_id=finding.audit_id, severity=finding.severity)
     return finding
 
 
@@ -348,7 +310,9 @@ def close_audit(audit: ComplianceAudit, actor) -> ComplianceAudit:
         raise QmsTransitionError(
             "findings_open",
             f"{len(open_findings)} finding(s) are still open: "
-            + ", ".join(f"{f.code or f.id} {f.title}" for f in open_findings[:5])
+            + ", ".join(
+                f"{f.code or f.id} {f.title}" for f in open_findings[:5]
+            )
             + ("…" if len(open_findings) > 5 else ""),
         )
     audit.status = "closed"
@@ -357,14 +321,9 @@ def close_audit(audit: ComplianceAudit, actor) -> ComplianceAudit:
     if not audit.conducted_on:
         audit.conducted_on = timezone.localdate()
     audit.save(update_fields=["status", "closed_by", "closed_at", "conducted_on"])
-    _audit(
-        "aviation.compliance_audit_closed",
-        "compliance_audit",
-        audit.id,
-        actor,
-        findings=audit.findings.count(),
-        standard=audit.standard,
-    )
+    _audit("aviation.compliance_audit_closed", "compliance_audit",
+           audit.id, actor, findings=audit.findings.count(),
+           standard=audit.standard)
     return audit
 
 
@@ -398,16 +357,17 @@ def audit_report(audit: ComplianceAudit) -> dict:
     }
 
 
-def risk_summary(entries: Iterable[SafetyRiskEntry] | None = None) -> dict:
+def risk_summary(entries: Optional[Iterable[SafetyRiskEntry]] = None) -> dict:
     """Register health by band — the SMS dashboard's top line.
 
     Counts the *live* register: risks that are open, mitigated or
     formally accepted. A closed risk is history, not health.
     """
     entries = list(
-        entries
-        if entries is not None
-        else SafetyRiskEntry.objects.filter(status__in=("open", "mitigated", "accepted"))
+        entries if entries is not None
+        else SafetyRiskEntry.objects.filter(
+            status__in=("open", "mitigated", "accepted")
+        )
     )
     bands: dict[str, int] = {}
     for entry in entries:
@@ -417,6 +377,7 @@ def risk_summary(entries: Iterable[SafetyRiskEntry] | None = None) -> dict:
         "by_band": bands,
         "unowned": sum(1 for e in entries if e.owner_id is None),
         "review_overdue": [
-            e.id for e in entries if e.review_due and e.review_due < timezone.localdate()
+            e.id for e in entries
+            if e.review_due and e.review_due < timezone.localdate()
         ],
     }

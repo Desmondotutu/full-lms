@@ -13,8 +13,8 @@ Covers the Unified Upgrade Sprint 1 deliverables that touch this codebase:
    non-admins), and audit logging.
 4. API versioning: /api/schema/ publishes OpenAPI 3.1 for the new endpoints.
 """
-
 import uuid
+from unittest import mock
 
 import pytest
 from rest_framework.test import APIClient
@@ -49,24 +49,22 @@ def _client(user):
 
 # ── 1. RBAC — examiner role & certificate separation of duties ──────────────
 
-
 class TestExaminerRole:
     def test_examiner_role_is_recognized(self, db):
         user = _user("examiner", "examiner")
         assert user.role == "examiner"
 
     def test_examiner_can_record_results_but_never_approve(self, db):
-        from core_platform.rbac import Permission, has_permission
+        from core_platform.rbac import has_permission, Permission
 
         user = _user("examiner", "examiner")
         assert has_permission(user, Permission.CERTIFICATE_RECORD_RESULTS)
         assert has_permission(user, Permission.CERTIFICATE_VIEW)
-        assert not has_permission(
-            user, Permission.CERTIFICATE_APPROVE
-        ), "Examiners must never release certificates (master plan §7)"
+        assert not has_permission(user, Permission.CERTIFICATE_APPROVE), \
+            "Examiners must never release certificates (master plan §7)"
 
     def test_only_admins_hold_certificate_approve(self, db):
-        from core_platform.rbac import Permission, has_permission
+        from core_platform.rbac import has_permission, Permission
 
         admin = _user("certadmin", "institution_admin")
         instructor = _user("certinstr", "instructor")
@@ -75,13 +73,12 @@ class TestExaminerRole:
 
         assert has_permission(admin, Permission.CERTIFICATE_APPROVE)
         for user in (instructor, student, examiner):
-            assert not has_permission(
-                user, Permission.CERTIFICATE_APPROVE
-            ), f"{user.role} must not hold certificate.approve"
+            assert not has_permission(user, Permission.CERTIFICATE_APPROVE), \
+                f"{user.role} must not hold certificate.approve"
 
     def test_certificate_permissions_are_additive_only(self, db):
         """Existing grants must not have been disturbed by Sprint 1 additions."""
-        from core_platform.rbac import Permission, has_permission
+        from core_platform.rbac import has_permission, Permission
 
         instructor = _user("addinstr", "instructor")
         student = _user("addstud", "student")
@@ -101,7 +98,6 @@ class TestExaminerRole:
 
 # ── 2. Feature flags — engine + API ─────────────────────────────────────────
 
-
 @pytest.fixture
 def flags_setup(db):
     """A tenant-scope identifier for feature-flag precedence tests.
@@ -119,7 +115,6 @@ class TestFeatureFlagEngine:
 
     def _flag(self, key, **kwargs):
         from ai.models import FeatureFlag
-
         return FeatureFlag.objects.create(key=key, **kwargs)
 
     def test_no_flag_row_is_dark(self, db, flags_setup):
@@ -145,9 +140,7 @@ class TestFeatureFlagEngine:
         user = _user("flaguser", "student")
         self._flag(self.KEY, scope="global", enabled=False)
         self._flag(
-            self.KEY,
-            scope="tenant",
-            scope_id=flags_setup["tenant"].pk,
+            self.KEY, scope="tenant", scope_id=flags_setup["tenant"].pk,
             enabled=True,
         )
         decision = flag_decision(self.KEY, user=user, tenant=flags_setup["tenant"])
@@ -160,9 +153,7 @@ class TestFeatureFlagEngine:
         user = _user("flaguser", "student")
         self._flag(self.KEY, scope="global", enabled=True)
         self._flag(
-            self.KEY,
-            scope="tenant",
-            scope_id=flags_setup["tenant"].pk,
+            self.KEY, scope="tenant", scope_id=flags_setup["tenant"].pk,
             enabled=True,
         )
         decision = flag_decision(self.KEY, user=user, tenant=flags_setup["tenant"])
@@ -176,9 +167,7 @@ class TestFeatureFlagEngine:
         user = _user("flaguser", "student")
         self._flag(self.KEY, scope="global", enabled=True)
         self._flag(
-            self.KEY,
-            scope="tenant",
-            scope_id=flags_setup["tenant"].pk,
+            self.KEY, scope="tenant", scope_id=flags_setup["tenant"].pk,
             enabled=False,
         )
         decision = flag_decision(self.KEY, user=user, tenant=flags_setup["tenant"])
@@ -209,9 +198,8 @@ class TestFeatureFlagEngine:
         first = flag_decision(self.KEY, user=user)
         second = flag_decision(self.KEY, user=user)
         assert first.enabled and second.enabled
-        assert (
-            first.percentage_bucket == second.percentage_bucket
-        ), "bucket must be stable across calls"
+        assert first.percentage_bucket == second.percentage_bucket, \
+            "bucket must be stable across calls"
 
     def test_is_enabled_convenience(self, db, flags_setup):
         from ai.flags import is_enabled
@@ -235,31 +223,19 @@ class TestFeatureFlagAPI:
 
     def test_student_cannot_create_flag(self, db, flags_setup):
         user = _user("flagstud", "student")
-        r = _client(user).post(
-            FLAGS_URL,
-            {
-                "key": "sprint1.sneaky",
-                "scope": "global",
-                "enabled": True,
-            },
-            format="json",
-        )
+        r = _client(user).post(FLAGS_URL, {
+            "key": "sprint1.sneaky", "scope": "global", "enabled": True,
+        }, format="json")
         assert r.status_code in (403, 401)
 
     def test_admin_can_create_and_toggle_flag(self, db, flags_setup):
         admin = _user("flagadmin", "institution_admin")
         c = _client(admin)
 
-        r = c.post(
-            FLAGS_URL,
-            {
-                "key": "sprint1.admin_demo",
-                "scope": "global",
-                "enabled": True,
-                "description": "dark-deploy dummy",
-            },
-            format="json",
-        )
+        r = c.post(FLAGS_URL, {
+            "key": "sprint1.admin_demo", "scope": "global", "enabled": True,
+            "description": "dark-deploy dummy",
+        }, format="json")
         assert r.status_code == 201, r.data
         flag_id = r.data["id"]
 
@@ -268,43 +244,29 @@ class TestFeatureFlagAPI:
 
     def test_unknown_role_rejected(self, db, flags_setup):
         admin = _user("flagadmin", "institution_admin")
-        r = _client(admin).post(
-            FLAGS_URL,
-            {
-                "key": "sprint1.badroles",
-                "scope": "global",
-                "enabled": True,
-                "roles": ["ninja"],
-            },
-            format="json",
-        )
+        r = _client(admin).post(FLAGS_URL, {
+            "key": "sprint1.badroles", "scope": "global", "enabled": True,
+            "roles": ["ninja"],
+        }, format="json")
         assert r.status_code == 400 and "roles" in r.data
 
     def test_tenant_flag_requires_scope_id(self, db, flags_setup):
         admin = _user("flagadmin", "institution_admin")
-        r = _client(admin).post(
-            FLAGS_URL,
-            {
-                "key": "sprint1.noscope",
-                "scope": "tenant",
-                "enabled": True,
-            },
-            format="json",
-        )
+        r = _client(admin).post(FLAGS_URL, {
+            "key": "sprint1.noscope", "scope": "tenant", "enabled": True,
+        }, format="json")
         assert r.status_code == 400
 
 
 # ── 3. AI provider registry ────────────────────────────────────────────────
 
-
 class TestAIProviderRegistry:
     def test_key_encrypted_at_rest(self, db):
-        from ai.crypto import key_fingerprint
         from ai.models import AIProviderCredential
+        from ai.crypto import decrypt_value, key_fingerprint
 
         provider = AIProviderCredential(
-            provider_type="openai",
-            display_name="OpenAI (test)",
+            provider_type="openai", display_name="OpenAI (test)",
         )
         provider.set_api_key("sk-super-secret-value")
         provider.save()
@@ -333,8 +295,7 @@ class TestAIProviderRegistry:
 
         admin = _user("aiadmin", "institution_admin")
         provider = AIProviderCredential(
-            provider_type="anthropic",
-            display_name="Anthropic (test)",
+            provider_type="anthropic", display_name="Anthropic (test)",
         )
         provider.set_api_key("sk-ant-live-credentials")
         provider.save()
@@ -349,29 +310,21 @@ class TestAIProviderRegistry:
 
     def test_create_with_key_via_api(self, db):
         admin = _user("aiadmin", "institution_admin")
-        r = _client(admin).post(
-            PROVIDERS_URL,
-            {
-                "provider_type": "azure_openai",
-                "display_name": "Azure (test)",
-                "api_key": "sk-azure-new-key",
-                "default_model": "gpt-4o",
-                "enabled": True,
-            },
-            format="json",
-        )
+        r = _client(admin).post(PROVIDERS_URL, {
+            "provider_type": "azure_openai",
+            "display_name": "Azure (test)",
+            "api_key": "sk-azure-new-key",
+            "default_model": "gpt-4o",
+            "enabled": True,
+        }, format="json")
         assert r.status_code == 201, r.data
         assert "api_key" not in r.data  # write-only field is never echoed
         assert r.data["api_key_fingerprint"]
 
         # Rotation replaces the ciphertext
-        r2 = _client(admin).patch(
-            PROVIDERS_URL + f"{r.data['id']}/",
-            {
-                "api_key": "sk-azure-rotated",
-            },
-            format="json",
-        )
+        r2 = _client(admin).patch(PROVIDERS_URL + f"{r.data['id']}/", {
+            "api_key": "sk-azure-rotated",
+        }, format="json")
         assert r2.status_code == 200
         assert r2.data["api_key_fingerprint"] != r.data["api_key_fingerprint"]
 
@@ -385,8 +338,7 @@ class TestAIProviderRegistry:
 
         admin = _user("aiadmin", "institution_admin")
         provider = AIProviderCredential(
-            provider_type="openai",
-            display_name="OpenAI (check)",
+            provider_type="openai", display_name="OpenAI (check)",
         )
         provider.set_api_key("sk-check-me")
         provider.enabled = True
@@ -400,23 +352,16 @@ class TestAIProviderRegistry:
         from communications.models import AuditEvent
 
         admin = _user("aiadmin", "institution_admin")
-        _client(admin).post(
-            PROVIDERS_URL,
-            {
-                "provider_type": "custom",
-                "display_name": "Local vLLM",
-                "api_key": "sk-local-000",
-            },
-            format="json",
-        )
+        _client(admin).post(PROVIDERS_URL, {
+            "provider_type": "custom", "display_name": "Local vLLM",
+            "api_key": "sk-local-000",
+        }, format="json")
         assert AuditEvent.objects.filter(
-            action="ai.provider_key_set",
-            actor_id=admin.id,
+            action="ai.provider_key_set", actor_id=admin.id,
         ).exists()
 
 
 # ── 4. API versioning / schema ──────────────────────────────────────────────
-
 
 class TestApiContractSurface:
     def test_openapi_schema_includes_new_endpoints(self, db):

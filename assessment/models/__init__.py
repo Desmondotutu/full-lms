@@ -6,7 +6,6 @@ Covers:
   TG-3.2: Assessment Delivery (config, attempts, autosave, timing)
   TG-3.3: Scoring, Marking, Appeals (objective scoring, manual marking, moderation)
 """
-
 from .assessment_config import (
     Assessment,
     AssessmentAccommodation,
@@ -28,6 +27,24 @@ from .question_bank import (
     QuestionMedia,
     QuestionVersion,
 )
+from .question_engine import (
+    QuestionAnswer,
+    QuestionAttempt,
+    QuestionAttemptStep,
+    QuestionAttemptStepData,
+    QuestionBankEntry,
+    QuestionHint,
+    QuestionReference,
+    QuestionSetReference,
+    QuestionUsage,
+)
+from .quiz_engine import (
+    AssessmentAccessRule,
+    AssessmentAttemptSlot,
+    AssessmentFeedbackBand,
+    AssessmentOverride,
+    AssessmentSlot,
+)
 from .scoring import (
     GradeAppeal,
     ManualMarking,
@@ -44,6 +61,16 @@ __all__ = [
     "Question",
     "QuestionVersion",
     "QuestionMedia",
+    # Phase 1: Question engine
+    "QuestionBankEntry",
+    "QuestionAnswer",
+    "QuestionHint",
+    "QuestionReference",
+    "QuestionSetReference",
+    "QuestionUsage",
+    "QuestionAttempt",
+    "QuestionAttemptStep",
+    "QuestionAttemptStepData",
     # TG-3.2: Assessment Delivery
     "Assessment",
     "AssessmentSection",
@@ -66,4 +93,10 @@ __all__ = [
     "AssessmentException",
     # Phase D: peer review
     "PeerReview",
+    # Phase 2: quiz delivery
+    "AssessmentSlot",
+    "AssessmentFeedbackBand",
+    "AssessmentOverride",
+    "AssessmentAccessRule",
+    "AssessmentAttemptSlot",
 ]

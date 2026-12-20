@@ -34,13 +34,11 @@ The only difference between the two is the verb in the message, because
 that is the only fact that differs. Every number, threshold, code and
 severity is shared.
 """
-
 from __future__ import annotations
 
 import datetime
-from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Iterable, Optional
 
 from django.db.models import Q
 from django.utils import timezone
@@ -71,12 +69,16 @@ def _display_name(user: Any) -> str:
 # ---------------------------------------------------------------------------
 
 
-def active_policy() -> DutyTimePolicy | None:
+def active_policy() -> Optional[DutyTimePolicy]:
     """The one policy governing scheduling right now (tenant-scoped)."""
-    return DutyTimePolicy.objects.filter(is_active=True).order_by("-updated_at").first()
+    return (
+        DutyTimePolicy.objects.filter(is_active=True)
+        .order_by("-updated_at")
+        .first()
+    )
 
 
-def policy_snapshot(policy: DutyTimePolicy | None) -> dict | None:
+def policy_snapshot(policy: Optional[DutyTimePolicy]) -> Optional[dict]:
     """The policy as the API renders it, in one place."""
     if policy is None:
         return None
@@ -103,22 +105,22 @@ def week_bounds(day: datetime.date) -> tuple[datetime.date, datetime.date]:
     return monday, monday + datetime.timedelta(days=6)
 
 
-def logged_hours(user: Any, day_from: datetime.date, day_to: datetime.date) -> float:
+def logged_hours(user: Any, day_from: datetime.date,
+                 day_to: datetime.date) -> float:
     """Logged block hours (as student or instructor) in [day_from, day_to]."""
     minutes = sum(
         FlightLogEntry.objects.filter(
             Q(student=user) | Q(instructor=user),
             kind__in=DUTY_BOOKING_TYPES,
-            date__gte=day_from,
-            date__lte=day_to,
+            date__gte=day_from, date__lte=day_to,
         ).values_list("duration_minutes", flat=True)
     )
     return round(minutes / 60.0, 2)
 
 
-def booked_hours(
-    user: Any, day_from: datetime.date, day_to: datetime.date, *, exclude_pk: int | None = None
-) -> float:
+def booked_hours(user: Any, day_from: datetime.date,
+                 day_to: datetime.date,
+                 *, exclude_pk: Optional[int] = None) -> float:
     """Scheduled (not yet flown) duty-claiming bookings in the window.
 
     Counted on their start date; completed bookings are excluded because
@@ -132,13 +134,15 @@ def booked_hours(
     ).filter(Q(student=user) | Q(instructor=user))
     if exclude_pk:
         qs = qs.exclude(pk=exclude_pk)
-    minutes = sum(int((b.end_at - b.start_at).total_seconds() // 60) for b in qs)
+    minutes = sum(
+        int((b.end_at - b.start_at).total_seconds() // 60) for b in qs
+    )
     return round(minutes / 60.0, 2)
 
 
-def used_hours(
-    user: Any, day_from: datetime.date, day_to: datetime.date, *, exclude_pk: int | None = None
-) -> float:
+def used_hours(user: Any, day_from: datetime.date,
+               day_to: datetime.date,
+               *, exclude_pk: Optional[int] = None) -> float:
     """Logged **plus** already-booked duty hours in the window."""
     return round(
         logged_hours(user, day_from, day_to)
@@ -147,9 +151,8 @@ def used_hours(
     )
 
 
-def consecutive_active_days(
-    user: Any, through: datetime.date, also_active: datetime.date | None = None
-) -> int:
+def consecutive_active_days(user: Any, through: datetime.date,
+                            also_active: Optional[datetime.date] = None) -> int:
     """How many consecutive calendar days of flight activity end at
     ``through`` (``also_active`` forces that date to count, e.g. the day a
     candidate booking would add)."""
@@ -164,8 +167,7 @@ def consecutive_active_days(
             status="scheduled",
             booking_type__in=DUTY_BOOKING_TYPES,
             start_at__date__lte=through,
-        )
-        .filter(Q(student=user) | Q(instructor=user))
+        ).filter(Q(student=user) | Q(instructor=user))
         .values_list("start_at__date", flat=True)
     )
     if also_active is not None:
@@ -191,8 +193,8 @@ class DutyIssue:
 
     user: Any
     code: str
-    severity: str  # "warning" | "blocked"
-    window: str  # "day" | "week" | "consecutive_days"
+    severity: str          # "warning" | "blocked"
+    window: str            # "day" | "week" | "consecutive_days"
     message: str
     used_hours: float = 0.0
     limit_hours: float = 0.0
@@ -227,11 +229,11 @@ class LimitWindow:
     """
 
     name: str
-    unit: str  # "hours" | "days"
+    unit: str                    # "hours" | "days"
     used: float
     limit: float
-    start_date: datetime.date | None = None
-    end_date: datetime.date | None = None
+    start_date: Optional[datetime.date] = None
+    end_date: Optional[datetime.date] = None
     candidate: float = 0.0
     policy_name: str = ""
     warn_at_percent: float = 100.0
@@ -262,7 +264,7 @@ class LimitWindow:
         return self.projected >= self.warn_at
 
     @property
-    def severity(self) -> str | None:
+    def severity(self) -> Optional[str]:
         """``"blocked"``, ``"warning"`` or ``None`` — decided here, once."""
         if not self.warned:
             return None
@@ -339,9 +341,12 @@ class LimitWindow:
                 f"({self.limit:g}-day limit, {warn})."
             )
         label = "daily" if self.name == WINDOW_DAY else "weekly"
-        return f"{who}{reach} {self.projected:g} of {self.limit:g} {label} flight hours ({warn})."
+        return (
+            f"{who}{reach} {self.projected:g} of {self.limit:g} "
+            f"{label} flight hours ({warn})."
+        )
 
-    def issue(self, user: Any) -> DutyIssue | None:
+    def issue(self, user: Any) -> Optional[DutyIssue]:
         """The structured verdict, or ``None`` when this window is healthy."""
         if self.severity is None:
             return None
@@ -380,28 +385,27 @@ class LimitWindow:
         if self.name == WINDOW_STREAK:
             payload.update({"days": self.used, "limit": self.limit})
         else:
-            payload.update(
-                {
-                    "used_hours": self.used,
-                    "limit_hours": self.limit,
-                }
-            )
+            payload.update({
+                "used_hours": self.used,
+                "limit_hours": self.limit,
+            })
             if self.name == WINDOW_DAY:
-                payload["date"] = self.start_date.isoformat() if self.start_date else None
+                payload["date"] = (
+                    self.start_date.isoformat() if self.start_date else None
+                )
             else:
-                payload["week_start"] = self.start_date.isoformat() if self.start_date else None
-                payload["week_end"] = self.end_date.isoformat() if self.end_date else None
+                payload["week_start"] = (
+                    self.start_date.isoformat() if self.start_date else None
+                )
+                payload["week_end"] = (
+                    self.end_date.isoformat() if self.end_date else None
+                )
         return payload
 
 
-def limit_windows(
-    user: Any,
-    *,
-    on_day: datetime.date | None = None,
-    exclude_pk: int | None = None,
-    candidate: float = 0.0,
-    policy: DutyTimePolicy | None = None,
-) -> list[LimitWindow]:
+def limit_windows(user: Any, *, on_day: Optional[datetime.date] = None,
+                  exclude_pk: Optional[int] = None, candidate: float = 0.0,
+                  policy: Optional[DutyTimePolicy] = None) -> list[LimitWindow]:
     """
     Every duty rule, answered for one person on one day.
 
@@ -433,31 +437,19 @@ def limit_windows(
     }
     return [
         LimitWindow(
-            name=WINDOW_DAY,
-            unit="hours",
-            used=day_used,
+            name=WINDOW_DAY, unit="hours", used=day_used,
             limit=float(policy.max_flight_hours_day),
-            start_date=day,
-            end_date=day,
-            **common,
+            start_date=day, end_date=day, **common,
         ),
         LimitWindow(
-            name=WINDOW_WEEK,
-            unit="hours",
-            used=week_used,
+            name=WINDOW_WEEK, unit="hours", used=week_used,
             limit=float(policy.max_flight_hours_week),
-            start_date=week_from,
-            end_date=week_to,
-            **common,
+            start_date=week_from, end_date=week_to, **common,
         ),
         LimitWindow(
-            name=WINDOW_STREAK,
-            unit="days",
-            used=streak,
+            name=WINDOW_STREAK, unit="days", used=streak,
             limit=float(policy.max_consecutive_days),
-            start_date=day,
-            end_date=day,
-            **common,
+            start_date=day, end_date=day, **common,
         ),
     ]
 
@@ -472,14 +464,9 @@ def issues_for_windows(windows: Iterable[LimitWindow], user: Any) -> list[DutyIs
 # ---------------------------------------------------------------------------
 
 
-def duty_issues(
-    user: Any,
-    *,
-    start: datetime.datetime,
-    end: datetime.datetime,
-    exclude_pk: int | None = None,
-    policy: DutyTimePolicy | None = None,
-) -> list[DutyIssue]:
+def duty_issues(user: Any, *, start: datetime.datetime, end: datetime.datetime,
+                exclude_pk: Optional[int] = None,
+                policy: Optional[DutyTimePolicy] = None) -> list[DutyIssue]:
     """
     Project one proposed booking against every rule, for one person.
 
@@ -488,39 +475,25 @@ def duty_issues(
     """
     hours = round(max(0.0, (end - start).total_seconds() / 3600.0), 2)
     windows = limit_windows(
-        user,
-        on_day=timezone.localdate(start),
-        exclude_pk=exclude_pk,
-        candidate=hours,
-        policy=policy,
+        user, on_day=timezone.localdate(start), exclude_pk=exclude_pk,
+        candidate=hours, policy=policy,
     )
     return issues_for_windows(windows, user)
 
 
-def duty_issues_for(
-    users: Iterable[Any],
-    *,
-    start: datetime.datetime,
-    end: datetime.datetime,
-    exclude_pk: int | None = None,
-    policy: DutyTimePolicy | None = None,
-) -> list[DutyIssue]:
+def duty_issues_for(users: Iterable[Any], *, start: datetime.datetime,
+                    end: datetime.datetime, exclude_pk: Optional[int] = None,
+                    policy: Optional[DutyTimePolicy] = None) -> list[DutyIssue]:
     """The same projection for several people (a booking has participants)."""
     issues: list[DutyIssue] = []
     for user in {u for u in users if u is not None and getattr(u, "id", None)}:
-        issues.extend(
-            duty_issues(
-                user,
-                start=start,
-                end=end,
-                exclude_pk=exclude_pk,
-                policy=policy,
-            )
-        )
+        issues.extend(duty_issues(
+            user, start=start, end=end, exclude_pk=exclude_pk, policy=policy,
+        ))
     return issues
 
 
-def duty_status(user: Any, on_day: datetime.date | None = None) -> dict:
+def duty_status(user: Any, on_day: Optional[datetime.date] = None) -> dict:
     """
     Where this person stands today: policy, every window, every issue.
 
@@ -539,6 +512,7 @@ def duty_status(user: Any, on_day: datetime.date | None = None) -> dict:
         "windows": [window.as_dict() for window in windows],
         "issues": [issue.as_dict() for issue in issues_for_windows(windows, user)],
         "consecutive_days": (
-            int(windows[-1].used) if windows else consecutive_active_days(user, day)
+            int(windows[-1].used) if windows
+            else consecutive_active_days(user, day)
         ),
     }

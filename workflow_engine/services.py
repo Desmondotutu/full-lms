@@ -8,7 +8,6 @@ Business rules:
 * Creating a new version validates that the definition references only
   existing events (D3 ruling).
 """
-
 from __future__ import annotations
 
 from django.core.exceptions import ValidationError
@@ -39,11 +38,9 @@ def _can_author_workflow(user) -> bool:
 
     try:
         from core_platform.models import get_setting
-
         setting = get_setting("workflow_authoring_roles", {}) or {}
         allowed_roles = setting.get(
-            "roles",
-            DEFAULT_AUTHORING_ROLES,
+            "roles", DEFAULT_AUTHORING_ROLES,
         )
     except Exception:
         # Default to common admin roles if settings unreadable
@@ -69,12 +66,8 @@ def create_new_version(template, *, definition: dict, created_by=None):
             "roles may create templates."
         )
 
-    next_number = (
-        template.versions.order_by("-version_number")
-        .values_list("version_number", flat=True)
-        .first()
-        or 0
-    ) + 1
+    next_number = (template.versions.order_by("-version_number")
+                   .values_list("version_number", flat=True).first() or 0) + 1
 
     version = WorkflowVersion(
         template=template,
@@ -88,10 +81,10 @@ def create_new_version(template, *, definition: dict, created_by=None):
     # be flagged by full_clean while the old current still exists.
     with transaction.atomic():
         WorkflowVersion.objects.filter(
-            template=template,
-            is_current=True,
+            template=template, is_current=True,
         ).update(is_current=False)
         # Validate the definition (event vocabulary) before persisting.
         version.full_clean()
         version.save()
     return version
+

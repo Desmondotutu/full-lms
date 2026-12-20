@@ -8,9 +8,9 @@ Blackboard parity Phase E (docs/compare/blackboard-gap-analysis.md):
 - Row #18: SCORM package import
 - Row #34: originality check with provider interface
 """
-
-import uuid
 from datetime import date, timedelta
+from decimal import Decimal
+import uuid
 
 import pytest
 from django.utils import timezone
@@ -48,58 +48,37 @@ def student(db):
 @pytest.fixture
 def setup(db, instructor, student):
     from academic.models import Course, CourseOffering, Enrollment
-    from academic.models.institution import AcademicSession, Institution, Term
+    from academic.models.institution import Institution, AcademicSession, Term
 
     suffix = uuid.uuid4().hex[:6]
     inst = Institution.objects.create(
-        name=f"PE Inst {suffix}",
-        short_name=f"PE{suffix}",
+        name=f"PE Inst {suffix}", short_name=f"PE{suffix}",
     )
     session = AcademicSession.objects.create(
-        institution=inst,
-        name="2026",
-        start_date=date(2026, 1, 1),
-        end_date=date(2027, 12, 31),
-        is_current=True,
+        institution=inst, name="2026", start_date=date(2026, 1, 1),
+        end_date=date(2027, 12, 31), is_current=True,
     )
     term = Term.objects.create(
-        session=session,
-        name="Fall 2026",
-        code=f"PE{suffix}",
-        start_date=date(2026, 9, 1),
-        end_date=date(2027, 12, 20),
-        registration_open=date(2026, 8, 1),
-        registration_close=date(2027, 1, 15),
-        add_deadline=date(2027, 1, 15),
-        drop_deadline=date(2027, 2, 1),
+        session=session, name="Fall 2026", code=f"PE{suffix}",
+        start_date=date(2026, 9, 1), end_date=date(2027, 12, 20),
+        registration_open=date(2026, 8, 1), registration_close=date(2027, 1, 15),
+        add_deadline=date(2027, 1, 15), drop_deadline=date(2027, 2, 1),
         grade_submission_deadline=date(2027, 12, 20),
     )
     course = Course.objects.create(
-        code=f"PE{suffix}",
-        title="Phase E 101",
-        institution=inst,
-        credits=3,
+        code=f"PE{suffix}", title="Phase E 101", institution=inst, credits=3,
     )
     offering = CourseOffering.objects.create(
-        course=course,
-        term=term,
-        section="01",
-        instructor=instructor,
-        status="open",
-        capacity=30,
+        course=course, term=term, section="01", instructor=instructor,
+        status="open", capacity=30,
     )
     enrollment = Enrollment.objects.create(
-        student=student,
-        course_offering=offering,
-        status="active",
+        student=student, course_offering=offering, status="active",
         enrollment_source="test",
     )
     return {
-        "inst": inst,
-        "term": term,
-        "course": course,
-        "offering": offering,
-        "enrollment": enrollment,
+        "inst": inst, "term": term, "course": course,
+        "offering": offering, "enrollment": enrollment,
     }
 
 
@@ -114,25 +93,19 @@ def _submitted_attempt(offering, student, instructor, assessment=None):
 
     if assessment is None:
         assessment = Assessment.objects.create(
-            course_offering=offering,
-            title="Essay Quiz",
-            max_attempts=1,
-            show_results_after=True,
-            created_by=instructor,
-            status="published",
+            course_offering=offering, title="Essay Quiz",
+            max_attempts=1, show_results_after=True,
+            created_by=instructor, status="published",
         )
     return AssessmentAttempt.objects.create(
-        assessment=assessment,
-        student=student,
-        attempt_number=1,
-        status="submitted",
+        assessment=assessment, student=student,
+        attempt_number=1, status="submitted",
         submitted_at=timezone.now(),
         deadline_at=timezone.now() + timedelta(days=1),
     ), assessment
 
 
 # ── ICS feed (rows #6–7) ─────────────────────────────────────────────────────
-
 
 class TestICSFeed:
     def test_token_created_and_feed_downloads(self, setup, student):
@@ -169,52 +142,37 @@ class TestICSFeed:
         from academic.models import CalendarEvent
 
         CalendarEvent.objects.create(
-            title="Midterm week",
-            event_type="exam",
+            title="Midterm week", event_type="exam",
             start_datetime=timezone.now() + timedelta(days=3),
             end_datetime=timezone.now() + timedelta(days=5),
             tenant_wide=True,
         )
         c = _client(student)
         token = c.get("/api/calendar-feed-token/").data["token"]
-        body = (
-            APIClient(SERVER_NAME=TEST_DOMAIN)
-            .get(
-                f"/api/calendar-feed.ics?token={token}",
-            )
-            .content.decode()
-        )
+        body = APIClient(SERVER_NAME=TEST_DOMAIN).get(
+            f"/api/calendar-feed.ics?token={token}",
+        ).content.decode()
         assert "Midterm week" in body
 
     def test_ics_escapes_commas(self):
         from academic.services.ics_service import build_ics
-
-        out = build_ics(
-            [
-                {
-                    "uid": "u1",
-                    "summary": "A,B;C",
-                    "description": "line1\nline2",
-                    "start": timezone.now(),
-                }
-            ]
-        )
+        out = build_ics([{
+            "uid": "u1", "summary": "A,B;C", "description": "line1\nline2",
+            "start": timezone.now(),
+        }])
         assert "A\\,B\\;C" in out
         assert "line1\\nline2" in out
 
 
 # ── Activity stream (row #1) ─────────────────────────────────────────────────
 
-
 class TestActivityStream:
     def test_student_sees_upcoming_deadline(self, setup, student, instructor):
         from assessment.models import Assessment
 
         Assessment.objects.create(
-            course_offering=setup["offering"],
-            title="Quiz Soon",
-            max_attempts=1,
-            status="published",
+            course_offering=setup["offering"], title="Quiz Soon",
+            max_attempts=1, status="published",
             deadline=timezone.now() + timedelta(days=5),
             created_by=instructor,
         )
@@ -223,7 +181,9 @@ class TestActivityStream:
         assert r.status_code == 200
         kinds = [i["kind"] for i in r.data["items"]]
         assert "deadline" in kinds
-        deadline_item = next(i for i in r.data["items"] if i["kind"] == "deadline")
+        deadline_item = next(
+            i for i in r.data["items"] if i["kind"] == "deadline"
+        )
         assert "Quiz Soon" in deadline_item["title"]
 
     def test_staff_sees_recent_submissions(self, setup, student, instructor):
@@ -242,17 +202,14 @@ class TestActivityStream:
 
 # ── Receipt PDF (row #65) ────────────────────────────────────────────────────
 
-
 class TestReceiptPdf:
     def test_owner_downloads_receipt_pdf(self, setup, student, instructor):
         from assessment.models import SubmissionReceipt
 
         attempt, _assg = _submitted_attempt(setup["offering"], student, instructor)
         receipt = SubmissionReceipt.objects.create(
-            attempt=attempt,
-            receipt_id=uuid.uuid4().hex,
-            total_questions=5,
-            questions_answered=5,
+            attempt=attempt, receipt_id=uuid.uuid4().hex,
+            total_questions=5, questions_answered=5,
             time_spent_total_seconds=615,
         )
         c = _client(student)
@@ -274,43 +231,31 @@ class TestReceiptPdf:
 
 # ── SCORM import (row #18) ───────────────────────────────────────────────────
 
-
 class TestSCORM:
     def test_instructor_imports_package(self, setup, instructor):
         c = _client(instructor)
-        r = c.post(
-            "/api/scorm-packages/",
-            {
-                "course": setup["course"].id,
-                "title": "Safety Training Module",
-                "version": "1.2",
-                "manifest_identifier": "MANIFEST-123",
-                "launch_file": "index_lms.html",
-            },
-            format="json",
-        )
+        r = c.post("/api/scorm-packages/", {
+            "course": setup["course"].id,
+            "title": "Safety Training Module",
+            "version": "1.2",
+            "manifest_identifier": "MANIFEST-123",
+            "launch_file": "index_lms.html",
+        }, format="json")
         assert r.status_code == 201, r.data
         assert r.data["version"] == "1.2"
 
     def test_student_cannot_import(self, setup, student):
         c = _client(student)
-        r = c.post(
-            "/api/scorm-packages/",
-            {
-                "course": setup["course"].id,
-                "title": "Nope",
-            },
-            format="json",
-        )
+        r = c.post("/api/scorm-packages/", {
+            "course": setup["course"].id, "title": "Nope",
+        }, format="json")
         assert r.status_code in (403, 404)
 
     def test_listing_scoped_to_course_staff(self, setup, instructor, student):
         from academic.models import SCORMPackage
 
         SCORMPackage.objects.create(
-            course=setup["course"],
-            title="P1",
-            uploaded_by=instructor,
+            course=setup["course"], title="P1", uploaded_by=instructor,
         )
         c = _client(instructor)
         r = c.get("/api/scorm-packages/")
@@ -326,7 +271,6 @@ class TestSCORM:
 
 # ── Originality (row #34) ────────────────────────────────────────────────────
 
-
 class TestOriginality:
     def _make_question_version(self, setup, instructor):
         from assessment.models import Question, QuestionVersion
@@ -336,8 +280,7 @@ class TestOriginality:
             question_type="essay",
         )
         return QuestionVersion.objects.create(
-            question=question,
-            version_number=1,
+            question=question, version_number=1,
             content={"stem": "Explain the barometric formula."},
         )
 
@@ -346,9 +289,7 @@ class TestOriginality:
 
         attempt_a, shared = _submitted_attempt(setup["offering"], student, instructor)
         student_b = _user("peorig_b", "student")
-        attempt_b, shared = _submitted_attempt(
-            setup["offering"], student_b, instructor, assessment=shared
-        )
+        attempt_b, shared = _submitted_attempt(setup["offering"], student_b, instructor, assessment=shared)
         qv = self._make_question_version(setup, instructor)
         long_text = (
             "The atmospheric pressure at sea level decreases exponentially "
@@ -356,36 +297,29 @@ class TestOriginality:
             "how each layer of air contributes to the total weight above."
         )
         AttemptAnswer.objects.create(
-            attempt=attempt_a,
-            question_version=qv,
-            answer_data={"text": long_text},
-            status="submitted",
+            attempt=attempt_a, question_version=qv,
+            answer_data={"text": long_text}, status="submitted",
         )
         AttemptAnswer.objects.create(
-            attempt=attempt_b,
-            question_version=qv,
-            answer_data={"text": long_text},
-            status="submitted",
+            attempt=attempt_b, question_version=qv,
+            answer_data={"text": long_text}, status="submitted",
         )
 
         from academic.services.originality_service import check_attempt
-
         report = check_attempt(attempt_b)
         assert report.status == "complete"
         assert report.similarity_score is not None
         assert report.similarity_score > 50
-        assert any(m["attempt_id"] == attempt_a.id for m in report.matches)
+        assert any(
+            m["attempt_id"] == attempt_a.id for m in report.matches
+        )
 
     def test_api_run_and_list(self, setup, student, instructor):
         attempt, _assg = _submitted_attempt(setup["offering"], student, instructor)
         c = _client(instructor)
-        r = c.post(
-            "/api/originality/check_attempt/",
-            {
-                "attempt_id": attempt.id,
-            },
-            format="json",
-        )
+        r = c.post("/api/originality/check_attempt/", {
+            "attempt_id": attempt.id,
+        }, format="json")
         assert r.status_code == 200, r.data
         assert r.data["status"] == "complete"
 
@@ -396,11 +330,7 @@ class TestOriginality:
     def test_student_cannot_run_check(self, setup, student, instructor):
         attempt, _assg = _submitted_attempt(setup["offering"], student, instructor)
         c = _client(student)
-        r = c.post(
-            "/api/originality/check_attempt/",
-            {
-                "attempt_id": attempt.id,
-            },
-            format="json",
-        )
+        r = c.post("/api/originality/check_attempt/", {
+            "attempt_id": attempt.id,
+        }, format="json")
         assert r.status_code in (403, 404)

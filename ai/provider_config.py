@@ -6,17 +6,17 @@ This module must be importable without Django (pure Python config).
 """
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Optional
+
 
 # ── Provider definitions ──────────────────────────────────────────────────────
-
 
 @dataclass
 class ProviderConfig:
     """Configuration for a single AI provider."""
-
     api_key: str = ""
-    base_url: str | None = None
+    base_url: Optional[str] = None
     default_model: str = ""
     timeout_connect: int = 30
     timeout_read: int = 120
@@ -38,11 +38,10 @@ class ProviderConfig:
 @dataclass
 class ModelInfo:
     """Metadata for a registered model."""
-
     provider: str
     model_id: str
     display_name: str
-    input_price_per_1m: float  # USD per 1M input tokens
+    input_price_per_1m: float   # USD per 1M input tokens
     output_price_per_1m: float  # USD per 1M output tokens
     supports_json_mode: bool = True
     max_tokens: int = 4096
@@ -119,54 +118,33 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
     ),
     # ── Sprint 23: the extended roster ────────────────────────────────
     "azure/gpt-4o": ModelInfo(
-        provider="azure_openai",
-        model_id="gpt-4o",
+        provider="azure_openai", model_id="gpt-4o",
         display_name="GPT-4o (Azure)",
-        input_price_per_1m=2.50,
-        output_price_per_1m=10.00,
-    ),
+        input_price_per_1m=2.50, output_price_per_1m=10.00),
     "bedrock/nova-pro": ModelInfo(
-        provider="aws_bedrock",
-        model_id="us.amazon.nova-pro-v1:0",
+        provider="aws_bedrock", model_id="us.amazon.nova-pro-v1:0",
         display_name="Amazon Nova Pro",
-        input_price_per_1m=0.80,
-        output_price_per_1m=3.20,
-    ),
+        input_price_per_1m=0.80, output_price_per_1m=3.20),
     "gemini/gemini-1.5-pro": ModelInfo(
-        provider="google_gemini",
-        model_id="gemini-1.5-pro",
+        provider="google_gemini", model_id="gemini-1.5-pro",
         display_name="Gemini 1.5 Pro",
-        input_price_per_1m=1.25,
-        output_price_per_1m=5.00,
-    ),
+        input_price_per_1m=1.25, output_price_per_1m=5.00),
     "mistral/mistral-large": ModelInfo(
-        provider="mistral",
-        model_id="mistral-large-latest",
+        provider="mistral", model_id="mistral-large-latest",
         display_name="Mistral Large",
-        input_price_per_1m=2.00,
-        output_price_per_1m=6.00,
-    ),
+        input_price_per_1m=2.00, output_price_per_1m=6.00),
     "llama/llama-3.1-405b": ModelInfo(
-        provider="meta_llama",
-        model_id="llama-3.1-405b-instruct",
+        provider="meta_llama", model_id="llama-3.1-405b-instruct",
         display_name="Llama 3.1 405B",
-        input_price_per_1m=2.70,
-        output_price_per_1m=2.70,
-    ),
+        input_price_per_1m=2.70, output_price_per_1m=2.70),
     "cohere/command-r-plus": ModelInfo(
-        provider="cohere",
-        model_id="command-r-plus",
+        provider="cohere", model_id="command-r-plus",
         display_name="Command R+",
-        input_price_per_1m=2.50,
-        output_price_per_1m=10.00,
-    ),
+        input_price_per_1m=2.50, output_price_per_1m=10.00),
     "custom/default": ModelInfo(
-        provider="custom_openai",
-        model_id="default",
+        provider="custom_openai", model_id="default",
         display_name="Custom OpenAI-compatible",
-        input_price_per_1m=0.0,
-        output_price_per_1m=0.0,
-    ),
+        input_price_per_1m=0.0, output_price_per_1m=0.0),
     # ── Self-hosted (Phase 2 Sprint 12 §3.8) ───────────────────────────
     # Free at the margin because the compute is the operator's own, and
     # pinned to the `local` region by PROVIDER_CONFIGS below.
@@ -289,7 +267,8 @@ PROVIDER_CONFIGS: dict[str, ProviderConfig] = {
     ),
     "google_gemini": ProviderConfig(
         api_key=os.getenv("GEMINI_API_KEY", ""),
-        base_url=os.getenv("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"),
+        base_url=os.getenv(
+            "GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"),
         default_model="gemini-1.5-pro",
         region="us",
     ),
@@ -325,10 +304,7 @@ PROVIDER_CONFIGS: dict[str, ProviderConfig] = {
 #: OpenAIBackend verbatim — a new adapter for a compatible API would be
 #: a copy with the names changed.
 OPENAI_COMPATIBLE_PROVIDERS = (
-    "azure_openai",
-    "mistral",
-    "meta_llama",
-    "custom_openai",
+    "azure_openai", "mistral", "meta_llama", "custom_openai",
 )
 
 # ── Rate limits (requests per minute) ─────────────────────────────────────────
@@ -346,12 +322,12 @@ DEFAULT_PROVIDER = os.getenv("AI_DEFAULT_PROVIDER", "openai")
 # ── Helper functions ──────────────────────────────────────────────────────────
 
 
-def get_model_info(model_key: str) -> ModelInfo | None:
+def get_model_info(model_key: str) -> Optional[ModelInfo]:
     """Look up a model by its registry key."""
     return MODEL_REGISTRY.get(model_key)
 
 
-def get_model_for_capability(capability: str) -> ModelInfo | None:
+def get_model_for_capability(capability: str) -> Optional[ModelInfo]:
     """Get the default model info for a given capability."""
     model_key = DEFAULT_MODELS.get(capability)
     if model_key:
@@ -359,7 +335,7 @@ def get_model_for_capability(capability: str) -> ModelInfo | None:
     return None
 
 
-def get_provider_config(provider: str) -> ProviderConfig | None:
+def get_provider_config(provider: str) -> Optional[ProviderConfig]:
     """Get provider configuration, with optional Django settings override."""
     config = PROVIDER_CONFIGS.get(provider)
     if config is None:
@@ -368,7 +344,6 @@ def get_provider_config(provider: str) -> ProviderConfig | None:
     # Try Django settings override
     try:
         from django.conf import settings
-
         ai_providers = getattr(settings, "AI_PROVIDERS", {})
         provider_settings = ai_providers.get(provider, {})
         if provider_settings:
@@ -376,9 +351,7 @@ def get_provider_config(provider: str) -> ProviderConfig | None:
                 api_key=provider_settings.get("api_key", config.api_key),
                 base_url=provider_settings.get("base_url", config.base_url),
                 default_model=provider_settings.get("default_model", config.default_model),
-                timeout_connect=getattr(
-                    settings, "AI_REQUEST_TIMEOUT_CONNECT", config.timeout_connect
-                ),
+                timeout_connect=getattr(settings, "AI_REQUEST_TIMEOUT_CONNECT", config.timeout_connect),
                 timeout_read=getattr(settings, "AI_REQUEST_TIMEOUT", config.timeout_read),
                 max_retries=getattr(settings, "AI_MAX_RETRIES", config.max_retries),
                 circuit_breaker_threshold=config.circuit_breaker_threshold,

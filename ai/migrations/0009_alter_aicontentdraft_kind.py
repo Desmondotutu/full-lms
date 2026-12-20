@@ -4,6 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         ("ai", "0008_providerhealthcheck_providerkey_keyrotationevent_and_more"),
     ]

@@ -16,20 +16,23 @@ Login integration: login_view sets request.session['mfa_pending']=True when
 the user has a confirmed device; the SPA then collects a code and calls
 verify(). Protected APIs require session verification via RequireMFAVerified.
 """
-
 import base64
 import io
+import json
 
-from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
+import pyotp
+from django.contrib.auth import get_user_model
 from django_otp.plugins.otp_totp.models import TOTPDevice
+from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.util import random_number_token
+
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from core_platform.api import rate_limit
-from core_platform.audit import AuditEventAction, AuditEventSeverity, AuditLogger
+from core_platform.audit import AuditLogger, AuditEventSeverity, AuditEventAction
 
 MFA_SESSION_KEY = "mfa_verified"
 MFA_PENDING_KEY = "mfa_pending"
@@ -52,7 +55,7 @@ class MFAEnforcementMiddleware:
     ALLOWED_PREFIXES = (
         "/api/auth/mfa/verify/",
         "/api/auth/mfa/status/",
-        "/api/auth/passkey/auth/begin/",  # passkey as second factor — same trust level as mfa/verify
+        "/api/auth/passkey/auth/begin/",   # passkey as second factor — same trust level as mfa/verify
         "/api/auth/passkey/auth/finish/",
         "/api/auth/sso/callback/",  # SSO round trip must finish even when MFA-pending
         "/api/auth/logout/",
@@ -75,14 +78,9 @@ class MFAEnforcementMiddleware:
             # RFC 9457-style problem detail; middleware runs outside DRF's
             # exception handler, so respond directly instead of raising.
             from django.http import JsonResponse
-
             return JsonResponse(
-                {
-                    "type": "about:blank",
-                    "title": "MFA Verification Required",
-                    "status": 403,
-                    "detail": "MFA verification required.",
-                },
+                {"type": "about:blank", "title": "MFA Verification Required",
+                 "status": 403, "detail": "MFA verification required."},
                 status=403,
             )
         return self.get_response(request)
@@ -94,9 +92,7 @@ def _has_confirmed_device(user) -> bool:
 
 def _recovery_device(user):
     device, _ = StaticDevice.objects.get_or_create(
-        user=user,
-        name=RECOVERY_DEVICE_NAME,
-        defaults={"confirmed": True},
+        user=user, name=RECOVERY_DEVICE_NAME, defaults={"confirmed": True},
     )
     return device
 
@@ -132,14 +128,12 @@ def mfa_setup_view(request):
         name="authenticator",
         confirmed=False,
         digits=6,
-        tolerance=1,  # ±30s clock skew
+        tolerance=1,          # ±30s clock skew
     )
 
     # Provisioning URI for authenticator apps (Google/Microsoft/Authy)
     import urllib.parse
-
     from django.conf import settings as django_settings
-
     tenant_name = getattr(django_settings, "PLATFORM_NAME", "AviatoLMS")
     issuer = urllib.parse.quote(f"AviatoLMS:{tenant_name}")
     label = urllib.parse.quote(request.user.email)
@@ -150,7 +144,6 @@ def mfa_setup_view(request):
     qr_data_url = None
     try:
         import qrcode
-
         img = qrcode.make(otpauth)
         buf = io.BytesIO()
         img.save(buf, format="PNG")
@@ -158,13 +151,11 @@ def mfa_setup_view(request):
     except ImportError:
         pass  # SPA falls back to manual secret entry
 
-    return Response(
-        {
-            "secret": secret,
-            "otpauth_url": otpauth,
-            "qr_data_url": qr_data_url,
-        }
-    )
+    return Response({
+        "secret": secret,
+        "otpauth_url": otpauth,
+        "qr_data_url": qr_data_url,
+    })
 
 
 @api_view(["POST"])
@@ -175,15 +166,11 @@ def mfa_activate_view(request):
     code = (request.data.get("code") or "").strip()
     device = TOTPDevice.objects.filter(user=request.user, confirmed=False).first()
     if not device:
-        return Response(
-            {"detail": "No pending MFA setup. Call setup first."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        return Response({"detail": "No pending MFA setup. Call setup first."},
+                        status=status.HTTP_400_BAD_REQUEST)
     if not code or not device.verify_token(code):
-        return Response(
-            {"detail": "Invalid code. Check your authenticator app and try again."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        return Response({"detail": "Invalid code. Check your authenticator app and try again."},
+                        status=status.HTTP_400_BAD_REQUEST)
 
     device.confirmed = True
     device.save(update_fields=["confirmed"])
@@ -197,13 +184,11 @@ def mfa_activate_view(request):
     _log(request, AuditEventAction.MFA_ENROLLED)
     _mark_verified(request)
 
-    return Response(
-        {
-            "detail": "MFA is now active.",
-            "recovery_codes": tokens,
-            "note": "Store these recovery codes securely — they are shown only once.",
-        }
-    )
+    return Response({
+        "detail": "MFA is now active.",
+        "recovery_codes": tokens,
+        "note": "Store these recovery codes securely — they are shown only once.",
+    })
 
 
 @api_view(["POST"])
@@ -216,9 +201,8 @@ def mfa_verify_view(request):
     """
     code = (request.data.get("code") or "").strip()
     if not request.session.get(MFA_PENDING_KEY):
-        return Response(
-            {"detail": "No pending MFA verification."}, status=status.HTTP_400_BAD_REQUEST
-        )
+        return Response({"detail": "No pending MFA verification."},
+                        status=status.HTTP_400_BAD_REQUEST)
     if not code:
         return Response({"detail": "Code is required."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -231,25 +215,19 @@ def mfa_verify_view(request):
 
     # Try recovery codes (single-use)
     recovery = StaticDevice.objects.filter(
-        user=request.user,
-        name=RECOVERY_DEVICE_NAME,
-        confirmed=True,
+        user=request.user, name=RECOVERY_DEVICE_NAME, confirmed=True,
     ).first()
     if recovery and recovery.verify_token(code):
         remaining = recovery.token_set.count()
         _log(request, AuditEventAction.MFA_VERIFIED, method="recovery", remaining=remaining)
         _mark_verified(request)
-        return Response(
-            {
-                "detail": "MFA verified via recovery code.",
-                "verified": True,
-                "recovery_codes_remaining": remaining,
-            }
-        )
+        return Response({
+            "detail": "MFA verified via recovery code.",
+            "verified": True,
+            "recovery_codes_remaining": remaining,
+        })
 
-    _log(
-        request, AuditEventAction.MFA_VERIFIED, method="failed", severity=AuditEventSeverity.WARNING
-    )
+    _log(request, AuditEventAction.MFA_VERIFIED, method="failed", severity=AuditEventSeverity.WARNING)
     return Response({"detail": "Invalid code."}, status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -286,21 +264,19 @@ def mfa_recovery_regenerate_view(request):
     recovery.token_set.all().delete()
     tokens = [random_number_token(8) for _ in range(RECOVERY_CODE_COUNT)]
     StaticToken.objects.bulk_create([StaticToken(device=recovery, token=t) for t in tokens])
-    return Response({"recovery_codes": tokens, "note": "Previous recovery codes are now invalid."})
+    return Response({"recovery_codes": tokens,
+                     "note": "Previous recovery codes are now invalid."})
 
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def mfa_status_view(request):
     """GET /api/auth/mfa/status/ — enrollment state for the SPA."""
-    return Response(
-        {
-            "enabled": _has_confirmed_device(request.user),
-            "session_verified": bool(request.session.get(MFA_SESSION_KEY)),
-            "recovery_codes_remaining": (
-                _recovery_device(request.user).token_set.count()
-                if _has_confirmed_device(request.user)
-                else 0
-            ),
-        }
-    )
+    return Response({
+        "enabled": _has_confirmed_device(request.user),
+        "session_verified": bool(request.session.get(MFA_SESSION_KEY)),
+        "recovery_codes_remaining": (
+            _recovery_device(request.user).token_set.count()
+            if _has_confirmed_device(request.user) else 0
+        ),
+    })

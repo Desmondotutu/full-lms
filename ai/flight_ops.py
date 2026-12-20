@@ -55,7 +55,6 @@ _RECENT_CHECKS = 4
 
 # ── Refusals ─────────────────────────────────────────────────────────────────
 
-
 class FlightAIRefused(Exception):
     """
     A refusal with an HTTP meaning attached.
@@ -66,7 +65,8 @@ class FlightAIRefused(Exception):
     ground on.
     """
 
-    def __init__(self, detail: str, *, code: str = "refused", status: int = 409, remediation=None):
+    def __init__(self, detail: str, *, code: str = "refused", status: int = 409,
+                 remediation=None):
         super().__init__(detail)
         self.detail = detail
         self.code = code
@@ -76,19 +76,18 @@ class FlightAIRefused(Exception):
 
 # ── Authorisation ────────────────────────────────────────────────────────────
 
-
 def _authorise(actor, student) -> None:
     """The one read rule, borrowed whole from the training-record service."""
     from aviation.services.training_record import can_view_record
 
     if actor is None or not getattr(actor, "is_authenticated", False):
-        raise FlightAIRefused("You must be signed in.", code="anonymous", status=403)
+        raise FlightAIRefused("You must be signed in.", code="anonymous",
+                              status=403)
     if not can_view_record(actor, student):
         raise FlightAIRefused(
             "You may only draft AI documents from your own training record, "
             "or from a student's if you are their training staff.",
-            code="not_permitted",
-            status=403,
+            code="not_permitted", status=403,
         )
 
 
@@ -101,13 +100,11 @@ def _resolve_student(actor, student_id) -> object:
     try:
         return CustomUser.objects.get(pk=int(student_id))
     except (CustomUser.DoesNotExist, ValueError, TypeError):
-        raise FlightAIRefused(
-            "That student does not exist.", code="no_student", status=404
-        ) from None
+        raise FlightAIRefused("That student does not exist.", code="no_student",
+                              status=404) from None
 
 
 # ── Grounding material ───────────────────────────────────────────────────────
-
 
 def _material_for_briefing(student) -> str:
     """
@@ -139,13 +136,11 @@ def _material_for_briefing(student) -> str:
             code="empty_record",
         )
 
-    lines = [
-        f"TOTAL HOURS: {hours['total']['hours']} "
-        f"(flight {hours['by_kind']['flight']['hours']}, "
-        f"simulator {hours['by_kind']['simulator']['hours']}; "
-        f"night {hours['by_time_of_day']['night']['hours']}, "
-        f"IMC {hours['by_conditions']['imc']['hours']})"
-    ]
+    lines = [f"TOTAL HOURS: {hours['total']['hours']} "
+             f"(flight {hours['by_kind']['flight']['hours']}, "
+             f"simulator {hours['by_kind']['simulator']['hours']}; "
+             f"night {hours['by_time_of_day']['night']['hours']}, "
+             f"IMC {hours['by_conditions']['imc']['hours']})"]
 
     if entries:
         lines.append("RECENT FLIGHT LOG ENTRIES (newest first):")
@@ -220,7 +215,6 @@ def _debrief_prompt(material: str) -> str:
 
 # ── Generation ───────────────────────────────────────────────────────────────
 
-
 def generate_briefing(*, actor, student_id, model=None) -> drafts.AIContentDraft:
     """
     Draft a pre-flight briefing for one pilot from their own record.
@@ -234,18 +228,14 @@ def generate_briefing(*, actor, student_id, model=None) -> drafts.AIContentDraft
 
     material = _material_for_briefing(student)
     return _generate_and_store(
-        actor=actor,
-        student=student,
-        feature=BRIEFING_FEATURE,
-        kind="flight_briefing",
-        title_prefix="Pre-flight briefing",
-        material=material,
-        prompt=_briefing_prompt(material),
-        model=model,
+        actor=actor, student=student, feature=BRIEFING_FEATURE,
+        kind="flight_briefing", title_prefix="Pre-flight briefing",
+        material=material, prompt=_briefing_prompt(material), model=model,
     )
 
 
-def generate_debrief(*, actor, student_id, flight_log_id, model=None) -> drafts.AIContentDraft:
+def generate_debrief(*, actor, student_id, flight_log_id,
+                     model=None) -> drafts.AIContentDraft:
     """
     Draft a post-flight analysis of one specific logged session.
 
@@ -260,43 +250,26 @@ def generate_debrief(*, actor, student_id, flight_log_id, model=None) -> drafts.
 
     try:
         entry = FlightLogEntry.objects.select_related(
-            "aircraft_type",
-            "stage",
-            "instructor",
+            "aircraft_type", "stage", "instructor",
         ).get(pk=int(flight_log_id), student=student)
     except (FlightLogEntry.DoesNotExist, ValueError, TypeError):
         raise FlightAIRefused(
             "That flight log entry does not exist for this student.",
-            code="no_flight_log",
-            status=404,
+            code="no_flight_log", status=404,
         ) from None
 
     material = _material_for_debrief(student, entry)
     return _generate_and_store(
-        actor=actor,
-        student=student,
-        feature=DEBRIEF_FEATURE,
-        kind="flight_debrief",
-        title_prefix=f"Flight debrief {entry.date}",
-        material=material,
-        prompt=_debrief_prompt(material),
-        model=model,
+        actor=actor, student=student, feature=DEBRIEF_FEATURE,
+        kind="flight_debrief", title_prefix=f"Flight debrief {entry.date}",
+        material=material, prompt=_debrief_prompt(material), model=model,
         flight_log=entry,
     )
 
 
-def _generate_and_store(
-    *,
-    actor,
-    student,
-    feature: str,
-    kind: str,
-    title_prefix: str,
-    material: str,
-    prompt: str,
-    model=None,
-    flight_log=None,
-) -> drafts.AIContentDraft:
+def _generate_and_store(*, actor, student, feature: str, kind: str,
+                        title_prefix: str, material: str, prompt: str,
+                        model=None, flight_log=None) -> drafts.AIContentDraft:
     """
     The shared last mile: redact, spend, store, audit.
 
@@ -315,23 +288,18 @@ def _generate_and_store(
             prompt=prompt,
             input_content=redaction.text,
             context={"actor": actor, "feature": feature},
-            actor=actor,
-            model=model,
+            actor=actor, model=model,
         )
     except ops.AIRefused as exc:
         # Budget exhaustion and a dead route chain are different facts, and
         # the caller needs to know which one it is (raise a limit vs. wait).
         if exc.code == "budget_exceeded":
             raise FlightAIRefused(
-                exc.detail,
-                code="budget_exceeded",
-                status=409,
+                exc.detail, code="budget_exceeded", status=409,
                 remediation=exc.remediation,
             ) from None
         raise FlightAIRefused(
-            exc.detail,
-            code=exc.code,
-            status=503,
+            exc.detail, code=exc.code, status=503,
             remediation=exc.remediation,
         ) from None
 
@@ -341,8 +309,7 @@ def _generate_and_store(
 
     with transaction.atomic():
         draft = drafts.create_draft(
-            kind=kind,
-            feature=feature,
+            kind=kind, feature=feature,
             title=f"{title_prefix} — {student.pk}",
             body={
                 "text": result.text,
@@ -351,27 +318,19 @@ def _generate_and_store(
                 "degraded": result.degraded,
                 "redactions": redaction.total,
             },
-            actor=actor,
-            target=target,
-            model=result.model,
-            provider=result.provider,
-            model_name=result.model_name,
+            actor=actor, target=target, model=result.model,
+            provider=result.provider, model_name=result.model_name,
         )
         _audit(
-            f"ai.{kind}.generated",
-            draft.pk,
-            actor,
-            student_id=student.pk,
-            feature=feature,
+            f"ai.{kind}.generated", draft.pk, actor,
+            student_id=student.pk, feature=feature,
             flight_log_id=flight_log.pk if flight_log else None,
-            degraded=result.degraded,
-            redactions=redaction.total,
+            degraded=result.degraded, redactions=redaction.total,
         )
     return draft
 
 
 # ── Reads ────────────────────────────────────────────────────────────────────
-
 
 def visible_documents(*, actor, student_id, kind: str) -> list:
     """
@@ -387,9 +346,9 @@ def visible_documents(*, actor, student_id, kind: str) -> list:
     _authorise(actor, student)
 
     return list(
-        AIContentDraft.objects.filter(
-            kind=kind, status="published", latest=True, target__student_id=student.pk
-        )
+        AIContentDraft.objects
+        .filter(kind=kind, status="published", latest=True,
+                target__student_id=student.pk)
         .select_related("requested_by", "approved_by")
         .order_by("-published_at")
     )
@@ -402,11 +361,8 @@ def _audit(action: str, target_id, actor, **metadata) -> None:
         from core_platform.audit import AuditLogger
 
         AuditLogger().log(
-            actor=actor,
-            action=action,
-            target_type="ai_flight_document",
-            target_id=target_id,
-            metadata=metadata,
+            actor=actor, action=action, target_type="ai_flight_document",
+            target_id=target_id, metadata=metadata,
         )
     except Exception:
         pass

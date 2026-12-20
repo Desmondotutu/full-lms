@@ -8,9 +8,9 @@ Phase 3 Sprint 18 adds the operational surface: feature-to-provider routing,
 budgets, incidents, the approval desk, the tutor, the two generators and the
 model selector.
 """
-
 from django.urls import path
 from rest_framework.routers import DefaultRouter
+
 
 from .api import AIProviderCredentialViewSet, FeatureFlagViewSet
 from .compliance_api import (
@@ -48,9 +48,7 @@ router = DefaultRouter()
 router.register(r"ai-providers", AIProviderCredentialViewSet, basename="ai-provider")
 router.register(r"feature-flags", FeatureFlagViewSet, basename="feature-flag")
 router.register(
-    r"ai/invocations",
-    AIInvocationLogViewSet,
-    basename="ai-invocation",
+    r"ai/invocations", AIInvocationLogViewSet, basename="ai-invocation",
 )
 # Sprint 18 — operations. `/api/ai/...` throughout, matching the routes above.
 router.register(r"ai/feature-routes", FeatureRouteViewSet, basename="ai-feature-route")
@@ -137,4 +135,4 @@ urlpatterns = [
         ComplianceDocumentListView.as_view(),
         name="ai-compliance-list",
     ),
-] + router.urls
+] + router.urls

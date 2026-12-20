@@ -16,9 +16,10 @@ import logging
 
 from django.core.exceptions import ValidationError
 from django.db.models import Q
+from django.utils import timezone
 from rest_framework import status, viewsets
-from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError as DRFValidationError
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -26,6 +27,8 @@ from rest_framework.views import APIView
 from collaboration import agent_tools
 from collaboration.conversations import (
     can_moderate,
+    can_post,
+    can_read,
     create_conversation,
     create_post,
     delete_post,
@@ -64,7 +67,8 @@ logger = logging.getLogger(__name__)
 
 def _refusal(exc: ValidationError):
     """ValidationError → 400 with the messages, as Sprint 16/17/18 do."""
-    return Response({"detail": "; ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response({"detail": "; ".join(exc.messages)},
+                    status=status.HTTP_400_BAD_REQUEST)
 
 
 class ConversationViewSet(viewsets.ModelViewSet):
@@ -96,8 +100,7 @@ class ConversationViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = visible_conversations(self.request.user).select_related(
-            "course_offering__course",
-            "author",
+            "course_offering__course", "author",
         )
         params = self.request.query_params
 
@@ -108,7 +111,8 @@ class ConversationViewSet(viewsets.ModelViewSet):
                 # A filter that matches nothing is not the same as a filter
                 # that cannot match; the caller gets told which kinds exist.
                 raise DRFValidationError(
-                    {"detail": f"Unknown kind {kind!r}.", "valid": sorted(valid)}
+                    {"detail": f"Unknown kind {kind!r}.",
+                     "valid": sorted(valid)}
                 )
             qs = qs.filter(kind=kind)
 
@@ -117,9 +121,12 @@ class ConversationViewSet(viewsets.ModelViewSet):
             try:
                 offering_id = int(offering)
             except (TypeError, ValueError):
-                raise DRFValidationError({"detail": f"course_offering={offering!r} is not an id."})
+                raise DRFValidationError(
+                    {"detail": f"course_offering={offering!r} is not an id."}
+                )
             qs = qs.filter(
-                Q(course_offering_id=offering_id) | Q(share_rows__offering_id=offering_id)
+                Q(course_offering_id=offering_id)
+                | Q(share_rows__offering_id=offering_id)
             ).distinct()
 
         visibility = (params.get("visibility") or "").strip()
@@ -127,7 +134,8 @@ class ConversationViewSet(viewsets.ModelViewSet):
             valid = dict(Conversation.Visibility.choices)
             if visibility not in valid:
                 raise DRFValidationError(
-                    {"detail": f"Unknown visibility {visibility!r}.", "valid": sorted(valid)}
+                    {"detail": f"Unknown visibility {visibility!r}.",
+                     "valid": sorted(valid)}
                 )
             qs = qs.filter(visibility=visibility)
 
@@ -152,21 +160,21 @@ class ConversationViewSet(viewsets.ModelViewSet):
         if data.get("course_offering"):
             from academic.models.course import CourseOffering
 
-            offering = CourseOffering.objects.filter(pk=data["course_offering"]).first()
+            offering = CourseOffering.objects.filter(
+                pk=data["course_offering"]).first()
             if offering is None:
-                return Response(
-                    {"detail": "No such course offering."}, status=status.HTTP_404_NOT_FOUND
-                )
+                return Response({"detail": "No such course offering."},
+                                status=status.HTTP_404_NOT_FOUND)
 
         content_item = None
         if data.get("content_item_id"):
             from academic.models.course import ContentItem
 
-            content_item = ContentItem.objects.filter(pk=data["content_item_id"]).first()
+            content_item = ContentItem.objects.filter(
+                pk=data["content_item_id"]).first()
             if content_item is None:
-                return Response(
-                    {"detail": "No such content item."}, status=status.HTTP_404_NOT_FOUND
-                )
+                return Response({"detail": "No such content item."},
+                                status=status.HTTP_404_NOT_FOUND)
 
         try:
             conversation = create_conversation(
@@ -182,7 +190,8 @@ class ConversationViewSet(viewsets.ModelViewSet):
                 content_item=content_item,
             )
         except ValidationError as exc:
-            return Response({"detail": "; ".join(exc.messages)}, status=status.HTTP_403_FORBIDDEN)
+            return Response({"detail": "; ".join(exc.messages)},
+                            status=status.HTTP_403_FORBIDDEN)
 
         serializer = self.get_serializer(conversation)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -194,9 +203,8 @@ class ConversationViewSet(viewsets.ModelViewSet):
         conversation = self.get_object()
 
         if request.method == "GET":
-            qs = conversation.posts.select_related("author", "conversation").prefetch_related(
-                "mentions__user"
-            )
+            qs = conversation.posts.select_related(
+                "author", "conversation").prefetch_related("mentions__user")
             if not can_moderate(request.user, conversation):
                 # Moderators need the deleted rows to understand the thread;
                 # everyone else sees them as absent, not as errors.
@@ -218,20 +226,13 @@ class ConversationViewSet(viewsets.ModelViewSet):
 
         try:
             post = create_post(
-                conversation=conversation,
-                author=request.user,
-                body=data["body"],
-                parent=parent,
-                request=request,
+                conversation=conversation, author=request.user,
+                body=data["body"], parent=parent, request=request,
             )
         except ValidationError as exc:
             # A locked conversation is a conflict, not a bad request: the body
             # was fine and retrying it unchanged will not help.
-            code = (
-                status.HTTP_409_CONFLICT
-                if conversation.is_locked or conversation.is_archived
-                else status.HTTP_400_BAD_REQUEST
-            )
+            code = status.HTTP_409_CONFLICT if conversation.is_locked or conversation.is_archived else status.HTTP_400_BAD_REQUEST
             return Response({"detail": "; ".join(exc.messages)}, status=code)
 
         return Response(
@@ -260,7 +261,8 @@ class ConversationViewSet(viewsets.ModelViewSet):
         try:
             updated = fn(conversation=conversation, actor=request.user, **kwargs)
         except ValidationError as exc:
-            return Response({"detail": "; ".join(exc.messages)}, status=status.HTTP_403_FORBIDDEN)
+            return Response({"detail": "; ".join(exc.messages)},
+                            status=status.HTTP_403_FORBIDDEN)
         return Response(self.get_serializer(updated).data)
 
     # ── participants ────────────────────────────────────────────────────────
@@ -269,9 +271,8 @@ class ConversationViewSet(viewsets.ModelViewSet):
     def participants(self, request, pk=None):
         conversation = self.get_object()
         if not can_moderate(request.user, conversation):
-            return Response(
-                {"detail": "You cannot manage participants."}, status=status.HTTP_403_FORBIDDEN
-            )
+            return Response({"detail": "You cannot manage participants."},
+                            status=status.HTTP_403_FORBIDDEN)
 
         if request.method == "GET":
             rows = conversation.participant_rows.select_related("user")
@@ -280,8 +281,7 @@ class ConversationViewSet(viewsets.ModelViewSet):
         if request.method == "DELETE":
             user_id = request.data.get("user")
             deleted, _ = ConversationParticipant.objects.filter(
-                conversation=conversation,
-                user_id=user_id,
+                conversation=conversation, user_id=user_id,
             ).delete()
             return Response({"removed": bool(deleted)})
 
@@ -289,8 +289,7 @@ class ConversationViewSet(viewsets.ModelViewSet):
         created = []
         for uid in user_ids:
             row, _ = ConversationParticipant.objects.get_or_create(
-                conversation=conversation,
-                user_id=uid,
+                conversation=conversation, user_id=uid,
                 defaults={"added_by": request.user},
             )
             created.append(row)
@@ -322,24 +321,22 @@ class ConversationViewSet(viewsets.ModelViewSet):
                 request=request,
             )
         except ValidationError as exc:
-            code = (
-                status.HTTP_409_CONFLICT if conversation.is_locked else status.HTTP_400_BAD_REQUEST
-            )
+            code = status.HTTP_409_CONFLICT if conversation.is_locked else status.HTTP_400_BAD_REQUEST
             return Response({"detail": "; ".join(exc.messages)}, status=code)
-        return Response(WikiRevisionSerializer(revision).data, status=status.HTTP_201_CREATED)
+        return Response(WikiRevisionSerializer(revision).data,
+                        status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], url_path="restore-revision")
     def restore_revision(self, request, pk=None):
         conversation = self.get_object()
         number = request.data.get("number")
         if number is None:
-            return Response({"detail": "number is required."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": "number is required."},
+                            status=status.HTTP_400_BAD_REQUEST)
         try:
             revision = restore_revision(
-                conversation=conversation,
-                user=request.user,
-                number=int(number),
-                request=request,
+                conversation=conversation, user=request.user,
+                number=int(number), request=request,
             )
         except (ValidationError, ValueError) as exc:
             messages = exc.messages if isinstance(exc, ValidationError) else [str(exc)]
@@ -348,9 +345,12 @@ class ConversationViewSet(viewsets.ModelViewSet):
             # so it answers 403 rather than telling the caller their request was
             # malformed.
             if "does not exist" in messages[0]:
-                return Response({"detail": "; ".join(messages)}, status=status.HTTP_404_NOT_FOUND)
-            return Response({"detail": "; ".join(messages)}, status=status.HTTP_403_FORBIDDEN)
-        return Response(WikiRevisionSerializer(revision).data, status=status.HTTP_201_CREATED)
+                return Response({"detail": "; ".join(messages)},
+                                status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "; ".join(messages)},
+                            status=status.HTTP_403_FORBIDDEN)
+        return Response(WikiRevisionSerializer(revision).data,
+                        status=status.HTTP_201_CREATED)
 
 
 class PostViewSet(viewsets.ReadOnlyModelViewSet):
@@ -380,12 +380,12 @@ class PostViewSet(viewsets.ReadOnlyModelViewSet):
         try:
             deleted = delete_post(post=post, actor=request.user)
         except ValidationError as exc:
-            return Response({"detail": "; ".join(exc.messages)}, status=status.HTTP_403_FORBIDDEN)
+            return Response({"detail": "; ".join(exc.messages)},
+                            status=status.HTTP_403_FORBIDDEN)
         return Response(PostSerializer(deleted, context={"request": request}).data)
 
 
 # ── Notification preferences ────────────────────────────────────────────────
-
 
 class NotificationPreferenceView(APIView):
     """
@@ -402,25 +402,22 @@ class NotificationPreferenceView(APIView):
     def get(self, request):
         from collaboration.notify import effective_matrix
 
-        return Response(
-            {
-                "matrix": effective_matrix(request.user),
-                "categories": [
-                    {"value": value, "label": label}
-                    for value, label in NotificationPreference.Category.choices
-                ],
-                "channels": list(NotificationPreference.CHANNELS),
-            }
-        )
+        return Response({
+            "matrix": effective_matrix(request.user),
+            "categories": [
+                {"value": value, "label": label}
+                for value, label in NotificationPreference.Category.choices
+            ],
+            "channels": list(NotificationPreference.CHANNELS),
+        })
 
     def put(self, request):
         from core_platform.audit import AuditEventAction, AuditLogger
 
         rows = request.data.get("preferences")
         if not isinstance(rows, list):
-            return Response(
-                {"detail": "preferences must be a list."}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return Response({"detail": "preferences must be a list."},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         serializer = NotificationPreferenceSerializer(data=rows, many=True)
         if not serializer.is_valid():
@@ -459,7 +456,6 @@ class NotificationPreferenceView(APIView):
 
 # ── Push devices ────────────────────────────────────────────────────────────
 
-
 class PushDeviceViewSet(viewsets.ViewSet):
     """
     ``/api/collaboration/push/devices/`` — the caller's own devices.
@@ -479,8 +475,9 @@ class PushDeviceViewSet(viewsets.ViewSet):
         return Response(PushDeviceSerializer(rows, many=True).data)
 
     def create(self, request):
-        from collaboration.push import register_device
         from core_platform.audit import AuditEventAction, AuditLogger
+
+        from collaboration.push import register_device
 
         try:
             device = register_device(
@@ -504,20 +501,21 @@ class PushDeviceViewSet(viewsets.ViewSet):
         except Exception:  # noqa: BLE001
             logger.exception("Push device audit write failed")
 
-        return Response(PushDeviceSerializer(device).data, status=status.HTTP_201_CREATED)
+        return Response(PushDeviceSerializer(device).data,
+                        status=status.HTTP_201_CREATED)
 
     def destroy(self, request, pk=None):
         from collaboration.push import deactivate_device
 
         device = PushDevice.objects.filter(pk=pk, user=request.user).first()
         if device is None:
-            return Response({"detail": "No such device."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "No such device."},
+                            status=status.HTTP_404_NOT_FOUND)
         deactivate_device(user=request.user, token=device.token)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 # ── Agent tools (MCP surface) ───────────────────────────────────────────────
-
 
 class AgentToolView(APIView):
     """
@@ -533,19 +531,17 @@ class AgentToolView(APIView):
     http_method_names = ["get", "post", "head", "options"]
 
     def get(self, request):
-        return Response(
-            {
-                "flag": FLAG_AGENT_TOOLS,
-                "tools": agent_tools.describe(
-                    request.user, tenant=getattr(request, "tenant", None)
-                ),
-            }
-        )
+        return Response({
+            "flag": FLAG_AGENT_TOOLS,
+            "tools": agent_tools.describe(request.user,
+                                          tenant=getattr(request, "tenant", None)),
+        })
 
     def post(self, request):
         name = request.data.get("name")
         if not name:
-            return Response({"detail": "name is required."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": "name is required."},
+                            status=status.HTTP_400_BAD_REQUEST)
         try:
             result = agent_tools.call(
                 name,

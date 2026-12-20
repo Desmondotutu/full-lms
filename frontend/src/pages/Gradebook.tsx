@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  componentsApi, gradeRecordsApi, scoringApi,
+  componentsApi, gradeRecordsApi, gradebookReportApi, scoringApi,
   type CsvDiffResult,
+  type GradebookReport,
+  type GradebookReportNode,
+  type GradebookReportRoster,
 } from '@/api/gradebook';
 import { offeringsApi } from '@/api/courses';
 import { Modal } from '@/components/Modal';
@@ -13,7 +16,7 @@ import { unpackList } from '@/api/pagination';
 import { TableSkeleton } from '@/components/Skeletons';
 import type { CourseOffering, GradeRecord } from '@/types/models';
 
-type Tab = 'grid' | 'grades' | 'components';
+type Tab = 'grid' | 'grades' | 'components' | 'report';
 
 interface GradebookProps {
   /**
@@ -29,12 +32,13 @@ interface GradebookProps {
 
 export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }: GradebookProps = {}) {
   const { user } = useAuth();
-  const [tab, setTab] = useState<Tab>('grid');
-  const [selectedOfferingId, setSelectedOfferingId] = useState<string>('');
 
   // Course-scoped when the caller says so; otherwise fall back to the
   // role-derived default, which is the standalone /gradebook page.
   const canGrade = canGradeProp ?? (user?.role === 'institution_admin' || user?.role === 'instructor');
+  // Students open on their own report; staff open on the scoring grid.
+  const [tab, setTab] = useState<Tab>(canGrade ? 'grid' : 'report');
+  const [selectedOfferingId, setSelectedOfferingId] = useState<string>('');
 
   const { data: offeringsResp } = useQuery({
     queryKey: ['offerings', user?.role],
@@ -143,7 +147,7 @@ export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }
       ) : (
         <>
           <div className="flex gap-0 border-b border-neutral-200 mb-6">
-            {(['grid', 'grades', 'components'] as Tab[]).map((t) => (
+            {(['grid', 'grades', 'components', 'report'] as Tab[]).map((t) => (
               <button
                 key={t}
                 onClick={() => setTab(t)}
@@ -153,7 +157,7 @@ export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }
                     : 'border-transparent text-neutral-500 hover:text-neutral-700'
                 }`}
               >
-                {t === 'components' ? 'Assessment Components' : t}
+                {t === 'components' ? 'Assessment Components' : t === 'report' ? 'Report' : t}
               </button>
             ))}
           </div>
@@ -185,6 +189,12 @@ export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }
             <ComponentsList
               offeringId={Number(selectedOfferingId)}
               components={components ?? []}
+              canGrade={canGrade}
+            />
+          )}
+          {tab === 'report' && (
+            <GradebookReportPanel
+              offeringId={Number(selectedOfferingId)}
               canGrade={canGrade}
             />
           )}
@@ -766,6 +776,183 @@ function ScoringGrid({
         </div>
       </div>
     </div>
+  );
+}
+
+// ── Gradebook Report ────────────────────────────────────────────
+// Uses the report API: students get their own report, staff get the roster
+// summary and can open one student's report.
+
+function GradebookReportPanel({
+  offeringId,
+  canGrade,
+}: {
+  offeringId: number;
+  canGrade: boolean;
+}) {
+  const [selectedStudentId, setSelectedStudentId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setSelectedStudentId(null);
+  }, [offeringId]);
+
+  const rosterQuery = useQuery({
+    queryKey: ['gradebook-report-roster', offeringId],
+    queryFn: async () => {
+      const res = await gradebookReportApi.report(offeringId);
+      return res.data as GradebookReportRoster;
+    },
+    enabled: canGrade,
+  });
+
+  const detailQuery = useQuery({
+    queryKey: ['gradebook-report', offeringId, selectedStudentId],
+    queryFn: async () => {
+      const res = await gradebookReportApi.report(
+        offeringId,
+        selectedStudentId ?? undefined,
+      );
+      return res.data as GradebookReport;
+    },
+    enabled: !canGrade || selectedStudentId !== null,
+  });
+
+  if (canGrade) {
+    if (rosterQuery.isLoading) return <TableSkeleton rows={4} cols={5} />;
+    const rows = rosterQuery.data?.students ?? [];
+    const selectedName = rows.find(
+      (row) => row.student === selectedStudentId,
+    )?.student_name;
+    return (
+      <div className="space-y-6">
+        <div className="bg-white rounded-lg border border-neutral-200 overflow-hidden">
+          <table className="w-full">
+            <thead className="bg-neutral-50 border-b border-neutral-200">
+              <tr>
+                <th className="text-left px-4 py-3 text-xs font-medium text-neutral-500 uppercase">Student</th>
+                <th className="text-left px-4 py-3 text-xs font-medium text-neutral-500 uppercase">Total</th>
+                <th className="text-left px-4 py-3 text-xs font-medium text-neutral-500 uppercase">Letter Grade</th>
+                <th className="text-left px-4 py-3 text-xs font-medium text-neutral-500 uppercase">Grade Point</th>
+                <th className="text-left px-4 py-3 text-xs font-medium text-neutral-500 uppercase">Grading Scale</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-100">
+              {rows.map((row) => (
+                <tr
+                  key={row.student}
+                  onClick={() => setSelectedStudentId(row.student)}
+                  className={`cursor-pointer hover:bg-neutral-50 transition-colors ${
+                    selectedStudentId === row.student ? 'bg-primary-50' : ''
+                  }`}
+                >
+                  <td className="px-4 py-3 text-sm text-neutral-900">{row.student_name}</td>
+                  <td className="px-4 py-3 text-sm text-neutral-700">{Number(row.total).toFixed(2)}%</td>
+                  <td className="px-4 py-3 text-sm font-semibold text-primary-700">{row.letter_grade ?? '—'}</td>
+                  <td className="px-4 py-3 text-sm text-neutral-700">{row.grade_point ?? '—'}</td>
+                  <td className="px-4 py-3 text-sm text-neutral-700">{row.grading_scale_name ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {rows.length === 0 && (
+            <div className="p-8 text-center text-neutral-500">No students in this offering.</div>
+          )}
+        </div>
+
+        {selectedStudentId !== null && (
+          <div className="bg-white rounded-lg border border-neutral-200 p-4">
+            <h2 className="text-lg font-semibold text-neutral-900 mb-4">
+              {selectedName ?? 'Student'} — Report
+            </h2>
+            {detailQuery.isLoading ? (
+              <TableSkeleton rows={3} cols={2} />
+            ) : detailQuery.data ? (
+              <>
+                <ReportSummary report={detailQuery.data} />
+                <BreakdownList nodes={detailQuery.data.breakdown} />
+              </>
+            ) : null}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (detailQuery.isLoading) return <TableSkeleton rows={4} cols={2} />;
+  const report = detailQuery.data;
+  if (!report) {
+    return (
+      <div className="p-8 text-center text-neutral-500">
+        No gradebook report available.
+      </div>
+    );
+  }
+  return (
+    <div className="bg-white rounded-lg border border-neutral-200 p-4">
+      <h2 className="text-lg font-semibold text-neutral-900 mb-4">My Gradebook Report</h2>
+      <ReportSummary report={report} />
+      <BreakdownList nodes={report.breakdown} />
+    </div>
+  );
+}
+
+function ReportSummary({ report }: { report: GradebookReport }) {
+  return (
+    <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 mb-6">
+      <div className="rounded-md border border-neutral-200 p-3">
+        <div className="text-xs text-neutral-500 uppercase">Total</div>
+        <div className="text-lg font-semibold text-neutral-900">
+          {Number(report.total).toFixed(2)}%
+        </div>
+      </div>
+      <div className="rounded-md border border-neutral-200 p-3">
+        <div className="text-xs text-neutral-500 uppercase">Letter Grade</div>
+        <div className="text-lg font-semibold text-primary-700">
+          {report.letter_grade ?? '—'}
+        </div>
+      </div>
+      <div className="rounded-md border border-neutral-200 p-3">
+        <div className="text-xs text-neutral-500 uppercase">Grade Point</div>
+        <div className="text-lg font-semibold text-neutral-900">
+          {report.grade_point ?? '—'}
+        </div>
+      </div>
+      <div className="rounded-md border border-neutral-200 p-3">
+        <div className="text-xs text-neutral-500 uppercase">Grading Scale</div>
+        <div className="text-lg font-semibold text-neutral-900">
+          {report.grading_scale_name ?? '—'}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BreakdownList({ nodes }: { nodes: GradebookReportNode[] }) {
+  if (!nodes || nodes.length === 0) {
+    return <p className="text-sm text-neutral-500">No grade items yet.</p>;
+  }
+  return (
+    <ul className="divide-y divide-neutral-100 border border-neutral-200 rounded-md">
+      {nodes.map((node) => (
+        <li key={`${node.kind}-${node.id}`}>
+          <div className="flex items-center justify-between px-3 py-2 text-sm">
+            <span className={node.kind === 'category' ? 'font-medium text-neutral-900' : 'text-neutral-700'}>
+              {node.name}
+            </span>
+            <span className="text-neutral-700">
+              {node.percentage === null || node.percentage === undefined
+                ? '—'
+                : `${Number(node.percentage).toFixed(2)}%`}
+            </span>
+          </div>
+          {node.children && node.children.length > 0 && (
+            <div className="pl-4 border-t border-neutral-100">
+              <BreakdownList nodes={node.children} />
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

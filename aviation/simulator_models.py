@@ -23,10 +23,10 @@ Sprint 10 ``ResourceBooking`` with ``booking_type="simulator"`` and
 projection and the type-certificate gate are the ones already enforced and
 tested. A second scheduler would be a second answer.
 """
-
 from __future__ import annotations
 
 import datetime
+from typing import Optional
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -55,19 +55,17 @@ class Simulator(models.Model):
     ]
 
     institution = models.ForeignKey(
-        "academic.Institution",
-        on_delete=models.CASCADE,
+        "academic.Institution", on_delete=models.CASCADE,
         related_name="simulators",
     )
     code = models.CharField(
         max_length=20,
         help_text="Unit designation, e.g. FNPT-02. Also the booking's "
-        "tail number, so it must be unique in the fleet.",
+                  "tail number, so it must be unique in the fleet.",
     )
     name = models.CharField(max_length=120)
     aircraft_type = models.ForeignKey(
-        "aviation.AircraftType",
-        on_delete=models.PROTECT,
+        "aviation.AircraftType", on_delete=models.PROTECT,
         related_name="simulators",
         help_text="Simulator-only type this unit delivers.",
     )
@@ -75,16 +73,12 @@ class Simulator(models.Model):
     model = models.CharField(max_length=100, blank=True)
     serial_number = models.CharField(max_length=60, blank=True)
     qualification_level = models.CharField(
-        max_length=10,
-        choices=QUALIFICATION_LEVELS,
-        default="fnpt",
+        max_length=10, choices=QUALIFICATION_LEVELS, default="fnpt",
         help_text="Regulatory class of the device (14 CFR §110 / CS-FSTD).",
     )
     location = models.CharField(max_length=120, blank=True)
     status = models.CharField(
-        max_length=12,
-        choices=STATUS_CHOICES,
-        default="available",
+        max_length=12, choices=STATUS_CHOICES, default="available",
     )
     notes = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
@@ -97,8 +91,7 @@ class Simulator(models.Model):
         ordering = ["code"]
         constraints = [
             models.UniqueConstraint(
-                fields=["institution", "code"],
-                name="uniq_simulator_code_per_inst",
+                fields=["institution", "code"], name="uniq_simulator_code_per_inst",
             ),
         ]
 
@@ -114,7 +107,7 @@ class Simulator(models.Model):
         """Whether sessions on this unit may be written to the record."""
         return self.in_service and self.status == "available"
 
-    def maintenance_window(self, at=None) -> SimulatorMaintenance | None:
+    def maintenance_window(self, at=None) -> "SimulatorMaintenance | None":
         """The open record that takes this unit out of service right now."""
         moment = at or timezone.now()
         return (
@@ -165,36 +158,31 @@ class SimulatorMaintenance(models.Model):
     ]
 
     simulator = models.ForeignKey(
-        "aviation.Simulator",
-        on_delete=models.CASCADE,
+        "aviation.Simulator", on_delete=models.CASCADE,
         related_name="maintenance_records",
     )
-    kind = models.CharField(max_length=20, choices=KIND_CHOICES, default="inspection")
-    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="scheduled")
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES,
+                            default="inspection")
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES,
+                              default="scheduled")
     scheduled_for = models.DateTimeField(
         help_text="When the unit goes (or came) out of service.",
     )
     completed_at = models.DateTimeField(null=True, blank=True)
     next_due = models.DateTimeField(
-        null=True,
-        blank=True,
+        null=True, blank=True,
         help_text="When the next check of this kind falls due.",
     )
     duration_minutes = models.PositiveIntegerField(
-        default=0,
-        help_text="Work time on the unit.",
+        default=0, help_text="Work time on the unit.",
     )
     reference = models.CharField(
-        max_length=60,
-        blank=True,
+        max_length=60, blank=True,
         help_text="Quality certificate or work-order reference.",
     )
     performed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="simulator_maintenance_performed",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="simulator_maintenance_performed",
     )
     notes = models.TextField(blank=True)
 
@@ -205,22 +193,26 @@ class SimulatorMaintenance(models.Model):
         db_table = "aviation_simulator_maintenance"
         ordering = ["-scheduled_for", "-id"]
         indexes = [
-            models.Index(fields=["simulator", "scheduled_for"], name="sim_maint_sim_when"),
-            models.Index(fields=["status", "scheduled_for"], name="sim_maint_status_when"),
+            models.Index(fields=["simulator", "scheduled_for"],
+                         name="sim_maint_sim_when"),
+            models.Index(fields=["status", "scheduled_for"],
+                         name="sim_maint_status_when"),
         ]
 
     def __str__(self):
-        return (
-            f"{self.simulator_id} · {self.get_kind_display()} · {self.scheduled_for:%Y-%m-%d %H:%M}"
-        )
+        return (f"{self.simulator_id} · {self.get_kind_display()} · "
+                f"{self.scheduled_for:%Y-%m-%d %H:%M}")
 
     @property
     def blocks_booking(self) -> bool:
         """An open event that has started takes the unit out of service."""
-        return self.status in ("scheduled", "in_progress") and self.scheduled_for <= timezone.now()
+        return (
+            self.status in ("scheduled", "in_progress")
+            and self.scheduled_for <= timezone.now()
+        )
 
     @property
-    def until(self) -> datetime.datetime | None:
+    def until(self) -> Optional[datetime.datetime]:
         """
         When the unit comes back.
 
@@ -252,11 +244,17 @@ class SimulatorMaintenance(models.Model):
 
     def clean(self):
         if self.completed_at and self.status != "completed":
-            raise ValidationError("Only a completed record carries a completion time.")
+            raise ValidationError(
+                "Only a completed record carries a completion time."
+            )
         if self.status == "completed" and not self.completed_at:
-            raise ValidationError("A completed maintenance record needs a completion time.")
+            raise ValidationError(
+                "A completed maintenance record needs a completion time."
+            )
         if self.next_due and self.next_due < self.scheduled_for:
-            raise ValidationError("The next check cannot fall due before this one.")
+            raise ValidationError(
+                "The next check cannot fall due before this one."
+            )
 
 
 class SimulatorSession(models.Model):
@@ -269,26 +267,20 @@ class SimulatorSession(models.Model):
     """
 
     booking = models.OneToOneField(
-        "aviation.ResourceBooking",
-        on_delete=models.CASCADE,
+        "aviation.ResourceBooking", on_delete=models.CASCADE,
         related_name="simulator_session",
     )
     simulator = models.ForeignKey(
-        "aviation.Simulator",
-        on_delete=models.CASCADE,
+        "aviation.Simulator", on_delete=models.CASCADE,
         related_name="sessions",
     )
     log_entry = models.OneToOneField(
-        "aviation.FlightLogEntry",
-        on_delete=models.CASCADE,
+        "aviation.FlightLogEntry", on_delete=models.CASCADE,
         related_name="simulator_session",
     )
     logged_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="simulator_sessions_logged",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="simulator_sessions_logged",
     )
     logged_at = models.DateTimeField(auto_now_add=True)
 
@@ -296,11 +288,13 @@ class SimulatorSession(models.Model):
         db_table = "aviation_simulator_session"
         ordering = ["-logged_at", "-id"]
         indexes = [
-            models.Index(fields=["simulator", "-logged_at"], name="sim_sess_sim_when"),
+            models.Index(fields=["simulator", "-logged_at"],
+                         name="sim_sess_sim_when"),
         ]
 
     def __str__(self):
-        return f"{self.simulator_id} · booking {self.booking_id} · log {self.log_entry_id}"
+        return (f"{self.simulator_id} · booking {self.booking_id} · "
+                f"log {self.log_entry_id}")
 
     @property
     def duration_minutes(self) -> int:

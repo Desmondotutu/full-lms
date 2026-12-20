@@ -4,6 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         ("assessment", "0008_alter_submissionreceipt_receipt_id"),
     ]

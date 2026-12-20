@@ -33,8 +33,8 @@ grows enough for that to stop being good enough, swapping the scorer behind
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Iterable, Optional
 
 from django.db import transaction
 from django.utils import timezone
@@ -42,8 +42,8 @@ from django.utils import timezone
 from . import ops
 from .models import TutorConversation, TutorMessage
 
-# ── Refusals ─────────────────────────────────────────────────────────────────
 
+# ── Refusals ─────────────────────────────────────────────────────────────────
 
 class TutorRefused(Exception):
     """
@@ -53,16 +53,8 @@ class TutorRefused(Exception):
     *question* will not be answered. Same contract as the rest of Sprint 18.
     """
 
-    def __init__(
-        self,
-        detail: str,
-        *,
-        code: str = "refused",
-        status: int = 409,
-        remediation=None,
-        guardrail: str = "",
-        for_student: str = "",
-    ):
+    def __init__(self, detail: str, *, code: str = "refused", status: int = 409,
+                 remediation=None, guardrail: str = "", for_student: str = ""):
         super().__init__(detail)
         self.detail = detail
         self.code = code
@@ -117,115 +109,38 @@ def _screen(question: str) -> ScreenResult:
     text = (question or "").strip()
     if len(text.split()) < _MIN_QUESTION_WORDS:
         return ScreenResult(
-            allowed=False,
-            guardrail="too_short",
+            allowed=False, guardrail="too_short",
             reason="The question is too short to search the course for.",
             student_message="Ask a slightly fuller question and I will look it up "
-            "in your course materials.",
+                            "in your course materials.",
         )
     if _SOLICITATION.search(text):
         return ScreenResult(
-            allowed=False,
-            guardrail="solicitation",
+            allowed=False, guardrail="solicitation",
             reason="The student asked the tutor to produce their graded work.",
             student_message="I can help you understand this, but I cannot write the "
-            "work you are assessed on. Tell me which part you are "
-            "stuck on and I will point you at the material that covers it.",
+                            "work you are assessed on. Tell me which part you are "
+                            "stuck on and I will point you at the material that covers it.",
         )
     if _ANSWER_KEY.search(text):
         return ScreenResult(
-            allowed=False,
-            guardrail="answer_key",
+            allowed=False, guardrail="answer_key",
             reason="The student asked for the answer key or marking scheme.",
             student_message="I do not have the marking scheme, and I will not guess at "
-            "it. Ask me about the concepts it would test and I will "
-            "point you at the right material.",
+                            "it. Ask me about the concepts it would test and I will "
+                            "point you at the right material.",
         )
     return ScreenResult(allowed=True)
 
 
 # ── Retrieval ────────────────────────────────────────────────────────────────
 
-_STOPWORDS = frozenset(
-    [
-        "a",
-        "an",
-        "the",
-        "and",
-        "or",
-        "but",
-        "if",
-        "then",
-        "than",
-        "that",
-        "this",
-        "these",
-        "those",
-        "of",
-        "to",
-        "in",
-        "on",
-        "for",
-        "with",
-        "as",
-        "at",
-        "by",
-        "from",
-        "is",
-        "are",
-        "was",
-        "were",
-        "be",
-        "been",
-        "being",
-        "it",
-        "its",
-        "i",
-        "you",
-        "he",
-        "she",
-        "they",
-        "we",
-        "my",
-        "our",
-        "your",
-        "their",
-        "what",
-        "how",
-        "when",
-        "where",
-        "which",
-        "who",
-        "whom",
-        "why",
-        "do",
-        "does",
-        "did",
-        "done",
-        "can",
-        "could",
-        "should",
-        "would",
-        "will",
-        "me",
-        "him",
-        "her",
-        "them",
-        "us",
-        "not",
-        "no",
-        "so",
-        "such",
-        "there",
-        "here",
-        "about",
-        "into",
-        "over",
-        "under",
-        "again",
-        "further",
-    ]
-)
+_STOPWORDS = frozenset("""
+a an the and or but if then than that this these those of to in on for with as at by
+from is are was were be been being it its i you he she they we my our your their
+what how when where which who whom why do does did done can could should would will
+me him her them us not no so such there here about into over under again further
+""".split())
 
 
 @dataclass
@@ -251,7 +166,7 @@ def _published_material(offering) -> list:
     quotes week 6's notes to a student in week 1 has leaked the schedule, and
     "published but not yet released" is the normal state of a course in August.
     """
-    from academic.models import ContentItem
+    from academic.models import ContentItem, CourseModule
 
     now = timezone.now()
     items = ContentItem.objects.filter(
@@ -260,8 +175,7 @@ def _published_material(offering) -> list:
         is_published=True,
     ).select_related("module")
     visible = [
-        item
-        for item in items
+        item for item in items
         if (item.release_at is None or item.release_at <= now)
         and (item.hide_at is None or item.hide_at > now)
     ]
@@ -269,14 +183,12 @@ def _published_material(offering) -> list:
 
 
 def _tokens(text: str) -> set[str]:
-    return {
-        w
-        for w in re.findall(r"[a-z0-9']+", (text or "").lower())
-        if w not in _STOPWORDS and len(w) > 2
-    }
+    return {w for w in re.findall(r"[a-z0-9']+", (text or "").lower())
+            if w not in _STOPWORDS and len(w) > 2}
 
 
-def retrieve(question: str, offering, *, limit: int = 4, min_score: float = 0.5) -> list[Retrieved]:
+def retrieve(question: str, offering, *, limit: int = 4,
+             min_score: float = 0.5) -> list[Retrieved]:
     """
     Rank the course material against the question.
 
@@ -309,15 +221,10 @@ def retrieve(question: str, offering, *, limit: int = 4, min_score: float = 0.5)
         if coverage < min_score:
             continue
         jaccard = len(overlap) / len(question_tokens | item_tokens)
-        scored.append(
-            Retrieved(
-                content_item_id=item.pk,
-                title=item.title,
-                body=body,
-                score=round(coverage, 4),
-                tiebreak=round(jaccard, 6),
-            )
-        )
+        scored.append(Retrieved(
+            content_item_id=item.pk, title=item.title, body=body,
+            score=round(coverage, 4), tiebreak=round(jaccard, 6),
+        ))
 
     scored.sort(key=lambda r: (-r.score, -r.tiebreak, r.content_item_id))
     return scored[:limit]
@@ -340,7 +247,6 @@ def _grounded_prompt(question: str, hits: Iterable[Retrieved]) -> str:
 
 # ── Access ───────────────────────────────────────────────────────────────────
 
-
 def _may_ask(actor, offering) -> bool:
     """
     Enrolled students, and the staff teaching the offering.
@@ -353,8 +259,7 @@ def _may_ask(actor, offering) -> bool:
     from academic.models import Enrollment
 
     if Enrollment.objects.filter(
-        student=actor,
-        course_offering=offering,
+        student=actor, course_offering=offering,
         # ``Enrollment.STATUS_CHOICES`` is active / dropped / completed /
         # incomplete / waitlisted. This used to ask for "enrolled", which is
         # not one of them: the filter silently matched only ``completed``
@@ -376,8 +281,7 @@ def _teaches(actor, offering) -> bool:
     if getattr(actor, "is_superuser", False) or getattr(actor, "is_staff", False):
         return True
     return TeachingAssignment.objects.filter(
-        user=actor,
-        offering=offering,
+        user=actor, offering=offering,
     ).exists()
 
 
@@ -385,27 +289,18 @@ def start_conversation(*, actor, course_offering, title: str = "") -> TutorConve
     if not _may_ask(actor, course_offering):
         raise TutorRefused(
             "The tutor is only available to students enrolled in this course.",
-            code="not_enrolled",
-            status=403,
+            code="not_enrolled", status=403,
         )
     return TutorConversation.objects.create(
-        student=actor,
-        course_offering=course_offering,
-        title=title or "",
+        student=actor, course_offering=course_offering, title=title or "",
     )
 
 
 # ── The turn ─────────────────────────────────────────────────────────────────
 
-
-def ask(
-    *,
-    actor,
-    course_offering,
-    question: str,
-    conversation: TutorConversation | None = None,
-    model=None,
-) -> TutorMessage:
+def ask(*, actor, course_offering, question: str,
+        conversation: Optional[TutorConversation] = None,
+        model=None) -> TutorMessage:
     """
     One question, one grounded answer.
 
@@ -424,28 +319,24 @@ def ask(
     if not _may_ask(actor, course_offering):
         raise TutorRefused(
             "The tutor is only available to students enrolled in this course.",
-            code="not_enrolled",
-            status=403,
+            code="not_enrolled", status=403,
         )
 
     conversation = conversation or start_conversation(
-        actor=actor,
-        course_offering=course_offering,
+        actor=actor, course_offering=course_offering,
     )
     if conversation.student_id != actor.pk:
         raise TutorRefused(
             "That conversation belongs to another student.",
-            code="not_your_conversation",
-            status=403,
+            code="not_your_conversation", status=403,
         )
 
     # Screening runs on the raw text on purpose: guardrails match intent, and
     # the raw string never leaves this function.
     screen = _screen(question)
     if not screen.allowed:
-        return _store_blocked(
-            conversation=conversation, actor=actor, question=question, screen=screen
-        )
+        return _store_blocked(conversation=conversation, actor=actor,
+                              question=question, screen=screen)
 
     from .hardening import redact_pii
 
@@ -455,27 +346,24 @@ def ask(
     hits = retrieve(clean_question, course_offering)
     if not hits:
         empty = ScreenResult(
-            allowed=False,
-            guardrail="no_material",
+            allowed=False, guardrail="no_material",
             reason="No published course material matched the question.",
             student_message="I could not find anything in this course's published "
-            "material that covers that. Try the wording your lecturer "
-            "used, or ask in the forum — and tell your instructor the "
-            "material is missing.",
+                            "material that covers that. Try the wording your lecturer "
+                            "used, or ask in the forum — and tell your instructor the "
+                            "material is missing.",
         )
-        return _store_blocked(
-            conversation=conversation, actor=actor, question=question, screen=empty
-        )
+        return _store_blocked(conversation=conversation, actor=actor,
+                              question=question, screen=empty)
 
     try:
         result = ops.generate(
             feature="tutor",
             prompt=_grounded_prompt(clean_question, hits),
             input_content=clean_question,
-            context={"citations": [h.citation() for h in hits], "actor": actor, "feature": "tutor"},
-            actor=actor,
-            course_offering=course_offering,
-            model=model,
+            context={"citations": [h.citation() for h in hits],
+                     "actor": actor, "feature": "tutor"},
+            actor=actor, course_offering=course_offering, model=model,
         )
     except ops.AIRefused as exc:
         # Budget or outage. The question is still recorded — the instructor
@@ -498,13 +386,9 @@ def ask(
                 "— try again shortly."
             )
         return _store_blocked(
-            conversation=conversation,
-            actor=actor,
-            question=question,
+            conversation=conversation, actor=actor, question=question,
             screen=ScreenResult(
-                allowed=False,
-                guardrail=exc.code,
-                reason=exc.detail,
+                allowed=False, guardrail=exc.code, reason=exc.detail,
                 student_message=student_message,
             ),
         )
@@ -513,20 +397,14 @@ def ask(
 
     with transaction.atomic():
         TutorMessage.objects.create(
-            conversation=conversation,
-            role="student",
-            body=clean_question,
+            conversation=conversation, role="student", body=clean_question,
             was_redacted=bool(redaction.total),
             redactions=redaction.as_dict()["redactions"],
         )
         answer = TutorMessage.objects.create(
-            conversation=conversation,
-            role="assistant",
-            body=result.text,
-            citations=citations,
-            model_name=result.model_name,
-            provider_name=result.provider,
-            degraded=result.degraded,
+            conversation=conversation, role="assistant", body=result.text,
+            citations=citations, model_name=result.model_name,
+            provider_name=result.provider, degraded=result.degraded,
             cost=result.cost,
         )
         if not conversation.title:
@@ -535,26 +413,21 @@ def ask(
     return answer
 
 
-def _store_blocked(*, conversation, actor, question: str, screen: ScreenResult) -> TutorMessage:
+def _store_blocked(*, conversation, actor, question: str,
+                   screen: ScreenResult) -> TutorMessage:
     """A refusal is stored as a turn, not dropped."""
     with transaction.atomic():
         TutorMessage.objects.create(
-            conversation=conversation,
-            role="student",
-            body=(question or "")[:2000],
-            blocked=False,
+            conversation=conversation, role="student",
+            body=(question or "")[:2000], blocked=False,
         )
         return TutorMessage.objects.create(
-            conversation=conversation,
-            role="assistant",
-            body=screen.student_message,
-            blocked=True,
-            guardrail=screen.guardrail,
+            conversation=conversation, role="assistant", body=screen.student_message,
+            blocked=True, guardrail=screen.guardrail,
         )
 
 
 # ── Instructor visibility (the S9 half of task 4) ────────────────────────────
-
 
 def threads_for_instructor(*, actor, course_offering) -> list[dict]:
     """
@@ -570,56 +443,51 @@ def threads_for_instructor(*, actor, course_offering) -> list[dict]:
     if not _teaches(actor, course_offering):
         raise TutorRefused(
             "Only this course's staff may read tutor conversations.",
-            code="not_staff",
-            status=403,
+            code="not_staff", status=403,
         )
 
     conversations = (
-        TutorConversation.objects.filter(course_offering=course_offering)
+        TutorConversation.objects
+        .filter(course_offering=course_offering)
         .annotate(
             message_count=Count("messages", distinct=True),
-            blocked_count=Count("messages", filter=Q(messages__blocked=True), distinct=True),
+            blocked_count=Count("messages", filter=Q(messages__blocked=True),
+                                distinct=True),
         )
         .select_related("student", "reviewed_by")
         .order_by("-created_at")
     )
 
-    return [
-        {
-            "conversation": c,
-            "student": c.student,
-            "student_name": f"{c.student.first_name} {c.student.last_name}".strip()
-            or c.student.email,
-            "title": c.title,
-            "message_count": c.message_count,
-            "blocked_count": c.blocked_count,
-            "reviewed": c.reviewed_at is not None,
-            "reviewed_by": c.reviewed_by,
-        }
-        for c in conversations
-    ]
+    return [{
+        "conversation": c,
+        "student": c.student,
+        "student_name": f"{c.student.first_name} {c.student.last_name}".strip()
+                        or c.student.email,
+        "title": c.title,
+        "message_count": c.message_count,
+        "blocked_count": c.blocked_count,
+        "reviewed": c.reviewed_at is not None,
+        "reviewed_by": c.reviewed_by,
+    } for c in conversations]
 
 
 def transcript(*, actor, course_offering, conversation) -> list[TutorMessage]:
     """One thread, readable only by its owner or the offering's staff."""
     if conversation.course_offering_id != getattr(course_offering, "pk", None):
-        raise TutorRefused(
-            "That conversation belongs to another course.", code="wrong_course", status=403
-        )
+        raise TutorRefused("That conversation belongs to another course.",
+                           code="wrong_course", status=403)
     if conversation.student_id != actor.pk and not _teaches(actor, course_offering):
         raise TutorRefused(
-            "Only the student who owns this conversation, or this course's staff, may read it.",
-            code="not_your_conversation",
-            status=403,
+            "Only the student who owns this conversation, or this course's staff, "
+            "may read it.", code="not_your_conversation", status=403,
         )
     return list(conversation.messages.select_related().all())
 
 
 def mark_reviewed(*, actor, conversation) -> TutorConversation:
     if not _teaches(actor, conversation.course_offering):
-        raise TutorRefused(
-            "Only this course's staff may mark a thread reviewed.", code="not_staff", status=403
-        )
+        raise TutorRefused("Only this course's staff may mark a thread reviewed.",
+                           code="not_staff", status=403)
     conversation.reviewed_by = actor
     conversation.reviewed_at = timezone.now()
     conversation.save(update_fields=["reviewed_by", "reviewed_at"])
@@ -631,7 +499,8 @@ def guardrail_summary(*, course_offering) -> dict:
     from django.db.models import Count
 
     rows = (
-        TutorMessage.objects.filter(conversation__course_offering=course_offering, blocked=True)
+        TutorMessage.objects
+        .filter(conversation__course_offering=course_offering, blocked=True)
         .values("guardrail")
         .annotate(count=Count("pk"))
         .order_by("-count")

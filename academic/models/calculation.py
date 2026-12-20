@@ -7,9 +7,8 @@ student from other columns' ScoreEntry ratios using a safe formula
 (see academic.services.gradebook_formula). Example:
     "([Midterm] + [Final]) / 2 * 0.3"
 """
-
-from django.core.exceptions import ValidationError
 from django.db import models
+from django.core.exceptions import ValidationError
 
 from academic.services.gradebook_formula import safe_eval
 
@@ -18,22 +17,18 @@ class CalculationColumn(models.Model):
     """A formula-driven gradebook column for one offering."""
 
     offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
+        "academic.CourseOffering", on_delete=models.CASCADE,
         related_name="calculation_columns",
     )
     name = models.CharField(max_length=255)
     formula = models.TextField(
-        help_text='e.g. "[Midterm] * 0.4 + [Final] * 0.6" — references are '
-        "component names in brackets. Values are each component's "
-        "ratio (earned/max, 0–1).",
+        help_text="e.g. \"[Midterm] * 0.4 + [Final] * 0.6\" — references are "
+                  "component names in brackets. Values are each component's "
+                  "ratio (earned/max, 0–1).",
     )
     is_published = models.BooleanField(default=False)
     created_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="calculation_columns_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -50,13 +45,14 @@ class CalculationColumn(models.Model):
         """Validate syntax at save time using sample or zero values."""
         # Extract referenced names for a smoke evaluation
         import re
-
         refs = re.findall(r"\[([^\[\]]+)\]|\{(\d+)\}", self.formula or "")
         names = [a or b for a, b in refs]
         values = sample_values or {n: 0 for n in names}
         missing = [n for n in names if n not in values]
         if missing:
-            raise ValidationError(f"Unknown column reference(s): {', '.join(missing)}")
+            raise ValidationError(
+                f"Unknown column reference(s): {', '.join(missing)}"
+            )
         try:
             safe_eval(self.formula, values)
         except ValidationError as exc:
@@ -69,7 +65,6 @@ class CalculationColumn(models.Model):
         Returns None when the student has no scores at all.
         """
         import re
-
         from academic.models.gradebook import ScoreEntry
 
         refs = re.findall(r"\[([^\[\]]+)\]|\{(\d+)\}", self.formula or "")
@@ -86,7 +81,9 @@ class CalculationColumn(models.Model):
         for entry in entries:
             has_any = True
             if entry.earned_score is not None:
-                ratio = float(entry.earned_score) / float(entry.component.max_score or 1)
+                ratio = float(entry.earned_score) / float(
+                    entry.component.max_score or 1
+                )
             else:
                 ratio = 0.0
             values[entry.component.name] = ratio

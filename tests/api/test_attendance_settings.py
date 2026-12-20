@@ -21,7 +21,6 @@ The default path is deliberately pinned: an offering that never opens the
 panel must keep the long-standing contract
 ``(present + late × 0.5) / (marked − excused)``.
 """
-
 import datetime
 import uuid
 from decimal import Decimal
@@ -82,10 +81,7 @@ def institution_admin(db):
 def _make_offering(instructor, suffix):
     from academic.models.course import Course, CourseOffering
     from academic.models.institution import (
-        AcademicSession,
-        GradingScale,
-        Institution,
-        Term,
+        AcademicSession, GradingScale, Institution, Term,
     )
 
     institution, _ = Institution.objects.get_or_create(
@@ -93,8 +89,7 @@ def _make_offering(instructor, suffix):
         defaults={"name": f"AS Inst {suffix}"},
     )
     session, _ = AcademicSession.objects.get_or_create(
-        institution=institution,
-        name="2026",
+        institution=institution, name="2026",
         defaults={
             "start_date": datetime.date(2026, 1, 1),
             "end_date": datetime.date(2026, 12, 31),
@@ -102,8 +97,7 @@ def _make_offering(instructor, suffix):
         },
     )
     term, _ = Term.objects.get_or_create(
-        session=session,
-        code=f"AS{suffix}",
+        session=session, code=f"AS{suffix}",
         defaults={
             "name": "Fall 2026",
             "start_date": datetime.date(2026, 9, 1),
@@ -116,25 +110,16 @@ def _make_offering(instructor, suffix):
         },
     )
     scale = GradingScale.objects.create(
-        institution=institution,
-        name=f"AS {suffix} Letter",
-        scale_type="letter",
-        is_default=True,
+        institution=institution, name=f"AS {suffix} Letter",
+        scale_type="letter", is_default=True,
     )
     course = Course.objects.create(
-        code=f"AS{suffix}",
-        title=f"Attendance Settings {suffix}",
-        institution=institution,
-        credits=3,
-        grading_scale=scale,
+        code=f"AS{suffix}", title=f"Attendance Settings {suffix}",
+        institution=institution, credits=3, grading_scale=scale,
     )
     offering = CourseOffering.objects.create(
-        course=course,
-        term=term,
-        section="01",
-        instructor=instructor,
-        status="open",
-        capacity=30,
+        course=course, term=term, section="01",
+        instructor=instructor, status="open", capacity=30,
     )
     return offering
 
@@ -143,9 +128,7 @@ def _enroll(student, offering):
     from academic.models import Enrollment
 
     return Enrollment.objects.create(
-        student=student,
-        course_offering=offering,
-        status="active",
+        student=student, course_offering=offering, status="active",
         enrollment_source="test",
     )
 
@@ -154,9 +137,7 @@ def _meeting(offering, date):
     from academic.models import AttendanceMeeting
 
     return AttendanceMeeting.objects.create(
-        offering=offering,
-        meeting_date=date,
-        topic="Session",
+        offering=offering, meeting_date=date, topic="Session",
     )
 
 
@@ -164,9 +145,7 @@ def _mark(meeting, enrollment, status):
     from academic.models import AttendanceRecord
 
     return AttendanceRecord.objects.create(
-        meeting=meeting,
-        enrollment=enrollment,
-        status=status,
+        meeting=meeting, enrollment=enrollment, status=status,
     )
 
 
@@ -198,13 +177,14 @@ def env(db, instructor, student):
 
 # ── defaults ────────────────────────────────────────────────────────────────
 
-
 def test_defaults_are_the_historic_contract(db, instructor, student):
     """No policy row: 100 / 50 / 0, excused excluded, 10% column, on."""
     suffix = uuid.uuid4().hex[:6]
     offering = _make_offering(instructor, suffix)
 
-    response = _client(instructor).get(SETTINGS_URL.format(offering_id=offering.id))
+    response = _client(instructor).get(
+        SETTINGS_URL.format(offering_id=offering.id)
+    )
     assert response.status_code == 200
     settings = response.data["settings"]
     assert Decimal(settings["present_value"]) == Decimal("100")
@@ -216,7 +196,6 @@ def test_defaults_are_the_historic_contract(db, instructor, student):
     assert Decimal(settings["gradebook_weight"]) == Decimal("10")
     # Reading must not have written a row.
     from academic.models import AttendancePolicy
-
     assert not AttendancePolicy.objects.filter(offering=offering).exists()
     assert response.data["gradebook"]["exists"] is False
 
@@ -225,7 +204,9 @@ def test_grading_scale_menu_comes_from_the_institution(db, instructor):
     suffix = uuid.uuid4().hex[:6]
     offering = _make_offering(instructor, suffix)
 
-    response = _client(instructor).get(SETTINGS_URL.format(offering_id=offering.id))
+    response = _client(instructor).get(
+        SETTINGS_URL.format(offering_id=offering.id)
+    )
     assert response.status_code == 200
     scales = response.data["grading_scales"]
     assert len(scales) == 1
@@ -254,7 +235,6 @@ def test_other_instructor_cannot_change_settings(db, env, other_instructor):
 
 
 # ── saving ──────────────────────────────────────────────────────────────────
-
 
 def test_patch_persists_values_and_audits(db, env):
     offering, _e, _m1, _m2 = env
@@ -290,10 +270,8 @@ def test_patch_persists_values_and_audits(db, env):
 
     # Saving with "use as grade" on created the column at the saved weight.
     from academic.models.gradebook import AssessmentComponent
-
     component = AssessmentComponent.objects.get(
-        course_offering=offering,
-        name="Attendance",
+        course_offering=offering, name="Attendance",
     )
     assert component.weight == Decimal("20")
 
@@ -341,8 +319,7 @@ def test_admin_audit_trail_shows_the_offering_history(db, env, institution_admin
     assert row["before_state"]["late_value"] == "50.00"
     assert row["after_state"]["late_value"] == "25.00"
     assert row["metadata"]["changes"]["late_value"] == {
-        "from": "50.00",
-        "to": "25.00",
+        "from": "50.00", "to": "25.00",
     }
     assert offering.course.code in row["metadata"]["offering"]
 
@@ -378,7 +355,6 @@ def test_include_excused_requires_a_value(db, env):
     assert "excused_value" in response.data
 
     from academic.models import AttendancePolicy
-
     assert not AttendancePolicy.objects.filter(offering=offering).exists()
 
 
@@ -412,17 +388,18 @@ def test_use_as_grade_off_removes_the_column_and_back_on_restores_it(db, env):
     url = SETTINGS_URL.format(offering_id=offering.id)
 
     client.patch(url, {"use_as_grade": True}, format="json")
-    assert AssessmentComponent.objects.filter(course_offering=offering, name="Attendance").exists()
+    assert AssessmentComponent.objects.filter(
+        course_offering=offering, name="Attendance").exists()
 
     response = client.patch(url, {"use_as_grade": False}, format="json")
     assert response.status_code == 200, response.data
     assert not AssessmentComponent.objects.filter(
-        course_offering=offering, name="Attendance"
-    ).exists()
+        course_offering=offering, name="Attendance").exists()
     assert response.data["gradebook"]["exists"] is False
 
     client.patch(url, {"use_as_grade": True}, format="json")
-    assert AssessmentComponent.objects.filter(course_offering=offering, name="Attendance").exists()
+    assert AssessmentComponent.objects.filter(
+        course_offering=offering, name="Attendance").exists()
 
 
 def test_out_of_range_value_is_rejected(db, env):
@@ -489,8 +466,7 @@ def _scale(offering, name, scale_type):
     from academic.models import GradingScale
 
     return GradingScale.objects.create(
-        institution=offering.course.institution,
-        name=name,
+        institution=offering.course.institution, name=name,
         scale_type=scale_type,
     )
 
@@ -501,12 +477,9 @@ def _bands(scale, pairs):
 
     for order, (letter, points, low, high, passing) in enumerate(pairs):
         GradePoint.objects.create(
-            grading_scale=scale,
-            letter_grade=letter,
-            grade_point=Decimal(points),
-            min_percentage=Decimal(low),
-            max_percentage=Decimal(high),
-            is_passing=passing,
+            grading_scale=scale, letter_grade=letter,
+            grade_point=Decimal(points), min_percentage=Decimal(low),
+            max_percentage=Decimal(high), is_passing=passing,
             sort_order=order,
         )
     return scale
@@ -522,8 +495,7 @@ LETTER_BANDS = [
 def _choose(client, offering, scale):
     return client.patch(
         SETTINGS_URL.format(offering_id=offering.id),
-        {"grading_scale": scale.id},
-        format="json",
+        {"grading_scale": scale.id}, format="json",
     )
 
 
@@ -533,14 +505,9 @@ def test_letter_scale_converts_the_overall_figure(db, env):
     from academic.services.attendance_service import attendance_summary
 
     letter = _bands(_scale(offering, "Letter", "letter"), LETTER_BANDS)
-    assert (
-        _choose(
-            _client(offering.instructor),
-            offering,
-            letter,
-        ).status_code
-        == 200
-    )
+    assert _choose(
+        _client(offering.instructor), offering, letter,
+    ).status_code == 200
 
     grade = attendance_summary(enrollment)["attendance_grade"]
     assert grade["display"] == "C"
@@ -550,8 +517,7 @@ def test_letter_scale_converts_the_overall_figure(db, env):
     assert grade["scale_type"] == "letter"
     assert grade["scale_name"] == "Letter"
     assert grade["band"] == {
-        "min_percentage": "70.00",
-        "max_percentage": "79.99",
+        "min_percentage": "70.00", "max_percentage": "79.99",
     }
     # The percentage is never lost in the conversion.
     assert grade["percentage"] == 75.0
@@ -592,14 +558,16 @@ def test_points_and_complete_incomplete_scales_convert(db, env):
 
     points = _bands(
         _scale(offering, "Points", "custom"),
-        [("MEETS", "3.00", "70", "100", True), ("BELOW", "0.00", "0", "69.99", False)],
+        [("MEETS", "3.00", "70", "100", True),
+         ("BELOW", "0.00", "0", "69.99", False)],
     )
     _choose(client, offering, points)
     assert attendance_summary(enrollment)["attendance_grade"]["display"] == "3.00"
 
     completion = _bands(
         _scale(offering, "Completion", "pass_fail"),
-        [("PASS", "1.00", "70", "100", True), ("FAIL", "0.00", "0", "69.99", False)],
+        [("PASS", "1.00", "70", "100", True),
+         ("FAIL", "0.00", "0", "69.99", False)],
     )
     _choose(client, offering, completion)
     grade = attendance_summary(enrollment)["attendance_grade"]
@@ -611,8 +579,7 @@ def test_points_and_complete_incomplete_scales_convert(db, env):
     # attendance of 50% is an incomplete, not a quiet pass.
     patch = client.patch(
         SETTINGS_URL.format(offering_id=offering.id),
-        {"late_value": "0"},
-        format="json",
+        {"late_value": "0"}, format="json",
     )
     assert patch.status_code == 200, patch.data
     grade = attendance_summary(enrollment)["attendance_grade"]
@@ -656,14 +623,9 @@ def test_converting_the_figure_does_not_rewrite_it(db, env):
     from academic.services.attendance_service import attendance_summary
 
     client = _client(offering.instructor)
-    assert (
-        _choose(
-            client,
-            offering,
-            _bands(_scale(offering, "Letter", "letter"), LETTER_BANDS),
-        ).status_code
-        == 200
-    )
+    assert _choose(
+        client, offering, _bands(_scale(offering, "Letter", "letter"), LETTER_BANDS),
+    ).status_code == 200
 
     grade = attendance_summary(enrollment)["attendance_grade"]
     assert grade["display"] == "C"
@@ -683,7 +645,9 @@ def test_grid_rows_carry_the_converted_grade(db, env):
         f"/api/attendance-meetings/{first.id}/grid/",
     )
     assert response.status_code == 200, response.data
-    row = next(r for r in response.data["rows"] if r["enrollment_id"] == enrollment.id)
+    row = next(
+        r for r in response.data["rows"] if r["enrollment_id"] == enrollment.id
+    )
     assert row["attendance_grade"]["display"] == "C"
     assert row["attendance_grade"]["scale_name"] == "Letter"
     assert row["attendance_ratio"] == 0.75
@@ -694,13 +658,9 @@ def test_settings_api_returns_the_bands_the_picker_converts_with(db, env):
     offering, *_ = env
 
     letter = _bands(_scale(offering, "Letter", "letter"), LETTER_BANDS)
-    data = (
-        _client(offering.instructor)
-        .get(
-            SETTINGS_URL.format(offering_id=offering.id),
-        )
-        .data
-    )
+    data = _client(offering.instructor).get(
+        SETTINGS_URL.format(offering_id=offering.id),
+    ).data
 
     scale = next(s for s in data["grading_scales"] if s["id"] == letter.id)
     assert scale["scale_type"] == "letter"
@@ -724,7 +684,9 @@ def test_roster_export_carries_the_converted_grade(db, env):
     report = attendance_report_service.build_attendance_report(offering=offering)
     assert report["students"][0]["attendance_grade"]["display"] == "C"
 
-    rows = list(csv.reader(io.StringIO(attendance_report_service.attendance_csv(report))))
+    rows = list(csv.reader(io.StringIO(
+        attendance_report_service.attendance_csv(report)
+    )))
     headers, first = rows[0], rows[1]
     assert first[headers.index("Attendance %")] == "75.0%"
     assert first[headers.index("Grade")] == "C"
@@ -743,8 +705,7 @@ def test_explicit_weight_on_resync_wins(db, env):
         format="json",
     )
     component = attendance_service.sync_to_gradebook(
-        offering,
-        actor=offering.instructor,
+        offering, actor=offering.instructor,
     )
     assert component.weight == Decimal("30")
 

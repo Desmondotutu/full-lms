@@ -28,15 +28,15 @@ new terms without being able to add courses to the institution's catalogue
 
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
-from rest_framework import status, viewsets
+from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from academic.models import Course, CourseOffering, Term
+from core_platform.rbac import Permission, require_perm
 from academic.services.course_access import course_access
 from academic.services.course_copy_service import copy_course
-from core_platform.rbac import Permission, require_perm
 
 
 class CourseCopyViewSet(viewsets.GenericViewSet):
@@ -71,7 +71,9 @@ class CourseCopyViewSet(viewsets.GenericViewSet):
         try:
             target_course = None
             if request.data.get("target_course"):
-                target_course = get_object_or_404(Course, pk=request.data["target_course"])
+                target_course = get_object_or_404(
+                    Course, pk=request.data["target_course"]
+                )
             if (
                 target_course is not None
                 and target_course.id != source.course_id
@@ -81,10 +83,8 @@ class CourseCopyViewSet(viewsets.GenericViewSet):
                 # caller may not belong to. Their standing in the *source*
                 # says nothing about the destination.
                 return Response(
-                    {
-                        "detail": "You are not a member of the target course, "
-                        "so its content cannot be written to."
-                    },
+                    {"detail": "You are not a member of the target course, "
+                               "so its content cannot be written to."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
             # Suggested-feature 4.2: shift_dates (default True) aligns dated
@@ -137,4 +137,6 @@ def _may_edit_course(user, course) -> bool:
     person* who edits courses; this checks this course is theirs.
     """
     access = course_access(user, course.id)
-    return access.can(Permission.COURSE_EDIT) or access.can(Permission.CONTENT_BUILD)
+    return access.can(Permission.COURSE_EDIT) or access.can(
+        Permission.CONTENT_BUILD
+    )

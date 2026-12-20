@@ -22,7 +22,6 @@ Endpoints (mounted under ``api/`` in flexicash/urls.py):
       FERPA-access logged with the viewer's identity. Also serves
       ``?format=pdf``.
 """
-
 import logging
 
 from django.http import HttpResponse
@@ -31,24 +30,22 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.models.custom_user import CustomUser
+from core_platform.api import (
+    check_rate_limit, too_many_requests,
+    LenientFormatContentNegotiation,
+)
+from core_platform.audit import AuditEventAction, AuditLogger
+from core_platform.ferpa_guard import (
+    guard_record_access, guard_record_export,
+)
+from core_platform.rbac import Permission, has_permission, require_perm
 from academic.models import Enrollment
 from academic.services import content_delivery_service as cds
 from academic.services import education_record_service as ers
 from academic.services.education_record_pdf import (
     render_education_record_pdf,
 )
-from accounts.models.custom_user import CustomUser
-from core_platform.api import (
-    LenientFormatContentNegotiation,
-    check_rate_limit,
-    too_many_requests,
-)
-from core_platform.audit import AuditEventAction, AuditLogger
-from core_platform.ferpa_guard import (
-    guard_record_access,
-    guard_record_export,
-)
-from core_platform.rbac import Permission, has_permission, require_perm
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +58,7 @@ def _requested_format(request):
     Returns 'json' (default), 'pdf', or None when the caller
     asked for an unsupported format (the view answers 400).
     """
-    fmt = request.query_params.get("format") or "json"
+    fmt = (request.query_params.get("format") or "json")
     fmt = fmt.strip().lower()
     return fmt if fmt in RECORD_FORMATS else None
 
@@ -85,7 +82,9 @@ def _pdf_response(document, student):
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
-    response["Content-Disposition"] = f'attachment; filename="education-record-{student.id}.pdf"'
+    response["Content-Disposition"] = (
+        f'attachment; filename="education-record-{student.id}.pdf"'
+    )
     return response
 
 
@@ -105,7 +104,8 @@ def _rate_limited(request, limit_key: str):
     return None
 
 
-def _audit(*, actor, action, target_id, target_type="user", metadata=None):
+def _audit(*, actor, action, target_id, target_type="user",
+           metadata=None):
     """Record an audit event; logging must never break the export.
 
     ``target_type`` defaults to "user" (a student's record); roster
@@ -131,14 +131,13 @@ def _can_access_student_record(user, student) -> bool:
         return True
     if has_permission(user, Permission.TENANT_MANAGE_USERS):
         return True
-    student_courses = (
-        Enrollment.objects.filter(
-            student=student,
-        )
-        .values_list("course_offering__course", flat=True)
-        .distinct()
-    )
-    return any(cds.is_course_staff(user, course_id) for course_id in student_courses)
+    student_courses = Enrollment.objects.filter(
+        student=student,
+    ).values_list("course_offering__course", flat=True).distinct()
+    for course_id in student_courses:
+        if cds.is_course_staff(user, course_id):
+            return True
+    return False
 
 
 class EducationRecordSelfView(APIView):
@@ -159,7 +158,8 @@ class EducationRecordSelfView(APIView):
         record_format = _requested_format(request)
         if record_format is None:
             return Response(
-                {"detail": "Unsupported format. Use ?format=json or ?format=pdf."},
+                {"detail": "Unsupported format. Use "
+                           "?format=json or ?format=pdf."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         limited = _rate_limited(request, "education_record_read")
@@ -167,7 +167,8 @@ class EducationRecordSelfView(APIView):
             return limited
         # Per-student access-frequency logging (FERPA guard):
         # counters ride along on the access audit event below.
-        frequency = guard_record_access(request.user, request.user, request)
+        frequency = guard_record_access(
+            request.user, request.user, request)
         document = ers.build_education_record(request.user)
         _audit(
             actor=request.user,
@@ -204,13 +205,10 @@ class EducationRecordSelfView(APIView):
                 "export_frequency": burst,
             },
         )
-        return Response(
-            {
-                "detail": "Education record export generated.",
-                **summary,
-            },
-            status=status.HTTP_201_CREATED,
-        )
+        return Response({
+            "detail": "Education record export generated.",
+            **summary,
+        }, status=status.HTTP_201_CREATED)
 
 
 class EducationRecordStaffView(APIView):
@@ -229,7 +227,8 @@ class EducationRecordStaffView(APIView):
         record_format = _requested_format(request)
         if record_format is None:
             return Response(
-                {"detail": "Unsupported format. Use ?format=json or ?format=pdf."},
+                {"detail": "Unsupported format. Use "
+                           "?format=json or ?format=pdf."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         # One bucket across all students (per_endpoint=False) so
@@ -240,10 +239,8 @@ class EducationRecordStaffView(APIView):
         student = get_object_or_404(CustomUser, id=student_id)
         if not _can_access_student_record(request.user, student):
             return Response(
-                {
-                    "detail": "You do not have a legitimate educational "
-                    "interest in this student's records."
-                },
+                {"detail": "You do not have a legitimate educational "
+                           "interest in this student's records."},
                 status=status.HTTP_403_FORBIDDEN,
             )
         frequency = guard_record_access(request.user, student, request)
@@ -300,18 +297,14 @@ class EducationRecordBatchPdfView(APIView):
                 )
             if not _can_access_student_record(request.user, student):
                 return Response(
-                    {
-                        "detail": "You do not have a legitimate educational "
-                        f"interest in student {sid}'s records."
-                    },
+                    {"detail": "You do not have a legitimate educational "
+                               f"interest in student {sid}'s records."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
-            items.append(
-                {
-                    "student_id": sid,
-                    "document": ers.build_education_record(student),
-                }
-            )
+            items.append({
+                "student_id": sid,
+                "document": ers.build_education_record(student),
+            })
 
         job = create_job(
             kind="education_record",

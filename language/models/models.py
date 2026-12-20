@@ -2,16 +2,15 @@
 Language test models — test definitions, skill sections, score conversion,
 CEFR mapping, and result reporting.
 """
-
+from django.db import models
+from django.core.exceptions import ValidationError
+from django.utils import timezone
 from decimal import Decimal
 
-from django.db import models
-from django.utils import timezone
 
 # ---------------------------------------------------------------------------
 # Language Test Definition
 # ---------------------------------------------------------------------------
-
 
 class LanguageTest(models.Model):
     """
@@ -44,8 +43,7 @@ class LanguageTest(models.Model):
     ]
 
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
+        "academic.CourseOffering", on_delete=models.CASCADE,
         related_name="language_tests",
     )
     title = models.CharField(max_length=255)
@@ -58,26 +56,18 @@ class LanguageTest(models.Model):
     )
 
     total_max_score = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("100.00"))
-    passing_score_pct = models.DecimalField(
-        max_digits=5, decimal_places=2, default=Decimal("60.00")
-    )
+    passing_score_pct = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("60.00"))
 
     # Linked to assessment for the question engine
     assessment = models.ForeignKey(
-        "assessment.Assessment",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="language_tests",
+        "assessment.Assessment", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="language_tests",
         help_text="Optional link to an Assessment for question delivery.",
     )
 
     is_active = models.BooleanField(default=True)
     created_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="language_tests_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -93,7 +83,6 @@ class LanguageTest(models.Model):
 # ---------------------------------------------------------------------------
 # Language Test Section
 # ---------------------------------------------------------------------------
-
 
 class LanguageTestSection(models.Model):
     """
@@ -114,9 +103,7 @@ class LanguageTestSection(models.Model):
     ]
 
     language_test = models.ForeignKey(
-        LanguageTest,
-        on_delete=models.CASCADE,
-        related_name="sections",
+        LanguageTest, on_delete=models.CASCADE, related_name="sections",
     )
     title = models.CharField(max_length=255)
     skill = models.CharField(max_length=20, choices=SKILL_CHOICES)
@@ -129,9 +116,7 @@ class LanguageTestSection(models.Model):
 
     # Weight in the overall test (all sections sum to 1.0)
     weight = models.DecimalField(
-        max_digits=5,
-        decimal_places=4,
-        default=Decimal("0.2500"),
+        max_digits=5, decimal_places=4, default=Decimal("0.2500"),
         help_text="Relative weight of this section (all sections should sum to 1.0).",
     )
     max_score = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("25.00"))
@@ -140,17 +125,13 @@ class LanguageTestSection(models.Model):
 
     # Optional: link to an assessment section for question groups
     assessment_section = models.ForeignKey(
-        "assessment.AssessmentSection",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="language_sections",
+        "assessment.AssessmentSection", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="language_sections",
     )
 
     # Media attachments for section instructions
     media = models.JSONField(
-        default=list,
-        blank=True,
+        default=list, blank=True,
         help_text="List of media attachments for this section's instructions.",
     )
 
@@ -167,7 +148,6 @@ class LanguageTestSection(models.Model):
 # ---------------------------------------------------------------------------
 # CEFR Level Mapping
 # ---------------------------------------------------------------------------
-
 
 class CEFRMapping(models.Model):
     """
@@ -193,35 +173,28 @@ class CEFRMapping(models.Model):
     ]
 
     language_test = models.ForeignKey(
-        LanguageTest,
-        on_delete=models.CASCADE,
-        related_name="cefr_mappings",
+        LanguageTest, on_delete=models.CASCADE, related_name="cefr_mappings",
     )
     cefr_level = models.CharField(max_length=3, choices=CEFR_LEVELS)
     evidence_level = models.CharField(
-        max_length=20,
-        choices=EVIDENCE_LEVELS,
-        default="advisory",
+        max_length=20, choices=EVIDENCE_LEVELS, default="advisory",
     )
 
     # Score thresholds
     min_score_pct = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
+        max_digits=5, decimal_places=2,
         help_text="Minimum percentage score for this CEFR level.",
     )
     max_score_pct = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
+        max_digits=5, decimal_places=2,
         help_text="Maximum percentage score for this CEFR level.",
     )
 
     # Per-skill thresholds (JSON: skill → min score required)
     skill_thresholds = models.JSONField(
-        default=dict,
-        blank=True,
+        default=dict, blank=True,
         help_text="Per-skill minimum scores required for this level, "
-        "e.g., {'reading': 60, 'writing': 55}.",
+                  "e.g., {'reading': 60, 'writing': 55}.",
     )
 
     # Description of what this level means for this test
@@ -233,10 +206,7 @@ class CEFRMapping(models.Model):
     version = models.PositiveIntegerField(default=1)
     is_active = models.BooleanField(default=True)
     created_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="cefr_mappings_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -246,15 +216,12 @@ class CEFRMapping(models.Model):
         unique_together = [("language_test", "cefr_level", "version")]
 
     def __str__(self):
-        return (
-            f"{self.language_test.title} → {self.cefr_level} ({self.get_evidence_level_display()})"
-        )
+        return f"{self.language_test.title} → {self.cefr_level} ({self.get_evidence_level_display()})"
 
 
 # ---------------------------------------------------------------------------
 # Score Conversion Table
 # ---------------------------------------------------------------------------
-
 
 class ScoreConversionTable(models.Model):
     """
@@ -265,9 +232,7 @@ class ScoreConversionTable(models.Model):
     """
 
     language_test = models.ForeignKey(
-        LanguageTest,
-        on_delete=models.CASCADE,
-        related_name="score_conversions",
+        LanguageTest, on_delete=models.CASCADE, related_name="score_conversions",
     )
 
     # The conversion mapping: raw score ranges → scaled score
@@ -278,9 +243,9 @@ class ScoreConversionTable(models.Model):
 
     # Optional: per-skill conversion overrides
     skill_overrides = models.JSONField(
-        default=dict,
-        blank=True,
-        help_text="Per-skill conversion overrides, e.g., {'reading': [...], 'listening': [...]}.",
+        default=dict, blank=True,
+        help_text="Per-skill conversion overrides, e.g., "
+                  "{'reading': [...], 'listening': [...]}.",
     )
 
     version = models.PositiveIntegerField(default=1)
@@ -288,19 +253,13 @@ class ScoreConversionTable(models.Model):
 
     notes = models.TextField(blank=True)
     approved_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="score_conversions_approved",
     )
     approved_at = models.DateTimeField(null=True, blank=True)
 
     created_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="score_conversions_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -331,7 +290,6 @@ class ScoreConversionTable(models.Model):
 # Language Test Attempt
 # ---------------------------------------------------------------------------
 
-
 class LanguageTestAttempt(models.Model):
     """
     A student's attempt at a language test, linking to the assessment attempt
@@ -339,21 +297,14 @@ class LanguageTestAttempt(models.Model):
     """
 
     language_test = models.ForeignKey(
-        LanguageTest,
-        on_delete=models.CASCADE,
-        related_name="attempts",
+        LanguageTest, on_delete=models.CASCADE, related_name="attempts",
     )
     student = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.CASCADE,
-        related_name="language_test_attempts",
+        "accounts.CustomUser", on_delete=models.CASCADE, related_name="language_test_attempts",
     )
     assessment_attempt = models.ForeignKey(
-        "assessment.AssessmentAttempt",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="language_attempts",
+        "assessment.AssessmentAttempt", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="language_attempts",
     )
 
     # Timing
@@ -371,18 +322,13 @@ class LanguageTestAttempt(models.Model):
 
     # Per-skill breakdown
     skill_scores = models.JSONField(
-        default=dict,
-        blank=True,
+        default=dict, blank=True,
         help_text="Per-skill scores: {reading: {raw, scaled, cefr}, writing: {...}, ...}",
     )
 
     status = models.CharField(
         max_length=20,
-        choices=[
-            ("in_progress", "In Progress"),
-            ("completed", "Completed"),
-            ("abandoned", "Abandoned"),
-        ],
+        choices=[("in_progress", "In Progress"), ("completed", "Completed"), ("abandoned", "Abandoned")],
         default="in_progress",
     )
 
@@ -410,7 +356,6 @@ class LanguageTestAttempt(models.Model):
 # Speaking Audio Recording
 # ---------------------------------------------------------------------------
 
-
 class SpeakingAudioRecording(models.Model):
     """
     A speaking-section audio recording captured via browser MediaRecorder API.
@@ -426,14 +371,10 @@ class SpeakingAudioRecording(models.Model):
     ]
 
     attempt = models.ForeignKey(
-        LanguageTestAttempt,
-        on_delete=models.CASCADE,
-        related_name="audio_recordings",
+        LanguageTestAttempt, on_delete=models.CASCADE, related_name="audio_recordings",
     )
     section = models.ForeignKey(
-        LanguageTestSection,
-        on_delete=models.CASCADE,
-        related_name="audio_recordings",
+        LanguageTestSection, on_delete=models.CASCADE, related_name="audio_recordings",
     )
 
     # File metadata
@@ -445,10 +386,7 @@ class SpeakingAudioRecording(models.Model):
 
     # Upload progress and resume support
     upload_id = models.CharField(
-        max_length=64,
-        unique=True,
-        null=True,
-        blank=True,
+        max_length=64, unique=True, null=True, blank=True,
         help_text="Resumable upload identifier.",
     )
     upload_progress_bytes = models.PositiveBigIntegerField(default=0)
@@ -477,7 +415,6 @@ class SpeakingAudioRecording(models.Model):
 # Language Test Result Report
 # ---------------------------------------------------------------------------
 
-
 class LanguageTestReport(models.Model):
     """
     A generated result report for a completed language test attempt.
@@ -487,14 +424,10 @@ class LanguageTestReport(models.Model):
     """
 
     attempt = models.OneToOneField(
-        LanguageTestAttempt,
-        on_delete=models.CASCADE,
-        related_name="report",
+        LanguageTestAttempt, on_delete=models.CASCADE, related_name="report",
     )
     language_test = models.ForeignKey(
-        LanguageTest,
-        on_delete=models.CASCADE,
-        related_name="reports",
+        LanguageTest, on_delete=models.CASCADE, related_name="reports",
     )
 
     # CEFR result
@@ -508,25 +441,19 @@ class LanguageTestReport(models.Model):
     )
 
     # Strength/weakness analysis
-    strengths = models.JSONField(
-        default=list, help_text="Skills or areas where the student performed well."
-    )
+    strengths = models.JSONField(default=list, help_text="Skills or areas where the student performed well.")
     weaknesses = models.JSONField(default=list, help_text="Skills or areas needing improvement.")
 
     # Progress comparison (requires prior attempt data)
     progress_since_last = models.JSONField(
-        default=dict,
-        blank=True,
+        default=dict, blank=True,
         help_text="Comparison to previous attempt: {total_change_pct, skill_changes: {...}}",
     )
 
     # Report generation
     generated_at = models.DateTimeField(default=timezone.now)
     generated_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="language_reports_generated",
     )
 

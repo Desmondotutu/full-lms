@@ -4,7 +4,6 @@ TG-2.2: Course Catalog models
 Course master records, prerequisites, course offerings per term,
 instructor assignment, and course builder (modules/content).
 """
-
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
@@ -28,10 +27,7 @@ class Course(models.Model):
         "academic.Institution", on_delete=models.CASCADE, related_name="courses"
     )
     department = models.ForeignKey(
-        "academic.Department",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "academic.Department", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="courses",
     )
     code = models.CharField(max_length=20, help_text="e.g. 'CS101'")
@@ -42,36 +38,36 @@ class Course(models.Model):
     credits = models.PositiveSmallIntegerField(default=3)
     level = models.CharField(max_length=20, choices=LEVEL_CHOICES, default="undergraduate")
     grading_scale = models.ForeignKey(
-        "academic.GradingScale",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "academic.GradingScale", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="courses",
     )
 
     # Training programme this course belongs to (Phase 4 sprint 30).
     program = models.ForeignKey(
-        "academic.Program",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "academic.Program", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="courses",
         help_text="Training programme this course belongs to. Every course belongs to exactly one programme.",
     )
 
     # Prerequisites — M2M to self
     prerequisites = models.ManyToManyField(
-        "self",
-        symmetrical=False,
-        blank=True,
+        "self", symmetrical=False, blank=True,
         related_name="is_prerequisite_for",
         help_text="Courses that must be completed before enrolling in this one.",
     )
     co_requisites = models.ManyToManyField(
-        "self",
-        symmetrical=True,
-        blank=True,
+        "self", symmetrical=True, blank=True,
         help_text="Courses that must be taken concurrently.",
+    )
+
+    # Moodle-style course format (Phase 0): topics / weeks / single activity.
+    FORMAT_CHOICES = [
+        ("topics", "Topics / custom sections"),
+        ("weeks", "Weekly sections"),
+        ("singleactivity", "Single activity"),
+    ]
+    format = models.CharField(
+        max_length=20, choices=FORMAT_CHOICES, default="topics",
     )
 
     is_active = models.BooleanField(default=True)
@@ -91,14 +87,10 @@ class CourseFavorite(models.Model):
     course cards; favorited courses render first under ``Favorites``."""
 
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="course_favorites",
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="course_favorites",
     )
     course = models.ForeignKey(
-        Course,
-        on_delete=models.CASCADE,
-        related_name="favorited_by",
+        Course, on_delete=models.CASCADE, related_name="favorited_by",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -124,18 +116,18 @@ class CourseOffering(models.Model):
         ("cancelled", "Cancelled"),
     ]
 
-    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="offerings")
+    course = models.ForeignKey(
+        Course, on_delete=models.CASCADE, related_name="offerings"
+    )
     term = models.ForeignKey(
         "academic.Term", on_delete=models.CASCADE, related_name="course_offerings"
     )
     section = models.CharField(
-        max_length=10, default="01", help_text="Section identifier within the term"
+        max_length=10, default="01",
+        help_text="Section identifier within the term"
     )
     instructor = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="courses_taught",
         limit_choices_to={"role__in": ["instructor", "institution_admin"]},
     )
@@ -144,24 +136,24 @@ class CourseOffering(models.Model):
     waitlist_capacity = models.PositiveSmallIntegerField(default=0)
 
     # Schedule
-    schedule_days = models.CharField(max_length=20, blank=True, help_text="e.g. 'MWF' or 'TuTh'")
+    schedule_days = models.CharField(
+        max_length=20, blank=True,
+        help_text="e.g. 'MWF' or 'TuTh'"
+    )
     schedule_start_time = models.TimeField(null=True, blank=True)
     schedule_end_time = models.TimeField(null=True, blank=True)
     location = models.CharField(max_length=255, blank=True)
 
     # Ultra-style course image/banner (Blackboard parity #8)
     banner_image = models.ImageField(
-        upload_to="course_banners/",
-        null=True,
-        blank=True,
+        upload_to="course_banners/", null=True, blank=True,
         help_text="Banner image shown on the course card (Ultra course picture).",
     )
 
     # Display Settings (Instructor Course View spec §7) — accessibility +
     # roster visibility live beside the images they describe.
     banner_alt_text = models.CharField(
-        max_length=300,
-        blank=True,
+        max_length=300, blank=True,
         help_text="Alternative text describing the banner for assistive technologies.",
     )
     banner_is_decorative = models.BooleanField(
@@ -169,14 +161,11 @@ class CourseOffering(models.Model):
         help_text="True hides the banner from assistive technologies (decorative).",
     )
     course_image = models.ImageField(
-        upload_to="course_images/",
-        null=True,
-        blank=True,
+        upload_to="course_images/", null=True, blank=True,
         help_text="Square course image (Ultra course picture in card grids).",
     )
     course_image_alt_text = models.CharField(
-        max_length=300,
-        blank=True,
+        max_length=300, blank=True,
         help_text="Alternative text describing the course image.",
     )
     course_image_is_decorative = models.BooleanField(
@@ -194,8 +183,7 @@ class CourseOffering(models.Model):
         help_text="Allow students to self-enroll directly (bypasses add/drop workflow).",
     )
     access_code = models.CharField(
-        max_length=32,
-        blank=True,
+        max_length=32, blank=True,
         help_text="Optional code required to self-enroll. Blank = no code needed.",
     )
 
@@ -246,19 +234,17 @@ class CourseOffering(models.Model):
 # Course Builder — Modules and Content Items
 # ---------------------------------------------------------------------------
 
-
 class CourseModule(models.Model):
     """
     A module/unit within a course. Modules contain ordered content items.
     Folders may nest arbitrarily deep via ``parent``.
     """
 
-    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="modules")
+    course = models.ForeignKey(
+        Course, on_delete=models.CASCADE, related_name="modules"
+    )
     parent = models.ForeignKey(
-        "self",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
+        "self", on_delete=models.CASCADE, null=True, blank=True,
         related_name="children",
         help_text="Parent folder module. Null for a top-level module.",
     )
@@ -271,9 +257,7 @@ class CourseModule(models.Model):
     hide_at = models.DateTimeField(null=True, blank=True)
     # Appearance (Blackboard parity #17)
     appearance = models.CharField(
-        max_length=30,
-        blank=True,
-        default="",
+        max_length=30, blank=True, default="",
         help_text="Optional UI style hint for this module (e.g. 'grid', 'list', 'highlight').",
     )
 
@@ -283,15 +267,11 @@ class CourseModule(models.Model):
         ("learning_module", "Learning Module"),
     ]
     container_type = models.CharField(
-        max_length=20,
-        choices=CONTAINER_TYPE_CHOICES,
-        default="learning_module",
+        max_length=20, choices=CONTAINER_TYPE_CHOICES, default="learning_module",
         help_text="Folder (no progress/sequence) or Learning Module (progress + optional forced sequence).",
     )
     thumbnail = models.ImageField(
-        upload_to="module_thumbnails/",
-        null=True,
-        blank=True,
+        upload_to="module_thumbnails/", null=True, blank=True,
         help_text="Thumbnail shown for Learning Modules.",
     )
     forced_sequence = models.BooleanField(
@@ -399,13 +379,14 @@ class ContentItem(models.Model):
         ("activity", "Embedded Activity"),
     ]
 
-    module = models.ForeignKey(CourseModule, on_delete=models.CASCADE, related_name="content_items")
+    module = models.ForeignKey(
+        CourseModule, on_delete=models.CASCADE, related_name="content_items"
+    )
     title = models.CharField(max_length=255)
     content_type = models.CharField(max_length=20, choices=CONTENT_TYPE_CHOICES)
     order = models.PositiveSmallIntegerField(default=0)
     duration_minutes = models.PositiveSmallIntegerField(
-        null=True,
-        blank=True,
+        null=True, blank=True,
         help_text="Estimated time to complete this content item.",
     )
 
@@ -416,16 +397,13 @@ class ContentItem(models.Model):
     video_url = models.URLField(blank=True, help_text="Video embed/link URL")
     external_url = models.URLField(blank=True, help_text="External link URL")
     document = models.FileField(
-        upload_to="course_documents/",
-        null=True,
-        blank=True,
+        upload_to="course_documents/", null=True, blank=True,
         help_text="Uploaded document for document type",
     )
 
     # Activity placeholder (linked to Phase 3 Assessment Engine)
     activity_reference = models.CharField(
-        max_length=255,
-        blank=True,
+        max_length=255, blank=True,
         help_text="Placeholder for activity/assessment reference (Phase 3)",
     )
 
@@ -452,7 +430,6 @@ class ContentItem(models.Model):
 # Block-Based Document Editing
 # ---------------------------------------------------------------------------
 
-
 class ContentBlock(models.Model):
     """
     Block within a document/content item for block-based editing.
@@ -469,7 +446,9 @@ class ContentBlock(models.Model):
         ("divider", "Divider"),
     ]
 
-    content_item = models.ForeignKey(ContentItem, on_delete=models.CASCADE, related_name="blocks")
+    content_item = models.ForeignKey(
+        ContentItem, on_delete=models.CASCADE, related_name="blocks"
+    )
     block_type = models.CharField(max_length=20, choices=BLOCK_TYPE_CHOICES)
     order = models.PositiveSmallIntegerField(default=0)
     content_json = models.JSONField(
@@ -490,7 +469,6 @@ class ContentBlock(models.Model):
 # Course Version States
 # ---------------------------------------------------------------------------
 
-
 class CourseVersion(models.Model):
     """
     Version history for courses. Supports draft → review → published → archived
@@ -504,7 +482,9 @@ class CourseVersion(models.Model):
         ("archived", "Archived"),
     ]
 
-    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="versions")
+    course = models.ForeignKey(
+        Course, on_delete=models.CASCADE, related_name="versions"
+    )
     version_number = models.PositiveSmallIntegerField()
     state = models.CharField(max_length=20, choices=STATE_CHOICES, default="draft")
 
@@ -515,16 +495,11 @@ class CourseVersion(models.Model):
     )
 
     created_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True,
         related_name="course_versions_created",
     )
     reviewed_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="course_versions_reviewed",
     )
     review_notes = models.TextField(blank=True)
@@ -551,7 +526,8 @@ class CourseVersion(models.Model):
         allowed = valid_transitions.get(self.state, [])
         if new_state not in allowed:
             raise ValidationError(
-                f"Cannot transition from '{self.state}' to '{new_state}'. Allowed: {allowed}"
+                f"Cannot transition from '{self.state}' to '{new_state}'. "
+                f"Allowed: {allowed}"
             )
 
         from django.utils import timezone

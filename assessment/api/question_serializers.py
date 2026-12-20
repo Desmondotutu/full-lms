@@ -1,7 +1,6 @@
 """
 Serializers for TG-3.1: Question Bank API.
 """
-
 from rest_framework import serializers
 
 from assessment.models import (
@@ -15,11 +14,8 @@ from assessment.models import (
 
 class QuestionCategorySerializer(serializers.ModelSerializer):
     """Full serializer for question categories (admin operations)."""
-
     parent_id = serializers.PrimaryKeyRelatedField(
-        source="parent",
-        queryset=QuestionCategory.objects.all(),
-        write_only=True,
+        source="parent", queryset=QuestionCategory.objects.all(), write_only=True,
         # default=None (rather than just required=False) is load-bearing:
         # ModelSerializer attaches a UniqueTogetherValidator from
         # unique_together=(parent, code), whose enforce_required_fields()
@@ -28,9 +24,7 @@ class QuestionCategorySerializer(serializers.ModelSerializer):
         # from validated_data. With default=None the source is always
         # present, and the validator skips uniqueness when the value is
         # None (SQL NULL semantics), so root banks create normally.
-        required=False,
-        allow_null=True,
-        default=None,
+        required=False, allow_null=True, default=None,
     )
     parent_code = serializers.CharField(source="parent.code", read_only=True)
     children_count = serializers.SerializerMethodField()
@@ -38,17 +32,9 @@ class QuestionCategorySerializer(serializers.ModelSerializer):
     class Meta:
         model = QuestionCategory
         fields = [
-            "id",
-            "name",
-            "code",
-            "parent_id",
-            "parent_code",
-            "description",
-            "sort_order",
-            "is_active",
-            "children_count",
-            "created_at",
-            "updated_at",
+            "id", "name", "code", "parent_id", "parent_code",
+            "description", "sort_order", "is_active",
+            "children_count", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -58,7 +44,6 @@ class QuestionCategorySerializer(serializers.ModelSerializer):
 
 class QuestionCategoryTreeSerializer(serializers.ModelSerializer):
     """Nested tree representation for the category browser."""
-
     children = serializers.SerializerMethodField()
 
     class Meta:
@@ -76,48 +61,37 @@ class ObjectiveAnswerKeySerializer(serializers.ModelSerializer):
     class Meta:
         model = ObjectiveAnswerKey
         fields = [
-            "id",
-            "question_version",
-            "correct_answer",
-            "partial_credit_rules",
-            "explanation",
-            "created_at",
-            "updated_at",
+            "id", "question_version", "correct_answer",
+            "partial_credit_rules", "explanation",
+            "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
 
 class QuestionVersionSerializer(serializers.ModelSerializer):
     """Immutable question version — answer_key is stripped for non-instructor roles."""
-
     answer_key = serializers.SerializerMethodField()
+    answers = serializers.SerializerMethodField()
+    hints = serializers.SerializerMethodField()
     published_by_name = serializers.CharField(
-        source="published_by.get_full_name",
-        read_only=True,
+        source="published_by.get_full_name", read_only=True,
     )
 
     class Meta:
         model = QuestionVersion
         fields = [
-            "id",
-            "question",
-            "version_number",
-            "content",
-            "points",
-            "partial_credit",
-            "negative_marking",
-            "negative_marking_penalty",
-            "answer_key",
-            "published_by",
-            "published_by_name",
-            "published_at",
-            "change_summary",
+            "id", "question", "version_number",
+            "content", "points", "partial_credit",
+            "negative_marking", "negative_marking_penalty",
+            "answer_key", "bank_entry", "status", "default_mark",
+            "penalty", "general_feedback", "general_feedback_format",
+            "combined_feedback", "answers", "hints",
+            "published_by", "published_by_name",
+            "published_at", "change_summary",
         ]
         read_only_fields = [
-            "id",
-            "published_by",
-            "published_by_name",
-            "published_at",
+            "id", "published_by", "published_by_name", "published_at",
+            "answers", "hints",
         ]
 
     def get_answer_key(self, obj):
@@ -129,48 +103,64 @@ class QuestionVersionSerializer(serializers.ModelSerializer):
                     return ObjectiveAnswerKeySerializer(obj.answer_key).data
         return None
 
+    def _is_staff(self) -> bool:
+        request = self.context.get("request")
+        return bool(
+            request and request.user.is_authenticated
+            and request.user.role in (
+                "instructor", "institution_admin", "platform_admin",
+            )
+        )
+
+    def get_answers(self, obj):
+        """Fraction/feedback rows are only visible to authorized roles."""
+        if not self._is_staff():
+            return []
+        return [
+            {
+                "id": a.id, "answer": a.answer, "answer_format": a.answer_format,
+                "fraction": str(a.fraction), "feedback": a.feedback,
+                "feedback_format": a.feedback_format, "sort_order": a.sort_order,
+            }
+            for a in obj.answers.all()
+        ]
+
+    def get_hints(self, obj):
+        return [
+            {
+                "id": h.id, "order": h.order, "text": h.text,
+                "text_format": h.text_format,
+                "options": h.options if self._is_staff() else {},
+            }
+            for h in obj.hints.all()
+        ]
+
 
 class QuestionMediaSerializer(serializers.ModelSerializer):
     uploaded_by_name = serializers.CharField(
-        source="uploaded_by.get_full_name",
-        read_only=True,
+        source="uploaded_by.get_full_name", read_only=True,
     )
 
     class Meta:
         model = QuestionMedia
         fields = [
-            "id",
-            "question",
-            "media_type",
-            "file_key",
-            "original_filename",
-            "alt_text",
-            "sort_order",
-            "uploaded_by",
-            "uploaded_by_name",
-            "created_at",
+            "id", "question", "media_type", "file_key",
+            "original_filename", "alt_text", "sort_order",
+            "uploaded_by", "uploaded_by_name", "created_at",
         ]
         read_only_fields = ["id", "created_at"]
 
 
 class QuestionListSerializer(serializers.ModelSerializer):
     """Compact serializer for question lists."""
-
     categories_names = serializers.SerializerMethodField()
 
     class Meta:
         model = Question
         fields = [
-            "id",
-            "title",
-            "question_type",
-            "difficulty",
-            "language",
-            "current_version_number",
-            "status",
-            "categories_names",
-            "times_used",
-            "average_score_pct",
+            "id", "title", "question_type", "difficulty",
+            "language", "current_version_number", "status",
+            "categories_names", "times_used", "average_score_pct",
             "updated_at",
         ]
 
@@ -180,49 +170,28 @@ class QuestionListSerializer(serializers.ModelSerializer):
 
 class QuestionSerializer(serializers.ModelSerializer):
     """Full question serializer with versions and media."""
-
     categories_ids = serializers.PrimaryKeyRelatedField(
-        source="categories",
-        queryset=QuestionCategory.objects.all(),
-        many=True,
-        write_only=True,
-        required=False,
+        source="categories", queryset=QuestionCategory.objects.all(),
+        many=True, write_only=True, required=False,
     )
     versions = QuestionVersionSerializer(many=True, read_only=True)
     media = QuestionMediaSerializer(many=True, read_only=True)
     owner_name = serializers.CharField(
-        source="owner.get_full_name",
-        read_only=True,
+        source="owner.get_full_name", read_only=True,
     )
 
     class Meta:
         model = Question
         fields = [
-            "id",
-            "title",
-            "question_type",
-            "difficulty",
-            "categories",
-            "categories_ids",
-            "language",
-            "current_version_number",
-            "status",
-            "versions",
-            "media",
-            "owner",
-            "owner_name",
-            "times_used",
-            "average_score_pct",
-            "created_at",
-            "updated_at",
+            "id", "title", "question_type", "difficulty",
+            "categories", "categories_ids", "language",
+            "current_version_number", "status",
+            "versions", "media",
+            "owner", "owner_name",
+            "times_used", "average_score_pct",
+            "created_at", "updated_at",
         ]
         read_only_fields = [
-            "id",
-            "current_version_number",
-            "owner",
-            "owner_name",
-            "times_used",
-            "average_score_pct",
-            "created_at",
-            "updated_at",
+            "id", "current_version_number", "owner", "owner_name",
+            "times_used", "average_score_pct", "created_at", "updated_at",
         ]

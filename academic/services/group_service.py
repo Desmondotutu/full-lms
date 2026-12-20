@@ -13,22 +13,20 @@ All membership mutations funnel through this service so rules (one group
 per set, active enrollment required, self-enrollment windows) stay
 unit-testable.
 """
-
-import contextlib
-import random
 from decimal import Decimal
+import random
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from core_platform.audit import AuditLogger
 from academic.models import (
     CourseGroup,
     Enrollment,
     GroupMembership,
     GroupSet,
 )
-from core_platform.audit import AuditLogger
 
 
 def _is_offering_staff(user, offering) -> bool:
@@ -39,10 +37,8 @@ def _is_offering_staff(user, offering) -> bool:
     if user.id == offering.instructor_id:
         return True
     from academic.models.teaching import TeachingAssignment
-
     return TeachingAssignment.objects.filter(
-        offering=offering,
-        user=user,
+        offering=offering, user=user,
     ).exists()
 
 
@@ -58,26 +54,13 @@ def get_active_enrollment(offering, user):
 # Set lifecycle
 # ---------------------------------------------------------------------------
 
-
 @transaction.atomic
-def create_set(
-    *,
-    offering,
-    name,
-    enroll_type="manual",
-    max_group_size=None,
-    self_enroll_from=None,
-    self_enroll_until=None,
-    actor,
-) -> GroupSet:
+def create_set(*, offering, name, enroll_type="manual", max_group_size=None,
+               self_enroll_from=None, self_enroll_until=None, actor) -> GroupSet:
     if not _is_offering_staff(actor, offering):
         raise PermissionError("Only course staff can create group sets.")
-    if (
-        enroll_type == "self_enrollment"
-        and self_enroll_until
-        and self_enroll_from
-        and self_enroll_from > self_enroll_until
-    ):
+    if enroll_type == "self_enrollment" and self_enroll_until and self_enroll_from \
+            and self_enroll_from > self_enroll_until:
         raise ValidationError("self_enroll_from must be before self_enroll_until.")
     group_set = GroupSet.objects.create(
         offering=offering,
@@ -110,9 +93,7 @@ def copy_set(*, group_set: GroupSet, new_name: str, actor) -> GroupSet:
     )
     for group in group_set.groups.all():
         CourseGroup.objects.create(
-            group_set=new_set,
-            name=group.name,
-            description=group.description,
+            group_set=new_set, name=group.name, description=group.description,
         )
     _audit(actor, "groups.set_copied", new_set, {"from": group_set.id})
     return new_set
@@ -122,15 +103,12 @@ def copy_set(*, group_set: GroupSet, new_name: str, actor) -> GroupSet:
 # Groups
 # ---------------------------------------------------------------------------
 
-
 @transaction.atomic
 def add_group(*, group_set: GroupSet, name, description="", actor) -> CourseGroup:
     if not _is_offering_staff(actor, group_set.offering):
         raise PermissionError("Only course staff can add groups.")
     group = CourseGroup.objects.create(
-        group_set=group_set,
-        name=name,
-        description=description,
+        group_set=group_set, name=name, description=description,
     )
     _audit(actor, "groups.group_added", group, {})
     return group
@@ -138,15 +116,13 @@ def add_group(*, group_set: GroupSet, name, description="", actor) -> CourseGrou
 
 def _active_enrollments(group_set: GroupSet):
     return Enrollment.objects.filter(
-        course_offering=group_set.offering,
-        status="active",
+        course_offering=group_set.offering, status="active",
     ).select_related("student")
 
 
 # ---------------------------------------------------------------------------
 # Membership
 # ---------------------------------------------------------------------------
-
 
 @transaction.atomic
 def assign_members(*, group: CourseGroup, enrollments: list, actor) -> list:
@@ -157,16 +133,18 @@ def assign_members(*, group: CourseGroup, enrollments: list, actor) -> list:
     group_set = group.group_set
     for enrollment in enrollments:
         if enrollment.course_offering_id != group_set.offering_id:
-            raise ValidationError(f"Enrollment {enrollment.id} is not in this offering.")
-        if (
-            group_set.max_group_size is not None
-            and group.memberships.count() >= group_set.max_group_size
-        ):
-            raise ValidationError(f"Group '{group.name}' is full (max {group_set.max_group_size}).")
+            raise ValidationError(
+                f"Enrollment {enrollment.id} is not in this offering."
+            )
+        if (group_set.max_group_size is not None
+                and group.memberships.count() >= group_set.max_group_size):
+            raise ValidationError(
+                f"Group '{group.name}' is full "
+                f"(max {group_set.max_group_size})."
+            )
         _check_single_set_membership(group_set, enrollment)
         GroupMembership.objects.get_or_create(
-            group=group,
-            enrollment=enrollment,
+            group=group, enrollment=enrollment,
             defaults={"added_by": actor},
         )
     _audit(actor, "groups.members_assigned", group, {"count": len(enrollments)})
@@ -174,23 +152,20 @@ def assign_members(*, group: CourseGroup, enrollments: list, actor) -> list:
 
 
 def _check_single_set_membership(group_set: GroupSet, enrollment):
-    (
-        GroupMembership.objects.filter(
-            enrollment=enrollment,
-            group__group_set=group_set,
-        )
-        .exclude(group__group_set=group_set)
-        .exists()
-    )
+    existing = GroupMembership.objects.filter(
+        enrollment=enrollment,
+        group__group_set=group_set,
+    ).exclude(group__group_set=group_set).exists()
     # One membership per (set, enrollment): exclude same-set duplicates
     # via the unique constraint on (group, enrollment) and check across
     # groups of the set explicitly.
     clash = GroupMembership.objects.filter(
-        enrollment=enrollment,
-        group__group_set=group_set,
+        enrollment=enrollment, group__group_set=group_set,
     ).exists()
     if clash:
-        raise ValidationError("Student is already in a group in this set. Remove them first.")
+        raise ValidationError(
+            "Student is already in a group in this set. Remove them first."
+        )
 
 
 @transaction.atomic
@@ -244,24 +219,20 @@ def self_join(*, group: CourseGroup, student, actor=None) -> GroupMembership:
     if enrollment is None:
         raise ValidationError("You must be actively enrolled to join a group.")
 
-    if (
-        group_set.max_group_size is not None
-        and group.memberships.count() >= group_set.max_group_size
-    ):
+    if (group_set.max_group_size is not None
+            and group.memberships.count() >= group_set.max_group_size):
         raise ValidationError("This group is full.")
 
     if GroupMembership.objects.filter(
-        enrollment=enrollment,
-        group__group_set=group_set,
+        enrollment=enrollment, group__group_set=group_set,
     ).exists():
         raise ValidationError("You have already joined a group in this set.")
 
     membership = GroupMembership.objects.create(
-        group=group,
-        enrollment=enrollment,
-        added_by=actor,
+        group=group, enrollment=enrollment, added_by=actor,
     )
-    _audit(actor or student, "groups.self_joined", group, {"enrollment_id": enrollment.id})
+    _audit(actor or student, "groups.self_joined", group,
+           {"enrollment_id": enrollment.id})
     return membership
 
 
@@ -271,24 +242,19 @@ def remove_member(*, membership: GroupMembership, actor) -> None:
     if not _is_offering_staff(actor, group_set.offering):
         raise PermissionError("Only course staff can remove group members.")
     membership.delete()
-    _audit(
-        actor,
-        "groups.member_removed",
-        membership.group,
-        {"enrollment_id": membership.enrollment_id},
-    )
+    _audit(actor, "groups.member_removed", membership.group,
+           {"enrollment_id": membership.enrollment_id})
 
 
 # ---------------------------------------------------------------------------
 # Group scoring (rows #33 / #46 / #47)
 # ---------------------------------------------------------------------------
 
-
 @transaction.atomic
 def apply_group_grade(
     *,
     group: CourseGroup,
-    component,  # academic.models.gradebook.AssessmentComponent
+    component,            # academic.models.gradebook.AssessmentComponent
     score: Decimal,
     status_value: str = "graded",
     overrides: dict | None = None,
@@ -325,24 +291,26 @@ def apply_group_grade(
             },
         )
         written.append(entry)
-    _audit(
-        actor, "groups.grade_applied", group, {"component_id": component.id, "score": str(score)}
-    )
+    _audit(actor, "groups.grade_applied", group,
+           {"component_id": component.id, "score": str(score)})
     return written
 
 
-def set_group_exception(*, group: CourseGroup, enrollment, status_value: str, actor) -> None:
+def set_group_exception(*, group: CourseGroup, enrollment, status_value: str,
+                        actor) -> "ScoreEntry | None":
     """
     Row #47 — mark one member's group-work score excused/late/etc. without
     touching the rest of the group. Creates a ScoreEntry override if a
     component is attached via `component` kwarg — here we just return the
     current entry state; the view layer passes the component.
     """
-    raise NotImplementedError("Use apply_group_grade(overrides=...) for member-level overrides.")
+    raise NotImplementedError(
+        "Use apply_group_grade(overrides=...) for member-level overrides."
+    )
 
 
 def _audit(actor, action, target, metadata):
-    with contextlib.suppress(Exception):
+    try:
         AuditLogger().log(
             actor=actor,
             action=action,
@@ -350,3 +318,5 @@ def _audit(actor, action, target, metadata):
             target_id=target.id,
             metadata=metadata or {},
         )
+    except Exception:
+        pass

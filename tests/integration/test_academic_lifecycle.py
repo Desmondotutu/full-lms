@@ -9,35 +9,20 @@ Lifecycle: institution → department → program → grading scale →
           assessment components → scores → grade calculation →
           grade publication → correction → verification
 """
-
-import contextlib
-from datetime import timedelta
-from decimal import Decimal
-
 import pytest
-from django.contrib.auth import get_user_model
+from datetime import date, timedelta
+from decimal import Decimal
 from django.utils import timezone
+from django.contrib.auth import get_user_model
 
 from academic.models import (
-    AcademicSession,
-    AddDropRequest,
-    AssessmentComponent,
+    Institution, Department, Program,
+    AcademicSession, Term,
+    GradingScale, GradePoint,
+    Course, CourseOffering, CourseModule, ContentItem,
+    Enrollment, EnrollmentAudit, AddDropRequest,
+    AssessmentComponent, ScoreEntry, GradeRecord, GradeCalculator,
     CalendarEvent,
-    ContentItem,
-    Course,
-    CourseModule,
-    CourseOffering,
-    Department,
-    Enrollment,
-    EnrollmentAudit,
-    GradeCalculator,
-    GradePoint,
-    GradeRecord,
-    GradingScale,
-    Institution,
-    Program,
-    ScoreEntry,
-    Term,
 )
 from academic.services.enrollment_service import EnrollmentService
 
@@ -46,50 +31,37 @@ User = get_user_model()
 
 # ── Fixtures: Pilot Data ─────────────────────────────────────────────────────
 
-
 @pytest.fixture
 def pilot_users(db):
     """Create a full set of users matching a pilot tenant."""
     admin = User.objects.create(
         email="pilot_admin@test.com",
-        first_name="Admin",
-        last_name="Pilot",
-        role="institution_admin",
-        is_active=True,
+        first_name="Admin", last_name="Pilot",
+        role="institution_admin", is_active=True,
     )
     instructor1 = User.objects.create(
         email="prof_smith@test.com",
-        first_name="John",
-        last_name="Smith",
-        role="instructor",
-        is_active=True,
+        first_name="John", last_name="Smith",
+        role="instructor", is_active=True,
     )
     instructor2 = User.objects.create(
         email="prof_jones@test.com",
-        first_name="Sarah",
-        last_name="Jones",
-        role="instructor",
-        is_active=True,
+        first_name="Sarah", last_name="Jones",
+        role="instructor", is_active=True,
     )
     students = []
     for i in range(1, 11):
-        students.append(
-            User.objects.create(
-                email=f"student{i}@test.com",
-                first_name=f"Student{i}",
-                last_name=f"Last{i}",
-                role="student",
-                is_active=True,
-                staff_id=f"STU{i:04d}",
-            )
-        )
+        students.append(User.objects.create(
+            email=f"student{i}@test.com",
+            first_name=f"Student{i}", last_name=f"Last{i}",
+            role="student", is_active=True,
+            staff_id=f"STU{i:04d}",
+        ))
     # `registrar` retired into `transcript_officer` (Part VII).
     registrar = User.objects.create(
         email="registrar_pilot@test.com",
-        first_name="Reg",
-        last_name="Istrar",
-        role="transcript_officer",
-        is_active=True,
+        first_name="Reg", last_name="Istrar",
+        role="transcript_officer", is_active=True,
     )
     return {
         "admin": admin,
@@ -104,27 +76,19 @@ def pilot_users(db):
 def pilot_institution(db):
     """Create a full institutional hierarchy."""
     inst = Institution.objects.create(
-        name="Pilot University",
-        short_name="PU",
-        email="info@pilotu.edu",
-        phone="+1-555-0100",
+        name="Pilot University", short_name="PU",
+        email="info@pilotu.edu", phone="+1-555-0100",
         max_credit_hours_per_term=18,
         min_credit_hours_full_time=12,
     )
     cs_dept = Department.objects.create(
-        institution=inst,
-        name="Computer Science",
-        code="CS",
+        institution=inst, name="Computer Science", code="CS",
     )
     math_dept = Department.objects.create(
-        institution=inst,
-        name="Mathematics",
-        code="MATH",
+        institution=inst, name="Mathematics", code="MATH",
     )
     eng_dept = Department.objects.create(
-        institution=inst,
-        name="English",
-        code="ENG",
+        institution=inst, name="English", code="ENG",
     )
     return {
         "institution": inst,
@@ -199,16 +163,13 @@ def pilot_session_and_term(pilot_institution):
     today = timezone.now().date()
     session = AcademicSession.objects.create(
         institution=pilot_institution["institution"],
-        name="Academic Year 2026-2027",
-        code="AY2026-27",
-        start_date=today,
-        end_date=today + timedelta(days=365),
+        name="Academic Year 2026-2027", code="AY2026-27",
+        start_date=today, end_date=today + timedelta(days=365),
         is_current=True,
     )
     term = Term.objects.create(
         session=session,
-        name="Fall Semester 2026",
-        code="FA2026",
+        name="Fall Semester 2026", code="FA2026",
         term_type="semester",
         start_date=today,
         end_date=today + timedelta(days=120),
@@ -222,52 +183,41 @@ def pilot_session_and_term(pilot_institution):
 
 
 @pytest.fixture
-def pilot_courses_and_offerings(
-    pilot_institution, pilot_grading_scale, pilot_session_and_term, pilot_users
-):
+def pilot_courses_and_offerings(pilot_institution, pilot_grading_scale,
+                                 pilot_session_and_term, pilot_users):
     """Create courses and offerings for a pilot term."""
     cs_dept = pilot_institution["cs_dept"]
     term = pilot_session_and_term["term"]
     inst = pilot_institution["institution"]
 
     cs101 = Course.objects.create(
-        institution=inst,
-        department=cs_dept,
-        code="CS101",
-        title="Introduction to Programming",
+        institution=inst, department=cs_dept,
+        code="CS101", title="Introduction to Programming",
         description="Programming fundamentals using Python.",
-        credits=3,
-        level="undergraduate",
+        credits=3, level="undergraduate",
         grading_scale=pilot_grading_scale,
     )
     cs201 = Course.objects.create(
-        institution=inst,
-        department=cs_dept,
-        code="CS201",
-        title="Data Structures",
+        institution=inst, department=cs_dept,
+        code="CS201", title="Data Structures",
         description="Linked lists, trees, graphs.",
-        credits=4,
-        level="undergraduate",
+        credits=4, level="undergraduate",
         grading_scale=pilot_grading_scale,
     )
     math101 = Course.objects.create(
         institution=inst,
         department=pilot_institution["math_dept"],
-        code="MATH101",
-        title="Calculus I",
+        code="MATH101", title="Calculus I",
         description="Limits, derivatives, integrals.",
-        credits=3,
-        level="undergraduate",
+        credits=3, level="undergraduate",
         grading_scale=pilot_grading_scale,
     )
     eng101 = Course.objects.create(
         institution=inst,
         department=pilot_institution["eng_dept"],
-        code="ENG101",
-        title="Academic Writing",
+        code="ENG101", title="Academic Writing",
         description="College-level writing skills.",
-        credits=3,
-        level="undergraduate",
+        credits=3, level="undergraduate",
         grading_scale=pilot_grading_scale,
     )
 
@@ -276,87 +226,54 @@ def pilot_courses_and_offerings(
 
     # Offerings
     o_cs101_a = CourseOffering.objects.create(
-        course=cs101,
-        term=term,
-        section="01",
+        course=cs101, term=term, section="01",
         instructor=pilot_users["instructor1"],
-        status="open",
-        capacity=30,
-        schedule_days="MWF",
-        schedule_start_time="09:00",
-        schedule_end_time="10:00",
-        location="Room 101",
+        status="open", capacity=30,
+        schedule_days="MWF", schedule_start_time="09:00",
+        schedule_end_time="10:00", location="Room 101",
     )
     o_cs201_a = CourseOffering.objects.create(
-        course=cs201,
-        term=term,
-        section="01",
+        course=cs201, term=term, section="01",
         instructor=pilot_users["instructor1"],
-        status="open",
-        capacity=25,
-        schedule_days="MWF",
-        schedule_start_time="10:00",
-        schedule_end_time="11:00",
-        location="Room 102",
+        status="open", capacity=25,
+        schedule_days="MWF", schedule_start_time="10:00",
+        schedule_end_time="11:00", location="Room 102",
     )
     o_math101_a = CourseOffering.objects.create(
-        course=math101,
-        term=term,
-        section="01",
+        course=math101, term=term, section="01",
         instructor=pilot_users["instructor2"],
-        status="open",
-        capacity=30,
-        schedule_days="TuTh",
-        schedule_start_time="09:00",
-        schedule_end_time="10:30",
-        location="Room 201",
+        status="open", capacity=30,
+        schedule_days="TuTh", schedule_start_time="09:00",
+        schedule_end_time="10:30", location="Room 201",
     )
     o_eng101_a = CourseOffering.objects.create(
-        course=eng101,
-        term=term,
-        section="01",
+        course=eng101, term=term, section="01",
         instructor=pilot_users["instructor2"],
-        status="open",
-        capacity=25,
-        schedule_days="MWF",
-        schedule_start_time="14:00",
-        schedule_end_time="15:00",
-        location="Room 301",
+        status="open", capacity=25,
+        schedule_days="MWF", schedule_start_time="14:00",
+        schedule_end_time="15:00", location="Room 301",
     )
 
     # Add modules to CS101
-    for i, title in enumerate(
-        ["Python Basics", "Control Flow", "Functions", "Data Structures Intro"]
-    ):
+    for i, title in enumerate(["Python Basics", "Control Flow", "Functions", "Data Structures Intro"]):
         mod = CourseModule.objects.create(
-            course=cs101,
-            title=title,
-            order=i,
-            is_published=True,
+            course=cs101, title=title, order=i, is_published=True,
         )
         ContentItem.objects.create(
-            module=mod,
-            title=f"{title} — Lecture Notes",
-            content_type="rich_text",
-            order=0,
-            body="<p>Lecture content here.</p>",
-            is_published=True,
+            module=mod, title=f"{title} — Lecture Notes",
+            content_type="rich_text", order=0,
+            body="<p>Lecture content here.</p>", is_published=True,
         )
 
     return {
-        "cs101": cs101,
-        "cs201": cs201,
-        "math101": math101,
-        "eng101": eng101,
-        "o_cs101": o_cs101_a,
-        "o_cs201": o_cs201_a,
-        "o_math101": o_math101_a,
-        "o_eng101": o_eng101_a,
+        "cs101": cs101, "cs201": cs201,
+        "math101": math101, "eng101": eng101,
+        "o_cs101": o_cs101_a, "o_cs201": o_cs201_a,
+        "o_math101": o_math101_a, "o_eng101": o_eng101_a,
     }
 
 
 # ── TG-2.1: Institutional Data Model ─────────────────────────────────────────
-
 
 class TestInstitutionalModel:
     """Verify institutional hierarchy creation and validation."""
@@ -392,7 +309,6 @@ class TestInstitutionalModel:
 
 # ── TG-2.2: Course Catalog ────────────────────────────────────────────────────
 
-
 class TestCourseCatalog:
     """Verify course CRUD, prerequisites, offerings, and versioning."""
 
@@ -424,12 +340,9 @@ class TestCourseCatalog:
 
     def test_course_version_creation(self, pilot_courses_and_offerings):
         from academic.models.course import CourseVersion
-
         cs101 = pilot_courses_and_offerings["cs101"]
         version = CourseVersion.objects.create(
-            course=cs101,
-            version_number=1,
-            state="draft",
+            course=cs101, version_number=1, state="draft",
             snapshot={"title": cs101.title, "credits": cs101.credits},
         )
         assert version.state == "draft"
@@ -438,7 +351,6 @@ class TestCourseCatalog:
 
 
 # ── TG-2.3: Enrollment ────────────────────────────────────────────────────────
-
 
 class TestEnrollmentLifecycle:
     """Verify full enrollment flow: add, business rules, drop, audit trail."""
@@ -465,18 +377,13 @@ class TestEnrollmentLifecycle:
         assert audits.count() >= 1
         assert audits.first().action == "enrolled"
 
-    def test_capacity_enforced(
-        self, pilot_users, pilot_courses_and_offerings, pilot_session_and_term
-    ):
+    def test_capacity_enforced(self, pilot_users, pilot_courses_and_offerings,
+                                pilot_session_and_term):
         """Enrollment fails when offering is at capacity."""
         term = pilot_session_and_term["term"]
         cs101 = pilot_courses_and_offerings["cs101"]
         full_offering = CourseOffering.objects.create(
-            course=cs101,
-            term=term,
-            section="FULL",
-            capacity=0,
-            status="open",
+            course=cs101, term=term, section="FULL", capacity=0, status="open",
         )
         service = EnrollmentService()
         with pytest.raises(ValueError, match="full"):
@@ -491,15 +398,11 @@ class TestEnrollmentLifecycle:
         student = pilot_users["students"][2]
         offering = pilot_courses_and_offerings["o_cs101"]
         service.enroll_student(
-            student=student,
-            course_offering=offering,
-            actor=pilot_users["admin"],
+            student=student, course_offering=offering, actor=pilot_users["admin"],
         )
         with pytest.raises(ValueError, match="Already enrolled"):
             service.enroll_student(
-                student=student,
-                course_offering=offering,
-                actor=pilot_users["admin"],
+                student=student, course_offering=offering, actor=pilot_users["admin"],
             )
 
     def test_drop_enrollment(self, pilot_users, pilot_courses_and_offerings):
@@ -507,14 +410,10 @@ class TestEnrollmentLifecycle:
         student = pilot_users["students"][3]
         offering = pilot_courses_and_offerings["o_cs101"]
         enrollment = service.enroll_student(
-            student=student,
-            course_offering=offering,
-            actor=pilot_users["admin"],
+            student=student, course_offering=offering, actor=pilot_users["admin"],
         )
         dropped = service.drop_enrollment(
-            enrollment=enrollment,
-            actor=pilot_users["admin"],
-            reason="Test",
+            enrollment=enrollment, actor=pilot_users["admin"], reason="Test",
         )
         assert dropped.status == "dropped"
         assert dropped.dropped_at is not None
@@ -537,16 +436,13 @@ class TestEnrollmentLifecycle:
         # Approve
         service = EnrollmentService()
         service.process_add_drop_request(
-            request_obj=request_obj,
-            actor=admin,
-            action="approve",
+            request_obj=request_obj, actor=admin, action="approve",
         )
         assert request_obj.status == "approved"
 
         # Verify enrollment created
         enrollment = Enrollment.objects.get(
-            student=student,
-            course_offering=offering,
+            student=student, course_offering=offering,
         )
         assert enrollment.status == "active"
 
@@ -563,16 +459,13 @@ class TestEnrollmentLifecycle:
         )
         service = EnrollmentService()
         service.process_add_drop_request(
-            request_obj=request_obj,
-            actor=admin,
-            action="deny",
+            request_obj=request_obj, actor=admin, action="deny",
         )
         assert request_obj.status == "denied"
 
         # Verify no enrollment created
         assert not Enrollment.objects.filter(
-            student=student,
-            course_offering=offering,
+            student=student, course_offering=offering,
         ).exists()
 
     def test_bulk_enrollment_scenario(self, pilot_users, pilot_courses_and_offerings):
@@ -601,7 +494,6 @@ class TestEnrollmentLifecycle:
 
 # ── TG-2.4: Gradebook ─────────────────────────────────────────────────────────
 
-
 class TestGradebookLifecycle:
     """Verify assessment → scoring → calculation → publication → correction."""
 
@@ -616,15 +508,11 @@ class TestGradebookLifecycle:
         ]
         comps = []
         for i, (name, max_score, weight) in enumerate(components):
-            comps.append(
-                AssessmentComponent.objects.create(
-                    course_offering=offering,
-                    name=name,
-                    max_score=Decimal(max_score),
-                    weight=Decimal(weight),
-                    order=i,
-                )
-            )
+            comps.append(AssessmentComponent.objects.create(
+                course_offering=offering,
+                name=name, max_score=Decimal(max_score),
+                weight=Decimal(weight), order=i,
+            ))
         return {"offering": offering, "components": comps}
 
     def test_score_entry_and_calculation(self, pilot_users, assessed_offering):
@@ -634,16 +522,14 @@ class TestGradebookLifecycle:
 
         # Enter scores: 85/100 homework (30%), 78/100 midterm (30%), 92/100 final (40%)
         scores = [
-            (comps[0], Decimal("85")),  # Homework
-            (comps[1], Decimal("78")),  # Midterm
-            (comps[2], Decimal("92")),  # Final
+            (comps[0], Decimal("85")),   # Homework
+            (comps[1], Decimal("78")),   # Midterm
+            (comps[2], Decimal("92")),   # Final
         ]
         for comp, score in scores:
             ScoreEntry.objects.create(
-                student=student,
-                component=comp,
-                earned_score=score,
-                status="graded",
+                student=student, component=comp,
+                earned_score=score, status="graded",
             )
 
         # Calculate
@@ -663,21 +549,16 @@ class TestGradebookLifecycle:
         comps = assessed_offering["components"]
 
         ScoreEntry.objects.create(
-            student=student,
-            component=comps[0],
-            earned_score=Decimal("90"),
-            status="graded",
+            student=student, component=comps[0],
+            earned_score=Decimal("90"), status="graded",
         )
         ScoreEntry.objects.create(
-            student=student,
-            component=comps[1],
+            student=student, component=comps[1],
             status="missing",  # no submission
         )
         ScoreEntry.objects.create(
-            student=student,
-            component=comps[2],
-            earned_score=Decimal("80"),
-            status="graded",
+            student=student, component=comps[2],
+            earned_score=Decimal("80"), status="graded",
         )
 
         result = GradeCalculator.from_scores_for_student(
@@ -694,21 +575,16 @@ class TestGradebookLifecycle:
         comps = assessed_offering["components"]
 
         ScoreEntry.objects.create(
-            student=student,
-            component=comps[0],
-            earned_score=Decimal("80"),
-            status="graded",
+            student=student, component=comps[0],
+            earned_score=Decimal("80"), status="graded",
         )
         ScoreEntry.objects.create(
-            student=student,
-            component=comps[1],
+            student=student, component=comps[1],
             status="excused",
         )
         ScoreEntry.objects.create(
-            student=student,
-            component=comps[2],
-            earned_score=Decimal("90"),
-            status="graded",
+            student=student, component=comps[2],
+            earned_score=Decimal("90"), status="graded",
         )
 
         result = GradeCalculator.from_scores_for_student(
@@ -724,9 +600,8 @@ class TestGradebookLifecycle:
         assert result["total"] == Decimal("60.00")
         assert result["components_excluded"] == 1
 
-    def test_grade_publication_and_correction(
-        self, pilot_users, assessed_offering, pilot_grading_scale
-    ):
+    def test_grade_publication_and_correction(self, pilot_users, assessed_offering,
+                                               pilot_grading_scale):
         """Publish a grade, then correct it — verify audit trail."""
         student = pilot_users["students"][0]
         admin = pilot_users["admin"]
@@ -734,16 +609,12 @@ class TestGradebookLifecycle:
 
         # Publish
         result = GradeCalculator.from_scores_for_student(
-            course_offering_id=offering.id,
-            student_id=student.id,
+            course_offering_id=offering.id, student_id=student.id,
         )
         grade = GradeRecord.objects.create(
-            student=student,
-            course_offering=offering,
+            student=student, course_offering=offering,
             total_score=result["total"],
-            letter_grade="B",
-            state="draft",
-            version=1,
+            letter_grade="B", state="draft", version=1,
             calculation_breakdown=result,
         )
         grade.publish(published_by=admin)
@@ -766,19 +637,17 @@ class TestGradebookLifecycle:
         grade.refresh_from_db()
         assert grade.state == "corrected"
 
-    def test_published_grades_not_silently_alterable(self, pilot_users, assessed_offering):
+    def test_published_grades_not_silently_alterable(self, pilot_users,
+                                                      assessed_offering):
         """QA-GATE-2.3: Published grade cannot be modified directly."""
         student = pilot_users["students"][0]
         offering = assessed_offering["offering"]
         admin = pilot_users["admin"]
 
         grade = GradeRecord.objects.create(
-            student=student,
-            course_offering=offering,
-            total_score=Decimal("75.00"),
-            letter_grade="C",
-            state="draft",
-            version=1,
+            student=student, course_offering=offering,
+            total_score=Decimal("75.00"), letter_grade="C",
+            state="draft", version=1,
         )
         grade.publish(published_by=admin)
         assert grade.state == "published"
@@ -791,7 +660,6 @@ class TestGradebookLifecycle:
 
 
 # ── TG-2.5: Student Experience ────────────────────────────────────────────────
-
 
 class TestStudentExperience:
     """Verify student dashboard, transcript, and calendar."""
@@ -807,15 +675,11 @@ class TestStudentExperience:
         ]
         comps = []
         for i, (name, max_score, weight) in enumerate(components):
-            comps.append(
-                AssessmentComponent.objects.create(
-                    course_offering=offering,
-                    name=name,
-                    max_score=Decimal(max_score),
-                    weight=Decimal(weight),
-                    order=i,
-                )
-            )
+            comps.append(AssessmentComponent.objects.create(
+                course_offering=offering,
+                name=name, max_score=Decimal(max_score),
+                weight=Decimal(weight), order=i,
+            ))
         return {"offering": offering, "components": comps}
 
     def test_dashboard_service(self, pilot_users, pilot_courses_and_offerings):
@@ -836,9 +700,8 @@ class TestStudentExperience:
         assert len(dashboard["active_courses"]) >= 1
         assert dashboard["active_courses"][0]["course_code"] == "CS101"
 
-    def test_transcript_generation(
-        self, pilot_users, pilot_courses_and_offerings, assessed_offering, pilot_grading_scale
-    ):
+    def test_transcript_generation(self, pilot_users, pilot_courses_and_offerings,
+                                     assessed_offering, pilot_grading_scale):
         """Transcript PDF generates without error for a student with grades."""
         from academic.services.student_service import TranscriptService
 
@@ -853,8 +716,7 @@ class TestStudentExperience:
             (comps[2], Decimal("91")),
         ]:
             ScoreEntry.objects.get_or_create(
-                student=student,
-                component=comp,
+                student=student, component=comp,
                 defaults={"earned_score": score, "status": "graded"},
             )
 
@@ -867,9 +729,7 @@ class TestStudentExperience:
             student=student,
             course_offering=assessed_offering["offering"],
             total_score=result["total"],
-            letter_grade="B+",
-            state="draft",
-            version=1,
+            letter_grade="B+", state="draft", version=1,
         )
         grade.publish(published_by=admin, grading_scale=pilot_grading_scale)
 
@@ -879,7 +739,8 @@ class TestStudentExperience:
         assert len(pdf) > 0
         assert pdf.startswith(b"%PDF")
 
-    def test_csv_grade_export(self, pilot_users, assessed_offering, pilot_grading_scale):
+    def test_csv_grade_export(self, pilot_users, assessed_offering,
+                                pilot_grading_scale):
         """CSV grade export for a student."""
         from academic.services.student_service import TranscriptService
 
@@ -894,8 +755,7 @@ class TestStudentExperience:
             (comps[2], Decimal("72")),
         ]:
             ScoreEntry.objects.get_or_create(
-                student=student,
-                component=comp,
+                student=student, component=comp,
                 defaults={"earned_score": score, "status": "graded"},
             )
         result = GradeCalculator.from_scores_for_student(
@@ -906,9 +766,7 @@ class TestStudentExperience:
             student=student,
             course_offering=assessed_offering["offering"],
             total_score=result["total"],
-            letter_grade="C+",
-            state="draft",
-            version=1,
+            letter_grade="C+", state="draft", version=1,
         )
         grade.publish(published_by=admin, grading_scale=pilot_grading_scale)
 
@@ -923,8 +781,7 @@ class TestStudentExperience:
         event = CalendarEvent.objects.create(
             title="Midterm Exam — CS101",
             description="Midterm exam for CS101.",
-            event_type="exam",
-            color="#ef4444",
+            event_type="exam", color="#ef4444",
             start_datetime=timezone.now() + timedelta(days=30),
             end_datetime=timezone.now() + timedelta(days=30, hours=2),
             tenant_wide=False,
@@ -942,18 +799,15 @@ class TestStudentExperience:
 
         event1 = CalendarEvent.objects.create(
             title="Final Exams Week",
-            event_type="exam",
-            color="#ef4444",
+            event_type="exam", color="#ef4444",
             start_datetime=timezone.now() + timedelta(days=90),
             end_datetime=timezone.now() + timedelta(days=97),
-            tenant_wide=True,
-            all_day=True,
+            tenant_wide=True, all_day=True,
             created_by=pilot_users["admin"],
         )
         event2 = CalendarEvent.objects.create(
             title="CS101 Final",
-            event_type="exam",
-            color="#f97316",
+            event_type="exam", color="#f97316",
             start_datetime=timezone.now() + timedelta(days=92),
             end_datetime=timezone.now() + timedelta(days=92, hours=3),
             tenant_wide=False,
@@ -970,19 +824,13 @@ class TestStudentExperience:
 
 # ── End-to-End Lifecycle Test ─────────────────────────────────────────────────
 
-
 class TestEndToEndLifecycle:
     """QA-GATE-2.1: Full academic lifecycle with pilot data."""
 
-    def test_full_lifecycle(
-        self,
-        pilot_users,
-        pilot_institution,
-        pilot_program,
-        pilot_grading_scale,
-        pilot_session_and_term,
-        pilot_courses_and_offerings,
-    ):
+    def test_full_lifecycle(self, pilot_users, pilot_institution,
+                             pilot_program, pilot_grading_scale,
+                             pilot_session_and_term,
+                             pilot_courses_and_offerings):
         """
         Complete flow:
         1. Institution → Department → Program → Grading Scale ✓
@@ -1004,7 +852,8 @@ class TestEndToEndLifecycle:
         assert Program.objects.filter(institution=pilot_inst).count() == 1
         assert GradingScale.objects.filter(institution=pilot_inst).count() >= 1
         assert Course.objects.filter(institution=pilot_inst).count() == 4
-        assert CourseOffering.objects.filter(course__institution=pilot_inst).count() == 4
+        assert CourseOffering.objects.filter(
+            course__institution=pilot_inst).count() == 4
         assert Term.objects.filter(session__institution=pilot_inst).count() == 1
 
         # 3. Enroll 5 students in CS101, CS201, MATH101
@@ -1017,12 +866,14 @@ class TestEndToEndLifecycle:
         ]
         for student in students:
             for offering in offerings:
-                with contextlib.suppress(ValueError):
+                try:
                     service.enroll_student(
                         student=student,
                         course_offering=offering,
                         actor=pilot_users["admin"],
                     )
+                except ValueError:
+                    pass
 
         active = Enrollment.objects.filter(status="active").count()
         assert active >= 5
@@ -1030,22 +881,16 @@ class TestEndToEndLifecycle:
         # 4. Assessment: add 3 components per CS101, enter scores for 5 students
         o_cs101 = pilot_courses_and_offerings["o_cs101"]
         comps = []
-        for i, (name, max_s, weight) in enumerate(
-            [
-                ("Homework", 100, 30),
-                ("Midterm", 100, 30),
-                ("Final Exam", 100, 40),
-            ]
-        ):
-            comps.append(
-                AssessmentComponent.objects.create(
-                    course_offering=o_cs101,
-                    name=name,
-                    max_score=Decimal(max_s),
-                    weight=Decimal(weight),
-                    order=i,
-                )
-            )
+        for i, (name, max_s, weight) in enumerate([
+            ("Homework", 100, 30),
+            ("Midterm", 100, 30),
+            ("Final Exam", 100, 40),
+        ]):
+            comps.append(AssessmentComponent.objects.create(
+                course_offering=o_cs101,
+                name=name, max_score=Decimal(max_s),
+                weight=Decimal(weight), order=i,
+            ))
 
         for student in students:
             for comp, score in [
@@ -1054,10 +899,8 @@ class TestEndToEndLifecycle:
                 (comps[2], Decimal("90")),
             ]:
                 ScoreEntry.objects.create(
-                    student=student,
-                    component=comp,
-                    earned_score=score,
-                    status="graded",
+                    student=student, component=comp,
+                    earned_score=score, status="graded",
                 )
 
         assert ScoreEntry.objects.filter(component__in=comps).count() == 15
@@ -1066,33 +909,28 @@ class TestEndToEndLifecycle:
         # 5. Calculate and publish grades
         for student in students:
             result = GradeCalculator.from_scores_for_student(
-                course_offering_id=o_cs101.id,
-                student_id=student.id,
+                course_offering_id=o_cs101.id, student_id=student.id,
             )
             grade = GradeRecord.objects.create(
-                student=student,
-                course_offering=o_cs101,
+                student=student, course_offering=o_cs101,
                 total_score=result["total"],
-                letter_grade="B",
-                state="draft",
-                version=1,
+                letter_grade="B", state="draft", version=1,
                 calculation_breakdown=result,
             )
-            grade.publish(published_by=pilot_users["admin"], grading_scale=pilot_grading_scale)
+            grade.publish(published_by=pilot_users["admin"],
+                         grading_scale=pilot_grading_scale)
 
         # Scoped to the offering: the shared schema carries demo grades, so
         # a global `state == "published"` count belongs to whoever ran last.
         published = GradeRecord.objects.filter(
-            course_offering=o_cs101,
-            student__in=[s.pk for s in students],
+            course_offering=o_cs101, student__in=[s.pk for s in students],
             state="published",
         )
         assert published.count() == 5
 
         # Correct one grade
         grade = GradeRecord.objects.filter(
-            student=students[0],
-            course_offering=o_cs101,
+            student=students[0], course_offering=o_cs101,
         ).latest("version")
         corrected = grade.correct(
             new_total_score=Decimal("92.00"),
@@ -1112,18 +950,15 @@ class TestEndToEndLifecycle:
         # Enrollment counts per offering
         for offering_id in [o_cs101.id]:
             count = Enrollment.objects.filter(
-                course_offering_id=offering_id,
-                status="active",
+                course_offering_id=offering_id, status="active",
             ).count()
             assert count > 0
 
         # Verify grade calculation is reproducible
         result1 = GradeCalculator.from_scores_for_student(
-            course_offering_id=o_cs101.id,
-            student_id=students[0].id,
+            course_offering_id=o_cs101.id, student_id=students[0].id,
         )
         result2 = GradeCalculator.from_scores_for_student(
-            course_offering_id=o_cs101.id,
-            student_id=students[0].id,
+            course_offering_id=o_cs101.id, student_id=students[0].id,
         )
         assert result1["total"] == result2["total"]

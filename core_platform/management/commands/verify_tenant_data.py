@@ -14,15 +14,15 @@ Runs read-only integrity checks against a schema:
 Exit code 0 if all checks pass, 1 if any check fails.
 All output is printed to stdout (text mode) or as JSON (--json).
 """
-
 from __future__ import annotations
 
 import json
 import logging
 import re
 import sys
-from typing import Any
+from typing import Any, Dict, List, Optional, Tuple
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
@@ -46,7 +46,7 @@ _EXCLUDED_TABLES = {
 
 # FK patterns to check for orphans: (table, column, parent_table, parent_column)
 # These cover the main application FK relationships across tenant schemas.
-_FK_CHECKS: list[tuple[str, str, str, str]] = [
+_FK_CHECKS: List[Tuple[str, str, str, str]] = [
     # accounts
     ("accounts_profile", "user_id", "accounts_customuser", "id"),
     # academic — institution
@@ -121,7 +121,7 @@ _FK_CHECKS: list[tuple[str, str, str, str]] = [
 
 # Tables expected to have at least one row in a provisioned tenant
 # that has been seeded: (table, label)
-_DEFAULT_DATA_CHECKS: list[tuple[str, str]] = [
+_DEFAULT_DATA_CHECKS: List[Tuple[str, str]] = [
     ("accounts_customuser", "at least one user"),
     ("academic_institution", "institution record"),
 ]
@@ -136,7 +136,7 @@ def _validate_schema_name(schema_name: str) -> None:
         )
 
 
-def _get_schema_tables(schema_name: str) -> list[str]:
+def _get_schema_tables(schema_name: str) -> List[str]:
     """Return all user table names in the given schema, excluding system tables."""
     with connection.cursor() as cursor:
         cursor.execute(
@@ -148,7 +148,7 @@ def _get_schema_tables(schema_name: str) -> list[str]:
         return [row[0] for row in cursor.fetchall()]
 
 
-def _table_row_count(schema_name: str, table_name: str) -> int | None:
+def _table_row_count(schema_name: str, table_name: str) -> Optional[int]:
     """Return the approximate or exact row count for a table."""
     with connection.cursor() as cursor:
         try:
@@ -157,7 +157,7 @@ def _table_row_count(schema_name: str, table_name: str) -> int | None:
                 [schema_name, table_name],
             )
             return cursor.fetchone()[0]
-        except Exception:
+        except Exception as exc:
             return None
 
 
@@ -167,7 +167,7 @@ def _check_fk_orphans(
     column: str,
     parent_table: str,
     parent_column: str,
-) -> int | None:
+) -> Optional[int]:
     """
     Return count of orphaned rows (FK pointing to non-existent parent), or None on error.
     """
@@ -184,7 +184,7 @@ def _check_fk_orphans(
             return None
 
 
-def _get_sequence_info(schema_name: str) -> dict[str, dict[str, Any]]:
+def _get_sequence_info(schema_name: str) -> Dict[str, Dict[str, Any]]:
     """
     Return a dict mapping sequence full name to {last_value, is_called}.
     Only includes sequences belonging to this schema.
@@ -202,7 +202,7 @@ def _get_sequence_info(schema_name: str) -> dict[str, dict[str, Any]]:
         return seqs
 
 
-def _get_max_id(schema_name: str, table_name: str) -> int | None:
+def _get_max_id(schema_name: str, table_name: str) -> Optional[int]:
     """Return the maximum id value for a table, or None."""
     with connection.cursor() as cursor:
         try:
@@ -214,7 +214,7 @@ def _get_max_id(schema_name: str, table_name: str) -> int | None:
             return None
 
 
-def _get_max_table_id(schema_name: str, table_name: str, column: str) -> int | None:
+def _get_max_table_id(schema_name: str, table_name: str, column: str) -> Optional[int]:
     """Return the maximum value of a specific column, or None."""
     with connection.cursor() as cursor:
         try:
@@ -253,7 +253,7 @@ class Command(BaseCommand):
         # --- Validation -----------------------------------------------------------
         _validate_schema_name(schema_name)
 
-        results: dict[str, Any] = {
+        results: Dict[str, Any] = {
             "schema_name": schema_name,
             "passed": True,
             "table_row_counts": {},
@@ -307,9 +307,7 @@ class Command(BaseCommand):
             if child_table not in table_set or parent_table not in table_set:
                 continue  # skip if either table doesn't exist in this schema
 
-            orphan_count = _check_fk_orphans(
-                schema_name, child_table, fk_col, parent_table, parent_col
-            )
+            orphan_count = _check_fk_orphans(schema_name, child_table, fk_col, parent_table, parent_col)
             if orphan_count is None:
                 issue = {
                     "check": f"{child_table}.{fk_col} -> {parent_table}.{parent_col}",
@@ -375,9 +373,7 @@ class Command(BaseCommand):
                 results["passed"] = False
                 if not json_out:
                     self.stdout.write(
-                        self.style.ERROR(
-                            f"  ERR  {table_name} :: {seq_name}  (max id query failed)"
-                        )
+                        self.style.ERROR(f"  ERR  {table_name} :: {seq_name}  (max id query failed)")
                     )
                 continue
 
@@ -439,25 +435,25 @@ class Command(BaseCommand):
                 results["passed"] = False
                 if not json_out:
                     self.stdout.write(
-                        self.style.ERROR(
-                            f"  FAIL {table_name} — expected {label} (found {count or 0} rows)"
-                        )
+                        self.style.ERROR(f"  FAIL {table_name} — expected {label} (found {count or 0} rows)")
                     )
             else:
                 if not json_out:
                     self.stdout.write(
-                        self.style.SUCCESS(
-                            f"  OK   {table_name} — {count} row(s) present ({label})"
-                        )
+                        self.style.SUCCESS(f"  OK   {table_name} — {count} row(s) present ({label})")
                     )
 
         # --- Summary -------------------------------------------------------------
         if not json_out:
             self.stdout.write("\n" + "=" * 72)
             if results["passed"]:
-                self.stdout.write(self.style.SUCCESS("RESULT: ALL CHECKS PASSED"))
+                self.stdout.write(
+                    self.style.SUCCESS("RESULT: ALL CHECKS PASSED")
+                )
             else:
-                self.stdout.write(self.style.ERROR("RESULT: SOME CHECKS FAILED"))
+                self.stdout.write(
+                    self.style.ERROR("RESULT: SOME CHECKS FAILED")
+                )
 
             # Summary counts
             total_failures = (
@@ -467,13 +463,9 @@ class Command(BaseCommand):
                 + len([d for d in results["default_data"] if d["status"] == "FAIL"])
             )
             self.stdout.write(f"  Tables inspected:    {len(tables)}")
-            self.stdout.write(
-                f"  FK checks passed:    {len(_FK_CHECKS) - len(results['orphaned_fks'])}/{len(_FK_CHECKS)}"
-            )
+            self.stdout.write(f"  FK checks passed:    {len(_FK_CHECKS) - len(results['orphaned_fks'])}/{len(_FK_CHECKS)}")
             self.stdout.write(f"  Sequence issues:     {len(results['sequence_issues'])}")
-            self.stdout.write(
-                f"  Default data gaps:   {len([d for d in results['default_data'] if d['status'] == 'FAIL'])}"
-            )
+            self.stdout.write(f"  Default data gaps:   {len([d for d in results['default_data'] if d['status'] == 'FAIL'])}")
             self.stdout.write(f"  Total failures:      {total_failures}")
         else:
             self.stdout.write(json.dumps(results, indent=2, default=str))

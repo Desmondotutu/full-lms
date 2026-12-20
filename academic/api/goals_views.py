@@ -11,27 +11,26 @@ Endpoints:
   GET  /api/goals/coverage/?course_id=   course goal coverage
   GET  /api/goals/performance/?course_id=  course goal performance
 """
-
 from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from core_platform.rbac import require_perm, Permission
 from academic.models import (
     AssessmentComponent,
-    AssessmentGoalAlignment,
-    ContentGoalAlignment,
     ContentItem,
     Course,
     Goal,
     GoalSet,
     Institution,
+    ContentGoalAlignment,
+    AssessmentGoalAlignment,
 )
 from academic.services.goals_service import (
     course_goal_coverage,
     course_goal_performance,
 )
-from core_platform.rbac import Permission, require_perm
 
 
 class GoalSetViewSet(viewsets.ModelViewSet):
@@ -73,22 +72,15 @@ class GoalSetViewSet(viewsets.ModelViewSet):
         gs = get_object_or_404(GoalSet, pk=pk)
         if request.method == "GET":
             rows = [
-                {
-                    "id": g.id,
-                    "code": g.code,
-                    "statement": g.statement,
-                    "area": g.area,
-                    "target_score": float(g.target_score),
-                }
+                {"id": g.id, "code": g.code, "statement": g.statement,
+                 "area": g.area, "target_score": float(g.target_score)}
                 for g in gs.goals.all()
             ]
             return Response(rows)
         # POST: add a goal
         statement = request.data.get("statement")
         if not statement:
-            return Response(
-                {"detail": "statement is required."}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return Response({"detail": "statement is required."}, status=status.HTTP_400_BAD_REQUEST)
         g = Goal.objects.create(
             goal_set=gs,
             code=request.data.get("code", ""),
@@ -96,16 +88,10 @@ class GoalSetViewSet(viewsets.ModelViewSet):
             area=request.data.get("area", ""),
             target_score=request.data.get("target_score", 70),
         )
-        return Response(
-            {
-                "id": g.id,
-                "code": g.code,
-                "statement": g.statement,
-                "area": g.area,
-                "target_score": float(g.target_score),
-            },
-            status=status.HTTP_201_CREATED,
-        )
+        return Response({
+            "id": g.id, "code": g.code, "statement": g.statement,
+            "area": g.area, "target_score": float(g.target_score),
+        }, status=status.HTTP_201_CREATED)
 
 
 class GoalAlignmentViewSet(viewsets.ViewSet):
@@ -115,15 +101,12 @@ class GoalAlignmentViewSet(viewsets.ViewSet):
         goal_id = request.data.get("goal_id")
         item_id = request.data.get("content_item_id")
         if not goal_id or not item_id:
-            return Response(
-                {"detail": "goal_id and content_item_id are required."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({"detail": "goal_id and content_item_id are required."},
+                            status=status.HTTP_400_BAD_REQUEST)
         goal = get_object_or_404(Goal, pk=goal_id)
         item = get_object_or_404(ContentItem, pk=item_id)
         alignment, created = ContentGoalAlignment.objects.get_or_create(
-            goal=goal,
-            content_item=item,
+            goal=goal, content_item=item,
             defaults={"created_by": request.user},
         )
         return Response({"id": alignment.id, "created": created})
@@ -134,15 +117,12 @@ class GoalAlignmentViewSet(viewsets.ViewSet):
         goal_id = request.data.get("goal_id")
         component_id = request.data.get("component_id")
         if not goal_id or not component_id:
-            return Response(
-                {"detail": "goal_id and component_id are required."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({"detail": "goal_id and component_id are required."},
+                            status=status.HTTP_400_BAD_REQUEST)
         goal = get_object_or_404(Goal, pk=goal_id)
         component = get_object_or_404(AssessmentComponent, pk=component_id)
         alignment, created = AssessmentGoalAlignment.objects.get_or_create(
-            goal=goal,
-            component=component,
+            goal=goal, component=component,
             defaults={"created_by": request.user},
         )
         return Response({"id": alignment.id, "created": created})
@@ -154,9 +134,8 @@ class GoalReportViewSet(viewsets.ViewSet):
     def coverage(self, request):
         course_id = request.query_params.get("course_id")
         if not course_id:
-            return Response(
-                {"detail": "course_id is required."}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return Response({"detail": "course_id is required."},
+                            status=status.HTTP_400_BAD_REQUEST)
         course = get_object_or_404(Course, pk=course_id)
         return Response(course_goal_coverage(course))
 
@@ -165,8 +144,7 @@ class GoalReportViewSet(viewsets.ViewSet):
     def performance(self, request):
         course_id = request.query_params.get("course_id")
         if not course_id:
-            return Response(
-                {"detail": "course_id is required."}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return Response({"detail": "course_id is required."},
+                            status=status.HTTP_400_BAD_REQUEST)
         course = get_object_or_404(Course, pk=course_id)
         return Response(course_goal_performance(course))

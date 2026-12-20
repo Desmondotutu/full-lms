@@ -7,16 +7,15 @@ Acceptance criteria (task design §3.6, T-PG-01):
 - Existing courses are migrated to a programme (with a reconciliation report).
 - The seed/backfill command is idempotent.
 """
-
 import io
 
 import pytest
 from django.core.management import call_command
 
+from academic.models import Course, Institution, Program
 from academic.management.commands.assign_course_programs import (
     default_program_for_institution,
 )
-from academic.models import Course, Institution, Program
 
 pytestmark = pytest.mark.django_db
 
@@ -44,18 +43,12 @@ class TestBackfillCommand:
     def test_backfill_assigns_program(self, institution, db):
         # Two courses with no program.
         c1 = Course.objects.create(
-            institution=institution,
-            code="AVN101",
-            title="Aviation",
-            credits=3,
-            level="undergraduate",
+            institution=institution, code="AVN101", title="Aviation",
+            credits=3, level="undergraduate",
         )
         c2 = Course.objects.create(
-            institution=institution,
-            code="MNT201",
-            title="Maintenance",
-            credits=3,
-            level="professional",
+            institution=institution, code="MNT201", title="Maintenance",
+            credits=3, level="professional",
         )
         out = io.StringIO()
         call_command("assign_course_programs", stdout=out)
@@ -68,11 +61,8 @@ class TestBackfillCommand:
 
     def test_backfill_dry_run_writes_nothing(self, institution, db):
         c = Course.objects.create(
-            institution=institution,
-            code="AVN101",
-            title="Aviation",
-            credits=3,
-            level="undergraduate",
+            institution=institution, code="AVN101", title="Aviation",
+            credits=3, level="undergraduate",
         )
         out = io.StringIO()
         call_command("assign_course_programs", dry_run=True, stdout=out)
@@ -82,11 +72,8 @@ class TestBackfillCommand:
 
     def test_backfill_reports_courses_without_program(self, institution, db):
         c = Course.objects.create(
-            institution=institution,
-            code="AVN101",
-            title="Aviation",
-            credits=3,
-            level="undergraduate",
+            institution=institution, code="AVN101", title="Aviation",
+            credits=3, level="undergraduate",
         )
         out = io.StringIO()
         call_command("assign_course_programs", stdout=out)
@@ -96,16 +83,12 @@ class TestBackfillCommand:
 
 class TestCourseSerializerAutoAssign:
     def test_api_create_assigns_default_program(self, institution, db):
-        from django.contrib.auth import get_user_model
         from rest_framework.test import APIClient
-
+        from django.contrib.auth import get_user_model
         User = get_user_model()
         admin = User.objects.create(
-            email="admin@test.com",
-            first_name="A",
-            last_name="D",
-            role="institution_admin",
-            is_active=True,
+            email="admin@test.com", first_name="A", last_name="D",
+            role="institution_admin", is_active=True,
         )
         c = APIClient()
         c.force_authenticate(user=admin)

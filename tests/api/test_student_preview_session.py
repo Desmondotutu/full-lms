@@ -6,9 +6,8 @@ Tests for session-backed Student Preview (Blackboard row #41).
 - GET  /api/progress-reports/student-preview/state/
 - GET  /api/student/my-courses/  (preview course appended with learner eyes)
 """
-
-import uuid
 from datetime import date
+import uuid
 
 import pytest
 from rest_framework.test import APIClient
@@ -42,70 +41,46 @@ def _client(user):
 @pytest.fixture
 def setup(db):
     from academic.models import Course, CourseOffering
-    from academic.models.institution import AcademicSession, Institution, Term
+    from academic.models.institution import Institution, AcademicSession, Term
 
     suffix = uuid.uuid4().hex[:6]
     inst = Institution.objects.create(
-        name=f"PV Inst {suffix}",
-        short_name=f"PV{suffix}",
+        name=f"PV Inst {suffix}", short_name=f"PV{suffix}",
     )
     session = AcademicSession.objects.create(
-        institution=inst,
-        name="2026",
-        start_date=date(2026, 1, 1),
-        end_date=date(2027, 12, 31),
-        is_current=True,
+        institution=inst, name="2026", start_date=date(2026, 1, 1),
+        end_date=date(2027, 12, 31), is_current=True,
     )
     term = Term.objects.create(
-        session=session,
-        name="Spring 2027",
-        code=f"SP{suffix}",
-        start_date=date(2027, 1, 10),
-        end_date=date(2027, 5, 20),
-        registration_open=date(2026, 12, 1),
-        registration_close=date(2027, 1, 31),
-        add_deadline=date(2027, 1, 31),
-        drop_deadline=date(2027, 2, 10),
+        session=session, name="Spring 2027", code=f"SP{suffix}",
+        start_date=date(2027, 1, 10), end_date=date(2027, 5, 20),
+        registration_open=date(2026, 12, 1), registration_close=date(2027, 1, 31),
+        add_deadline=date(2027, 1, 31), drop_deadline=date(2027, 2, 10),
         grade_submission_deadline=date(2027, 5, 20),
     )
     instructor = _user("pvinstructor", "instructor")
     course = Course.objects.create(
-        code=f"PV{suffix}",
-        title="Preview 101",
-        institution=inst,
-        credits=3,
+        code=f"PV{suffix}", title="Preview 101", institution=inst, credits=3,
     )
     offering = CourseOffering.objects.create(
-        course=course,
-        term=term,
-        section="01",
-        instructor=instructor,
-        status="open",
-        capacity=30,
+        course=course, term=term, section="01", instructor=instructor,
+        status="open", capacity=30,
     )
     return {
-        "inst": inst,
-        "term": term,
-        "course": course,
-        "offering": offering,
-        "instructor": instructor,
+        "inst": inst, "term": term, "course": course,
+        "offering": offering, "instructor": instructor,
     }
 
 
 def _module_with_items(course, *, published=True, item_published=True):
-    from academic.models import ContentItem, CourseModule
+    from academic.models import CourseModule, ContentItem
 
     mod = CourseModule.objects.create(
-        course=course,
-        title="Module 1",
-        order=1,
+        course=course, title="Module 1", order=1,
         is_published=published,
     )
     item = ContentItem.objects.create(
-        module=mod,
-        title="Lesson 1",
-        content_type="rich_text",
-        order=1,
+        module=mod, title="Lesson 1", content_type="rich_text", order=1,
         is_published=item_published,
     )
     return mod, item
@@ -146,6 +121,8 @@ class TestStudentPreviewSession:
         assert r.data["active"] is False
 
     def test_state_clears_for_non_staff(self, setup):
+        from django.core.handlers.wsgi import WSGIRequest
+
         instructor2 = _user("pvinstructor2", "instructor")
         c = _client(instructor2)
         # Simulate another staff member leaving a stale flag in a shared
@@ -192,5 +169,4 @@ class TestStudentPreviewSession:
 
 def settings_session_cookie():
     from django.conf import settings
-
     return settings.SESSION_COOKIE_NAME

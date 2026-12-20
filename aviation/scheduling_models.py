@@ -21,11 +21,10 @@ Imports into ``aviation.models`` so Django's model registry and migrations
 see them as part of the aviation app.
 """
 
-from decimal import Decimal
-
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from decimal import Decimal
 
 
 class ResourceBooking(models.Model):
@@ -51,61 +50,45 @@ class ResourceBooking(models.Model):
     ]
 
     institution = models.ForeignKey(
-        "academic.Institution",
-        on_delete=models.CASCADE,
+        "academic.Institution", on_delete=models.CASCADE,
         related_name="resource_bookings",
     )
-    booking_type = models.CharField(max_length=10, choices=BOOKING_TYPE_CHOICES, default="flight")
+    booking_type = models.CharField(max_length=10, choices=BOOKING_TYPE_CHOICES,
+                                    default="flight")
     aircraft_type = models.ForeignKey(
-        "aviation.AircraftType",
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name="bookings",
+        "aviation.AircraftType", on_delete=models.PROTECT, null=True,
+        blank=True, related_name="bookings",
     )
     tail_number = models.CharField(
-        max_length=20,
-        blank=True,
+        max_length=20, blank=True,
         help_text="Specific airframe registration; conflicts key on it when "
-        "set, otherwise on the whole aircraft type.",
+                  "set, otherwise on the whole aircraft type.",
     )
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="bookings_as_student",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="bookings_as_student",
     )
     instructor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="bookings_as_instructed",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="bookings_as_instructed",
     )
     stage = models.ForeignKey(
-        "aviation.TrainingStage",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="bookings",
+        "aviation.TrainingStage", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="bookings",
     )
     start_at = models.DateTimeField()
     end_at = models.DateTimeField()
     purpose = models.CharField(
-        max_length=150,
-        blank=True,
+        max_length=150, blank=True,
         help_text="What the slot is for, e.g. 'PPL stage 2 — navigation'.",
     )
-    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default="scheduled")
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES,
+                              default="scheduled")
     notes = models.TextField(blank=True)
 
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="resource_bookings_created",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="resource_bookings_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -114,8 +97,10 @@ class ResourceBooking(models.Model):
         db_table = "aviation_resource_booking"
         ordering = ["start_at", "id"]
         indexes = [
-            models.Index(fields=["status", "start_at"], name="rb_status_start"),
-            models.Index(fields=["aircraft_type", "start_at"], name="rb_type_start"),
+            models.Index(fields=["status", "start_at"],
+                         name="rb_status_start"),
+            models.Index(fields=["aircraft_type", "start_at"],
+                         name="rb_type_start"),
         ]
 
     def __str__(self):
@@ -143,7 +128,9 @@ class ResourceBooking(models.Model):
             raise ValidationError("A booking must end after it starts.")
         needs_aircraft = self.booking_type in ("flight", "simulator")
         if needs_aircraft and not self.aircraft_type_id:
-            raise ValidationError("A flight or simulator booking needs an aircraft type.")
+            raise ValidationError(
+                "A flight or simulator booking needs an aircraft type."
+            )
         if self.booking_type == "ground" and self.aircraft_type_id:
             raise ValidationError(
                 "A ground booking holds no aircraft — leave aircraft_type "
@@ -174,8 +161,7 @@ class DutyTimePolicy(models.Model):
     """
 
     institution = models.ForeignKey(
-        "academic.Institution",
-        on_delete=models.CASCADE,
+        "academic.Institution", on_delete=models.CASCADE,
         related_name="duty_policies",
     )
     name = models.CharField(max_length=100)
@@ -190,15 +176,11 @@ class DutyTimePolicy(models.Model):
         default="easa",
     )
     max_flight_hours_day = models.DecimalField(
-        max_digits=4,
-        decimal_places=2,
-        default=Decimal("8.00"),
+        max_digits=4, decimal_places=2, default=Decimal("8.00"),
         help_text="Max flight hours a person may be scheduled+flown per day.",
     )
     max_flight_hours_week = models.DecimalField(
-        max_digits=4,
-        decimal_places=2,
-        default=Decimal("35.00"),
+        max_digits=4, decimal_places=2, default=Decimal("35.00"),
         help_text="Max flight hours per calendar week (Mon–Sun).",
     )
     max_consecutive_days = models.PositiveSmallIntegerField(
@@ -212,16 +194,13 @@ class DutyTimePolicy(models.Model):
     hard_block = models.BooleanField(
         default=True,
         help_text="On: a booking past a limit is refused. Off: it is "
-        "allowed with a warning attached.",
+                  "allowed with a warning attached.",
     )
     is_active = models.BooleanField(default=True)
 
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="duty_policies_created",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="duty_policies_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -235,7 +214,9 @@ class DutyTimePolicy(models.Model):
 
     def clean(self):
         if self.max_flight_hours_day is not None and self.max_flight_hours_day <= 0:
-            raise ValidationError("Daily flight-hour limit must be greater than zero.")
+            raise ValidationError(
+                "Daily flight-hour limit must be greater than zero."
+            )
         if (
             self.max_flight_hours_week is not None
             and self.max_flight_hours_day is not None
@@ -246,7 +227,9 @@ class DutyTimePolicy(models.Model):
                 "nobody could ever satisfy both."
             )
         if self.max_consecutive_days is not None and self.max_consecutive_days < 1:
-            raise ValidationError("Consecutive-day limit must be at least 1.")
+            raise ValidationError(
+                "Consecutive-day limit must be at least 1."
+            )
         if not (1 <= self.warn_at_percent <= 100):
             raise ValidationError("warn_at_percent must be between 1 and 100.")
         if self.is_active:

@@ -41,6 +41,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
 
+
 # ── Feature vocabulary ───────────────────────────────────────────────────────
 
 # The features Sprint 18 routes. Kept as plain strings on the models (rather
@@ -69,9 +70,7 @@ class AIFeatureRoute(models.Model):
 
     feature = models.CharField(max_length=80)
     model = models.ForeignKey(
-        "ai.AIModel",
-        on_delete=models.CASCADE,
-        related_name="feature_routes",
+        "ai.AIModel", on_delete=models.CASCADE, related_name="feature_routes",
     )
     priority = models.PositiveIntegerField(default=1)
     is_active = models.BooleanField(default=True)
@@ -90,8 +89,7 @@ class AIFeatureRoute(models.Model):
         ordering = ["feature", "priority"]
         constraints = [
             models.UniqueConstraint(
-                fields=["feature", "priority"],
-                name="ai_route_feature_priority_uniq",
+                fields=["feature", "priority"], name="ai_route_feature_priority_uniq",
             ),
         ]
         indexes = [models.Index(fields=["feature", "is_active"])]
@@ -121,40 +119,28 @@ class AIBudget(models.Model):
     scope = models.CharField(max_length=20, choices=SCOPE_CHOICES)
     name = models.CharField(max_length=120)
     limit_usd = models.DecimalField(
-        max_digits=12,
-        decimal_places=6,
+        max_digits=12, decimal_places=6,
         validators=[MinValueValidator(Decimal("0.000001"))],
     )
 
     #: Fraction of ``limit_usd`` at which an alert is raised, 0 < threshold < 1.
     #: Spending continues; this is the "before overspend" signal.
     warning_threshold = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        default=Decimal("0.80"),
+        max_digits=5, decimal_places=2, default=Decimal("0.80"),
     )
     #: When True, crossing ``limit_usd`` refuses the call instead of warning.
     hard_stop = models.BooleanField(default=True)
 
     model = models.ForeignKey(
-        "ai.AIModel",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
+        "ai.AIModel", on_delete=models.CASCADE, null=True, blank=True,
         related_name="budgets",
     )
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
+        "academic.CourseOffering", on_delete=models.CASCADE, null=True, blank=True,
         related_name="ai_budgets",
     )
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True,
         related_name="ai_budgets",
     )
 
@@ -206,7 +192,9 @@ class AIBudget(models.Model):
         if self.scope == "provider" and not self.model_id:
             raise ValidationError({"model": "A provider budget must name a model."})
         if self.scope == "course" and not self.course_offering_id:
-            raise ValidationError({"course_offering": "A course budget must name an offering."})
+            raise ValidationError(
+                {"course_offering": "A course budget must name an offering."}
+            )
         if self.scope == "user" and not self.user_id:
             raise ValidationError({"user": "A user budget must name a user."})
 
@@ -225,9 +213,7 @@ class AIBudgetAlert(models.Model):
     ]
 
     budget = models.ForeignKey(
-        AIBudget,
-        on_delete=models.CASCADE,
-        related_name="alerts",
+        AIBudget, on_delete=models.CASCADE, related_name="alerts",
     )
     period_start = models.DateField()
     level = models.CharField(max_length=20, choices=LEVEL_CHOICES)
@@ -235,10 +221,7 @@ class AIBudgetAlert(models.Model):
     limit_usd = models.DecimalField(max_digits=12, decimal_places=6)
     feature = models.CharField(max_length=80, blank=True)
     actor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="ai_budget_alerts",
     )
     message = models.CharField(max_length=255, blank=True)
@@ -283,24 +266,16 @@ class AIIncident(models.Model):
     attempted_chain = models.JSONField(default=list, blank=True)
     served_by = models.CharField(max_length=150, blank=True)
     resolved_by = models.CharField(
-        max_length=20,
-        choices=RESOLVED_BY_CHOICES,
-        default="none",
+        max_length=20, choices=RESOLVED_BY_CHOICES, default="none",
     )
     all_providers_down = models.BooleanField(default=False)
 
     actor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="ai_incidents",
     )
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "academic.CourseOffering", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="ai_incidents",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -319,7 +294,6 @@ class AIIncident(models.Model):
 
 
 # ── Human in the loop ────────────────────────────────────────────────────────
-
 
 class AIContentDraft(models.Model):
     """
@@ -374,24 +348,15 @@ class AIContentDraft(models.Model):
     target = models.JSONField(default=dict, blank=True)
 
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
+        "academic.CourseOffering", on_delete=models.CASCADE, null=True, blank=True,
         related_name="ai_drafts",
     )
     requested_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="ai_drafts",
     )
     approved_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="ai_approved_drafts",
     )
     published_at = models.DateTimeField(null=True, blank=True)
@@ -403,11 +368,7 @@ class AIContentDraft(models.Model):
 
     version = models.PositiveIntegerField(default=1)
     parent = models.ForeignKey(
-        "self",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="revisions",
+        "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="revisions",
     )
     latest = models.BooleanField(
         default=True,
@@ -470,16 +431,11 @@ class AIDraftEvent(models.Model):
     ]
 
     draft = models.ForeignKey(
-        AIContentDraft,
-        on_delete=models.CASCADE,
-        related_name="events",
+        AIContentDraft, on_delete=models.CASCADE, related_name="events",
     )
     action = models.CharField(max_length=20, choices=ACTION_CHOICES)
     actor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="ai_draft_events",
     )
     from_status = models.CharField(max_length=20, blank=True)
@@ -499,7 +455,6 @@ class AIDraftEvent(models.Model):
 
 # ── AI tutor (task 4) ────────────────────────────────────────────────────────
 
-
 class TutorConversation(models.Model):
     """
     One student's thread with the tutor, inside one course offering.
@@ -511,13 +466,10 @@ class TutorConversation(models.Model):
     """
 
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="tutor_conversations",
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tutor_conversations",
     )
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
+        "academic.CourseOffering", on_delete=models.CASCADE,
         related_name="tutor_conversations",
     )
     title = models.CharField(max_length=200, blank=True)
@@ -526,10 +478,7 @@ class TutorConversation(models.Model):
     #: acknowledgement is surveillance; the flag makes "she never looked" a
     #: fact the platform can show rather than a guess.
     reviewed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="tutor_threads_reviewed",
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
@@ -559,9 +508,7 @@ class TutorMessage(models.Model):
     ]
 
     conversation = models.ForeignKey(
-        TutorConversation,
-        on_delete=models.CASCADE,
-        related_name="messages",
+        TutorConversation, on_delete=models.CASCADE, related_name="messages",
     )
     role = models.CharField(max_length=20, choices=ROLE_CHOICES)
     body = models.TextField(blank=True)

@@ -9,25 +9,26 @@ Design:
 - Consistent query parameter conventions across all list endpoints.
 - Rate limiting is configurable per-endpoint, per-user, and per-IP.
 """
-
 from __future__ import annotations
 
 import hashlib
 import time
-from collections.abc import Callable
+import uuid
 from dataclasses import dataclass, field
 from functools import wraps
+from typing import Any, Callable, Optional
 
-from django.core.cache import cache
 from django.http import HttpRequest, JsonResponse
+from django.conf import settings
+from django.core.cache import cache
 from rest_framework.negotiation import (
     DefaultContentNegotiation,
 )
 
+
 # ---------------------------------------------------------------------------
 # RFC 9457 Problem Details
 # ---------------------------------------------------------------------------
-
 
 @dataclass
 class ProblemDetail:
@@ -37,13 +38,13 @@ class ProblemDetail:
     https://datatracker.ietf.org/doc/html/rfc9457
     """
 
-    type_uri: str  # URI identifying the problem type
-    title: str  # Short human-readable summary
-    status: int  # HTTP status code
-    detail: str = ""  # Human-readable explanation
-    instance: str = ""  # URI identifying the specific occurrence
+    type_uri: str          # URI identifying the problem type
+    title: str             # Short human-readable summary
+    status: int            # HTTP status code
+    detail: str = ""       # Human-readable explanation
+    instance: str = ""     # URI identifying the specific occurrence
     errors: list[dict] = field(default_factory=list)  # Field-level validation errors
-    extensions: dict = field(default_factory=dict)  # Problem-type-specific extensions
+    extensions: dict = field(default_factory=dict)     # Problem-type-specific extensions
 
     def to_dict(self) -> dict:
         result = {
@@ -168,7 +169,7 @@ IDEMPOTENCY_TTL_SECONDS = 86400  # 24 hours
 _IDEMPOTENCY_KEY_PREFIX = "idem:"
 
 
-def check_idempotency(request: HttpRequest) -> JsonResponse | None:
+def check_idempotency(request: HttpRequest) -> Optional[JsonResponse]:
     """
     Check if a request is an idempotent replay.
 
@@ -242,7 +243,6 @@ def idempotent(view_func: Callable) -> Callable:
         def create_course(request):
             ...
     """
-
     @wraps(view_func)
     def wrapper(request, *args, **kwargs):
         if request.method in ("POST", "PATCH", "PUT"):
@@ -254,17 +254,15 @@ def idempotent(view_func: Callable) -> Callable:
             if 200 <= response.status_code < 500:
                 try:
                     import json as _json
-
                     store_idempotency_response(
                         request,
-                        _json.loads(response.content) if hasattr(response, "content") else {},
+                        _json.loads(response.content) if hasattr(response, 'content') else {},
                         response.status_code,
                     )
                 except Exception:
                     pass
             return response
         return view_func(request, *args, **kwargs)
-
     return wrapper
 
 
@@ -272,23 +270,20 @@ def idempotent(view_func: Callable) -> Callable:
 # Pagination, filtering, ordering
 # ---------------------------------------------------------------------------
 
-
 @dataclass
 class PageRequest:
     """Parsed pagination + filtering parameters from a request."""
 
-    cursor: str | None = None  # Cursor for cursor-based pagination
-    page: int = 1  # Page number for offset pagination
+    cursor: Optional[str] = None       # Cursor for cursor-based pagination
+    page: int = 1                      # Page number for offset pagination
     page_size: int = 20
     max_page_size: int = 100
-    ordering: str = ""  # e.g., "-created_at" or "last_name,first_name"
+    ordering: str = ""                 # e.g., "-created_at" or "last_name,first_name"
     filters: dict = field(default_factory=dict)  # key → value pairs
-    search: str = ""  # Free-text search query
+    search: str = ""                   # Free-text search query
 
 
-def parse_pagination(
-    request: HttpRequest, default_size: int = 20, max_size: int = 100
-) -> PageRequest:
+def parse_pagination(request: HttpRequest, default_size: int = 20, max_size: int = 100) -> PageRequest:
     """
     Parse standard pagination/filtering/ordering params from a request.
 
@@ -349,20 +344,18 @@ def paginate_queryset(queryset, page_req: PageRequest) -> dict:
         # Simple implementation: decode cursor, filter by pk > cursor_pk
         try:
             import base64
-
             decoded = base64.urlsafe_b64decode(page_req.cursor.encode()).decode()
             cursor_pk = int(decoded.split("|")[0])
             queryset = queryset.filter(pk__gt=cursor_pk)
         except Exception:
             pass
 
-        results = list(queryset[: page_req.page_size])
+        results = list(queryset[:page_req.page_size])
         next_cursor = None
         if len(results) == page_req.page_size:
-            last_pk = results[-1].pk if hasattr(results[-1], "pk") else None
+            last_pk = results[-1].pk if hasattr(results[-1], 'pk') else None
             if last_pk:
                 import base64
-
                 next_cursor = base64.urlsafe_b64encode(f"{last_pk}|".encode()).decode()
 
         return {
@@ -378,7 +371,7 @@ def paginate_queryset(queryset, page_req: PageRequest) -> dict:
     # Offset pagination (fallback)
     offset = (page_req.page - 1) * page_req.page_size
     total_pages = max(1, (total_count + page_req.page_size - 1) // page_req.page_size)
-    results = list(queryset[offset : offset + page_req.page_size])
+    results = list(queryset[offset:offset + page_req.page_size])
 
     return {
         "results": results,
@@ -397,13 +390,12 @@ def paginate_queryset(queryset, page_req: PageRequest) -> dict:
 # Rate limiting
 # ---------------------------------------------------------------------------
 
-
 @dataclass
 class RateLimitConfig:
     """Configuration for a rate limit rule."""
 
     max_requests: int
-    window_seconds: int  # Sliding window size
+    window_seconds: int        # Sliding window size
     per_endpoint: bool = True
     per_user: bool = True
     per_ip: bool = False
@@ -421,20 +413,22 @@ DEFAULT_RATE_LIMITS = {
     # rotating students (per_endpoint=False).
     "education_record_read": RateLimitConfig(max_requests=30, window_seconds=60),
     "education_record_staff_read": RateLimitConfig(
-        max_requests=60, window_seconds=60, per_endpoint=False
-    ),
-    "education_record_export": RateLimitConfig(max_requests=5, window_seconds=3600),
+        max_requests=60, window_seconds=60, per_endpoint=False),
+    "education_record_export": RateLimitConfig(
+        max_requests=5, window_seconds=3600),
     # Per-course attendance print/export (§5.1). One bucket per
     # user across every offering and student (per_endpoint=False),
     # so rotating courses cannot buy more PDF renders — rendering
     # is the expensive part of a roster export. Reads and downloads
     # share it: both cost the same work.
-    "attendance_report": RateLimitConfig(max_requests=30, window_seconds=60, per_endpoint=False),
+    "attendance_report": RateLimitConfig(
+        max_requests=30, window_seconds=60, per_endpoint=False),
     # Per-assessment result print/export (§5.1). One bucket per
     # user across assessments and students (per_endpoint=False):
     # the same result can be pulled for many students, and the
     # document render is the expensive part.
-    "assessment_result": RateLimitConfig(max_requests=30, window_seconds=60, per_endpoint=False),
+    "assessment_result": RateLimitConfig(
+        max_requests=30, window_seconds=60, per_endpoint=False),
 }
 
 
@@ -466,7 +460,6 @@ def check_rate_limit(
     # is effectively disabled so interactive testing is never throttled.
     # Production (DEBUG=False) is unaffected.
     from django.conf import settings as dj_settings
-
     if getattr(dj_settings, "DEBUG", False) and getattr(
         dj_settings, "DISABLE_RATE_LIMIT_IN_DEBUG", True
     ):
@@ -479,7 +472,7 @@ def check_rate_limit(
     if config.per_endpoint:
         parts.append(request.path)
     if config.per_user:
-        parts.append(str(getattr(request.user, "id", "anonymous")))
+        parts.append(str(getattr(request.user, 'id', 'anonymous')))
     if config.per_ip:
         ip = request.META.get("REMOTE_ADDR", "unknown")
         parts.append(ip)
@@ -522,7 +515,6 @@ def rate_limit(limit_key: str = "default"):
         def login_view(request):
             ...
     """
-
     def decorator(view_func: Callable) -> Callable:
         @wraps(view_func)
         def wrapper(request, *args, **kwargs):
@@ -533,9 +525,7 @@ def rate_limit(limit_key: str = "default"):
                     detail=f"Rate limit exceeded for '{limit_key}'. Retry after {retry_after}s.",
                 )
             return view_func(request, *args, **kwargs)
-
         return wrapper
-
     return decorator
 
 
@@ -553,5 +543,8 @@ class LenientFormatContentNegotiation(DefaultContentNegotiation):
     """
 
     def filter_renderers(self, renderers, format):
-        filtered = [renderer for renderer in renderers if renderer.format == format]
+        filtered = [
+            renderer for renderer in renderers
+            if renderer.format == format
+        ]
         return filtered or renderers

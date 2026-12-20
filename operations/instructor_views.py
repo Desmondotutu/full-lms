@@ -25,10 +25,10 @@ Refusals are **409** carrying the clashing commitments, the covering absence,
 the duty warnings and the instructors who *are* free — "you cannot assign
 Bob" is not something a coordinator can act on.
 """
-
 from __future__ import annotations
 
 import datetime
+from typing import Optional
 
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -47,7 +47,9 @@ from operations.instructor_models import (
     InstructorAvailabilityWindow,
 )
 from operations.instructor_serializers import (
+    AbsenceRequestSerializer,
     AssignmentRequestSerializer,
+    AvailabilityWindowRequestSerializer,
     ClassroomAssignmentSerializer,
     InstructorAbsenceSerializer,
     InstructorAvailabilityWindowSerializer,
@@ -70,11 +72,8 @@ def _audit(action_name: str, target_type: str, target_id, actor, **metadata) -> 
         from core_platform.audit import AuditLogger
 
         AuditLogger().log(
-            actor=actor,
-            action=action_name,
-            target_type=target_type,
-            target_id=target_id,
-            metadata=metadata,
+            actor=actor, action=action_name, target_type=target_type,
+            target_id=target_id, metadata=metadata,
         )
     except Exception:
         pass
@@ -110,7 +109,7 @@ class AvailabilityManager(BasePermission):
         return target is None or target == request.user.pk
 
     @staticmethod
-    def _target_instructor(request, view) -> int | None:
+    def _target_instructor(request, view) -> Optional[int]:
         """
         The instructor this write is about, or ``None`` for a self-write.
 
@@ -145,8 +144,7 @@ class InstructorAvailabilityViewSet(viewsets.ModelViewSet):
     """
 
     queryset = InstructorAvailabilityWindow.objects.select_related(
-        "instructor",
-        "declared_by",
+        "instructor", "declared_by",
     ).all()
     serializer_class = InstructorAvailabilityWindowSerializer
     permission_classes = [IsAuthenticated, AvailabilityManager]
@@ -176,7 +174,9 @@ class InstructorAvailabilityViewSet(viewsets.ModelViewSet):
         else:
             from rest_framework.exceptions import PermissionDenied
 
-            raise PermissionDenied("You may only declare your own availability.")
+            raise PermissionDenied(
+                "You may only declare your own availability."
+            )
 
         window = serializer.save(
             instructor=instructor,
@@ -184,23 +184,16 @@ class InstructorAvailabilityViewSet(viewsets.ModelViewSet):
             declared_on_behalf=on_behalf,
         )
         _audit(
-            "operations.availability_declared",
-            "instructor_availability",
-            window.pk,
-            user,
-            instructor=instructor.pk,
-            on_behalf=on_behalf,
+            "operations.availability_declared", "instructor_availability",
+            window.pk, user, instructor=instructor.pk, on_behalf=on_behalf,
             weekday=window.weekday,
         )
 
     def perform_update(self, serializer):
         window = serializer.save()
         _audit(
-            "operations.availability_updated",
-            "instructor_availability",
-            window.pk,
-            self.request.user,
-            instructor=window.instructor_id,
+            "operations.availability_updated", "instructor_availability",
+            window.pk, self.request.user, instructor=window.instructor_id,
         )
 
 
@@ -208,9 +201,7 @@ class InstructorAbsenceViewSet(viewsets.ModelViewSet):
     """Leave, sickness, training and personal absence."""
 
     queryset = InstructorAbsence.objects.select_related(
-        "instructor",
-        "substitute",
-        "approved_by",
+        "instructor", "substitute", "approved_by",
     ).all()
     serializer_class = InstructorAbsenceSerializer
     permission_classes = [IsAuthenticated, AvailabilityManager]
@@ -241,11 +232,8 @@ class InstructorAbsenceViewSet(viewsets.ModelViewSet):
             absence.approved_by = user
             absence.save(update_fields=["approved_by"])
         _audit(
-            "operations.absence_recorded",
-            "instructor_absence",
-            absence.pk,
-            user,
-            instructor=absence.instructor_id,
+            "operations.absence_recorded", "instructor_absence",
+            absence.pk, user, instructor=absence.instructor_id,
             category=absence.category,
         )
         _notify_absence(absence, user)
@@ -253,11 +241,8 @@ class InstructorAbsenceViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         absence = serializer.save()
         _audit(
-            "operations.absence_updated",
-            "instructor_absence",
-            absence.pk,
-            self.request.user,
-            status=absence.status,
+            "operations.absence_updated", "instructor_absence",
+            absence.pk, self.request.user, status=absence.status,
         )
 
     @action(detail=True, methods=["post"])
@@ -271,19 +256,15 @@ class InstructorAbsenceViewSet(viewsets.ModelViewSet):
         absence = self.get_object()
         if absence.status == "approved":
             return Response(
-                {"code": "already_approved", "detail": "That absence is already approved."},
+                {"code": "already_approved",
+                 "detail": "That absence is already approved."},
                 status=status.HTTP_409_CONFLICT,
             )
         absence.status = "approved"
         absence.approved_by = request.user
         absence.save(update_fields=["status", "approved_by", "updated_at"])
-        _audit(
-            "operations.absence_approved",
-            "instructor_absence",
-            absence.pk,
-            request.user,
-            instructor=absence.instructor_id,
-        )
+        _audit("operations.absence_approved", "instructor_absence",
+               absence.pk, request.user, instructor=absence.instructor_id)
         _notify_absence(absence, request.user)
         return Response(InstructorAbsenceSerializer(absence).data)
 
@@ -330,16 +311,14 @@ class InstructorBoardView(APIView):
         if request.user.role in ("instructor", "chief_flight_instructor"):
             from operations.services.instructors import live_status
 
-            return Response(
-                {
-                    "at": timezone.now().isoformat(),
-                    "timezone": campus_timezone(),
-                    "rows": [live_status(request.user)],
-                    "counts": {},
-                    "total": 1,
-                    "scope": "self",
-                }
-            )
+            return Response({
+                "at": timezone.now().isoformat(),
+                "timezone": campus_timezone(),
+                "rows": [live_status(request.user)],
+                "counts": {},
+                "total": 1,
+                "scope": "self",
+            })
         from rest_framework.exceptions import PermissionDenied
 
         raise PermissionDenied("Only coordinators may read the instructor board.")
@@ -362,7 +341,9 @@ class InstructorWorkloadView(APIView):
 
             raise PermissionDenied("You may only read your own workload.")
         raw = request.query_params.get("week_of")
-        week_of = datetime.date.fromisoformat(raw) if raw else None
+        week_of = (
+            datetime.date.fromisoformat(raw) if raw else None
+        )
         return Response(workload(instructor, week_of=week_of))
 
 
@@ -387,17 +368,15 @@ class InstructorCommitmentsView(APIView):
         start = _parse(request.query_params.get("from"), now)
         end = _parse(request.query_params.get("to"), now + datetime.timedelta(days=7))
         rows = [c.as_dict() for c in commitments(instructor, start, end)]
-        return Response(
-            {
-                "user_id": instructor.pk,
-                "from": start.isoformat(),
-                "to": end.isoformat(),
-                "timezone": campus_timezone(),
-                "commitments": rows,
-                "count": len(rows),
-                "duty_warnings": duty_warnings_for(instructor, start, end),
-            }
-        )
+        return Response({
+            "user_id": instructor.pk,
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+            "timezone": campus_timezone(),
+            "commitments": rows,
+            "count": len(rows),
+            "duty_warnings": duty_warnings_for(instructor, start, end),
+        })
 
 
 def _parse(raw, fallback):
@@ -475,15 +454,11 @@ class ClassroomAssignmentDetailView(APIView):
 
     def delete(self, request, assignment_id):
         assignment = get_object_or_404(
-            ClassroomInstructorAssignment,
-            pk=assignment_id,
+            ClassroomInstructorAssignment, pk=assignment_id,
         )
         _audit(
-            "operations.instructor_unassigned",
-            "classroom_assignment",
-            assignment.pk,
-            request.user,
-            instructor=assignment.instructor_id,
+            "operations.instructor_unassigned", "classroom_assignment",
+            assignment.pk, request.user, instructor=assignment.instructor_id,
             booking=assignment.booking_id,
         )
         assignment.delete()
@@ -510,15 +485,13 @@ class UnifiedCalendarView(APIView):
         by_resource: dict[str, int] = {}
         for entry in feed:
             by_resource[entry["resource"]] = by_resource.get(entry["resource"], 0) + 1
-        return Response(
-            {
-                "days": days,
-                "timezone": campus_timezone(),
-                "entries": feed,
-                "count": len(feed),
-                "by_resource": by_resource,
-            }
-        )
+        return Response({
+            "days": days,
+            "timezone": campus_timezone(),
+            "entries": feed,
+            "count": len(feed),
+            "by_resource": by_resource,
+        })
 
 
 class CoverageGapView(APIView):
@@ -542,12 +515,10 @@ class CoverageGapView(APIView):
             start + datetime.timedelta(days=7),
         )
         rows = coverage_gaps(start, end)
-        return Response(
-            {
-                "from": start.isoformat(),
-                "to": end.isoformat(),
-                "timezone": campus_timezone(),
-                "gaps": rows,
-                "count": len(rows),
-            }
-        )
+        return Response({
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+            "timezone": campus_timezone(),
+            "gaps": rows,
+            "count": len(rows),
+        })

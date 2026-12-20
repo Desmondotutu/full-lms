@@ -5,31 +5,25 @@ Verifies the language test lifecycle:
   test definition → sections → CEFR mapping → score conversion →
   attempt → scoring → report generation
 """
-
+import pytest
 from datetime import timedelta
 from decimal import Decimal
-
-import pytest
-from django.contrib.auth import get_user_model
 from django.utils import timezone
+from django.contrib.auth import get_user_model
 
 from academic.models import (
-    AcademicSession,
-    Course,
-    CourseOffering,
-    Department,
-    GradingScale,
-    Institution,
-    Term,
+    Institution, Department, GradingScale, Term, AcademicSession,
+    Course, CourseOffering,
 )
+from assessment.models import Assessment, AssessmentSection, Question
 from language.models import (
-    CEFRMapping,
     LanguageTest,
-    LanguageTestAttempt,
-    LanguageTestReport,
     LanguageTestSection,
+    CEFRMapping,
     ScoreConversionTable,
+    LanguageTestAttempt,
     SpeakingAudioRecording,
+    LanguageTestReport,
 )
 
 User = get_user_model()
@@ -37,29 +31,19 @@ User = get_user_model()
 
 # ── Fixtures ────────────────────────────────────────────────────────────────────
 
-
 @pytest.fixture
 def lang_users(db):
     admin = User.objects.create(
-        email="lang_admin@test.com",
-        first_name="Admin",
-        last_name="A",
-        role="institution_admin",
-        is_active=True,
+        email="lang_admin@test.com", first_name="Admin", last_name="A",
+        role="institution_admin", is_active=True,
     )
     instructor = User.objects.create(
-        email="lang_instructor@test.com",
-        first_name="Instructor",
-        last_name="L",
-        role="instructor",
-        is_active=True,
+        email="lang_instructor@test.com", first_name="Instructor", last_name="L",
+        role="instructor", is_active=True,
     )
     student = User.objects.create(
-        email="lang_student@test.com",
-        first_name="Student",
-        last_name="S",
-        role="student",
-        is_active=True,
+        email="lang_student@test.com", first_name="Student", last_name="S",
+        role="student", is_active=True,
     )
     return {"admin": admin, "instructor": instructor, "student": student}
 
@@ -69,24 +53,16 @@ def lang_context(db, lang_users):
     inst = Institution.objects.create(name="Lang U", short_name="LU")
     dept = Department.objects.create(institution=inst, name="Languages", code="LANG")
     scale = GradingScale.objects.create(
-        institution=inst,
-        name="Language Scale",
-        scale_type="letter",
+        institution=inst, name="Language Scale", scale_type="letter",
     )
     today = timezone.now().date()
     session = AcademicSession.objects.create(
-        institution=inst,
-        name="AY26-27",
-        code="AY26",
-        start_date=today,
-        end_date=today + timedelta(days=365),
+        institution=inst, name="AY26-27", code="AY26",
+        start_date=today, end_date=today + timedelta(days=365),
     )
     term = Term.objects.create(
-        session=session,
-        name="Fall 2026",
-        code="FA26",
-        start_date=today,
-        end_date=today + timedelta(days=120),
+        session=session, name="Fall 2026", code="FA26",
+        start_date=today, end_date=today + timedelta(days=120),
         registration_open=today - timedelta(days=30),
         registration_close=today + timedelta(days=30),
         add_deadline=today + timedelta(days=14),
@@ -94,29 +70,19 @@ def lang_context(db, lang_users):
         grade_submission_deadline=today + timedelta(days=115),
     )
     course = Course.objects.create(
-        institution=inst,
-        department=dept,
-        code="EN101",
-        title="English 101",
-        credits=3,
+        institution=inst, department=dept,
+        code="EN101", title="English 101", credits=3,
         grading_scale=scale,
     )
     offering = CourseOffering.objects.create(
-        course=course,
-        term=term,
-        section="01",
+        course=course, term=term, section="01",
         instructor=lang_users["instructor"],
-        status="open",
-        capacity=30,
+        status="open", capacity=30,
     )
     return {
-        "institution": inst,
-        "department": dept,
-        "scale": scale,
-        "session": session,
-        "term": term,
-        "course": course,
-        "offering": offering,
+        "institution": inst, "department": dept,
+        "scale": scale, "session": session, "term": term,
+        "course": course, "offering": offering,
     }
 
 
@@ -127,11 +93,8 @@ def language_test(db, lang_context, lang_users):
         course_offering=lang_context["offering"],
         title="English Placement Test v1",
         description="Determine student CEFR level for class placement.",
-        test_type="placement",
-        language="en",
-        target_level="B2",
-        total_max_score=Decimal("100.00"),
-        passing_score_pct=Decimal("60.00"),
+        test_type="placement", language="en", target_level="B2",
+        total_max_score=Decimal("100.00"), passing_score_pct=Decimal("60.00"),
         created_by=lang_users["instructor"],
     )
 
@@ -145,12 +108,8 @@ def language_test(db, lang_context, lang_users):
     ]
     for i, (skill, title, weight, max_score) in enumerate(skills):
         LanguageTestSection.objects.create(
-            language_test=lt,
-            title=title,
-            skill=skill,
-            weight=weight,
-            max_score=max_score,
-            order=i,
+            language_test=lt, title=title, skill=skill,
+            weight=weight, max_score=max_score, order=i,
         )
 
     # CEFR mappings
@@ -164,9 +123,7 @@ def language_test(db, lang_context, lang_users):
     ]
     for level, min_pct, max_pct, evidence in cefr_levels:
         CEFRMapping.objects.create(
-            language_test=lt,
-            cefr_level=level,
-            evidence_level=evidence,
+            language_test=lt, cefr_level=level, evidence_level=evidence,
             min_score_pct=Decimal(str(min_pct)),
             max_score_pct=Decimal(str(max_pct)),
         )
@@ -185,8 +142,7 @@ def language_test(db, lang_context, lang_users):
         {"raw_min": 91, "raw_max": 100, "scaled": 100},
     ]
     ScoreConversionTable.objects.create(
-        language_test=lt,
-        conversion_table=conversion,
+        language_test=lt, conversion_table=conversion,
         created_by=lang_users["instructor"],
     )
 
@@ -194,7 +150,6 @@ def language_test(db, lang_context, lang_users):
 
 
 # ── Tests ──────────────────────────────────────────────────────────────────────
-
 
 class TestLanguageTestDefinition:
     """Verify language test creation with sections, CEFR, and score conversion."""
@@ -239,8 +194,7 @@ class TestLanguageTestDefinition:
         lt = language_test["lang_test"]
         # 75% should map to B2
         mapping = lt.cefr_mappings.filter(
-            min_score_pct__lte=Decimal("75"),
-            max_score_pct__gte=Decimal("75"),
+            min_score_pct__lte=Decimal("75"), max_score_pct__gte=Decimal("75"),
         ).first()
         assert mapping is not None
         assert mapping.cefr_level == "B2"
@@ -254,8 +208,7 @@ class TestLanguageTestAttempt:
         lt = language_test["lang_test"]
         student = language_test["users"]["student"]
         return LanguageTestAttempt.objects.create(
-            language_test=lt,
-            student=student,
+            language_test=lt, student=student,
         )
 
     def test_attempt_created(self, lang_attempt):
@@ -277,7 +230,7 @@ class TestLanguageTestAttempt:
         total_raw = sum(Decimal(str(s["raw"])) for s in skill_scores.values())  # 83
         conversion = lt.score_conversions.filter(is_active=True).first()
         total_scaled = conversion.convert(total_raw)  # 90
-        total_pct = total_scaled / lt.total_max_score * 100
+        total_pct = (total_scaled / lt.total_max_score * 100)
 
         cefr = None
         evidence = "advisory"
@@ -321,42 +274,15 @@ class TestLanguageTestAttempt:
         lang_attempt.save()
 
         report = LanguageTestReport.objects.create(
-            attempt=lang_attempt,
-            language_test=lt,
-            overall_cefr="B2",
-            cefr_evidence="official",
+            attempt=lang_attempt, language_test=lt,
+            overall_cefr="B2", cefr_evidence="official",
             cefr_description="Can understand the main ideas of complex text.",
             skill_results={
-                "reading": {
-                    "raw_score": "25",
-                    "scaled_score": "25",
-                    "percentage": 83.3,
-                    "cefr_level": "B2",
-                },
-                "writing": {
-                    "raw_score": "20",
-                    "scaled_score": "20",
-                    "percentage": 80.0,
-                    "cefr_level": "B2",
-                },
-                "listening": {
-                    "raw_score": "18",
-                    "scaled_score": "18",
-                    "percentage": 90.0,
-                    "cefr_level": "B2",
-                },
-                "speaking": {
-                    "raw_score": "12",
-                    "scaled_score": "12",
-                    "percentage": 80.0,
-                    "cefr_level": "B1",
-                },
-                "grammar": {
-                    "raw_score": "8",
-                    "scaled_score": "8",
-                    "percentage": 80.0,
-                    "cefr_level": "B2",
-                },
+                "reading": {"raw_score": "25", "scaled_score": "25", "percentage": 83.3, "cefr_level": "B2"},
+                "writing": {"raw_score": "20", "scaled_score": "20", "percentage": 80.0, "cefr_level": "B2"},
+                "listening": {"raw_score": "18", "scaled_score": "18", "percentage": 90.0, "cefr_level": "B2"},
+                "speaking": {"raw_score": "12", "scaled_score": "12", "percentage": 80.0, "cefr_level": "B1"},
+                "grammar": {"raw_score": "8", "scaled_score": "8", "percentage": 80.0, "cefr_level": "B2"},
             },
             strengths=["reading", "listening", "grammar"],
             weaknesses=["speaking"],
@@ -374,8 +300,7 @@ class TestSpeakingAudioRecording:
     def lang_attempt(self, db, language_test):
         lt = language_test["lang_test"]
         return LanguageTestAttempt.objects.create(
-            language_test=lt,
-            student=language_test["users"]["student"],
+            language_test=lt, student=language_test["users"]["student"],
         )
 
     @pytest.fixture
@@ -384,17 +309,14 @@ class TestSpeakingAudioRecording:
 
     def test_audio_recording_created(self, lang_attempt, speaking_section):
         recording = SpeakingAudioRecording.objects.create(
-            attempt=lang_attempt,
-            section=speaking_section,
+            attempt=lang_attempt, section=speaking_section,
             file_key="audio/speaking/test123.webm",
             original_filename="speaking_sample.webm",
             mime_type="audio/webm",
             file_size_bytes=1048576,
             duration_seconds=120.5,
-            browser="Chrome",
-            browser_version="131.0",
-            os_name="Windows",
-            device_type="desktop",
+            browser="Chrome", browser_version="131.0",
+            os_name="Windows", device_type="desktop",
             status="ready",
         )
         assert recording.status == "ready"
@@ -412,15 +334,12 @@ class TestSpeakingAudioRecording:
         ]
         for b_name, b_ver, os_name, device in browsers:
             rec = SpeakingAudioRecording.objects.create(
-                attempt=lang_attempt,
-                section=speaking_section,
+                attempt=lang_attempt, section=speaking_section,
                 file_key=f"audio/test/matrix_{b_name}.webm",
                 original_filename="speaking.webm",
                 mime_type="audio/webm",
-                browser=b_name,
-                browser_version=b_ver,
-                os_name=os_name,
-                device_type=device,
+                browser=b_name, browser_version=b_ver,
+                os_name=os_name, device_type=device,
                 status="ready",
             )
             assert rec.browser == b_name

@@ -32,27 +32,25 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any
+from typing import Any, Callable, Iterable, Optional
 
 from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
 from .models import (
+    AIIncident,
     AIBudget,
     AIBudgetAlert,
     AIFeatureRoute,
-    AIIncident,
 )
 
 logger = logging.getLogger(__name__)
 
 
 # ── Refusals ─────────────────────────────────────────────────────────────────
-
 
 class AIRefused(Exception):
     """409 — the request is well-formed but the platform will not serve it."""
@@ -69,7 +67,6 @@ class AIUnavailable(AIRefused):
 
 
 # ── Pluggable transport ──────────────────────────────────────────────────────
-
 
 @dataclass
 class AICompletion:
@@ -91,7 +88,7 @@ class ProviderFailed(Exception):
         self.code = code
 
 
-_TRANSPORT: Callable[[Any, str, str, dict], AICompletion] | None = None
+_TRANSPORT: Optional[Callable[[Any, str, str, dict], AICompletion]] = None
 
 
 def set_transport(fn) -> None:
@@ -131,9 +128,8 @@ def _default_transport(model, prompt, input_content, context) -> AICompletion:
             feature=context.get("feature", ""),
         )
     except TypeError as exc:  # a signature drift, not a provider outage
-        raise ProviderFailed(
-            f"provider backend misconfigured: {exc}", code="backend_misconfigured"
-        ) from exc
+        raise ProviderFailed(f"provider backend misconfigured: {exc}",
+                             code="backend_misconfigured") from exc
 
     if backend is None:
         # `create_backend` answers None for an unknown provider rather than
@@ -141,7 +137,8 @@ def _default_transport(model, prompt, input_content, context) -> AICompletion:
         # prevent, and a misconfiguration must look like an incident, not a
         # crash.
         raise ProviderFailed(
-            f"no backend configured for provider '{model.provider}' and model '{model.model_id}'",
+            f"no backend configured for provider '{model.provider}' "
+            f"and model '{model.model_id}'",
             code="no_backend",
         )
 
@@ -160,7 +157,6 @@ def _transport():
 
 
 # ── Result ───────────────────────────────────────────────────────────────────
-
 
 @dataclass
 class AIGeneration:
@@ -190,7 +186,6 @@ class AIGeneration:
 
 # ── Routing (task 1) ──────────────────────────────────────────────────────────
 
-
 def route_chain(feature: str, *, only_production: bool = True) -> list[AIFeatureRoute]:
     """
     The ordered chain for ``feature``.
@@ -200,7 +195,8 @@ def route_chain(feature: str, *, only_production: bool = True) -> list[AIFeature
     reading of it is "not configured" rather than "try it anyway".
     """
     qs = (
-        AIFeatureRoute.objects.filter(feature=feature, is_active=True)
+        AIFeatureRoute.objects
+        .filter(feature=feature, is_active=True)
         .select_related("model")
         .order_by("priority")
     )
@@ -216,15 +212,13 @@ def assign_provider(*, feature: str, model, priority: int) -> AIFeatureRoute:
     remember to delete the row they are displacing.
     """
     route, _created = AIFeatureRoute.objects.update_or_create(
-        feature=feature,
-        priority=priority,
+        feature=feature, priority=priority,
         defaults={"model": model, "is_active": True},
     )
     return route
 
 
 # ── Budgets (task 2) ─────────────────────────────────────────────────────────
-
 
 def _period_spend(budget: AIBudget) -> Decimal:
     """
@@ -258,14 +252,13 @@ def _period_spend(budget: AIBudget) -> Decimal:
 _SCOPE_SPECIFICITY = {"provider": 0, "user": 1, "course": 2, "tenant": 3}
 
 
-def applicable_budgets(*, model=None, course_offering_id=None, user_id=None) -> list[AIBudget]:
+def applicable_budgets(*, model=None, course_offering_id=None,
+                       user_id=None) -> list[AIBudget]:
     """Every active budget that governs this request, most specific first."""
     return sorted(
-        (
-            b
-            for b in AIBudget.objects.filter(is_active=True)
-            if b.applies_to(model=model, course_offering_id=course_offering_id, user_id=user_id)
-        ),
+        (b for b in AIBudget.objects.filter(is_active=True)
+         if b.applies_to(model=model, course_offering_id=course_offering_id,
+                         user_id=user_id)),
         key=_budget_specificity,
     )
 
@@ -274,14 +267,11 @@ def _budget_specificity(budget: AIBudget) -> int:
     return _SCOPE_SPECIFICITY.get(budget.scope, 9)
 
 
-def _alert_once(
-    *, budget: AIBudget, level: str, spend: Decimal, feature: str, actor=None
-) -> AIBudgetAlert | None:
+def _alert_once(*, budget: AIBudget, level: str, spend: Decimal,
+                feature: str, actor=None) -> Optional[AIBudgetAlert]:
     """Raise the alert for this budget/period/level, at most once."""
     alert, created = AIBudgetAlert.objects.get_or_create(
-        budget=budget,
-        period_start=budget.month_start,
-        level=level,
+        budget=budget, period_start=budget.month_start, level=level,
         defaults={
             "spend_usd": spend,
             "limit_usd": budget.limit_usd,
@@ -299,7 +289,7 @@ class BudgetVerdict:
 
     allowed: bool
     reason: str = ""
-    budget: AIBudget | None = None
+    budget: Optional[AIBudget] = None
     spend: Decimal = Decimal("0")
     limit: Decimal = Decimal("0")
     alerts: list = field(default_factory=list)
@@ -311,15 +301,9 @@ class BudgetVerdict:
         return int((self.spend / self.limit) * 100)
 
 
-def check_budget(
-    *,
-    model=None,
-    course_offering_id=None,
-    user_id=None,
-    feature: str = "",
-    actor=None,
-    projected_cost: Decimal = Decimal("0"),
-) -> BudgetVerdict:
+def check_budget(*, model=None, course_offering_id=None, user_id=None,
+                 feature: str = "", actor=None,
+                 projected_cost: Decimal = Decimal("0")) -> BudgetVerdict:
     """
     Decide whether a call may proceed.
 
@@ -329,7 +313,7 @@ def check_budget(
     "already at the ceiling" case, which is the common one.
     """
     verdict = BudgetVerdict(allowed=True)
-    blocker: BudgetVerdict | None = None
+    blocker: Optional[BudgetVerdict] = None
 
     # Every applicable budget is examined, even after one has already refused
     # the call. Blocking has to short-circuit the *decision*, not the
@@ -337,39 +321,31 @@ def check_budget(
     # iteration, so the tenant allowance sitting at 97% of its limit — well
     # past its 80% warning — never raised the warning it exists to raise.
     for budget in applicable_budgets(
-        model=model,
-        course_offering_id=course_offering_id,
-        user_id=user_id,
+        model=model, course_offering_id=course_offering_id, user_id=user_id,
     ):
         spend = _period_spend(budget)
         projected = spend + Decimal(projected_cost or 0)
 
         if projected > budget.limit_usd:
             if budget.hard_stop:
-                _alert_once(
-                    budget=budget, level="blocked", spend=projected, feature=feature, actor=actor
-                )
+                _alert_once(budget=budget, level="blocked", spend=projected,
+                            feature=feature, actor=actor)
                 if blocker is None:
                     blocker = BudgetVerdict(
-                        allowed=False,
-                        reason=_breach_message(budget, projected),
-                        budget=budget,
-                        spend=projected,
-                        limit=budget.limit_usd,
+                        allowed=False, reason=_breach_message(budget, projected),
+                        budget=budget, spend=projected, limit=budget.limit_usd,
                     )
             else:
                 # Soft budget: overspend is permitted, so it does not block —
                 # but it is still a breach worth alerting on.
-                alert = _alert_once(
-                    budget=budget, level="blocked", spend=projected, feature=feature, actor=actor
-                )
+                alert = _alert_once(budget=budget, level="blocked", spend=projected,
+                                    feature=feature, actor=actor)
                 if alert:
                     verdict.alerts.append(alert)
 
         if spend >= budget.limit_usd * budget.warning_threshold:
-            alert = _alert_once(
-                budget=budget, level="warning", spend=spend, feature=feature, actor=actor
-            )
+            alert = _alert_once(budget=budget, level="warning", spend=spend,
+                                feature=feature, actor=actor)
             if alert:
                 verdict.alerts.append(alert)
 
@@ -387,7 +363,8 @@ def _breach_message(budget: AIBudget, spend: Decimal) -> str:
     )
 
 
-def cost_report(*, period_start=None, course_offering_id=None, user_id=None, model_id=None) -> dict:
+def cost_report(*, period_start=None, course_offering_id=None, user_id=None,
+                model_id=None) -> dict:
     """
     Spend grouped for a cost report (task 2's reporting half).
 
@@ -438,20 +415,10 @@ def cost_report(*, period_start=None, course_offering_id=None, user_id=None, mod
 
 # ── Failover (task 3) ────────────────────────────────────────────────────────
 
-
-def generate(
-    *,
-    feature: str,
-    prompt: str,
-    input_content: str = "",
-    context: dict | None = None,
-    actor=None,
-    course_offering=None,
-    course_offering_id=None,
-    user_id=None,
-    model=None,
-    estimated_cost: Decimal = Decimal("0"),
-) -> AIGeneration:
+def generate(*, feature: str, prompt: str, input_content: str = "",
+             context: dict | None = None, actor=None,
+             course_offering=None, course_offering_id=None, user_id=None,
+             model=None, estimated_cost: Decimal = Decimal("0")) -> AIGeneration:
     """
     Run ``feature`` through its route chain, stepping over providers that fail.
 
@@ -483,16 +450,9 @@ def generate(
 
     if not chain:
         _log_incident(
-            feature=feature,
-            provider="",
-            model_id="",
-            error="no route configured",
-            attempted_chain=[],
-            served_by="",
-            resolved_by="degraded",
-            all_providers_down=True,
-            actor=actor,
-            course_offering_id=course_offering_id,
+            feature=feature, provider="", model_id="", error="no route configured",
+            attempted_chain=[], served_by="", resolved_by="degraded",
+            all_providers_down=True, actor=actor, course_offering_id=course_offering_id,
         )
         raise AIUnavailable(
             f"No AI model is configured for '{feature}'. An administrator must "
@@ -504,19 +464,14 @@ def generate(
     # Budget first: refuse before the first attempt, not after the chain is
     # exhausted and the money is already spent.
     verdict = check_budget(
-        model=chain[0].model,
-        course_offering_id=course_offering_id,
-        user_id=user_id or getattr(actor, "pk", None),
-        feature=feature,
-        actor=actor,
-        projected_cost=estimated_cost,
+        model=chain[0].model, course_offering_id=course_offering_id,
+        user_id=user_id or getattr(actor, "pk", None), feature=feature,
+        actor=actor, projected_cost=estimated_cost,
     )
     if not verdict.allowed:
-        raise AIRefused(
-            verdict.reason,
-            code="budget_exceeded",
-            remediation={"action": "raise_budget", "budget": verdict.budget.name},
-        )
+        raise AIRefused(verdict.reason, code="budget_exceeded",
+                        remediation={"action": "raise_budget",
+                                     "budget": verdict.budget.name})
 
     transport = _transport()
     attempted: list = []
@@ -534,16 +489,10 @@ def generate(
             attempted.append(f"{label} — {exc.code}")
             failed.append(route)
             _log_incident(
-                feature=feature,
-                provider=route.model.provider,
-                model_id=route.model.model_id,
-                error=exc.detail,
-                latency_ms=latency_ms,
-                attempted_chain=list(attempted),
-                served_by="",
-                resolved_by="none",
-                all_providers_down=False,
-                actor=actor,
+                feature=feature, provider=route.model.provider, model_id=route.model.model_id,
+                error=exc.detail, latency_ms=latency_ms, attempted_chain=list(attempted),
+                served_by="", resolved_by="none",
+                all_providers_down=False, actor=actor,
                 course_offering_id=course_offering_id,
             )
             continue
@@ -557,50 +506,29 @@ def generate(
             # healthy provider had an outage.
             primary_failure = failed[0]
             _log_incident(
-                feature=feature,
-                provider=primary_failure.model.provider,
+                feature=feature, provider=primary_failure.model.provider,
                 model_id=primary_failure.model.model_id,
-                error="; ".join(errors),
-                latency_ms=latency_ms,
-                attempted_chain=list(attempted),
-                served_by=route.model.display_name,
-                resolved_by="failover",
-                all_providers_down=False,
-                actor=actor,
+                error="; ".join(errors), latency_ms=latency_ms,
+                attempted_chain=list(attempted), served_by=route.model.display_name,
+                resolved_by="failover", all_providers_down=False, actor=actor,
                 course_offering_id=course_offering_id,
             )
         _record_success(
-            actor=actor,
-            feature=feature,
-            route=route,
-            completion=completion,
-            cost=cost,
-            latency_ms=latency_ms,
-            course_offering_id=course_offering_id,
+            actor=actor, feature=feature, route=route, completion=completion,
+            cost=cost, latency_ms=latency_ms, course_offering_id=course_offering_id,
         )
         return AIGeneration(
-            text=completion.text,
-            model=route.model,
-            provider=route.model.provider,
-            attempts=len(attempted) + 1,
-            trail=trail,
-            input_tokens=completion.input_tokens,
-            output_tokens=completion.output_tokens,
-            cost=cost,
-            degraded=bool(attempted),
+            text=completion.text, model=route.model, provider=route.model.provider,
+            attempts=len(attempted) + 1, trail=trail,
+            input_tokens=completion.input_tokens, output_tokens=completion.output_tokens,
+            cost=cost, degraded=bool(attempted),
         )
 
     _log_incident(
-        feature=feature,
-        provider="",
-        model_id="",
+        feature=feature, provider="", model_id="",
         error="; ".join(errors) or "every route failed",
-        attempted_chain=attempted,
-        served_by="",
-        resolved_by="degraded",
-        all_providers_down=True,
-        actor=actor,
-        course_offering_id=course_offering_id,
+        attempted_chain=attempted, served_by="", resolved_by="degraded",
+        all_providers_down=True, actor=actor, course_offering_id=course_offering_id,
     )
     raise AIUnavailable(
         f"Every AI provider for '{feature}' is unavailable. The request was not "
@@ -624,33 +552,24 @@ def _log_incident(**kwargs) -> AIIncident:
     roll back, so it must not be part of that rollback.
     """
     with transaction.atomic():
-        return AIIncident.objects.create(
-            **{
-                "feature": kwargs.get("feature", ""),
-                "provider": kwargs.get("provider", "") or "",
-                "model_id": kwargs.get("model_id", "") or "",
-                "error": kwargs.get("error", "") or "",
-                "latency_ms": kwargs.get("latency_ms", 0) or 0,
-                "attempted_chain": kwargs.get("attempted_chain") or [],
-                "served_by": kwargs.get("served_by", "") or "",
-                "resolved_by": kwargs.get("resolved_by", "none"),
-                "all_providers_down": bool(kwargs.get("all_providers_down")),
-                "actor": kwargs.get("actor") if getattr(kwargs.get("actor"), "pk", None) else None,
-                "course_offering_id": kwargs.get("course_offering_id") or None,
-            }
-        )
+        return AIIncident.objects.create(**{
+            "feature": kwargs.get("feature", ""),
+            "provider": kwargs.get("provider", "") or "",
+            "model_id": kwargs.get("model_id", "") or "",
+            "error": kwargs.get("error", "") or "",
+            "latency_ms": kwargs.get("latency_ms", 0) or 0,
+            "attempted_chain": kwargs.get("attempted_chain") or [],
+            "served_by": kwargs.get("served_by", "") or "",
+            "resolved_by": kwargs.get("resolved_by", "none"),
+            "all_providers_down": bool(kwargs.get("all_providers_down")),
+            "actor": kwargs.get("actor") if getattr(kwargs.get("actor"), "pk", None) else None,
+            "course_offering_id": kwargs.get("course_offering_id") or None,
+        })
 
 
-def _record_success(
-    *,
-    actor,
-    feature: str,
-    route: AIFeatureRoute,
-    completion: AICompletion,
-    cost: Decimal,
-    latency_ms: int,
-    course_offering_id=None,
-) -> None:
+def _record_success(*, actor, feature: str, route: AIFeatureRoute,
+                    completion: AICompletion, cost: Decimal,
+                    latency_ms: int, course_offering_id=None) -> None:
     """
     Write the success to the cost ledger.
 
@@ -669,11 +588,8 @@ def _record_success(
             capability=feature,
             course_offering_id=course_offering_id or None,
             actor=actor if getattr(actor, "pk", None) else None,
-            input_tokens=completion.input_tokens,
-            output_tokens=completion.output_tokens,
-            latency_ms=latency_ms,
-            cost=cost,
-            success=True,
+            input_tokens=completion.input_tokens, output_tokens=completion.output_tokens,
+            latency_ms=latency_ms, cost=cost, success=True,
         )
 
 
@@ -688,6 +604,5 @@ def incident_summary(*, since=None) -> dict:
         "degraded": down.count(),
         "recovered_by_failover": qs.filter(resolved_by="failover").count(),
         "last_degraded_at": down.order_by("-created_at")
-        .values_list("created_at", flat=True)
-        .first(),
+                                  .values_list("created_at", flat=True).first(),
     }

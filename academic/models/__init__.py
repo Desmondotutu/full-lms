@@ -9,11 +9,19 @@ from .content_delivery import (
     ContentAvailabilityRule,
     ContentProgress,
 )
+from .content_types import (
+    BookChapter,
+    CourseBook,
+    CourseFolder,
+    CourseLabel,
+    CoursePage,
+    FolderFile,
+)
 from .course import (
     ContentBlock,
     ContentItem,
     Course,
-    CourseFavorite,
+    CourseFavorite,  # noqa: F401 - re-exported for app imports
     CourseModule,
     CourseOffering,
     CourseVersion,
@@ -29,7 +37,10 @@ from .goals import AssessmentGoalAlignment, ContentGoalAlignment, Goal, GoalSet
 from .gradebook import (
     AssessmentComponent,
     GradeCalculator,
+    GradeCategory,
+    GradeHistory,
     GradeRecord,
+    GradebookSettings,
     ScoreEntry,
 )
 from .institution import (
@@ -51,67 +62,83 @@ from .teaching import TeachingAssignment
 
 __all__ = [
     # Institution
-    "Institution",
-    "Department",
-    "Program",
-    "AcademicSession",
-    "Term",
-    "GradingScale",
-    "GradePoint",
+    "Institution", "Department", "Program",
+    "AcademicSession", "Term",
+    "GradingScale", "GradePoint",
     # Courses
-    "Course",
-    "CourseFavorite",
-    "CourseOffering",
-    "CourseModule",
-    "ContentItem",
-    "ContentBlock",
+    "Course", "CourseOffering",
+    "CourseModule", "ContentItem", "ContentBlock",
     "CourseVersion",
     # Enrollment
-    "Enrollment",
-    "EnrollmentAudit",
-    "AddDropRequest",
-    "EnrollmentRules",
+    "Enrollment", "EnrollmentAudit",
+    "AddDropRequest", "EnrollmentRules",
     # Gradebook
-    "AssessmentComponent",
-    "ScoreEntry",
-    "GradeCalculator",
-    "GradeRecord",
+    "AssessmentComponent", "ScoreEntry",
+    "GradeCalculator", "GradeRecord",
+    "GradeCategory", "GradebookSettings", "GradeHistory",
     # Announcements
     "Announcement",
     # Calendar
     "CalendarEvent",
+    # Phase 4 content resources
+    "CoursePage", "CourseLabel", "CourseFolder", "FolderFile",
+    "CourseBook", "BookChapter",
     # Course group chat
-    "ChatChannel",
-    "ChatChannelMember",
-    "ChatMessage",
+    "ChatChannel", "ChatChannelMember", "ChatMessage",
     # Course-level teaching roles
     "TeachingAssignment",
     # Content delivery (conditional availability & progress)
-    "ContentAvailabilityRule",
-    "ContentProgress",
+    "ContentAvailabilityRule", "ContentProgress",
     # Accessibility (WCAG 2.2 AA / Ally parity)
     "ContentAccessibilityReport",
     # Attendance
-    "AttendanceMeeting",
-    "AttendanceRecord",
-    "AttendancePolicy",
+    "AttendanceMeeting", "AttendanceRecord", "AttendancePolicy",
     # Goals / outcomes alignment
-    "GoalSet",
-    "Goal",
-    "ContentGoalAlignment",
-    "AssessmentGoalAlignment",
+    "GoalSet", "Goal", "ContentGoalAlignment", "AssessmentGoalAlignment",
     # Course groups (Phase C)
-    "GroupSet",
-    "CourseGroup",
-    "GroupMembership",
+    "GroupSet", "CourseGroup", "GroupMembership",
     # Calculation columns (Phase D)
     "CalculationColumn",
     # Course achievements (gamification)
-    "Achievement",
-    "AchievementAward",
+    "Achievement", "AchievementAward",
     # Integrations (Phase E)
-    "CalendarFeedToken",
-    "OriginalityReport",
-    "SCORMAttempt",
-    "SCORMPackage",
+    "CalendarFeedToken", "OriginalityReport", "SCORMAttempt", "SCORMPackage",
+]
+
+from .activity_types import (
+    Assignment,
+    AssignmentExtension,
+    AssignmentFile,
+    AssignmentGrade,
+    AssignmentSubmission,
+    AssignmentSubmissionMember,
+    Lesson,
+    LessonAnswer,
+    LessonAttempt,
+    LessonAttemptAnswer,
+    LessonGrade,
+    LessonOverride,
+    LessonPage,
+    LessonTimer,
+)
+from .course_delivery import (
+    Activity,
+    ActivityCompletion,
+    ActivityCompletionRule,
+    AvailabilityNode,
+    CourseCompletion,
+    CourseCompletionCriteria,
+    CourseCompletionSettings,
+    CourseSection,
+)
+
+__all__ += [
+    "CourseSection", "Activity", "AvailabilityNode",
+    "ActivityCompletionRule", "ActivityCompletion",
+    "CourseCompletionSettings", "CourseCompletionCriteria", "CourseCompletion",
+    # Phase 3 activities
+    "Assignment", "AssignmentSubmission", "AssignmentSubmissionMember",
+    "AssignmentGrade", "AssignmentExtension", "AssignmentFile",
+    "Lesson", "LessonPage", "LessonAnswer", "LessonAttempt", "LessonTimer",
+    "LessonAttemptAnswer", "LessonGrade", "LessonOverride",
 ]

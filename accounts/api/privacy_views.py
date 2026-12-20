@@ -12,20 +12,20 @@ Flow:
   anonymization immediately.
 - Consents are upserted per purpose; a grant/revocation is audited.
 """
-
 from django.utils import timezone
+
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from academic.services import education_record_service
+from core_platform.api import rate_limit
+from core_platform.audit import AuditLogger, AuditEventSeverity, AuditEventAction
+from core_platform.rbac import has_permission, Permission as Perm
+
 from accounts.models.privacy import ConsentRecord, PrivacyRequest
 from accounts.services import privacy_service
-from core_platform.api import rate_limit
-from core_platform.audit import AuditEventAction, AuditEventSeverity, AuditLogger
-from core_platform.rbac import Permission as Perm
-from core_platform.rbac import has_permission
+from academic.services import education_record_service
 
 
 def _log(request, user, action: str, severity: str = AuditEventSeverity.INFO, **meta) -> None:
@@ -72,15 +72,13 @@ def privacy_overview_view(request):
     """GET /api/privacy/overview/ — the subject's consents + request history."""
     consents = {c.purpose: c.granted for c in ConsentRecord.objects.filter(user=request.user)}
     requests = [_request_payload(r) for r in PrivacyRequest.objects.filter(user=request.user)[:20]]
-    return Response(
-        {
-            "purposes": [
-                {"purpose": value, "label": label, "granted": consents.get(value, False)}
-                for value, label in ConsentRecord.PURPOSES
-            ],
-            "requests": requests,
-        }
-    )
+    return Response({
+        "purposes": [
+            {"purpose": value, "label": label, "granted": consents.get(value, False)}
+            for value, label in ConsentRecord.PURPOSES
+        ],
+        "requests": requests,
+    })
 
 
 @api_view(["POST"])
@@ -97,13 +95,9 @@ def consent_update_view(request):
         )
 
     record, created = ConsentRecord.objects.get_or_create(
-        user=request.user,
-        purpose=purpose,
-        defaults={
-            "granted": granted,
-            "source": "web",
-            "granted_at": timezone.now() if granted else None,
-        },
+        user=request.user, purpose=purpose,
+        defaults={"granted": granted, "source": "web",
+                  "granted_at": timezone.now() if granted else None},
     )
     if not created:
         record.granted = granted
@@ -112,14 +106,12 @@ def consent_update_view(request):
         record.revoked_at = timezone.now() if not granted else None
         record.save(update_fields=["granted", "source", "granted_at", "revoked_at"])
 
-    _log(request, request.user, AuditEventAction.CONSENT_CHANGED, purpose=purpose, granted=granted)
-    return Response(
-        {
-            "purpose": purpose,
-            "granted": granted,
-            "detail": "Preference saved." if created or not granted else "Consent recorded.",
-        }
-    )
+    _log(request, request.user, AuditEventAction.CONSENT_CHANGED,
+         purpose=purpose, granted=granted)
+    return Response({
+        "purpose": purpose, "granted": granted,
+        "detail": "Preference saved." if created or not granted else "Consent recorded.",
+    })
 
 
 @api_view(["POST"])
@@ -133,10 +125,8 @@ def student_consent_view(request, student_id: int):
     from self-service web consent. Audited.
     """
     if not has_permission(request.user, Perm.TENANT_MANAGE_USERS):
-        return Response(
-            {"detail": "You do not have permission to record consent on behalf of students."},
-            status=status.HTTP_403_FORBIDDEN,
-        )
+        return Response({"detail": "You do not have permission to record consent on behalf of students."},
+                        status=status.HTTP_403_FORBIDDEN)
 
     from accounts.models.custom_user import CustomUser
 
@@ -153,13 +143,9 @@ def student_consent_view(request, student_id: int):
         )
 
     record, created = ConsentRecord.objects.get_or_create(
-        user=student,
-        purpose=purpose,
-        defaults={
-            "granted": granted,
-            "source": "admin",
-            "granted_at": timezone.now() if granted else None,
-        },
+        user=student, purpose=purpose,
+        defaults={"granted": granted, "source": "admin",
+                  "granted_at": timezone.now() if granted else None},
     )
     if not created:
         record.granted = granted
@@ -175,21 +161,17 @@ def student_consent_view(request, student_id: int):
         target_id=student.id,
         request=request,
         metadata={
-            "purpose": purpose,
-            "granted": granted,
-            "captured_for": student.email,
+            "purpose": purpose, "granted": granted, "captured_for": student.email,
             "source": "admin",
         },
     )
-    return Response(
-        {
-            "student_id": student.id,
-            "purpose": purpose,
-            "granted": granted,
-            "source": "admin",
-            "detail": "Consent recorded.",
-        }
-    )
+    return Response({
+        "student_id": student.id,
+        "purpose": purpose,
+        "granted": granted,
+        "source": "admin",
+        "detail": "Consent recorded.",
+    })
 
 
 @api_view(["GET", "POST"])
@@ -201,11 +183,8 @@ def privacy_requests_view(request):
     is_admin = has_permission(request.user, Perm.TENANT_MANAGE_USERS)
 
     if request.method == "GET":
-        qs = (
-            PrivacyRequest.objects.all()
-            if is_admin
-            else PrivacyRequest.objects.filter(user=request.user)
-        )
+        qs = PrivacyRequest.objects.all() if is_admin else \
+            PrivacyRequest.objects.filter(user=request.user)
         return Response([_request_payload(r, include_user=is_admin) for r in qs[:50]])
 
     # POST — file a request
@@ -217,8 +196,7 @@ def privacy_requests_view(request):
         )
 
     open_request = PrivacyRequest.objects.filter(
-        user=request.user,
-        request_type=request_type,
+        user=request.user, request_type=request_type,
         status__in=["pending", "in_progress"],
     ).first()
     if open_request:
@@ -233,12 +211,8 @@ def privacy_requests_view(request):
         reason=(request.data.get("reason") or "")[:2000],
     )
     if request_type == "erasure":
-        _log(
-            request,
-            request.user,
-            AuditEventAction.PRIVACY_ERASURE_REQUESTED,
-            request_id=privacy_request.id,
-        )
+        _log(request, request.user, AuditEventAction.PRIVACY_ERASURE_REQUESTED,
+             request_id=privacy_request.id)
     return Response(_request_payload(privacy_request), status=status.HTTP_201_CREATED)
 
 
@@ -246,13 +220,13 @@ def privacy_requests_view(request):
 @permission_classes([IsAuthenticated])
 def privacy_request_cancel_view(request, request_id: int):
     """POST /api/privacy/requests/{id}/cancel/ — the subject cancels their pending request."""
-    privacy_request = PrivacyRequest.objects.filter(id=request_id, user=request.user).first()
+    privacy_request = PrivacyRequest.objects.filter(
+        id=request_id, user=request.user).first()
     if not privacy_request:
         return Response({"detail": "Request not found."}, status=status.HTTP_404_NOT_FOUND)
     if privacy_request.status not in ("pending", "in_progress"):
-        return Response(
-            {"detail": "Only open requests can be cancelled."}, status=status.HTTP_400_BAD_REQUEST
-        )
+        return Response({"detail": "Only open requests can be cancelled."},
+                        status=status.HTTP_400_BAD_REQUEST)
     privacy_request.status = "cancelled"
     privacy_request.save(update_fields=["status", "updated_at"])
     return Response(_request_payload(privacy_request))
@@ -268,26 +242,22 @@ def privacy_request_review_view(request, request_id: int):
     export → file written + completed; erasure → anonymization + logout.
     """
     if not has_permission(request.user, Perm.TENANT_MANAGE_USERS):
-        return Response(
-            {"detail": "You do not have permission to review privacy requests."},
-            status=status.HTTP_403_FORBIDDEN,
-        )
+        return Response({"detail": "You do not have permission to review privacy requests."},
+                        status=status.HTTP_403_FORBIDDEN)
 
-    privacy_request = PrivacyRequest.objects.select_related("user").filter(id=request_id).first()
+    privacy_request = PrivacyRequest.objects.select_related("user").filter(
+        id=request_id).first()
     if not privacy_request:
         return Response({"detail": "Request not found."}, status=status.HTTP_404_NOT_FOUND)
     if privacy_request.status not in ("pending", "in_progress"):
-        return Response(
-            {"detail": "This request has already been reviewed."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        return Response({"detail": "This request has already been reviewed."},
+                        status=status.HTTP_400_BAD_REQUEST)
 
     action = request.data.get("action")
     note = (request.data.get("note") or "")[:2000]
     if action not in ("approve", "reject"):
-        return Response(
-            {"action": ["Must be 'approve' or 'reject'."]}, status=status.HTTP_400_BAD_REQUEST
-        )
+        return Response({"action": ["Must be 'approve' or 'reject'."]},
+                        status=status.HTTP_400_BAD_REQUEST)
 
     privacy_request.reviewed_by = request.user
     privacy_request.review_note = note
@@ -296,21 +266,15 @@ def privacy_request_review_view(request, request_id: int):
     if action == "reject":
         privacy_request.status = "rejected"
         privacy_request.save()
-        _log(
-            request,
-            request.user,
-            AuditEventAction.PRIVACY_REQUEST_REVIEWED,
-            request_id=privacy_request.id,
-            decision="rejected",
-            subject=privacy_request.user.email,
-        )
+        _log(request, request.user, AuditEventAction.PRIVACY_REQUEST_REVIEWED,
+             request_id=privacy_request.id, decision="rejected",
+             subject=privacy_request.user.email)
         return Response(_request_payload(privacy_request, include_user=True))
 
     # ── Approved ──
     privacy_request.status = "in_progress"
-    privacy_request.save(
-        update_fields=["status", "reviewed_by", "review_note", "reviewed_at", "updated_at"]
-    )
+    privacy_request.save(update_fields=["status", "reviewed_by", "review_note",
+                                        "reviewed_at", "updated_at"])
     subject = privacy_request.user
 
     if privacy_request.request_type in ("export", "education_record"):
@@ -325,7 +289,6 @@ def privacy_request_review_view(request, request_id: int):
                 # account mass-approving education-record exports is
                 # the classic bulk-collection pattern.
                 from core_platform.ferpa_guard import guard_record_export
-
                 guard_record_export(request.user, subject, request)
                 path, summary = education_record_service.export_education_record(subject)
         except Exception:
@@ -337,13 +300,9 @@ def privacy_request_review_view(request, request_id: int):
         privacy_request.completed_at = timezone.now()
         privacy_request.save()
         if privacy_request.request_type == "export":
-            _log(
-                request,
-                subject,
-                AuditEventAction.PRIVACY_EXPORT_COMPLETED,
-                request_id=privacy_request.id,
-                **{k: v for k, v in summary.items() if k != "bytes"},
-            )
+            _log(request, subject, AuditEventAction.PRIVACY_EXPORT_COMPLETED,
+                 request_id=privacy_request.id,
+                 **{k: v for k, v in summary.items() if k != "bytes"})
         else:
             # FERPA: the school official who releases the record
             # is the actor of the access — not the subject (the
@@ -358,12 +317,12 @@ def privacy_request_review_view(request, request_id: int):
                     "request_id": privacy_request.id,
                     "record_type": "education_record",
                     "scope": "admin_queue",
-                    **{k: v for k, v in summary.items() if k not in ("bytes", "path")},
+                    **{k: v for k, v in summary.items()
+                       if k not in ("bytes", "path")},
                 },
             )
         return Response(
-            {**_request_payload(privacy_request, include_user=True), "summary": summary}
-        )
+            {**_request_payload(privacy_request, include_user=True), "summary": summary})
 
     # Erasure: legal-hold exception first (Sprint 2 task 4) — FERPA and
     # institutional retention duties can require keeping the records.
@@ -383,29 +342,23 @@ def privacy_request_review_view(request, request_id: int):
             },
         )
         return Response(
-            {
-                "detail": (
-                    "This subject is under legal hold — erasure is blocked while "
-                    "records must be retained. Reject the request with a note, or "
-                    "clear the legal_hold flag if retention is no longer required."
-                )
-            },
+            {"detail": (
+                "This subject is under legal hold — erasure is blocked while "
+                "records must be retained. Reject the request with a note, or "
+                "clear the legal_hold flag if retention is no longer required."
+            )},
             status=status.HTTP_409_CONFLICT,
         )
 
     # Erasure: audit BEFORE the identity disappears (rows keep actor FK).
-    _log(
-        request,
-        subject,
-        AuditEventAction.PRIVACY_ERASURE_COMPLETED,
-        request_id=privacy_request.id,
-        approved_by=request.user.email,
-    )
+    _log(request, subject, AuditEventAction.PRIVACY_ERASURE_COMPLETED,
+         request_id=privacy_request.id, approved_by=request.user.email)
     summary = privacy_service.anonymize_user(subject)
     privacy_request.status = "completed"
     privacy_request.completed_at = timezone.now()
     privacy_request.save()
-    return Response({**_request_payload(privacy_request, include_user=True), "summary": summary})
+    return Response({**_request_payload(privacy_request, include_user=True),
+                     "summary": summary})
 
 
 @api_view(["GET"])
@@ -419,8 +372,7 @@ def privacy_notice_view(request):
     from django.conf import settings
 
     text = getattr(
-        settings,
-        "PRIVACY_NOTICE_TEXT",
+        settings, "PRIVACY_NOTICE_TEXT",
         "We collect only the personal data needed to run your training. "
         "Your training records are retained for 5 years after course completion; "
         "audit logs are kept indefinitely. You may request access to or "
@@ -450,12 +402,7 @@ def privacy_breach_view(request):
         severity=severity,
         reference=request.data.get("reference", ""),
     )
-    _log(
-        request,
-        request.user,
-        "privacy.breach_recorded",
-        metadata={"reference": incident.reference, "severity": severity},
-    )
-    return Response(
-        {"id": incident.id, "reference": incident.reference}, status=status.HTTP_201_CREATED
-    )
+    _log(request, request.user, "privacy.breach_recorded",
+         metadata={"reference": incident.reference, "severity": severity})
+    return Response({"id": incident.id, "reference": incident.reference},
+                    status=status.HTTP_201_CREATED)

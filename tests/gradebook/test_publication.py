@@ -5,32 +5,24 @@ Corrections require reason, authorization, and create full audit trail.
 Tests run against a pre-seeded 'test' tenant schema on Supabase cloud.
 Use: python -m pytest tests/gradebook/test_publication.py -v --tb=short --reuse-db
 """
-
 from decimal import Decimal
-
 import pytest
 from django.core.exceptions import ValidationError
+from django.db import connection
 
 
 def _create_prerequisites():
     """Create the prerequisite objects needed for gradebook tests."""
     from django.contrib.auth import get_user_model
-
     from academic.models import (
-        AcademicSession,
-        Course,
-        CourseOffering,
-        Institution,
-        Term,
+        Institution, Course, Term, AcademicSession, CourseOffering,
     )
-
     User = get_user_model()
     student, _ = User.objects.get_or_create(
         id=1,
         defaults={
             "email": "student@test.edu",
-            "first_name": "Test",
-            "last_name": "Student",
+            "first_name": "Test", "last_name": "Student",
         },
     )
     institution, _ = Institution.objects.get_or_create(
@@ -40,11 +32,8 @@ def _create_prerequisites():
     session, _ = AcademicSession.objects.get_or_create(
         id=1,
         defaults={
-            "institution": institution,
-            "name": "Academic Year 2026-2027",
-            "code": "AY2026-27",
-            "start_date": "2026-09-01",
-            "end_date": "2027-06-15",
+            "institution": institution, "name": "Academic Year 2026-2027",
+            "code": "AY2026-27", "start_date": "2026-09-01", "end_date": "2027-06-15",
             "is_current": True,
         },
     )
@@ -52,15 +41,11 @@ def _create_prerequisites():
         id=1,
         defaults={
             "session": session,
-            "name": "Fall Semester 2026",
-            "code": "FA2026",
+            "name": "Fall Semester 2026", "code": "FA2026",
             "term_type": "semester",
-            "start_date": "2026-09-01",
-            "end_date": "2026-12-15",
-            "registration_open": "2026-06-01",
-            "registration_close": "2026-09-05",
-            "add_deadline": "2026-09-14",
-            "drop_deadline": "2026-09-21",
+            "start_date": "2026-09-01", "end_date": "2026-12-15",
+            "registration_open": "2026-06-01", "registration_close": "2026-09-05",
+            "add_deadline": "2026-09-14", "drop_deadline": "2026-09-21",
             "grade_submission_deadline": "2026-12-20",
         },
     )
@@ -82,16 +67,10 @@ def _make_record(student, offering, **kwargs):
     when reusing the database across tests.
     """
     from academic.models.gradebook import GradeRecord
-
     # Use a counter stored on the function to auto-increment version per test
-    existing = (
-        GradeRecord.objects.filter(
-            student=student,
-            course_offering=offering,
-        )
-        .order_by("-version")
-        .first()
-    )
+    existing = GradeRecord.objects.filter(
+        student=student, course_offering=offering,
+    ).order_by("-version").first()
     version = (existing.version + 1) if existing else 1
     return GradeRecord.objects.create(
         student=student,
@@ -113,12 +92,9 @@ class TestGradePublication:
 
     def test_cannot_publish_already_published_grade(self):
         record = _make_record(
-            self._student,
-            self._offering,
-            total_score=Decimal("87.40"),
-            letter_grade="B+",
-            state="published",
-            published_at="2026-01-01T00:00:00Z",
+            self._student, self._offering,
+            total_score=Decimal("87.40"), letter_grade="B+",
+            state="published", published_at="2026-01-01T00:00:00Z",
             published_by=self._student,
         )
         with pytest.raises(ValidationError, match="Cannot publish"):
@@ -126,10 +102,8 @@ class TestGradePublication:
 
     def test_published_grade_requires_correction_workflow(self):
         original = _make_record(
-            self._student,
-            self._offering,
-            total_score=Decimal("85.00"),
-            letter_grade="B",
+            self._student, self._offering,
+            total_score=Decimal("85.00"), letter_grade="B",
             state="published",
         )
         corrected = original.correct(
@@ -150,10 +124,8 @@ class TestGradePublication:
 
     def test_correction_creates_version_bump(self):
         original = _make_record(
-            self._student,
-            self._offering,
-            total_score=Decimal("80"),
-            letter_grade="B-",
+            self._student, self._offering,
+            total_score=Decimal("80"), letter_grade="B-",
             state="published",
         )
         corrected = original.correct(
@@ -166,10 +138,8 @@ class TestGradePublication:
 
     def test_cannot_correct_draft_grade(self):
         record = _make_record(
-            self._student,
-            self._offering,
-            total_score=Decimal("75"),
-            letter_grade="C",
+            self._student, self._offering,
+            total_score=Decimal("75"), letter_grade="C",
             state="draft",
         )
         with pytest.raises(ValidationError, match="Cannot correct"):
@@ -182,10 +152,8 @@ class TestGradePublication:
 
     def test_correction_retains_grading_scale_snapshot(self):
         original = _make_record(
-            self._student,
-            self._offering,
-            total_score=Decimal("88"),
-            letter_grade="B+",
+            self._student, self._offering,
+            total_score=Decimal("88"), letter_grade="B+",
             state="published",
             grading_scale_name="Standard 4.0 Scale",
             grading_scale_snapshot={"scale_type": "letter", "id": 5},
@@ -201,10 +169,8 @@ class TestGradePublication:
 
     def test_correction_reason_is_required_for_audit(self):
         original = _make_record(
-            self._student,
-            self._offering,
-            total_score=Decimal("70"),
-            letter_grade="C-",
+            self._student, self._offering,
+            total_score=Decimal("70"), letter_grade="C-",
             state="published",
         )
         corrected = original.correct(
@@ -229,10 +195,8 @@ class TestGradeModerationWorkflow:
 
     def test_moderation_rejection_returns_to_draft(self):
         record = _make_record(
-            self._student,
-            self._offering,
-            total_score=Decimal("92"),
-            letter_grade="A-",
+            self._student, self._offering,
+            total_score=Decimal("92"), letter_grade="A-",
             state="pending_moderation",
         )
         record.state = "moderation_rejected"
@@ -242,10 +206,8 @@ class TestGradeModerationWorkflow:
 
     def test_moderation_approval_allows_publication(self):
         record = _make_record(
-            self._student,
-            self._offering,
-            total_score=Decimal("95"),
-            letter_grade="A",
+            self._student, self._offering,
+            total_score=Decimal("95"), letter_grade="A",
             state="pending_moderation",
         )
         record.state = "draft"
@@ -254,7 +216,7 @@ class TestGradeModerationWorkflow:
         assert record.state == "published"
 
     def test_grading_scale_snapshot_stored_at_publication(self):
-        from academic.models import GradePoint, GradingScale
+        from academic.models import GradingScale, GradePoint
 
         scale = GradingScale.objects.create(
             institution=self._institution,
@@ -270,10 +232,8 @@ class TestGradeModerationWorkflow:
             sort_order=0,
         )
         record = _make_record(
-            self._student,
-            self._offering,
-            total_score=Decimal("95"),
-            letter_grade="A",
+            self._student, self._offering,
+            total_score=Decimal("95"), letter_grade="A",
             state="draft",
         )
         record.publish(published_by=self._student, grading_scale=scale)

@@ -12,7 +12,6 @@ Usage:
 The command resets the recording to "processing" status and enqueues a new
 transcode_audio Celery task on the "audio" queue.
 """
-
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand
@@ -53,7 +52,9 @@ class Command(BaseCommand):
         try:
             recording = SpeakingAudioRecording.objects.get(pk=pk)
         except SpeakingAudioRecording.DoesNotExist:
-            self.stdout.write(self.style.ERROR(f"Recording pk={pk} not found."))
+            self.stdout.write(
+                self.style.ERROR(f"Recording pk={pk} not found.")
+            )
             return
 
         self._requeue(recording)
@@ -79,7 +80,9 @@ class Command(BaseCommand):
             return
 
         self.stdout.write(
-            self.style.WARNING(f"Found {count} stuck/failed recording(s). Re-queuing...")
+            self.style.WARNING(
+                f"Found {count} stuck/failed recording(s). Re-queuing..."
+            )
         )
 
         requeued = 0
@@ -89,7 +92,9 @@ class Command(BaseCommand):
                 requeued += 1
             except Exception as exc:
                 self.stdout.write(
-                    self.style.ERROR(f"Failed to re-queue recording pk={recording.pk}: {exc}")
+                    self.style.ERROR(
+                        f"Failed to re-queue recording pk={recording.pk}: {exc}"
+                    )
                 )
 
         self.stdout.write(

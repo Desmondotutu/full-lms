@@ -41,9 +41,6 @@ may log entries for themselves; training staff see and manage everyone's;
 endorsements are signed only by instruction-authority roles and are
 immutable once signed.
 """
-
-import contextlib
-
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -51,20 +48,8 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from aviation.api_serializers import (
-    AircraftTypeCertificateSerializer,
-    AircraftTypeSerializer,
-    CompetencyAssessmentSerializer,
-    CompetencyFrameworkSerializer,
-    FlightLogEntrySerializer,
-    InstructorEndorsementSerializer,
-    ProgressionRecordSerializer,
-    StageWaiverSerializer,
-    SyllabusSerializer,
-    SyllabusVersionSerializer,
-    TrainingCheckSerializer,
-    TrainingStageSerializer,
-)
+from core_platform.audit import AuditLogger
+from core_platform.rbac import Permission, require_perm
 from aviation.models import (
     AircraftType,
     AircraftTypeCertificate,
@@ -79,17 +64,32 @@ from aviation.models import (
     TrainingCheck,
     TrainingStage,
 )
-from aviation.services.cbta import (
-    build_competency_report,
-    competency_progress,
-    import_easa_100ksa,
-    may_grade,
-)
 from aviation.services.institutions import resolve_write_institution
 from aviation.services.progression import (
     PrerequisiteError,
     check_prerequisites,
     enter_stage,
+)
+from aviation.services.type_certificates import can_act_on_type
+from aviation.api_serializers import (
+    AircraftTypeCertificateSerializer,
+    AircraftTypeSerializer,
+    CompetencyAssessmentSerializer,
+    CompetencyFrameworkSerializer,
+    FlightLogEntrySerializer,
+    InstructorEndorsementSerializer,
+    ProgressionRecordSerializer,
+    StageWaiverSerializer,
+    SyllabusSerializer,
+    SyllabusVersionSerializer,
+    TrainingCheckSerializer,
+    TrainingStageSerializer,
+)
+from aviation.services.cbta import (
+    build_competency_report,
+    competency_progress,
+    import_easa_100ksa,
+    may_grade,
 )
 from aviation.services.training_record import (
     build_training_record,
@@ -97,27 +97,22 @@ from aviation.services.training_record import (
     can_view_record,
     may_sign_endorsements,
 )
-from aviation.services.type_certificates import can_act_on_type
-from core_platform.audit import AuditLogger
-from core_platform.rbac import Permission, require_perm
 
 #: System roles that may author syllabi/stages — the Part VII "owners of the
 #: training program" set. Instructors read; coordinators/admins author.
 PROGRAM_AUTHOR_ROLES = {
-    Permission.COURSE_CREATE,
-    Permission.SCHEDULE_MANAGE,
+    Permission.COURSE_CREATE, Permission.SCHEDULE_MANAGE,
 }
 
 
 def _audit(action: str, target_type: str, target_id, actor, **metadata) -> None:
-    with contextlib.suppress(Exception):
+    try:
         AuditLogger().log(
-            actor=actor,
-            action=action,
-            target_type=target_type,
-            target_id=target_id,
-            metadata=metadata,
+            actor=actor, action=action, target_type=target_type,
+            target_id=target_id, metadata=metadata,
         )
+    except Exception:
+        pass
 
 
 from rest_framework.permissions import BasePermission
@@ -138,7 +133,10 @@ class RequireSystemPerm(BasePermission):
         from core_platform.rbac import has_permission
 
         user = request.user
-        return bool(user and user.is_authenticated and has_permission(user, self.permission))
+        return bool(
+            user and user.is_authenticated
+            and has_permission(user, self.permission)
+        )
 
 
 def schedule_manage():
@@ -168,16 +166,17 @@ class ProgramAuthorOrScheduler(BasePermission):
     catalogue roles) or SCHEDULE_MANAGE (training coordinators) — either
     suffices."""
 
-    message = "Only program owners (course.create or schedule.manage) may author training programs."
+    message = (
+        "Only program owners (course.create or schedule.manage) may "
+        "author training programs."
+    )
 
     def has_permission(self, request, view) -> bool:
         from core_platform.rbac import has_permission
 
         user = request.user
         return bool(
-            user
-            and user.is_authenticated
-            and (
+            user and user.is_authenticated and (
                 has_permission(user, Permission.COURSE_CREATE)
                 or has_permission(user, Permission.SCHEDULE_MANAGE)
             )
@@ -200,13 +199,8 @@ class SyllabusViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         syllabus = serializer.save(created_by=self.request.user)
-        _audit(
-            "aviation.syllabus_created",
-            "syllabus",
-            syllabus.id,
-            self.request.user,
-            code=syllabus.code,
-        )
+        _audit("aviation.syllabus_created", "syllabus", syllabus.id,
+               self.request.user, code=syllabus.code)
 
 
 class SyllabusVersionViewSet(viewsets.ModelViewSet):
@@ -231,20 +225,16 @@ class SyllabusVersionViewSet(viewsets.ModelViewSet):
         version = self.get_object()
         if version.state != "draft":
             return Response(
-                {"detail": f"Only draft versions can be submitted (state: {version.state})."},
+                {"detail": f"Only draft versions can be submitted (state: "
+                           f"{version.state})."},
                 status=status.HTTP_409_CONFLICT,
             )
         version.state = "submitted"
         version.submitted_by = request.user
         version.submitted_at = timezone.now()
         version.save(update_fields=["state", "submitted_by", "submitted_at"])
-        _audit(
-            "aviation.syllabus_submitted",
-            "syllabus_version",
-            version.id,
-            request.user,
-            version_number=version.version_number,
-        )
+        _audit("aviation.syllabus_submitted", "syllabus_version", version.id,
+               request.user, version_number=version.version_number)
         return Response(self.get_serializer(version).data)
 
     @action(detail=True, methods=["post"])
@@ -260,14 +250,16 @@ class SyllabusVersionViewSet(viewsets.ModelViewSet):
             # Segregation of duties: the author of a change does not approve
             # their own submission. An auditor will look for exactly this.
             return Response(
-                {"detail": "The submitting user cannot approve their own submission."},
+                {"detail": "The submitting user cannot approve their own "
+                           "submission."},
                 status=status.HTTP_403_FORBIDDEN,
             )
         version.state = "approved"
         version.approved_by = request.user
         version.approved_at = timezone.now()
         version.save(update_fields=["state", "approved_by", "approved_at"])
-        _audit("aviation.syllabus_approved", "syllabus_version", version.id, request.user)
+        _audit("aviation.syllabus_approved", "syllabus_version", version.id,
+               request.user)
         return Response(self.get_serializer(version).data)
 
     @action(detail=True, methods=["post"])
@@ -287,33 +279,25 @@ class SyllabusVersionViewSet(viewsets.ModelViewSet):
         # Publishing supersedes: the previous published version is retired
         # and stamped, never deleted (module docstring's audit rule).
         previous = SyllabusVersion.objects.filter(
-            syllabus=version.syllabus,
-            state="published",
+            syllabus=version.syllabus, state="published",
         ).exclude(pk=version.pk)
         now = timezone.now()
         previous.update(state="retired", superseded_at=now)
         version.state = "published"
         version.published_at = now
         version.save(update_fields=["state", "published_at"])
-        _audit(
-            "aviation.syllabus_published",
-            "syllabus_version",
-            version.id,
-            request.user,
-            version_number=version.version_number,
-            superseded=[v.id for v in previous],
-        )
+        _audit("aviation.syllabus_published", "syllabus_version", version.id,
+               request.user, version_number=version.version_number,
+               superseded=[v.id for v in previous])
         return Response(self.get_serializer(version).data)
 
 
 class TrainingStageViewSet(viewsets.ModelViewSet):
     """CRUD for training stages (authoring restricted)."""
 
-    queryset = (
-        TrainingStage.objects.select_related("syllabus")
-        .prefetch_related("prerequisites", "courses")
-        .all()
-    )
+    queryset = TrainingStage.objects.select_related("syllabus").prefetch_related(
+        "prerequisites", "courses"
+    ).all()
     serializer_class = TrainingStageSerializer
     permission_classes = [IsAuthenticated]
 
@@ -336,18 +320,17 @@ class TrainingStageViewSet(viewsets.ModelViewSet):
 
         student = get_object_or_404(CustomUser, pk=student_id)
         check = check_prerequisites(student, stage)
-        return Response(
-            {
-                "stage": str(stage),
-                "satisfied": check.satisfied,
-                "met": check.met,
-                "unmet": check.unmet,
-                "waiver_required": not check.satisfied,
-            }
-        )
+        return Response({
+            "stage": str(stage),
+            "satisfied": check.satisfied,
+            "met": check.met,
+            "unmet": check.unmet,
+            "waiver_required": not check.satisfied,
+        })
 
 
-class ProgressionViewSet(viewsets.mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
+class ProgressionViewSet(viewsets.mixins.CreateModelMixin,
+                         viewsets.ReadOnlyModelViewSet):
     """Read progression records; entries go through the two write paths:
 
     * POST /progressions/enter/ — the ENFORCED path (prerequisite checks run;
@@ -399,21 +382,17 @@ class ProgressionViewSet(viewsets.mixins.CreateModelMixin, viewsets.ReadOnlyMode
         student = get_object_or_404(CustomUser, pk=student_id)
         stage = get_object_or_404(TrainingStage, pk=stage_id)
         try:
-            record = enter_stage(student=student, stage=stage, actor=request.user)
+            record = enter_stage(student=student, stage=stage,
+                                 actor=request.user)
         except PrerequisiteError as exc:
             return Response(
-                {"detail": str(exc), "unmet": exc.missing, "waiver_required": exc.waiver_required},
+                {"detail": str(exc), "unmet": exc.missing,
+                 "waiver_required": exc.waiver_required},
                 status=status.HTTP_409_CONFLICT,
             )
-        _audit(
-            "training.stage_entered",
-            "progression_record",
-            record.id,
-            request.user,
-            student_id=student.id,
-            stage_id=stage.id,
-            entered_via=record.entered_via,
-        )
+        _audit("training.stage_entered", "progression_record", record.id,
+               request.user, student_id=student.id, stage_id=stage.id,
+               entered_via=record.entered_via)
         return Response(
             ProgressionRecordSerializer(record).data,
             status=status.HTTP_201_CREATED,
@@ -421,21 +400,17 @@ class ProgressionViewSet(viewsets.mixins.CreateModelMixin, viewsets.ReadOnlyMode
 
     def perform_create(self, serializer):
         record = serializer.save(entered_by=self.request.user)
-        _audit(
-            "training.stage_entered_waived",
-            "progression_record",
-            record.id,
-            self.request.user,
-            student_id=record.student_id,
-            stage_id=record.stage_id,
-            waiver_id=record.waiver_id,
-        )
+        _audit("training.stage_entered_waived", "progression_record",
+               record.id, self.request.user, student_id=record.student_id,
+               stage_id=record.stage_id, waiver_id=record.waiver_id)
 
 
 class StageWaiverViewSet(viewsets.ModelViewSet):
     """Audited prerequisite waivers (training staff only)."""
 
-    queryset = StageWaiver.objects.select_related("student", "stage__syllabus", "approved_by").all()
+    queryset = StageWaiver.objects.select_related(
+        "student", "stage__syllabus", "approved_by"
+    ).all()
     serializer_class = StageWaiverSerializer
     permission_classes = [IsAuthenticated]
 
@@ -446,15 +421,9 @@ class StageWaiverViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         waiver = serializer.save(approved_by=self.request.user)
-        _audit(
-            "training.stage_waiver_granted",
-            "stage_waiver",
-            waiver.id,
-            self.request.user,
-            student_id=waiver.student_id,
-            stage_id=waiver.stage_id,
-            reason=waiver.reason[:200],
-        )
+        _audit("training.stage_waiver_granted", "stage_waiver", waiver.id,
+               self.request.user, student_id=waiver.student_id,
+               stage_id=waiver.stage_id, reason=waiver.reason[:200])
 
 
 class AircraftTypeViewSet(viewsets.ModelViewSet):
@@ -496,15 +465,10 @@ class TypeCertificateViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         cert = serializer.save(recorded_by=self.request.user)
-        _audit(
-            "aviation.type_certificate_recorded",
-            "type_certificate",
-            cert.id,
-            self.request.user,
-            pilot_id=cert.pilot_id,
-            aircraft_type_id=cert.aircraft_type_id,
-            expires_on=str(cert.expires_on or ""),
-        )
+        _audit("aviation.type_certificate_recorded", "type_certificate",
+               cert.id, self.request.user, pilot_id=cert.pilot_id,
+               aircraft_type_id=cert.aircraft_type_id,
+               expires_on=str(cert.expires_on or ""))
 
     @action(detail=False, methods=["get"], url_path="can_act")
     def can_act(self, request):
@@ -526,13 +490,10 @@ class TypeCertificateViewSet(viewsets.ModelViewSet):
         pilot = get_object_or_404(CustomUser, pk=pilot_id)
         aircraft_type = get_object_or_404(AircraftType, pk=type_id)
         ok, reason = can_act_on_type(pilot, aircraft_type)
-        return Response(
-            {
-                "can_act": ok,
-                "reason": reason,
-                "aircraft_type": aircraft_type.code,
-            }
-        )
+        return Response({
+            "can_act": ok, "reason": reason,
+            "aircraft_type": aircraft_type.code,
+        })
 
 
 # ---------------------------------------------------------------------------
@@ -582,16 +543,10 @@ class FlightLogEntryViewSet(viewsets.ModelViewSet):
         else:
             serializer.save(created_by=user)
         entry = serializer.instance
-        _audit(
-            "aviation.flight_log_recorded",
-            "flight_log_entry",
-            entry.id,
-            user,
-            student_id=entry.student_id,
-            kind=entry.kind,
-            duration_minutes=entry.duration_minutes,
-            client_uuid=str(entry.client_uuid),
-        )
+        _audit("aviation.flight_log_recorded", "flight_log_entry", entry.id,
+               user, student_id=entry.student_id, kind=entry.kind,
+               duration_minutes=entry.duration_minutes,
+               client_uuid=str(entry.client_uuid))
 
     @action(detail=False, methods=["post"], url_path="sync")
     def sync(self, request):
@@ -605,7 +560,7 @@ class FlightLogEntryViewSet(viewsets.ModelViewSet):
         items = request.data.get("entries")
         if not isinstance(items, list):
             return Response(
-                {"detail": 'Body must be {"entries": [...]}'},
+                {"detail": "Body must be {\"entries\": [...]}"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         created, duplicated, failed = [], [], []
@@ -616,11 +571,12 @@ class FlightLogEntryViewSet(viewsets.ModelViewSet):
             client_uuid = item.get("client_uuid")
             existing = None
             if client_uuid:
-                existing = FlightLogEntry.objects.filter(client_uuid=client_uuid).first()
+                existing = FlightLogEntry.objects.filter(
+                    client_uuid=client_uuid
+                ).first()
             if existing:
-                duplicated.append(
-                    {"index": i, "id": existing.id, "client_uuid": str(existing.client_uuid)}
-                )
+                duplicated.append({"index": i, "id": existing.id,
+                                   "client_uuid": str(existing.client_uuid)})
                 continue
             s = FlightLogEntrySerializer(data=item, context={"request": request})
             if s.is_valid():
@@ -630,15 +586,11 @@ class FlightLogEntryViewSet(viewsets.ModelViewSet):
                 else:
                     s.save(created_by=user, source="offline")
                 entry = s.instance
-                _audit(
-                    "aviation.flight_log_synced",
-                    "flight_log_entry",
-                    entry.id,
-                    user,
-                    student_id=entry.student_id,
-                    client_uuid=str(entry.client_uuid),
-                )
-                created.append({"index": i, "id": entry.id, "client_uuid": str(entry.client_uuid)})
+                _audit("aviation.flight_log_synced", "flight_log_entry",
+                       entry.id, user, student_id=entry.student_id,
+                       client_uuid=str(entry.client_uuid))
+                created.append({"index": i, "id": entry.id,
+                                "client_uuid": str(entry.client_uuid)})
             else:
                 failed.append({"index": i, "errors": s.errors})
         return Response(
@@ -675,22 +627,18 @@ class TrainingCheckViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         user = self.request.user
         if not can_edit_records(user):
-            serializer.save(created_by=user, student=user, examiner=user)
+            serializer.save(created_by=user, student=user,
+                            examiner=user)
         else:
             serializer.save(created_by=user)
         check = serializer.instance
-        _audit(
-            "aviation.training_check_recorded",
-            "training_check",
-            check.id,
-            user,
-            student_id=check.student_id,
-            check_type=check.check_type,
-            result=check.result,
-        )
+        _audit("aviation.training_check_recorded", "training_check", check.id,
+               user, student_id=check.student_id, check_type=check.check_type,
+               result=check.result)
 
 
-class InstructorEndorsementViewSet(viewsets.mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
+class InstructorEndorsementViewSet(viewsets.mixins.CreateModelMixin,
+                                   viewsets.ReadOnlyModelViewSet):
     """Instructor endorsements with electronic signatures.
 
     Create + read only, by design: a signed endorsement is immutable (model
@@ -733,15 +681,10 @@ class InstructorEndorsementViewSet(viewsets.mixins.CreateModelMixin, viewsets.Re
         # The signer is ALWAYS the caller — never a body-supplied id. That is
         # the "signer identity" half of the e-signature requirement.
         endorsement = serializer.save(instructor=user)
-        _audit(
-            "aviation.endorsement_signed",
-            "instructor_endorsement",
-            endorsement.id,
-            user,
-            student_id=endorsement.student_id,
-            endorsement_type=endorsement.endorsement_type,
-            signature_method=endorsement.signature_method,
-        )
+        _audit("aviation.endorsement_signed", "instructor_endorsement",
+               endorsement.id, user, student_id=endorsement.student_id,
+               endorsement_type=endorsement.endorsement_type,
+               signature_method=endorsement.signature_method)
 
 
 class TrainingRecordViewSet(viewsets.ViewSet):
@@ -764,13 +707,9 @@ class TrainingRecordViewSet(viewsets.ViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
         record = build_training_record(student, viewer=request.user)
-        _audit(
-            "aviation.training_record_viewed",
-            "training_record",
-            student.id,
-            request.user,
-            viewer_is_student=(request.user.id == student.id),
-        )
+        _audit("aviation.training_record_viewed", "training_record",
+               student.id, request.user,
+               viewer_is_student=(request.user.id == student.id))
         return Response(record)
 
 
@@ -789,13 +728,11 @@ class CompetencyFrameworkViewSet(viewsets.ReadOnlyModelViewSet):
     the import path (or management commands later).
     """
 
-    queryset = (
-        CompetencyFramework.objects.select_related(
-            "institution", "stage_gate", "based_on", "created_by"
-        )
-        .prefetch_related("competencies__observable_behaviours")
-        .all()
-    )
+    queryset = CompetencyFramework.objects.select_related(
+        "institution", "stage_gate", "based_on", "created_by"
+    ).prefetch_related(
+        "competencies__observable_behaviours"
+    ).all()
     serializer_class = CompetencyFrameworkSerializer
     permission_classes = [IsAuthenticated]
 
@@ -824,7 +761,8 @@ class CompetencyFrameworkViewSet(viewsets.ReadOnlyModelViewSet):
             or has_permission(user, Permission.SCHEDULE_MANAGE)
         ):
             return Response(
-                {"detail": "Only program owners may import competency frameworks."},
+                {"detail": "Only program owners may import competency "
+                           "frameworks."},
                 status=status.HTTP_403_FORBIDDEN,
             )
         stage_gate = None
@@ -833,19 +771,17 @@ class CompetencyFrameworkViewSet(viewsets.ReadOnlyModelViewSet):
             stage_gate = get_object_or_404(TrainingStage, pk=gate_id)
         institution = resolve_write_institution(
             explicit_id=(
-                request.data.get("institution") or request.query_params.get("institution")
+                request.data.get("institution")
+                or request.query_params.get("institution")
             ),
             refusal="No institution exists to import into.",
         )
-        framework = import_easa_100ksa(institution=institution, actor=user, stage_gate=stage_gate)
-        _audit(
-            "aviation.cbta_framework_imported",
-            "competency_framework",
-            framework.id,
-            user,
-            code=framework.code,
-            version=framework.version,
+        framework = import_easa_100ksa(
+            institution=institution, actor=user, stage_gate=stage_gate
         )
+        _audit("aviation.cbta_framework_imported", "competency_framework",
+               framework.id, user, code=framework.code,
+               version=framework.version)
         return Response(
             self.get_serializer(framework).data,
             status=status.HTTP_201_CREATED,
@@ -870,7 +806,8 @@ class CompetencyFrameworkViewSet(viewsets.ReadOnlyModelViewSet):
         student = get_object_or_404(CustomUser, pk=student_id)
         if not can_view_record(request.user, student):
             return Response(
-                {"detail": "You do not have access to this student's competency progress."},
+                {"detail": "You do not have access to this student's "
+                           "competency progress."},
                 status=status.HTTP_403_FORBIDDEN,
             )
         return Response(competency_progress(student, framework))
@@ -894,21 +831,19 @@ class CompetencyFrameworkViewSet(viewsets.ReadOnlyModelViewSet):
         student = get_object_or_404(CustomUser, pk=student_id)
         if not can_view_record(request.user, student):
             return Response(
-                {"detail": "You do not have access to this student's competency report."},
+                {"detail": "You do not have access to this student's "
+                           "competency report."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        report = build_competency_report(student, framework, viewer=request.user)
-        _audit(
-            "aviation.cbta_report_exported",
-            "competency_report",
-            framework.id,
-            request.user,
-            student_id=student.id,
-        )
+        report = build_competency_report(student, framework,
+                                         viewer=request.user)
+        _audit("aviation.cbta_report_exported", "competency_report",
+               framework.id, request.user, student_id=student.id)
         return Response(report)
 
 
-class CompetencyAssessmentViewSet(viewsets.mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
+class CompetencyAssessmentViewSet(viewsets.mixins.CreateModelMixin,
+                                  viewsets.ReadOnlyModelViewSet):
     """Session grading: one row per observed behaviour.
 
     Create + read only — a recorded grade is history, corrections are new
@@ -918,12 +853,8 @@ class CompetencyAssessmentViewSet(viewsets.mixins.CreateModelMixin, viewsets.Rea
     """
 
     queryset = CompetencyAssessment.objects.select_related(
-        "student",
-        "instructor",
-        "observable_behaviour__competency__framework",
-        "level__scale",
-        "flight_log",
-        "training_check",
+        "student", "instructor", "observable_behaviour__competency__framework",
+        "level__scale", "flight_log", "training_check",
     ).all()
     serializer_class = CompetencyAssessmentSerializer
     permission_classes = [IsAuthenticated]
@@ -944,7 +875,9 @@ class CompetencyAssessmentViewSet(viewsets.mixins.CreateModelMixin, viewsets.Rea
                 qs = qs.filter(student_id=student_id)
         framework_id = self.request.query_params.get("framework")
         if framework_id:
-            qs = qs.filter(observable_behaviour__competency__framework_id=framework_id)
+            qs = qs.filter(
+                observable_behaviour__competency__framework_id=framework_id
+            )
         return qs
 
     def perform_create(self, serializer):
@@ -960,12 +893,7 @@ class CompetencyAssessmentViewSet(viewsets.mixins.CreateModelMixin, viewsets.Rea
         # would break the "instructor assessment prompts at the point of
         # grading" requirement.
         assessment = serializer.save(instructor=user)
-        _audit(
-            "aviation.cbta_assessment_recorded",
-            "competency_assessment",
-            assessment.id,
-            user,
-            student_id=assessment.student_id,
-            ob_code=assessment.observable_behaviour.code,
-            level=assessment.level.value,
-        )
+        _audit("aviation.cbta_assessment_recorded", "competency_assessment",
+               assessment.id, user, student_id=assessment.student_id,
+               ob_code=assessment.observable_behaviour.code,
+               level=assessment.level.value)

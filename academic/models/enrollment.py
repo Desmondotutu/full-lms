@@ -4,8 +4,8 @@ TG-2.3: Enrollment and Registration models
 Enrollment records, business rule enforcement data, add/drop request workflow,
 and bulk import tracking.
 """
-
-from django.db import models
+from django.db import models, transaction
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 
@@ -26,14 +26,12 @@ class Enrollment(models.Model):
     ]
 
     student = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.CASCADE,
+        "accounts.CustomUser", on_delete=models.CASCADE,
         related_name="enrollments",
         limit_choices_to={"role": "student"},
     )
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
+        "academic.CourseOffering", on_delete=models.CASCADE,
         related_name="enrollments",
     )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="active")
@@ -41,9 +39,8 @@ class Enrollment(models.Model):
 
     # Source tracking
     enrollment_source = models.CharField(
-        max_length=50,
-        default="self",
-        help_text="How enrollment was created: self, bulk_import, admin, override",
+        max_length=50, default="self",
+        help_text="How enrollment was created: self, bulk_import, admin, override"
     )
 
     # Timestamps
@@ -74,13 +71,12 @@ class EnrollmentAudit(models.Model):
     for every add/drop/completion event (roadmap §8.2).
     """
 
-    enrollment = models.ForeignKey(Enrollment, on_delete=models.CASCADE, related_name="audit_log")
+    enrollment = models.ForeignKey(
+        Enrollment, on_delete=models.CASCADE, related_name="audit_log"
+    )
     actor = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        related_name="enrollment_actions",
-        db_constraint=False,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True,
+        related_name="enrollment_actions", db_constraint=False,
     )
     action = models.CharField(max_length=50)  # enrolled, dropped, completed, waitlisted
     prior_status = models.CharField(max_length=20, blank=True)
@@ -115,13 +111,11 @@ class AddDropRequest(models.Model):
     ]
 
     student = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.CASCADE,
+        "accounts.CustomUser", on_delete=models.CASCADE,
         related_name="add_drop_requests",
     )
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
+        "academic.CourseOffering", on_delete=models.CASCADE,
         related_name="add_drop_requests",
     )
     request_type = models.CharField(max_length=10, choices=REQUEST_TYPE_CHOICES)
@@ -130,10 +124,7 @@ class AddDropRequest(models.Model):
 
     # Approval chain
     reviewed_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="add_drop_reviews",
     )
     review_notes = models.TextField(blank=True)
@@ -155,7 +146,6 @@ class AddDropRequest(models.Model):
 # ---------------------------------------------------------------------------
 # Business Rule Engine for Enrollment
 # ---------------------------------------------------------------------------
-
 
 class EnrollmentRules:
     """

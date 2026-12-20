@@ -23,6 +23,7 @@ adds a step and nothing else. It is created approved and audited as such.
 from __future__ import annotations
 
 import logging
+from typing import Optional
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -54,31 +55,30 @@ def _is_offering_staff(user, offering) -> bool:
     from academic.services.chat_service import offering_staff_ids
 
     return bool(
-        user and user.is_authenticated and offering and user.id in offering_staff_ids(offering)
+        user and user.is_authenticated and offering
+        and user.id in offering_staff_ids(offering)
     )
 
 
 def approved_language_for(offering) -> str:
     """The offering's active language pack, or '' when none is approved."""
-    row = LanguagePackRequest.objects.filter(
-        offering=offering,
-        status=LanguagePackRequest.Status.APPROVED,
-    ).first()
+    row = (
+        LanguagePackRequest.objects.filter(
+            offering=offering, status=LanguagePackRequest.Status.APPROVED,
+        ).first()
+    )
     return row.language if row else ""
 
 
 @transaction.atomic
 def request_language_pack(
-    *,
-    actor,
-    offering,
-    language: str,
-    note: str = "",
+    *, actor, offering, language: str, note: str = "",
 ) -> LanguagePackRequest:
     """An instructor asks for a language pack on their course offering."""
     if not user_can_request(actor, offering):
         raise ValidationError(
-            "Only teaching staff of this course offering may request a language pack."
+            "Only teaching staff of this course offering may request a "
+            "language pack."
         )
     language = (language or "").strip()
     if language not in valid_language_codes():
@@ -90,13 +90,17 @@ def request_language_pack(
         language=language,
         status=LanguagePackRequest.Status.PENDING,
     ).exists():
-        raise ValidationError("A request for this language pack is already pending approval.")
+        raise ValidationError(
+            "A request for this language pack is already pending approval."
+        )
     if LanguagePackRequest.objects.filter(
         offering=offering,
         language=language,
         status=LanguagePackRequest.Status.APPROVED,
     ).exists():
-        raise ValidationError("This language pack is already active on the course offering.")
+        raise ValidationError(
+            "This language pack is already active on the course offering."
+        )
 
     request = LanguagePackRequest.objects.create(
         offering=offering,
@@ -119,11 +123,9 @@ def request_language_pack(
 
 
 def user_can_request(user, offering) -> bool:
-    return bool(
-        user
-        and user.is_authenticated
-        and (_is_offering_staff(user, offering) or is_institution_admin(user))
-    )
+    return bool(user and user.is_authenticated and (
+        _is_offering_staff(user, offering) or is_institution_admin(user)
+    ))
 
 
 def pending_requests(user):
@@ -142,15 +144,9 @@ def approve(pk, actor, decision_note: str = "") -> LanguagePackRequest:
     request.decided_by = actor
     request.decision_note = (decision_note or "")[:500]
     request.decided_at = timezone.now()
-    request.save(
-        update_fields=[
-            "status",
-            "decided_by",
-            "decision_note",
-            "decided_at",
-            "updated_at",
-        ]
-    )
+    request.save(update_fields=[
+        "status", "decided_by", "decision_note", "decided_at", "updated_at",
+    ])
     _audit(
         actor=actor,
         action=AuditEventAction.LANGUAGE_PACK_APPROVED,
@@ -170,25 +166,16 @@ def reject(pk, actor, decision_note: str = "") -> LanguagePackRequest:
     request.decided_by = actor
     request.decision_note = (decision_note or "")[:500]
     request.decided_at = timezone.now()
-    request.save(
-        update_fields=[
-            "status",
-            "decided_by",
-            "decision_note",
-            "decided_at",
-            "updated_at",
-        ]
-    )
+    request.save(update_fields=[
+        "status", "decided_by", "decision_note", "decided_at", "updated_at",
+    ])
     _audit(
         actor=actor,
         action=AuditEventAction.LANGUAGE_PACK_REJECTED,
         target_type="language_pack_request",
         target_id=request.pk,
-        metadata={
-            "offering": request.offering_id,
-            "language": request.language,
-            "note": request.decision_note,
-        },
+        metadata={"offering": request.offering_id, "language": request.language,
+                  "note": request.decision_note},
     )
     return request
 
@@ -198,7 +185,9 @@ def _pending_request(pk) -> LanguagePackRequest:
     if request is None:
         raise ValidationError("No such language pack request.")
     if request.status != LanguagePackRequest.Status.PENDING:
-        raise ValidationError("This request has already been decided.")
+        raise ValidationError(
+            "This request has already been decided."
+        )
     return request
 
 

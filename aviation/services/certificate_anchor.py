@@ -43,7 +43,8 @@ def anchor_payload(certificate) -> dict:
         "certificate_number": certificate.certificate_number,
         "verification_code": certificate.verification_code,
         "holder": run.enrollment.student.get_full_name(),
-        "course": getattr(run.enrollment.course_offering.course, "title", ""),
+        "course": getattr(
+            run.enrollment.course_offering.course, "title", ""),
         "institution": getattr(run.institution, "name", ""),
         "issued_at": certificate.issued_at.isoformat(),
         "signature_method": certificate.signature_method,
@@ -52,30 +53,31 @@ def anchor_payload(certificate) -> dict:
 
 
 def compute_anchor_hash(certificate) -> str:
-    payload = json.dumps(anchor_payload(certificate), sort_keys=True, separators=(",", ":"))
+    payload = json.dumps(anchor_payload(certificate),
+                         sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 @transaction.atomic
-def anchor_certificate(
-    certificate, *, chain: str = "internal_ledger", actor=None, tx_ref: str = ""
-) -> dict:
+def anchor_certificate(certificate, *, chain: str = "internal_ledger",
+                       actor=None, tx_ref: str = "") -> dict:
     """Stamp the certificate. Re-anchoring an anchored certificate is a
     refusal, not an update — a second anchor would let someone launder a
     modified artefact through the first anchor's history."""
     if chain not in ANCHOR_CHAINS:
-        raise ValueError(f"Unknown anchor chain '{chain}'. Known: {', '.join(ANCHOR_CHAINS)}.")
+        raise ValueError(
+            f"Unknown anchor chain '{chain}'. Known: {', '.join(ANCHOR_CHAINS)}.")
     if certificate.anchor_hash:
         raise ValueError(
             "This certificate is already anchored "
-            f"({certificate.anchor_chain}, {certificate.anchor_hash[:16]}…)."
-        )
+            f"({certificate.anchor_chain}, {certificate.anchor_hash[:16]}…).")
 
     certificate.anchor_hash = compute_anchor_hash(certificate)
     certificate.anchor_chain = chain
     certificate.anchored_at = timezone.now()
     certificate.anchor_tx_ref = tx_ref[:255]
-    certificate.save(update_fields=["anchor_hash", "anchor_chain", "anchored_at", "anchor_tx_ref"])
+    certificate.save(update_fields=[
+        "anchor_hash", "anchor_chain", "anchored_at", "anchor_tx_ref"])
 
     from communications.models import AuditEvent
     from core_platform.audit import AuditEventSeverity, AuditLogger
@@ -91,15 +93,11 @@ def anchor_certificate(
         # the system must still be on the trail, not dropped for lack of a
         # user to blame.
         AuditEvent.objects.create(
-            actor=None,
-            actor_email="system@certificates",
-            actor_role="system",
-            action="certificate.anchored",
+            actor=None, actor_email="system@certificates",
+            actor_role="system", action="certificate.anchored",
             target_type="aviation_certificate",
             target_id=str(certificate.pk),
-            severity=AuditEventSeverity.INFO,
-            metadata=metadata,
-        )
+            severity=AuditEventSeverity.INFO, metadata=metadata)
     else:
         AuditLogger().log(
             actor=actor,
@@ -123,7 +121,8 @@ def anchor_status(certificate) -> dict:
         "anchored": True,
         "chain": certificate.anchor_chain,
         "trust_root_live": certificate.anchor_chain not in PROSPECTIVE_CHAINS,
-        "anchored_at": certificate.anchored_at.isoformat() if certificate.anchored_at else None,
+        "anchored_at": certificate.anchored_at.isoformat()
+        if certificate.anchored_at else None,
         # The full hash is on the anchored artefact itself; a verifier
         # holding the document compares it. The endpoint shows the prefix —
         # enough to match by eye, not a hash to be replayed.

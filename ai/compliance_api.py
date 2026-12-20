@@ -84,8 +84,8 @@ class ComplianceDocumentListView(APIView):
             "model_name": draft.model_name,
             "provider_name": draft.provider_name,
             "is_ai_generated": draft.is_ai_generated,
-            "approved_by": (f"{draft.approved_by.first_name} {draft.approved_by.last_name}").strip()
-            if draft.approved_by
-            else "",
+            "approved_by": (
+                f"{draft.approved_by.first_name} {draft.approved_by.last_name}"
+            ).strip() if draft.approved_by else "",
             "published_at": draft.published_at,
         }

@@ -10,15 +10,14 @@ and ``ai.ops``.
 """
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable, Optional
 
 
 class ConnectorError(Exception):
     """Refusal-shaped base: code + human detail + remediation."""
 
-    def __init__(
-        self, detail: str, *, code: str = "connector_error", remediation: dict | None = None
-    ):
+    def __init__(self, detail: str, *, code: str = "connector_error",
+                 remediation: Optional[dict] = None):
         super().__init__(detail)
         self.detail = detail
         self.code = code
@@ -30,17 +29,17 @@ class NotAuthorised(ConnectorError):
         super().__init__(
             f"{system} is not authorised for this tenant.",
             code="not_authorised",
-            remediation={"action": "authorise_account", "system": system},
-        )
+            remediation={"action": "authorise_account", "system": system})
 
 
 class CapabilityUnsupported(ConnectorError):
-    def __init__(self, system: str, capability: str, capabilities: tuple):
+    def __init__(self, system: str, capability: str,
+                 capabilities: tuple):
         super().__init__(
             f"{system} does not support {capability!r}.",
             code="capability_unsupported",
-            remediation={"system": system, "capabilities": list(capabilities)},
-        )
+            remediation={"system": system,
+                         "capabilities": list(capabilities)})
 
 
 @dataclass(frozen=True)
@@ -48,10 +47,10 @@ class Change:
     """One normalised row from a sync, vendor vocabulary removed."""
 
     external_id: str
-    entity: str  # course|offering|enrollment|certificate|task…
-    platform_key: str  # field name the mapping resolves to
+    entity: str                     # course|offering|enrollment|certificate|task…
+    platform_key: str               # field name the mapping resolves to
     platform_value: Any
-    action: str = "upsert"  # upsert|delete
+    action: str = "upsert"          # upsert|delete
 
 
 @dataclass
@@ -91,8 +90,7 @@ class ConnectorAdapter:
     def _require_capability(self, capability: str):
         if capability not in self.capabilities:
             raise CapabilityUnsupported(
-                self.row.get_system_display(), capability, self.capabilities
-            )
+                self.row.get_system_display(), capability, self.capabilities)
 
 
 _ADAPTERS: dict[str, type] = {}
@@ -107,12 +105,13 @@ def get_adapter(connector_row) -> ConnectorAdapter:
     """Loud registry: an authorised system with no adapter is 502."""
     cls = _ADAPTERS.get(connector_row.system)
     if cls is None:
-        label = getattr(connector_row, "label", None) or connector_row.get_system_display()
+        label = getattr(connector_row, "label", None) \
+            or connector_row.get_system_display()
         raise ConnectorError(
             f"No adapter is installed for '{label}'.",
             code="adapter_missing",
-            remediation={"action": "install_adapter", "system": connector_row.system},
-        )
+            remediation={"action": "install_adapter",
+                         "system": connector_row.system})
     return cls(connector_row)
 
 

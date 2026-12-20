@@ -9,7 +9,6 @@ alignment — the GoalSet can reference a CompetencyFramework.
 
 Instructors align, they do not create goals.
 """
-
 from django.conf import settings
 from django.db import models
 
@@ -63,9 +62,7 @@ class Goal(models.Model):
     # Curricular area for coverage reporting (e.g. "Knowledge", "Skills").
     area = models.CharField(max_length=120, blank=True)
     target_score = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        default=70,
+        max_digits=5, decimal_places=2, default=70,
         help_text="Target % for performance reporting (default 70).",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -90,9 +87,7 @@ class ContentGoalAlignment(models.Model):
     """Align a content item to a goal (instructor-authored)."""
 
     goal = models.ForeignKey(
-        Goal,
-        on_delete=models.CASCADE,
-        related_name="content_alignments",
+        Goal, on_delete=models.CASCADE, related_name="content_alignments",
     )
     content_item = models.ForeignKey(
         "academic.ContentItem",
@@ -122,9 +117,7 @@ class AssessmentGoalAlignment(models.Model):
     """Align an assessment component to a goal (instructor-authored)."""
 
     goal = models.ForeignKey(
-        Goal,
-        on_delete=models.CASCADE,
-        related_name="assessment_alignments",
+        Goal, on_delete=models.CASCADE, related_name="assessment_alignments",
     )
     component = models.ForeignKey(
         "academic.AssessmentComponent",

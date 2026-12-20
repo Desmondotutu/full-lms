@@ -11,10 +11,10 @@ Jobs are tracked in Django's cache (Redis) — no schema migration needed.
 Job TTL is one hour; artifacts are written to MEDIA_ROOT/pdf_jobs/ when
 local storage is in use, or handled by the storage backend transparently.
 """
-
 from __future__ import annotations
 
 import logging
+import os
 import time
 import uuid
 

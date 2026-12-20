@@ -7,12 +7,13 @@ redirect URL → ACS POST → 200 with a live session. Signature verification
 runs the production path (lxml exclusive c14n + cryptography RSA), so the
 fixtures exercise exactly what a real ADFS/Shibboleth IdP would send.
 """
-
 import base64
+import time
 import urllib.parse
 import uuid
 import zlib
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 import pytest
 from cryptography import x509
@@ -49,27 +50,21 @@ def rsa_keypair():
 
 def rsa_generate():
     from cryptography.hazmat.primitives.asymmetric import rsa
-
     return rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
 @pytest.fixture(scope="module")
 def idp_cert_pem(rsa_keypair):
-    subject = x509.Name(
-        [
-            x509.NameAttribute(NameOID.COMMON_NAME, "university-idp-test"),
-        ]
-    )
-    cert = (
-        x509.CertificateBuilder()
-        .subject_name(subject)
-        .issuer_name(subject)
-        .public_key(rsa_keypair.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime.now(UTC) - timedelta(days=1))
-        .not_valid_after(datetime.now(UTC) + timedelta(days=365))
-        .sign(rsa_keypair, hashes.SHA256())
-    )
+    subject = issuer = x509.Name([
+        x509.NameAttribute(NameOID.COMMON_NAME, "university-idp-test"),
+    ])
+    cert = (x509.CertificateBuilder()
+            .subject_name(subject).issuer_name(subject)
+            .public_key(rsa_keypair.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(datetime.now(timezone.utc) - timedelta(days=1))
+            .not_valid_after(datetime.now(timezone.utc) + timedelta(days=365))
+            .sign(rsa_keypair, hashes.SHA256()))
     return cert.public_bytes(serialization.Encoding.PEM).decode()
 
 
@@ -83,7 +78,6 @@ def _pem_private(rsa_keypair) -> str:
 
 # ── Fake IdP: builds real signed SAMLResponses ───────────────────────────
 
-
 def _iso(dt):
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -95,63 +89,50 @@ def _sign_enveloped(parent, key, *, exclude=None):
     ds = "http://www.w3.org/2000/09/xmldsig#"
     nsmap = {"ds": ds}
     target_id = parent.get("ID")
-    sig = etree.Element(f"{{{ds}}}Signature", nsmap=nsmap)
-    signed_info = etree.SubElement(sig, f"{{{ds}}}SignedInfo")
-    cm = etree.SubElement(signed_info, f"{{{ds}}}CanonicalizationMethod")
+    sig = etree.Element("{%s}Signature" % ds, nsmap=nsmap)
+    signed_info = etree.SubElement(sig, "{%s}SignedInfo" % ds)
+    cm = etree.SubElement(signed_info, "{%s}CanonicalizationMethod" % ds)
     cm.set("Algorithm", "http://www.w3.org/2001/10/xml-exc-c14n#")
-    sm = etree.SubElement(signed_info, f"{{{ds}}}SignatureMethod")
+    sm = etree.SubElement(signed_info, "{%s}SignatureMethod" % ds)
     sm.set("Algorithm", "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256")
-    ref = etree.SubElement(signed_info, f"{{{ds}}}Reference")
+    ref = etree.SubElement(signed_info, "{%s}Reference" % ds)
     ref.set("URI", "#" + target_id)
-    tr = etree.SubElement(ref, f"{{{ds}}}Transforms")
-    trm = etree.SubElement(tr, f"{{{ds}}}Transform")
+    tr = etree.SubElement(ref, "{%s}Transforms" % ds)
+    trm = etree.SubElement(tr, "{%s}Transform" % ds)
     trm.set("Algorithm", "http://www.w3.org/2000/09/xmldsig#enveloped-signature")
-    dm = etree.SubElement(ref, f"{{{ds}}}DigestMethod")
+    dm = etree.SubElement(ref, "{%s}DigestMethod" % ds)
     dm.set("Algorithm", "http://www.w3.org/2001/04/xmlenc#sha256")
 
     # Digest over the element WITHOUT its Signature child.
     clone = etree.fromstring(etree.tostring(parent))
-    for s in clone.findall(f"./{{{ds}}}Signature"):
+    for s in clone.findall("./{%s}Signature" % ds):
         clone.remove(s)
-    digest = _hashlib.sha256(
-        etree.tostring(clone, method="c14n", exclusive=True, with_comments=False)
-    ).digest()
-    dv = etree.SubElement(ref, f"{{{ds}}}DigestValue")
+    digest = _hashlib.sha256(etree.tostring(
+        clone, method="c14n", exclusive=True, with_comments=False)).digest()
+    dv = etree.SubElement(ref, "{%s}DigestValue" % ds)
     dv.text = base64.b64encode(digest).decode()
 
     sig_value = key.sign(
         etree.tostring(signed_info, method="c14n", exclusive=True, with_comments=False),
-        asym_padding.PKCS1v15(),
-        hashes.SHA256(),
-    )
-    sv = etree.SubElement(sig, f"{{{ds}}}SignatureValue")
+        asym_padding.PKCS1v15(), hashes.SHA256())
+    sv = etree.SubElement(sig, "{%s}SignatureValue" % ds)
     sv.text = base64.b64encode(sig_value).decode()
     parent.insert(0, sig)
     return sig
 
 
-def _build_response(
-    rsa_keypair,
-    *,
-    email,
-    in_response_to=None,
-    destination=ACS,
-    audience=SP_ENTITY,
-    issuer=IDP_ENTITY,
-    now=None,
-    sign_assertion=True,
-    sign_response=False,
-    not_before_shift=None,
-    not_after_shift=None,
-    assertion_id=None,
-):
-    now = now or datetime.now(UTC)
+def _build_response(rsa_keypair, *, email, in_response_to=None, destination=ACS,
+                    audience=SP_ENTITY, issuer=IDP_ENTITY, now=None,
+                    sign_assertion=True, sign_response=False,
+                    not_before_shift=None, not_after_shift=None,
+                    assertion_id=None):
+    now = now or datetime.now(timezone.utc)
     aid = assertion_id or "_a" + uuid.uuid4().hex
     samlp = "urn:oasis:names:tc:SAML:2.0:protocol"
     saml = "urn:oasis:names:tc:SAML:2.0:assertion"
     nsmap = {"samlp": samlp, "saml": saml}
 
-    resp = etree.Element(f"{{{samlp}}}Response", nsmap=nsmap)
+    resp = etree.Element("{%s}Response" % samlp, nsmap=nsmap)
     resp.set("ID", "_r" + uuid.uuid4().hex)
     resp.set("Version", "2.0")
     resp.set("IssueInstant", _iso(now))
@@ -160,39 +141,40 @@ def _build_response(
         resp.set("InResponseTo", in_response_to)
     if sign_response:
         resp.set("ID", resp.get("ID"))
-    riss = etree.SubElement(resp, f"{{{saml}}}Issuer")
+    riss = etree.SubElement(resp, "{%s}Issuer" % saml)
     riss.text = issuer
-    st = etree.SubElement(resp, f"{{{samlp}}}Status")
-    stc = etree.SubElement(st, f"{{{samlp}}}StatusCode")
+    st = etree.SubElement(resp, "{%s}Status" % samlp)
+    stc = etree.SubElement(st, "{%s}StatusCode" % samlp)
     stc.set("Value", "urn:oasis:names:tc:SAML:2.0:status:Success")
 
-    assertion = etree.SubElement(resp, f"{{{saml}}}Assertion")
+    assertion = etree.SubElement(resp, "{%s}Assertion" % saml)
     assertion.set("ID", aid)
     assertion.set("Version", "2.0")
     assertion.set("IssueInstant", _iso(now))
-    aiss = etree.SubElement(assertion, f"{{{saml}}}Issuer")
+    aiss = etree.SubElement(assertion, "{%s}Issuer" % saml)
     aiss.text = issuer
-    subj = etree.SubElement(assertion, f"{{{saml}}}Subject")
-    nid = etree.SubElement(subj, f"{{{saml}}}NameID")
+    subj = etree.SubElement(assertion, "{%s}Subject" % saml)
+    nid = etree.SubElement(subj, "{%s}NameID" % saml)
     nid.text = email
-    sc = etree.SubElement(subj, f"{{{saml}}}SubjectConfirmation")
+    sc = etree.SubElement(subj, "{%s}SubjectConfirmation" % saml)
     sc.set("Method", "urn:oasis:names:tc:SAML:2.0:cm:bearer")
-    scd = etree.SubElement(sc, f"{{{saml}}}SubjectConfirmationData")
+    scd = etree.SubElement(sc, "{%s}SubjectConfirmationData" % saml)
     scd.set("Recipient", destination)
     scd.set("NotOnOrAfter", _iso(now + timedelta(minutes=5)))
     if in_response_to:
         scd.set("InResponseTo", in_response_to)
-    cond = etree.SubElement(assertion, f"{{{saml}}}Conditions")
+    cond = etree.SubElement(assertion, "{%s}Conditions" % saml)
     cond.set("NotBefore", _iso(now + (not_before_shift or timedelta(0))))
-    cond.set("NotOnOrAfter", _iso(now + timedelta(minutes=5) + (not_after_shift or timedelta(0))))
-    ar = etree.SubElement(cond, f"{{{saml}}}AudienceRestriction")
-    aud = etree.SubElement(ar, f"{{{saml}}}Audience")
+    cond.set("NotOnOrAfter", _iso(now + timedelta(minutes=5)
+                                  + (not_after_shift or timedelta(0))))
+    ar = etree.SubElement(cond, "{%s}AudienceRestriction" % saml)
+    aud = etree.SubElement(ar, "{%s}Audience" % saml)
     aud.text = audience
-    attr_stmt = etree.SubElement(assertion, f"{{{saml}}}AttributeStatement")
+    attr_stmt = etree.SubElement(assertion, "{%s}AttributeStatement" % saml)
     for name, value in (("email", email), ("givenName", "Sela"), ("sn", "Mly")):
-        at = etree.SubElement(attr_stmt, f"{{{saml}}}Attribute")
+        at = etree.SubElement(attr_stmt, "{%s}Attribute" % saml)
         at.set("Name", name)
-        av = etree.SubElement(at, f"{{{saml}}}AttributeValue")
+        av = etree.SubElement(at, "{%s}AttributeValue" % saml)
         av.text = value
 
     if sign_assertion:
@@ -226,16 +208,13 @@ def saml_config(db, idp_cert_pem, rsa_keypair):
 
 # ── Helpers (mirror test_sso.py) ──────────────────────────────────────
 
-
 def _client() -> APIClient:
     return APIClient(SERVER_NAME=TEST_DOMAIN)
 
 
 def _session_for(client: APIClient):
     from importlib import import_module
-
     from django.conf import settings
-
     engine = import_module(settings.SESSION_ENGINE)
     cookie = client.cookies[settings.SESSION_COOKIE_NAME]
     return engine.SessionStore(session_key=cookie.value)
@@ -259,30 +238,18 @@ def _acs_post(client, raw_xml, state=None):
 def _make_admin(**extra):
     return User.objects.create_user(
         email=f"admin_{uuid.uuid4().hex[:8]}@aviatolms.com",
-        password=TEST_PASSWORD,
-        first_name="Tena",
-        last_name="Ntadmin",
-        role="institution_admin",
-        is_staff=True,
-        is_active=True,
-        **extra,
-    )
+        password=TEST_PASSWORD, first_name="Tena", last_name="Ntadmin",
+        role="institution_admin", is_staff=True, is_active=True, **extra)
 
 
 def _make_user(email=None, **extra):
     return User.objects.create_user(
         email=email or f"saml_{uuid.uuid4().hex[:8]}@aviatolms.com",
-        password=TEST_PASSWORD,
-        first_name="Sam",
-        last_name="Local",
-        role="student",
-        is_active=True,
-        **extra,
-    )
+        password=TEST_PASSWORD, first_name="Sam", last_name="Local",
+        role="student", is_active=True, **extra)
 
 
 # ── begin + metadata ────────────────────────────────────────────────────
-
 
 class TestSamlBegin:
     def test_begin_builds_deflated_signed_request(self, saml_config, rsa_keypair, db):
@@ -309,11 +276,8 @@ class TestSamlBegin:
 
     def test_begin_unsigned_request_when_no_sp_key(self, db, idp_cert_pem):
         SsoConfig.objects.create(
-            saml_enabled=True,
-            saml_idp_entity_id=IDP_ENTITY,
-            saml_sso_url=ISSUER_URL + "/sso",
-            saml_idp_certificate=idp_cert_pem,
-        )
+            saml_enabled=True, saml_idp_entity_id=IDP_ENTITY,
+            saml_sso_url=ISSUER_URL + "/sso", saml_idp_certificate=idp_cert_pem)
         resp = _client().get(BEGIN_URL)
         assert resp.status_code == 200
         q = urllib.parse.parse_qs(urllib.parse.urlparse(resp.data["redirect_url"]).query)
@@ -336,20 +300,17 @@ class TestSamlMetadata:
 
 # ── ACS ─────────────────────────────────────────────────────────────────
 
-
 class TestSamlAcs:
     def test_full_flow_provisions_and_logs_in(self, saml_config, rsa_keypair, db):
         c = _client()
         _, state, request_id = _begin(c, "/dashboard")
-        raw = _build_response(
-            rsa_keypair,
-            email=f"fresh.{uuid.uuid4().hex[:6]}@university.test",
-            in_response_to=request_id,
-        )
+        raw = _build_response(rsa_keypair, email=f"fresh.{uuid.uuid4().hex[:6]}@university.test",
+                              in_response_to=request_id)
         resp = _acs_post(c, raw, state)
         assert resp.status_code == 200, resp.content
 
-        user = User.objects.get(email__endswith="@university.test", first_name="Sela")
+        user = User.objects.get(email__endswith="@university.test",
+                                first_name="Sela")
         assert user.role == "student"
         assert not user.has_usable_password()
         me = c.get(ME_URL)
@@ -372,7 +333,8 @@ class TestSamlAcs:
         attacker = rsa_generate()
         c = _client()
         _, state, request_id = _begin(c)
-        raw = _build_response(attacker, email="evil@university.test", in_response_to=request_id)
+        raw = _build_response(attacker, email="evil@university.test",
+                              in_response_to=request_id)
         resp = _acs_post(c, raw, state)
         assert resp.status_code == 400
         assert not User.objects.filter(email="evil@university.test").exists()
@@ -380,23 +342,17 @@ class TestSamlAcs:
     def test_wrong_issuer_rejected(self, saml_config, rsa_keypair, db):
         c = _client()
         _, state, request_id = _begin(c)
-        raw = _build_response(
-            rsa_keypair,
-            email="x@university.test",
-            in_response_to=request_id,
-            issuer="https://evil.example.com/saml",
-        )
+        raw = _build_response(rsa_keypair, email="x@university.test",
+                              in_response_to=request_id,
+                              issuer="https://evil.example.com/saml")
         assert _acs_post(c, raw, state).status_code == 400
 
     def test_expired_assertion_rejected(self, saml_config, rsa_keypair, db):
         c = _client()
         _, state, request_id = _begin(c)
-        raw = _build_response(
-            rsa_keypair,
-            email="old@university.test",
-            in_response_to=request_id,
-            now=datetime.now(UTC) - timedelta(minutes=30),
-        )
+        raw = _build_response(rsa_keypair, email="old@university.test",
+                              in_response_to=request_id,
+                              now=datetime.now(timezone.utc) - timedelta(minutes=30))
         resp = _acs_post(c, raw, state)
         assert resp.status_code == 400
         assert "expired" in resp.data["detail"].lower()
@@ -404,23 +360,17 @@ class TestSamlAcs:
     def test_future_assertion_rejected(self, saml_config, rsa_keypair, db):
         c = _client()
         _, state, request_id = _begin(c)
-        raw = _build_response(
-            rsa_keypair,
-            email="fut@university.test",
-            in_response_to=request_id,
-            now=datetime.now(UTC) + timedelta(hours=2),
-        )
+        raw = _build_response(rsa_keypair, email="fut@university.test",
+                              in_response_to=request_id,
+                              now=datetime.now(timezone.utc) + timedelta(hours=2))
         assert _acs_post(c, raw, state).status_code == 400
 
     def test_wrong_audience_rejected(self, saml_config, rsa_keypair, db):
         c = _client()
         _, state, request_id = _begin(c)
-        raw = _build_response(
-            rsa_keypair,
-            email="a@university.test",
-            in_response_to=request_id,
-            audience="https://other-sp.example.com",
-        )
+        raw = _build_response(rsa_keypair, email="a@university.test",
+                              in_response_to=request_id,
+                              audience="https://other-sp.example.com")
         resp = _acs_post(c, raw, state)
         assert resp.status_code == 400
         assert "application" in resp.data["detail"].lower()
@@ -428,26 +378,22 @@ class TestSamlAcs:
     def test_in_response_to_mismatch_rejected(self, saml_config, rsa_keypair, db):
         c = _client()
         _, state, request_id = _begin(c)
-        raw = _build_response(
-            rsa_keypair, email="x@university.test", in_response_to="_some-other-request"
-        )
+        raw = _build_response(rsa_keypair, email="x@university.test",
+                              in_response_to="_some-other-request")
         assert _acs_post(c, raw, state).status_code == 400
 
     def test_replayed_assertion_rejected(self, saml_config, rsa_keypair, db):
         c = _client()
         _, state, request_id = _begin(c)
-        raw = _build_response(rsa_keypair, email="rep@university.test", in_response_to=request_id)
+        raw = _build_response(rsa_keypair, email="rep@university.test",
+                              in_response_to=request_id)
         assert _acs_post(c, raw, state).status_code == 200
         # Second flow: new state + request id, but SAME assertion ID → replay.
         _, state2, request_id2 = _begin(c)
-        raw2 = _build_response(
-            rsa_keypair,
-            email="rep@university.test",
-            in_response_to=request_id2,
-            assertion_id=etree.fromstring(raw)
-            .find(".//{urn:oasis:names:tc:SAML:2.0:assertion}Assertion")
-            .get("ID"),
-        )
+        raw2 = _build_response(rsa_keypair, email="rep@university.test",
+                               in_response_to=request_id2,
+                               assertion_id=etree.fromstring(raw).find(
+                                   ".//{urn:oasis:names:tc:SAML:2.0:assertion}Assertion").get("ID"))
         resp = _acs_post(c, raw2, state2)
         assert resp.status_code == 400
         assert "already used" in resp.data["detail"].lower()
@@ -463,11 +409,9 @@ class TestSamlAcs:
 
     def test_mfa_pending_after_login_for_device_user(self, saml_config, rsa_keypair, db):
         from django_otp.plugins.otp_totp.models import TOTPDevice
-
         user = _make_user(f"mfa.{uuid.uuid4().hex[:6]}@university.test")
-        TOTPDevice.objects.create(
-            user=user, name="authenticator", confirmed=True, digits=6, tolerance=1
-        )
+        TOTPDevice.objects.create(user=user, name="authenticator", confirmed=True,
+                                  digits=6, tolerance=1)
         c = _client()
         _, state, request_id = _begin(c)
         raw = _build_response(rsa_keypair, email=user.email, in_response_to=request_id)
@@ -480,7 +424,8 @@ class TestSamlAcs:
         SsoConfig.objects.update(restrict_email_domain="university.test")
         c = _client()
         _, state, request_id = _begin(c)
-        raw = _build_response(rsa_keypair, email="intruder@gmail.com", in_response_to=request_id)
+        raw = _build_response(rsa_keypair, email="intruder@gmail.com",
+                              in_response_to=request_id)
         resp = _acs_post(c, raw, state)
         assert resp.status_code == 403
         assert not User.objects.filter(email="intruder@gmail.com").exists()
@@ -490,29 +435,25 @@ class TestSamlAcs:
         # AuthnRequest ID, so an unsolicited response cannot complete sign-in.
         c = _client()
         _, state, _ = _begin(c)
-        raw = _build_response(rsa_keypair, email="idpin@university.test", in_response_to=None)
+        raw = _build_response(rsa_keypair, email="idpin@university.test",
+                              in_response_to=None)
         resp = _acs_post(c, raw, state)
         assert resp.status_code == 400
 
 
 # ── config API ────────────────────────────────────────────────────────
 
-
 class TestSamlConfigAPI:
     def test_private_key_write_only(self, db, idp_cert_pem, rsa_keypair):
         c = _client()
         c.force_authenticate(user=_make_admin())
-        resp = c.put(
-            CONFIG_URL,
-            {
-                "saml_enabled": True,
-                "saml_idp_entity_id": IDP_ENTITY,
-                "saml_sso_url": ISSUER_URL + "/sso",
-                "saml_idp_certificate": idp_cert_pem,
-                "saml_sp_private_key": _pem_private(rsa_keypair),
-            },
-            format="json",
-        )
+        resp = c.put(CONFIG_URL, {
+            "saml_enabled": True,
+            "saml_idp_entity_id": IDP_ENTITY,
+            "saml_sso_url": ISSUER_URL + "/sso",
+            "saml_idp_certificate": idp_cert_pem,
+            "saml_sp_private_key": _pem_private(rsa_keypair),
+        }, format="json")
         assert resp.status_code == 200, resp.content
         assert resp.data["has_saml_sp_private_key"] is True
         assert "saml_sp_private_key" not in resp.data
@@ -532,20 +473,12 @@ class TestSamlConfigAPI:
     def test_oidc_and_saml_mutually_exclusive(self, db, idp_cert_pem):
         c = _client()
         c.force_authenticate(user=_make_admin())
-        resp = c.put(
-            CONFIG_URL,
-            {
-                "enabled": True,
-                "issuer": ISSUER_URL,
-                "client_id": "x",
-                "client_secret": "y",
-                "saml_enabled": True,
-                "saml_idp_entity_id": IDP_ENTITY,
-                "saml_sso_url": ISSUER_URL + "/sso",
-                "saml_idp_certificate": idp_cert_pem,
-            },
-            format="json",
-        )
+        resp = c.put(CONFIG_URL, {
+            "enabled": True, "issuer": ISSUER_URL, "client_id": "x",
+            "client_secret": "y",
+            "saml_enabled": True, "saml_idp_entity_id": IDP_ENTITY,
+            "saml_sso_url": ISSUER_URL + "/sso", "saml_idp_certificate": idp_cert_pem,
+        }, format="json")
         assert resp.status_code == 400
         assert "both" in resp.data["detail"].lower()
 

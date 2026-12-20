@@ -8,14 +8,9 @@ comparison against previously submitted text for the same assessment;
 external services (Turnitin, SafeAssign-compatible endpoints) plug in
 the same interface without touching the API layer.
 """
-
 from abc import ABC, abstractmethod
 from decimal import Decimal
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from academic.models.integrations import OriginalityReport
 
 
 class OriginalityProvider(ABC):
@@ -45,9 +40,7 @@ class InternalOriginalityProvider(OriginalityProvider):
         from academic.models import OriginalityReport
 
         report = OriginalityReport.objects.create(
-            attempt=attempt,
-            provider=self.key,
-            status="processing",
+            attempt=attempt, provider=self.key, status="processing",
         )
         return self._evaluate(report, attempt, text)
 
@@ -56,7 +49,6 @@ class InternalOriginalityProvider(OriginalityProvider):
 
     def _evaluate(self, report, attempt, text) -> "OriginalityReport":
         from django.utils import timezone
-
         from assessment.models import AttemptAnswer
 
         norm = " ".join((text or "").lower().split())
@@ -81,12 +73,10 @@ class InternalOriginalityProvider(OriginalityProvider):
                 ratio = SequenceMatcher(None, norm, other_norm).ratio()
                 if ratio > float(best):
                     best = Decimal(str(round(ratio * 100, 2)))
-                    matches.append(
-                        {
-                            "attempt_id": row["attempt_id"],
-                            "similarity": float(best),
-                        }
-                    )
+                    matches.append({
+                        "attempt_id": row["attempt_id"],
+                        "similarity": float(best),
+                    })
 
         report.status = "complete"
         report.similarity_score = best
@@ -102,7 +92,9 @@ class InternalOriginalityProvider(OriginalityProvider):
                 value = answer_data.get(key)
                 if isinstance(value, str) and value.strip():
                     return value
-            return " ".join(str(v) for v in answer_data.values() if isinstance(v, str))
+            return " ".join(
+                str(v) for v in answer_data.values() if isinstance(v, str)
+            )
         if isinstance(answer_data, str):
             return answer_data
         return ""
@@ -134,7 +126,8 @@ class TurnitinOriginalityProvider(OriginalityProvider):
         from standards.models import ToolConnector
         from standards.tool_adapters import TurnitinAdapter
 
-        connector = ToolConnector.objects.filter(provider_key=self.key).first()
+        connector = ToolConnector.objects.filter(
+            provider_key=self.key).first()
         return TurnitinAdapter(authorised=bool(connector and connector.is_authorised))
 
     def submit(self, *, attempt, text: str) -> "OriginalityReport":

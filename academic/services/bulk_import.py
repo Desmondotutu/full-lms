@@ -4,13 +4,12 @@ TG-2.3.3: Bulk Student Import
 Parses CSV/Excel files, validates each row, reports errors with row numbers,
 and imports all valid rows atomically (rollback on any failure).
 """
-
 import csv
 import io
 import logging
 from dataclasses import dataclass, field
-
 from django.db import transaction
+from django.core.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +17,6 @@ logger = logging.getLogger(__name__)
 @dataclass
 class ImportRow:
     """A single row from the import file."""
-
     row_number: int
     email: str
     first_name: str = ""
@@ -31,7 +29,6 @@ class ImportRow:
 @dataclass
 class ImportResult:
     """Result of a bulk import operation."""
-
     total_rows: int = 0
     success_count: int = 0
     error_count: int = 0
@@ -93,21 +90,18 @@ class BulkStudentImporter:
                     result.created_enrollment_ids.append(enrollment.id)
                     result.success_count += 1
                 except Exception as exc:
-                    result.errors.append(
-                        {
-                            "row": row.row_number,
-                            "email": row.email,
-                            "error": str(exc),
-                        }
-                    )
+                    result.errors.append({
+                        "row": row.row_number,
+                        "email": row.email,
+                        "error": str(exc),
+                    })
                     result.error_count += 1
                     # Rollback entire import on any failure
                     raise
 
         logger.info(
             "Bulk import complete: %d succeeded, %d errors",
-            result.success_count,
-            result.error_count,
+            result.success_count, result.error_count,
         )
         return result
 
@@ -133,19 +127,20 @@ class BulkStudentImporter:
 
             course_codes = []
             if raw_row.get("course_codes", "").strip():
-                course_codes = [c.strip() for c in raw_row["course_codes"].split(";") if c.strip()]
+                course_codes = [
+                    c.strip() for c in raw_row["course_codes"].split(";")
+                    if c.strip()
+                ]
 
-            rows.append(
-                ImportRow(
-                    row_number=i,
-                    email=raw_row.get("email", "").strip(),
-                    first_name=raw_row.get("first_name", "").strip(),
-                    last_name=raw_row.get("last_name", "").strip(),
-                    staff_id=raw_row.get("staff_id", "").strip(),
-                    course_codes=course_codes,
-                    raw=dict(raw_row),
-                )
-            )
+            rows.append(ImportRow(
+                row_number=i,
+                email=raw_row.get("email", "").strip(),
+                first_name=raw_row.get("first_name", "").strip(),
+                last_name=raw_row.get("last_name", "").strip(),
+                staff_id=raw_row.get("staff_id", "").strip(),
+                course_codes=course_codes,
+                raw=dict(raw_row),
+            ))
         return rows
 
     def _validate_rows(self, rows: list[ImportRow]) -> tuple[list[ImportRow], list[dict]]:
@@ -169,13 +164,11 @@ class BulkStudentImporter:
                 seen_emails.add(row.email)
 
             if row_errors:
-                errors.append(
-                    {
-                        "row": row.row_number,
-                        "email": row.email or "(empty)",
-                        "errors": row_errors,
-                    }
-                )
+                errors.append({
+                    "row": row.row_number,
+                    "email": row.email or "(empty)",
+                    "errors": row_errors,
+                })
             else:
                 valid.append(row)
 
@@ -199,7 +192,6 @@ class BulkStudentImporter:
             user.set_password(CustomUser.objects.make_random_password())
 
         from academic.models.enrollment import Enrollment
-
         enrollment = Enrollment.objects.create(
             student=user,
             course_offering=course_offering,

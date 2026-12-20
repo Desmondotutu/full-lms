@@ -1,15 +1,12 @@
 """DRF serializers for admin User/Group/Permission/EnrollmentAudit management."""
-
 from django.contrib.auth.models import Group, Permission
 from rest_framework import serializers
-
-from academic.models import EnrollmentAudit
 from accounts.models.custom_user import CustomUser
+from academic.models import EnrollmentAudit
 
 
 class AdminUserSerializer(serializers.ModelSerializer):
     """Full user serializer for admin — includes all fields Django admin shows."""
-
     groups_display = serializers.SerializerMethodField()
     user_permissions_count = serializers.IntegerField(
         source="user_permissions.count", read_only=True
@@ -18,25 +15,14 @@ class AdminUserSerializer(serializers.ModelSerializer):
     class Meta:
         model = CustomUser
         fields = [
-            "id",
-            "staff_id",
-            "email",
-            "first_name",
-            "last_name",
-            "phone_number",
-            "role",
-            "is_active",
-            "is_staff",
-            "is_superuser",
-            "is_email_verified",
-            "is_phone_verified",
-            "is_global_user",
-            "legal_hold",
-            "groups",
-            "groups_display",
+            "id", "staff_id", "email", "first_name", "last_name",
+            "phone_number", "role",
+            "is_active", "is_staff", "is_superuser",
+            "is_email_verified", "is_phone_verified",
+            "is_global_user", "legal_hold",
+            "groups", "groups_display",
             "user_permissions_count",
-            "last_login",
-            "date_joined",
+            "last_login", "date_joined",
         ]
         read_only_fields = ["id", "last_login", "date_joined"]
 
@@ -46,25 +32,15 @@ class AdminUserSerializer(serializers.ModelSerializer):
 
 class AdminUserCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating users — requires password."""
-
     password = serializers.CharField(write_only=True, min_length=8)
 
     class Meta:
         model = CustomUser
         fields = [
-            "id",
-            "staff_id",
-            "email",
-            "password",
-            "first_name",
-            "last_name",
-            "phone_number",
-            "role",
-            "is_active",
-            "is_staff",
-            "is_superuser",
-            "is_global_user",
-            "groups",
+            "id", "staff_id", "email", "password",
+            "first_name", "last_name", "phone_number", "role",
+            "is_active", "is_staff", "is_superuser",
+            "is_global_user", "groups",
         ]
         read_only_fields = ["id"]
 
@@ -80,7 +56,9 @@ class AdminUserCreateSerializer(serializers.ModelSerializer):
 
 
 class GroupSerializer(serializers.ModelSerializer):
-    permissions_count = serializers.IntegerField(source="permissions.count", read_only=True)
+    permissions_count = serializers.IntegerField(
+        source="permissions.count", read_only=True
+    )
 
     class Meta:
         model = Group
@@ -88,7 +66,9 @@ class GroupSerializer(serializers.ModelSerializer):
 
 
 class PermissionSerializer(serializers.ModelSerializer):
-    content_type_display = serializers.CharField(source="content_type.__str__", read_only=True)
+    content_type_display = serializers.CharField(
+        source="content_type.__str__", read_only=True
+    )
 
     class Meta:
         model = Permission
@@ -103,17 +83,11 @@ class EnrollmentAuditSerializer(serializers.ModelSerializer):
     class Meta:
         model = EnrollmentAudit
         fields = [
-            "id",
-            "enrollment",
-            "student_name",
-            "course_code",
-            "actor",
-            "actor_name",
-            "action",
-            "prior_status",
-            "new_status",
-            "reason",
-            "timestamp",
+            "id", "enrollment",
+            "student_name", "course_code",
+            "actor", "actor_name",
+            "action", "prior_status", "new_status",
+            "reason", "timestamp",
         ]
         read_only_fields = ["id", "timestamp"]
 

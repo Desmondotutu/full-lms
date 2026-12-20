@@ -48,8 +48,8 @@ def _reset_transport():
 
 # ── rule 1: unauthorised is a refusal, not an empty result ──────────────────
 
-
 class TestUnauthorisedRefuses:
+
     @pytest.mark.parametrize("key", _all_adapter_keys())
     def test_every_capability_refuses(self, key):
         """
@@ -86,7 +86,8 @@ class TestUnauthorisedRefuses:
                 calls.append("share_link")
                 return "https://should-not-happen.invalid"
 
-        adapter = tool_adapters.get_adapter("gdrive", authorised=False)
+        adapter = tool_adapters.get_adapter(
+            "gdrive", authorised=False)
         adapter.transport = Spy()
 
         for capability in adapter.capabilities:
@@ -107,7 +108,8 @@ class TestUnauthorisedRefuses:
             except tool_adapters.NotAuthorised:
                 return []
 
-        result = safe_list_files(tool_adapters.get_adapter("gdrive", authorised=False))
+        result = safe_list_files(
+            tool_adapters.get_adapter("gdrive", authorised=False))
         assert result == []
         # ...and the thing that must never happen is the adapter returning that
         # itself:
@@ -123,8 +125,8 @@ class TestUnauthorisedRefuses:
 
 # ── rule 2: a missing adapter is loud ──────────────────────────────────────
 
-
 class TestRegistryRefusesSilently:
+
     def test_unknown_provider_raises_with_remediation(self):
         with pytest.raises(tool_adapters.ToolError) as caught:
             tool_adapters.get_adapter("canvas_lms")
@@ -146,7 +148,8 @@ class TestRegistryRefusesSilently:
     def test_registry_describes_capabilities_for_the_admin_ui(self):
         rows = {r["key"]: r for r in tool_adapters.describe_registry()}
         assert set(rows) >= {"gdrive", "panopto", "turnitin", "lti13"}
-        assert rows["panopto"]["capabilities"] == ["list_videos", "ready_videos", "embed_url"]
+        assert rows["panopto"]["capabilities"] == [
+            "list_videos", "ready_videos", "embed_url"]
         assert rows["gdrive"]["requires_oauth"] is True
         assert all(r["is_custom"] is False for r in rows.values())
 
@@ -159,9 +162,8 @@ class TestRegistryRefusesSilently:
         for key in tool_adapters.registered_keys():
             adapter = tool_adapters.get_adapter(key, authorised=True)
             for capability in adapter.capabilities:
-                assert callable(
-                    getattr(adapter, capability, None)
-                ), f"{key} advertises {capability!r} but does not define it"
+                assert callable(getattr(adapter, capability, None)), (
+                    f"{key} advertises {capability!r} but does not define it")
 
     def test_register_adds_a_vendor_without_touching_the_api(self):
         class Custom(tool_adapters.DocumentLibraryAdapter):
@@ -183,23 +185,16 @@ class TestRegistryRefusesSilently:
 
 # ── rule 3: vendors are normalised at the boundary ─────────────────────────
 
-
 class TestNormalisation:
+
     @pytest.mark.parametrize("key", ["gdrive", "microsoft365"])
     def test_document_libraries_agree_on_shape(self, key):
         files = tool_adapters.get_adapter(key, authorised=True).list_files()
         assert files
         for row in files:
             assert set(row) == {
-                "external_id",
-                "name",
-                "mime_type",
-                "size_bytes",
-                "modified_at",
-                "owner",
-                "web_url",
-                "state",
-            }
+                "external_id", "name", "mime_type", "size_bytes",
+                "modified_at", "owner", "web_url", "state"}
 
     def test_share_link_is_a_url_not_an_object(self):
         adapter = tool_adapters.get_adapter("gdrive", authorised=True)
@@ -220,11 +215,13 @@ class TestNormalisation:
 
         assert len(ready) < len(all_videos), "fixture should include one pending"
         assert all(v["state"] == "ready" for v in ready)
-        assert {v["external_id"] for v in ready} < {v["external_id"] for v in all_videos}
+        assert {v["external_id"] for v in ready} < {
+            v["external_id"] for v in all_videos}
 
     def test_ready_videos_still_refuses_when_unauthorised(self):
         with pytest.raises(tool_adapters.NotAuthorised):
-            tool_adapters.get_adapter("panopto", authorised=False).ready_videos()
+            tool_adapters.get_adapter(
+                "panopto", authorised=False).ready_videos()
 
     def test_transport_is_deterministic(self):
         """
@@ -237,14 +234,16 @@ class TestNormalisation:
 
     def test_drive_and_m365_do_not_collide(self):
         drive = tool_adapters.get_adapter("gdrive", authorised=True).list_files()
-        m365 = tool_adapters.get_adapter("microsoft365", authorised=True).list_files()
-        assert [f["external_id"] for f in drive] != [f["external_id"] for f in m365]
+        m365 = tool_adapters.get_adapter(
+            "microsoft365", authorised=True).list_files()
+        assert [f["external_id"] for f in drive] != [
+            f["external_id"] for f in m365]
 
 
 # ── Turnitin: the two-phase report, through the Sprint 1 interface ─────────
 
-
 class TestTurnitinOriginality:
+
     def _attempt(self, student, offering):
         import datetime
 
@@ -253,14 +252,10 @@ class TestTurnitinOriginality:
         from assessment.models import Assessment, AssessmentAttempt
 
         assessment = Assessment.objects.create(
-            course_offering=offering,
-            title="Essay",
-            status="published",
+            course_offering=offering, title="Essay", status="published",
         )
         return AssessmentAttempt.objects.create(
-            assessment=assessment,
-            student=student,
-            status="in_progress",
+            assessment=assessment, student=student, status="in_progress",
             deadline_at=timezone.now() + datetime.timedelta(hours=2),
         )
 
@@ -285,10 +280,7 @@ class TestTurnitinOriginality:
         assert report.checked_at is not None
 
     def test_unauthorised_tenant_raises_rather_than_falling_back(
-        self,
-        student,
-        offering,
-        connector,
+        self, student, offering, connector,
     ):
         """
         ``get_provider`` falls back to the internal provider for an unknown
@@ -304,10 +296,7 @@ class TestTurnitinOriginality:
             get_provider("turnitin").submit(attempt=attempt, text="anything")
 
     def test_provider_resolves_authorisation_per_call(
-        self,
-        student,
-        offering,
-        connector,
+        self, student, offering, connector,
     ):
         """
         A provider instance built once at import time would answer from a stale
@@ -333,8 +322,8 @@ class TestTurnitinOriginality:
 
 # ── the API: refusals must be distinguishable from each other ──────────────
 
-
 class TestConnectorApi:
+
     def _client(self, user):
         from rest_framework.test import APIClient
 
@@ -348,15 +337,10 @@ class TestConnectorApi:
 
     def _proxy(self, key, capability, **body):
         return self._client(self.user).post(
-            f"/api/standards/tools/{key}/{capability}/", body, format="json"
-        )
+            f"/api/standards/tools/{key}/{capability}/", body, format="json")
 
     def test_unauthorised_is_403_naming_the_vendor(
-        self,
-        instructor,
-        offering,
-        connector,
-        enable_flags,
+        self, instructor, offering, connector, enable_flags,
     ):
         """
         The connector is created explicitly rather than left to chance. Without
@@ -376,11 +360,7 @@ class TestConnectorApi:
         assert response.data["remediation"]["action"] == "authorise_account"
 
     def test_linked_only_to_another_offering_is_404(
-        self,
-        instructor,
-        offering,
-        connector,
-        enable_flags,
+        self, instructor, offering, connector, enable_flags,
     ):
         """
         A connector scoped to a different course must be invisible here — and
@@ -390,9 +370,7 @@ class TestConnectorApi:
         from academic.models.course import CourseOffering
 
         other = CourseOffering.objects.create(
-            course=offering.course,
-            term=offering.term,
-            section="B",
+            course=offering.course, term=offering.term, section="B",
             instructor=offering.instructor,
         )
         connector("gdrive", linked_to=other)
@@ -403,7 +381,8 @@ class TestConnectorApi:
         assert response.status_code == 404
         assert response.data == {"detail": "Not found."}
 
-    def test_learner_and_grader_are_404(self, student, offering, connector, enable_flags):
+    def test_learner_and_grader_are_404(self, student, offering, connector,
+                                       enable_flags):
         from academic.models.enrollment import Enrollment
         from academic.models.teaching import TeachingAssignment
         from tests.standards.conftest import make_user
@@ -411,29 +390,33 @@ class TestConnectorApi:
         connector("gdrive")
         enable_flags(tools=True)
 
-        assert Enrollment.objects.create(student=student, course_offering=offering, status="active")
+        assert Enrollment.objects.create(
+            student=student, course_offering=offering, status="active")
         assert self._as(student, "gdrive", offering).status_code == 404
 
         # A grader marks submissions; that does not imply authority to browse
         # every document the institution holds.
         grader = make_user("grader", "instructor")
-        TeachingAssignment.objects.create(user=grader, offering=offering, role="grader")
+        TeachingAssignment.objects.create(
+            user=grader, offering=offering, role="grader")
         assert self._as(grader, "gdrive", offering).status_code == 404
 
-    def test_tutor_may_use_the_connector(self, instructor, offering, connector, enable_flags):
+    def test_tutor_may_use_the_connector(self, instructor, offering, connector,
+                                       enable_flags):
         from academic.models.teaching import TeachingAssignment
         from tests.standards.conftest import make_user
 
         connector("gdrive")
         enable_flags(tools=True)
         ta = make_user("ta", "instructor")
-        TeachingAssignment.objects.create(user=ta, offering=offering, role="ta")
+        TeachingAssignment.objects.create(
+            user=ta, offering=offering, role="ta")
 
         assert self._as(ta, "gdrive", offering).status_code == 200
 
-    def test_offering_instructor_is_not_locked_out(
-        self, instructor, offering, connector, enable_flags
-    ):
+    def test_offering_instructor_is_not_locked_out(self, instructor,
+                                                    offering, connector,
+                                                    enable_flags):
         """
         Regression: the check consulted only ``TeachingAssignment``, so the
         person named on ``CourseOffering.instructor`` — who in most courses has
@@ -447,19 +430,17 @@ class TestConnectorApi:
         self.user = instructor
 
         assert offering.instructor_id == instructor.id
-        assert TeachingAssignment.objects.filter(user=instructor, offering=offering).count() == 0
-        assert self._proxy("gdrive", "list_files", offering=offering.pk).status_code == 200
+        assert TeachingAssignment.objects.filter(
+            user=instructor, offering=offering).count() == 0
+        assert self._proxy(
+            "gdrive", "list_files", offering=offering.pk).status_code == 200
 
     def _as(self, user, key, offering):
         self.user = user
         return self._proxy(key, "list_files", offering=offering.pk)
 
     def test_authorised_staff_gets_normalised_files(
-        self,
-        instructor,
-        offering,
-        connector,
-        enable_flags,
+        self, instructor, offering, connector, enable_flags,
     ):
         connector("gdrive")
         enable_flags(tools=True)
@@ -470,17 +451,11 @@ class TestConnectorApi:
         assert isinstance(response.data, list)
         assert response.data, "an authorised connector should return something"
         assert set(response.data[0]) == {
-            "external_id",
-            "name",
-            "mime_type",
-            "size_bytes",
-            "modified_at",
-            "owner",
-            "web_url",
-            "state",
-        }
+            "external_id", "name", "mime_type", "size_bytes",
+            "modified_at", "owner", "web_url", "state"}
 
-    def test_unknown_provider_is_502_not_404(self, instructor, offering, connector, enable_flags):
+    def test_unknown_provider_is_502_not_404(self, instructor, offering,
+                                              connector, enable_flags):
         """
         The tenant has authorised a provider this deployment has no adapter
         for. 404 would send the reader looking for a missing row instead of a
@@ -490,16 +465,13 @@ class TestConnectorApi:
         enable_flags(tools=True)
         self.user = instructor
 
-        response = self._proxy("some_unimplemented_vendor", "list_files", offering=offering.pk)
+        response = self._proxy("some_unimplemented_vendor", "list_files",
+                               offering=offering.pk)
         assert response.status_code == 502
         assert response.data["code"] == "adapter_missing"
 
     def test_unsupported_capability_is_400_listing_what_exists(
-        self,
-        instructor,
-        offering,
-        connector,
-        enable_flags,
+        self, instructor, offering, connector, enable_flags,
     ):
         connector("gdrive")
         enable_flags(tools=True)
@@ -511,11 +483,7 @@ class TestConnectorApi:
         assert response.data["capabilities"] == ["list_files", "share_link"]
 
     def test_turnitin_capabilities_are_not_dispatchable(
-        self,
-        instructor,
-        offering,
-        connector,
-        enable_flags,
+        self, instructor, offering, connector, enable_flags,
     ):
         """
         ``poll`` takes a report id. Exposing it through the generic dispatcher
@@ -530,7 +498,8 @@ class TestConnectorApi:
         assert response.status_code == 400
         assert "poll" in response.data["detail"]
 
-    def test_arguments_cannot_be_smuggled(self, instructor, offering, connector, enable_flags):
+    def test_arguments_cannot_be_smuggled(self, instructor, offering, connector,
+                                          enable_flags):
         """
         The dispatcher passes only the arguments a capability declares, so a
         client cannot send one the adapter never accepted.
@@ -540,12 +509,8 @@ class TestConnectorApi:
         self.user = instructor
 
         response = self._proxy(
-            "gdrive",
-            "share_link",
-            offering=offering.pk,
-            external_id="abc",
-            audience="course",
-            authorised=True,
+            "gdrive", "share_link", offering=offering.pk,
+            external_id="abc", audience="course", authorised=True,
         )
         assert response.status_code == 200
         # `authorised` was ignored — it is not in the allow-list for this
@@ -556,21 +521,26 @@ class TestConnectorApi:
         connector("gdrive")
         enable_flags(tools=True)
         self.user = instructor
-        assert self._proxy("gdrive", "list_files", offering=999999).status_code == 404
+        assert self._proxy(
+            "gdrive", "list_files", offering=999999).status_code == 404
 
-    def test_missing_offering_is_404_not_500(self, instructor, connector, enable_flags):
+    def test_missing_offering_is_404_not_500(self, instructor, connector,
+                                              enable_flags):
         connector("gdrive")
         enable_flags(tools=True)
         self.user = instructor
         assert self._proxy("gdrive", "list_files").status_code == 404
 
-    def test_flag_off_is_403(self, instructor, offering, connector, enable_flags):
+    def test_flag_off_is_403(self, instructor, offering, connector,
+                             enable_flags):
         connector("gdrive")
         enable_flags(tools=False)
         self.user = instructor
-        assert self._proxy("gdrive", "list_files", offering=offering.pk).status_code == 403
+        assert self._proxy(
+            "gdrive", "list_files", offering=offering.pk).status_code == 403
 
-    def test_connectors_cannot_be_authorised_through_the_api(self, connector, enable_flags):
+    def test_connectors_cannot_be_authorised_through_the_api(self, connector,
+                                                             enable_flags):
         """
         ``is_authorised`` records a grant completed out of band. An endpoint
         that could set it would let any staff account grant the institution a
@@ -592,7 +562,8 @@ class TestConnectorApi:
         # The collection exists but accepts no writes — 405, because the route
         # resolves and the viewset declines the verb.
         for method in ("post", "put", "patch", "delete"):
-            response = getattr(client, method)("/api/standards/tools/", {}, format="json")
+            response = getattr(client, method)(
+                "/api/standards/tools/", {}, format="json")
             assert response.status_code == 405, f"{method} on the collection"
 
         # There is no detail route at all — 404. The two codes differ because
@@ -609,11 +580,7 @@ class TestConnectorApi:
         assert not ToolConnector.objects.get(pk=row.pk).is_authorised
 
     def test_list_reports_authorisation_and_offerable_kinds(
-        self,
-        instructor,
-        offering,
-        connector,
-        enable_flags,
+        self, instructor, offering, connector, enable_flags,
     ):
         connector("gdrive")
         connector("panopto", kind="video_library", authorised=False)
@@ -624,19 +591,21 @@ class TestConnectorApi:
         rows = {r["provider_key"]: r for r in response.data["results"]}
         assert rows["gdrive"]["is_authorised"] is True
         assert rows["panopto"]["is_authorised"] is False
-        assert rows["panopto"]["capabilities"] == ["list_videos", "ready_videos", "embed_url"]
+        assert rows["panopto"]["capabilities"] == [
+            "list_videos", "ready_videos", "embed_url"]
         assert rows["gdrive"]["offerable_kinds"] == ["document_library"]
         assert rows["panopto"]["offerable_kinds"] == ["video_library"]
 
-    def test_registry_endpoint_lists_unauthorised_vendors_too(self, instructor, enable_flags):
+    def test_registry_endpoint_lists_unauthorised_vendors_too(self, instructor,
+                                                             enable_flags):
         enable_flags(tools=True)
         response = self._client(instructor).get("/api/standards/tools/registry/")
         assert response.status_code == 200
-        assert {r["key"] for r in response.data} >= {"gdrive", "panopto", "turnitin"}
+        assert {r["key"] for r in response.data} >= {
+            "gdrive", "panopto", "turnitin"}
 
 
 # ── the suite must survive the database it shares with development ──────────
-
 
 class TestAmbientSeedIsolation:
     """
@@ -670,19 +639,21 @@ class TestAmbientSeedIsolation:
         from standards.models import ToolConnector, ToolConnectorLink
 
         other = CourseOffering.objects.create(
-            course=offering.course, term=offering.term, section="Z", instructor=offering.instructor
-        )
+            course=offering.course, term=offering.term, section="Z",
+            instructor=offering.instructor)
         seeded, _ = ToolConnector.objects.get_or_create(
-            provider_key="gdrive", defaults={"kind": "document_library", "is_authorised": True}
-        )
+            provider_key="gdrive",
+            defaults={"kind": "document_library", "is_authorised": True})
         seeded.kind = "document_library"
         seeded.is_authorised = True
         seeded.save(update_fields=["kind", "is_authorised", "updated_at"])
         seeded.offerings.all().delete()
-        ToolConnectorLink.objects.create(connector=seeded, course_offering=other)
+        ToolConnectorLink.objects.create(
+            connector=seeded, course_offering=other)
         return seeded
 
-    def test_fixture_reuses_an_ambient_seeded_connector(self, offering, connector):
+    def test_fixture_reuses_an_ambient_seeded_connector(self, offering,
+                                                        connector):
         self._plant_seed_state(offering)
 
         row = connector("gdrive")
@@ -696,11 +667,7 @@ class TestAmbientSeedIsolation:
         assert row.offerings.count() == 0
 
     def test_refusal_is_unaffected_by_an_ambient_authorised_connector(
-        self,
-        instructor,
-        offering,
-        connector,
-        enable_flags,
+        self, instructor, offering, connector, enable_flags,
     ):
         """
         The precise failure that was observed. A seeded connector is
@@ -719,8 +686,8 @@ class TestAmbientSeedIsolation:
         client = APIClient(SERVER_NAME=TEST_DOMAIN)
         client.force_authenticate(user=instructor)
         response = client.post(
-            "/api/standards/tools/gdrive/list_files/", {"offering": offering.pk}, format="json"
-        )
+            "/api/standards/tools/gdrive/list_files/",
+            {"offering": offering.pk}, format="json")
 
         assert response.status_code == 403, response.data
         assert response.data["code"] == "not_authorised"

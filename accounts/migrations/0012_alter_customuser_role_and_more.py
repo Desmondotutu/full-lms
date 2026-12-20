@@ -30,24 +30,22 @@ def _remap_roles_that_do_not_fit(apps, schema_editor):
     changed = 0
     for role, target in remap.items():
         changed += user.objects.filter(role=role).update(role=target)
-    for person in (
-        user.objects.annotate(
-            role_len=Length("role"),
-        )
-        .filter(role_len__gt=20)
-        .exclude(role__in=remap)
-    ):
+    for person in user.objects.annotate(
+        role_len=Length("role"),
+    ).filter(role_len__gt=20).exclude(role__in=remap):
         person.role = "instructor"
         person.save(update_fields=["role"])
         changed += 1
     if changed:
         print(
-            "rollback: downgraded %d accounts whose role predates the wider role column" % changed,
+            "rollback: downgraded %d accounts whose role predates the wider "
+            "role column" % changed,
             file=sys.stderr,
         )
 
 
 class Migration(migrations.Migration):
+
     # The rollback guard above rewrites role values before the column
     # narrows; non-atomic keeps Postgres's "pending trigger events" check
     # out of the way (see aviation.0006 for the fuller note).

@@ -17,7 +17,6 @@ def get_migration_mode() -> str:
     """Get the migration mode setting (D1/D2 decision)."""
     try:
         from core_platform.models import get_setting
-
         setting = get_setting("migration_mode", {"mode": "start_fresh"})
         return setting.get("mode", "start_fresh")
     except Exception:
@@ -116,7 +115,7 @@ class MigrationImportService:
         for row in rows:
             code = row.get("course_code")
             section = row.get("section", "01")
-            row.get("term_code", "")
+            term_code = row.get("term_code", "")
             course = Course.objects.filter(code=code).first()
             if course is None:
                 report.error("offerings", f"Unknown course {code}")
@@ -133,7 +132,6 @@ class MigrationImportService:
 
     def import_users(self, rows, report):
         from accounts.models import CustomUser
-
         for row in rows:
             email = row.get("email")
             if not email:
@@ -155,7 +153,6 @@ class MigrationImportService:
 
     def import_enrollments(self, rows, report):
         from accounts.models import CustomUser
-
         for row in rows:
             student_id = row.get(self.student_id_field)
             code = row.get("course_code")
@@ -186,12 +183,10 @@ class MigrationImportService:
 
     def import_scores(self, rows, report):
         from accounts.models import CustomUser
-
         for row in rows:
-            student = (
-                CustomUser.objects.filter(staff_id=row.get(self.student_id_field)).first()
-                or CustomUser.objects.filter(email=row.get("email")).first()
-            )
+            student = CustomUser.objects.filter(
+                staff_id=row.get(self.student_id_field)
+            ).first() or CustomUser.objects.filter(email=row.get("email")).first()
             if student is None:
                 report.error("scores", "Unknown student")
                 continue
@@ -203,7 +198,6 @@ class MigrationImportService:
                 report.error("scores", f"Unknown component {row.get('component_name')}")
                 continue
             from decimal import Decimal
-
             _obj, created = ScoreEntry.objects.get_or_create(
                 student=student,
                 component=component,
@@ -217,7 +211,6 @@ class MigrationImportService:
 
     def import_grade_records(self, rows, report):
         from accounts.models import CustomUser
-
         for row in rows:
             student = CustomUser.objects.filter(staff_id=row.get(self.student_id_field)).first()
             if student is None:
@@ -230,7 +223,6 @@ class MigrationImportService:
                 report.error("grade_records", "Unknown offering")
                 continue
             from decimal import Decimal
-
             obj, created = GradeRecord.objects.get_or_create(
                 student=student,
                 course_offering=offering,

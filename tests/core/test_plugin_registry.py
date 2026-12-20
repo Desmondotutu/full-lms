@@ -4,7 +4,6 @@ A manifest declares each domain app or add-on. The registry reads it; the gate
 answers 404 for the routes of a disabled plugin; ``/api/plugins/`` reports
 state and navigation so the frontend can hide links.
 """
-
 from types import SimpleNamespace
 
 import pytest
@@ -46,7 +45,7 @@ ADD_ONS = {
 
 
 def test_every_domain_app_has_a_manifest():
-    assert set(get_registry().plugins) >= DOMAIN_APPS
+    assert DOMAIN_APPS <= set(get_registry().plugins)
 
 
 def test_manifests_pass_system_checks():

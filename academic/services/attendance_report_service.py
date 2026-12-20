@@ -32,22 +32,19 @@ we report facts, not a score. A late student was in the room, so a
 late session counts toward hours attended. The two numbers answer
 different questions and are documented as such on every document.
 """
-
 from __future__ import annotations
 
 import csv
 import io
 from collections import defaultdict
-from decimal import Decimal
 
 from django.utils import timezone
 
 from academic.models import (
-    AttendanceMeeting,
-    AttendancePolicy,
-    AttendanceRecord,
-    Enrollment,
+    AttendanceMeeting, AttendancePolicy, AttendanceRecord, Enrollment,
 )
+from decimal import Decimal
+
 from academic.services.attendance_service import (
     attendance_grade,
     scale_for,
@@ -76,9 +73,8 @@ def _meeting_columns(offering_id: int) -> list[dict]:
             "duration_minutes": m.duration_minutes,
             "hours": _hours(m.duration_minutes),
         }
-        for m in AttendanceMeeting.objects.filter(offering_id=offering_id).order_by(
-            "meeting_date", "id"
-        )
+        for m in AttendanceMeeting.objects.filter(offering_id=offering_id)
+        .order_by("meeting_date", "id")
     ]
 
 
@@ -93,7 +89,8 @@ def _course_hours(columns: list[dict]) -> dict:
     }
 
 
-def _summary_from_marks(marks: dict, policy: AttendancePolicy, scale=None) -> dict:
+def _summary_from_marks(marks: dict, policy: AttendancePolicy,
+                        scale=None) -> dict:
     """Grading-contract roll-up computed from already-loaded marks.
 
     Mirrors ``attendance_service.attendance_summary`` exactly, but
@@ -112,8 +109,12 @@ def _summary_from_marks(marks: dict, policy: AttendancePolicy, scale=None) -> di
     total = sum(counts.values())
     values = policy.value_by_status
     denominator = total if policy.include_excused else total - counts["excused"]
-    numerator = sum(Decimal(counts[status]) * values[status] for status in counts)
-    ratio = float(numerator / Decimal(denominator)) if denominator > 0 else 0.0
+    numerator = sum(
+        Decimal(counts[status]) * values[status] for status in counts
+    )
+    ratio = (
+        float(numerator / Decimal(denominator)) if denominator > 0 else 0.0
+    )
     return {
         "total_meetings": total,
         "present": counts["present"],
@@ -127,13 +128,11 @@ def _summary_from_marks(marks: dict, policy: AttendancePolicy, scale=None) -> di
     }
 
 
-def _student_rows(
-    enrollments,
-    columns_by_offering: dict,
-    marks_by_enrollment: dict,
-    policies_by_offering: dict,
-    scales_by_offering: dict,
-) -> list[dict]:
+
+def _student_rows(enrollments, columns_by_offering: dict,
+                  marks_by_enrollment: dict,
+                  policies_by_offering: dict,
+                  scales_by_offering: dict) -> list[dict]:
     """One report row per enrollment, with its session matrix.
 
     All attendance rows are pre-loaded (``marks_by_enrollment``), every
@@ -151,9 +150,7 @@ def _student_rows(
             offering_id=offering.id,
         )
         summary = _summary_from_marks(
-            marks,
-            policy,
-            scales_by_offering.get(offering.id),
+            marks, policy, scales_by_offering.get(offering.id),
         )
 
         attended_hours = 0.0
@@ -169,11 +166,11 @@ def _student_rows(
                 "topic": column["topic"],
                 "status": (
                     marks[column["meeting_id"]].status
-                    if column["meeting_id"] in marks
-                    else "unmarked"
+                    if column["meeting_id"] in marks else "unmarked"
                 ),
                 "reason": (
-                    marks[column["meeting_id"]].reason if column["meeting_id"] in marks else ""
+                    marks[column["meeting_id"]].reason
+                    if column["meeting_id"] in marks else ""
                 ),
                 "hours": (
                     column["hours"]
@@ -186,24 +183,22 @@ def _student_rows(
         ]
 
         student = enrollment.student
-        rows.append(
-            {
-                "student_id": student.id,
-                "student_name": student.get_full_name(),
-                "email": student.email,
-                "staff_id": student.staff_id,
-                "enrollment_id": enrollment.id,
-                "enrollment_status": enrollment.status,
-                "course_code": offering.course.code,
-                "course_title": offering.course.title,
-                "section": offering.section,
-                "term": offering.term.name,
-                **_course_hours(columns),
-                **summary,
-                "attended_hours": round(attended_hours, 2),
-                "sessions": sessions,
-            }
-        )
+        rows.append({
+            "student_id": student.id,
+            "student_name": student.get_full_name(),
+            "email": student.email,
+            "staff_id": student.staff_id,
+            "enrollment_id": enrollment.id,
+            "enrollment_status": enrollment.status,
+            "course_code": offering.course.code,
+            "course_title": offering.course.title,
+            "section": offering.section,
+            "term": offering.term.name,
+            **_course_hours(columns),
+            **summary,
+            "attended_hours": round(attended_hours, 2),
+            "sessions": sessions,
+        })
     return rows
 
 
@@ -217,27 +212,23 @@ def _offerings_block(rows: list[dict]) -> list[dict]:
     for course_code, bucket in grouped.items():
         course_rows = bucket["rows"]
         first = course_rows[0]
-        block.append(
-            {
-                "course_code": course_code,
-                "course_title": first["course_title"],
-                "section": first["section"],
-                "term": first["term"],
-                "roster_size": len(course_rows),
-                "scheduled_meetings": first["scheduled_meetings"],
-                "scheduled_hours": first["scheduled_hours"],
-                "meetings_without_duration": first["meetings_without_duration"],
-                "total_hours_attended": round(sum(r["attended_hours"] for r in course_rows), 2),
-            }
-        )
+        block.append({
+            "course_code": course_code,
+            "course_title": first["course_title"],
+            "section": first["section"],
+            "term": first["term"],
+            "roster_size": len(course_rows),
+            "scheduled_meetings": first["scheduled_meetings"],
+            "scheduled_hours": first["scheduled_hours"],
+            "meetings_without_duration": first["meetings_without_duration"],
+            "total_hours_attended": round(
+                sum(r["attended_hours"] for r in course_rows), 2),
+        })
     return block
 
 
 def build_attendance_report(
-    *,
-    offering=None,
-    student=None,
-    include_waitlisted=False,
+    *, offering=None, student=None, include_waitlisted=False,
 ) -> dict:
     """Assemble the §5.1 attendance document.
 
@@ -260,12 +251,14 @@ def build_attendance_report(
         enrollments = Enrollment.objects.filter(course_offering=offering)
         if not include_waitlisted:
             enrollments = enrollments.exclude(status="waitlisted")
-        enrollments = enrollments.select_related(
-            "student",
-            "course_offering",
-            "course_offering__course",
-            "course_offering__term",
-        ).order_by("student__last_name", "student__first_name")
+        enrollments = (
+            enrollments
+            .select_related(
+                "student", "course_offering",
+                "course_offering__course", "course_offering__term",
+            )
+            .order_by("student__last_name", "student__first_name")
+        )
         subject = None
         subject_id = offering.id
         header = {
@@ -278,12 +271,11 @@ def build_attendance_report(
     else:
         scope = "student"
         enrollments = (
-            Enrollment.objects.filter(student=student)
+            Enrollment.objects
+            .filter(student=student)
             .select_related(
-                "student",
-                "course_offering",
-                "course_offering__course",
-                "course_offering__term",
+                "student", "course_offering",
+                "course_offering__course", "course_offering__term",
             )
             .order_by(
                 "course_offering__term__start_date",
@@ -300,10 +292,15 @@ def build_attendance_report(
 
     enrollments = list(enrollments)
     offerings = {e.course_offering_id for e in enrollments}
-    columns_by_offering = {oid: _meeting_columns(oid) for oid in offerings}
+    columns_by_offering = {
+        oid: _meeting_columns(oid) for oid in offerings
+    }
     # One query for the whole document's attendance marks.
     marks_by_enrollment: dict[int, dict] = defaultdict(dict)
-    for record in AttendanceRecord.objects.filter(enrollment_id__in=[e.id for e in enrollments]):
+    for record in (
+        AttendanceRecord.objects
+        .filter(enrollment_id__in=[e.id for e in enrollments])
+    ):
         marks_by_enrollment[record.enrollment_id][record.meeting_id] = record
     # …and one for the settings those marks are scored against (§5.3).
     policies_by_offering = {
@@ -318,13 +315,9 @@ def build_attendance_report(
         oid: scale_for(offering, policy=policies_by_offering.get(oid))
         for oid, offering in offerings_by_id.items()
     }
-    rows = _student_rows(
-        enrollments,
-        columns_by_offering,
-        marks_by_enrollment,
-        policies_by_offering,
-        scales_by_offering,
-    )
+    rows = _student_rows(enrollments, columns_by_offering,
+                         marks_by_enrollment, policies_by_offering,
+                         scales_by_offering)
 
     return {
         "format": DOCUMENT_FORMAT,
@@ -335,10 +328,11 @@ def build_attendance_report(
         "header": header,
         "report": {
             "students": len(rows),
-            "sessions": sum(len(c) for c in columns_by_offering.values()),
+            "sessions": sum(
+                len(c) for c in columns_by_offering.values()),
             "meetings_without_duration": sum(
-                _course_hours(c)["meetings_without_duration"] for c in columns_by_offering.values()
-            ),
+                _course_hours(c)["meetings_without_duration"]
+                for c in columns_by_offering.values()),
         },
         "offerings": _offerings_block(rows) if scope == "student" else [],
         "students": rows,
@@ -418,37 +412,42 @@ def build_attendance_overview(offering) -> dict:
     """
     columns = _meeting_columns(offering.id)
     enrollments = list(
-        Enrollment.objects.filter(course_offering=offering, status="active")
+        Enrollment.objects
+        .filter(course_offering=offering, status="active")
         .select_related("student")
         .order_by("student__last_name", "student__first_name")
     )
     # One query for every mark on the roster.
     marks_by_enrollment: dict[int, dict] = defaultdict(dict)
-    for record in AttendanceRecord.objects.filter(enrollment_id__in=[e.id for e in enrollments]):
+    for record in (
+        AttendanceRecord.objects.filter(
+            enrollment_id__in=[e.id for e in enrollments]
+        )
+    ):
         marks_by_enrollment[record.enrollment_id][record.meeting_id] = record
 
-    policy = AttendancePolicy.objects.filter(offering=offering).first() or AttendancePolicy(
-        offering_id=offering.id
+    policy = (
+        AttendancePolicy.objects.filter(offering=offering).first()
+        or AttendancePolicy(offering_id=offering.id)
     )
     scale = scale_for(offering, policy=policy)
 
     rows = []
     for enrollment in enrollments:
         marks = marks_by_enrollment.get(enrollment.id, {})
-        rows.append(
-            {
-                "enrollment_id": enrollment.id,
-                "student_id": enrollment.student_id,
-                "student_name": enrollment.student.get_full_name(),
-                **_summary_from_marks(marks, policy, scale),
-                "cells": {
-                    str(column["meeting_id"]): (
-                        marks[column["meeting_id"]].status if column["meeting_id"] in marks else ""
-                    )
-                    for column in columns
-                },
-            }
-        )
+        rows.append({
+            "enrollment_id": enrollment.id,
+            "student_id": enrollment.student_id,
+            "student_name": enrollment.student.get_full_name(),
+            **_summary_from_marks(marks, policy, scale),
+            "cells": {
+                str(column["meeting_id"]): (
+                    marks[column["meeting_id"]].status
+                    if column["meeting_id"] in marks else ""
+                )
+                for column in columns
+            },
+        })
 
     return {
         "offering_id": offering.id,
@@ -479,33 +478,16 @@ def _session_matrix(document: dict) -> list[dict]:
 
 
 _STUDENT_HEADERS = [
-    "Course",
-    "Title",
-    "Section",
-    "Term",
-    "Student",
-    "Email",
-    "Staff ID",
-    "Enrollment",
-    "Scheduled meetings",
-    "Scheduled hours",
-    "Present",
-    "Late",
-    "Absent",
-    "Excused",
-    "Attendance %",
+    "Course", "Title", "Section", "Term", "Student", "Email",
+    "Staff ID", "Enrollment", "Scheduled meetings", "Scheduled hours",
+    "Present", "Late", "Absent", "Excused", "Attendance %",
     "Hours attended",
     "Grade",
 ]
 
 _SESSION_HEADERS = [
-    "Course",
-    "Date",
-    "Topic",
-    "Status",
-    "Reason",
-    "Hours credited",
-    "Student",
+    "Course", "Date", "Topic", "Status", "Reason",
+    "Hours credited", "Student",
 ]
 
 
@@ -523,41 +505,24 @@ def attendance_csv(document: dict, *, detail: bool = False) -> str:
     if detail:
         writer.writerow(_SESSION_HEADERS)
         for row in _session_matrix(document):
-            writer.writerow(
-                [
-                    row["course_code"],
-                    row["date"],
-                    row["topic"],
-                    row["status"],
-                    row["reason"],
-                    row["hours"],
-                    row["student_name"],
-                ]
-            )
+            writer.writerow([
+                row["course_code"], row["date"], row["topic"],
+                row["status"], row["reason"], row["hours"],
+                row["student_name"],
+            ])
         return buffer.getvalue()
 
     writer.writerow(_STUDENT_HEADERS)
     for row in document["students"]:
         ratio = row["attendance_ratio"]
-        writer.writerow(
-            [
-                row["course_code"],
-                row["course_title"],
-                row["section"],
-                row["term"],
-                row["student_name"],
-                row["email"],
-                row["staff_id"] or "",
-                row["enrollment_status"],
-                row["scheduled_meetings"],
-                row["scheduled_hours"],
-                row["present"],
-                row["late"],
-                row["absent"],
-                row["excused"],
-                f"{round(ratio * 100, 1)}%" if row["total_meetings"] else "",
-                row["attended_hours"],
-                row.get("attendance_grade", {}).get("display", "") or "",
-            ]
-        )
+        writer.writerow([
+            row["course_code"], row["course_title"], row["section"],
+            row["term"], row["student_name"], row["email"],
+            row["staff_id"] or "", row["enrollment_status"],
+            row["scheduled_meetings"], row["scheduled_hours"],
+            row["present"], row["late"], row["absent"], row["excused"],
+            f"{round(ratio * 100, 1)}%" if row["total_meetings"] else "",
+            row["attended_hours"],
+            row.get("attendance_grade", {}).get("display", "") or "",
+        ])
     return buffer.getvalue()

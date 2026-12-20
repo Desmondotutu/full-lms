@@ -6,15 +6,14 @@ instructor's username with `_previewuser` appended and whose last name gets
 `_PreviewUser`, enrolls it active in the course, and impersonates it for
 learner endpoints. Exiting offers save-or-delete.
 """
-
-import uuid
 from datetime import date
+import uuid
 
 import pytest
 from rest_framework.test import APIClient
 
-from academic.models import ContentProgress, Enrollment
 from accounts.models.custom_user import CustomUser
+from academic.models import ContentProgress, Enrollment
 
 TEST_DOMAIN = "test.localhost"
 TEST_PASSWORD = "TestPass123!"
@@ -43,70 +42,45 @@ def _client(user):
 @pytest.fixture
 def setup(db):
     from academic.models import Course, CourseOffering
-    from academic.models.institution import AcademicSession, Institution, Term
+    from academic.models.institution import Institution, AcademicSession, Term
 
     suffix = uuid.uuid4().hex[:6]
     inst = Institution.objects.create(
-        name=f"PVU Inst {suffix}",
-        short_name=f"PVU{suffix}",
+        name=f"PVU Inst {suffix}", short_name=f"PVU{suffix}",
     )
     session = AcademicSession.objects.create(
-        institution=inst,
-        name="2026",
-        start_date=date(2026, 1, 1),
-        end_date=date(2027, 12, 31),
-        is_current=True,
+        institution=inst, name="2026", start_date=date(2026, 1, 1),
+        end_date=date(2027, 12, 31), is_current=True,
     )
     term = Term.objects.create(
-        session=session,
-        name="Spring 2027",
-        code=f"SP{suffix}",
-        start_date=date(2027, 1, 10),
-        end_date=date(2027, 5, 20),
-        registration_open=date(2026, 12, 1),
-        registration_close=date(2027, 1, 31),
-        add_deadline=date(2027, 1, 31),
-        drop_deadline=date(2027, 2, 10),
+        session=session, name="Spring 2027", code=f"SP{suffix}",
+        start_date=date(2027, 1, 10), end_date=date(2027, 5, 20),
+        registration_open=date(2026, 12, 1), registration_close=date(2027, 1, 31),
+        add_deadline=date(2027, 1, 31), drop_deadline=date(2027, 2, 10),
         grade_submission_deadline=date(2027, 5, 20),
     )
     instructor = _user("pvuinstr", "instructor")
     course = Course.objects.create(
-        code=f"PVU{suffix}",
-        title="Preview User 101",
-        institution=inst,
-        credits=3,
+        code=f"PVU{suffix}", title="Preview User 101", institution=inst, credits=3,
     )
     offering = CourseOffering.objects.create(
-        course=course,
-        term=term,
-        section="01",
-        instructor=instructor,
-        status="open",
-        capacity=30,
+        course=course, term=term, section="01", instructor=instructor,
+        status="open", capacity=30,
     )
     return {
-        "inst": inst,
-        "term": term,
-        "course": course,
-        "offering": offering,
-        "instructor": instructor,
+        "inst": inst, "term": term, "course": course,
+        "offering": offering, "instructor": instructor,
     }
 
 
 def _module_with_items(course, *, published=True, item_published=True):
-    from academic.models import ContentItem, CourseModule
+    from academic.models import CourseModule, ContentItem
 
     mod = CourseModule.objects.create(
-        course=course,
-        title="Module 1",
-        order=1,
-        is_published=published,
+        course=course, title="Module 1", order=1, is_published=published,
     )
     item = ContentItem.objects.create(
-        module=mod,
-        title="Lesson 1",
-        content_type="rich_text",
-        order=1,
+        module=mod, title="Lesson 1", content_type="rich_text", order=1,
         is_published=item_published,
     )
     return mod, item
@@ -127,9 +101,7 @@ class TestStudentPreviewUser:
 
         # The preview student is enrolled active in the course.
         enrollments = Enrollment.objects.filter(
-            student__email=pu["email"],
-            course_offering=setup["offering"],
-            status="active",
+            student__email=pu["email"], course_offering=setup["offering"], status="active",
         )
         assert enrollments.exists()
 
@@ -183,9 +155,7 @@ class TestStudentPreviewUser:
         # Preview user, enrollment and progress are gone.
         local = setup["instructor"].email.split("@")[0]
         assert not CustomUser.objects.filter(email=f"{local}_previewuser@aviatolms.com").exists()
-        assert not Enrollment.objects.filter(
-            course_offering=setup["offering"], enrollment_source="student_preview"
-        ).exists()
+        assert not Enrollment.objects.filter(course_offering=setup["offering"], enrollment_source="student_preview").exists()
         assert not ContentProgress.objects.filter(content_item=item).exists()
 
     def test_exit_save_keeps_preview_user(self, setup):

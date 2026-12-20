@@ -11,9 +11,8 @@ Design:
 - Exponential backoff retry for transient storage errors
 - Tenant-aware: always runs in the recording's tenant schema (TG-2.3)
 """
-
-import contextlib
 import logging
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -21,6 +20,7 @@ from pathlib import Path
 from celery import shared_task
 from django.conf import settings
 from django.core.files.storage import default_storage
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -56,13 +56,9 @@ def _extract_duration(file_path: str) -> float | None:
     try:
         result = subprocess.run(
             [
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "default=noprint_wrappers=1:nokey=1",
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
                 file_path,
             ],
             capture_output=True,
@@ -81,13 +77,9 @@ def _extract_format_metadata(file_path: str) -> dict:
     try:
         result = subprocess.run(
             [
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
-                "stream=codec_name,sample_rate,channels,bit_rate:format=format_name,duration,bit_rate",
-                "-of",
-                "json",
+                "ffprobe", "-v", "error",
+                "-show_entries", "stream=codec_name,sample_rate,channels,bit_rate:format=format_name,duration,bit_rate",
+                "-of", "json",
                 file_path,
             ],
             capture_output=True,
@@ -96,7 +88,6 @@ def _extract_format_metadata(file_path: str) -> dict:
         )
         if result.returncode == 0 and result.stdout.strip():
             import json
-
             return json.loads(result.stdout)
     except (subprocess.TimeoutExpired, ValueError, OSError) as exc:
         logger.warning("ffprobe metadata extraction failed: %s", exc)
@@ -107,8 +98,8 @@ def _extract_format_metadata(file_path: str) -> dict:
     bind=True,
     max_retries=3,
     default_retry_delay=60,
-    soft_time_limit=300,  # 5 min
-    time_limit=600,  # 10 min
+    soft_time_limit=300,   # 5 min
+    time_limit=600,        # 10 min
 )
 def transcode_audio(self, task_data: dict):
     """
@@ -136,8 +127,7 @@ def transcode_audio(self, task_data: dict):
     if recording.status != "processing":
         logger.info(
             "Recording pk=%s is status=%s — skipping transcode",
-            recording_pk,
-            recording.status,
+            recording_pk, recording.status,
         )
         return
 
@@ -170,20 +160,13 @@ def transcode_audio(self, task_data: dict):
             try:
                 result = subprocess.run(
                     [
-                        "ffmpeg",
-                        "-y",
-                        "-i",
-                        str(original_path),
-                        "-codec:a",
-                        "libmp3lame",
-                        "-b:a",
-                        "128k",
-                        "-ar",
-                        "44100",
-                        "-ac",
-                        "1",  # mono speech — smaller, faster
-                        "-af",
-                        "highpass=f=80,lowpass=f=8000",  # speech-optimized
+                        "ffmpeg", "-y",
+                        "-i", str(original_path),
+                        "-codec:a", "libmp3lame",
+                        "-b:a", "128k",
+                        "-ar", "44100",
+                        "-ac", "1",          # mono speech — smaller, faster
+                        "-af", "highpass=f=80,lowpass=f=8000",  # speech-optimized
                         str(mp3_path),
                     ],
                     capture_output=True,
@@ -197,38 +180,31 @@ def transcode_audio(self, task_data: dict):
                         default_storage.save(mp3_key, f)
                     logger.info(
                         "Transcoded %s → %s (duration=%ss)",
-                        recording.file_key,
-                        mp3_key,
-                        duration,
+                        recording.file_key, mp3_key, duration,
                     )
                 else:
                     logger.warning(
                         "ffmpeg failed for recording pk=%s: %s",
-                        recording_pk,
-                        result.stderr[:500],
+                        recording_pk, result.stderr[:500],
                     )
             except subprocess.TimeoutExpired:
                 logger.warning("ffmpeg timeout for recording pk=%s", recording_pk)
-            except Exception:
+            except Exception as exc:
                 logger.exception("ffmpeg error for recording pk=%s", recording_pk)
 
         # ── Mark ready ───────────────────────────────────────────────
         recording.status = "ready"
         recording.error_message = ""
         recording.save(update_fields=["status", "error_message", "updated_at"])
-        logger.info(
-            "Recording pk=%s ready (size=%s, duration=%ss)",
-            recording_pk,
-            recording.file_size_bytes,
-            duration,
-        )
+        logger.info("Recording pk=%s ready (size=%s, duration=%ss)", recording_pk, recording.file_size_bytes, duration)
 
     finally:
         # Cleanup temp directory
         import shutil
-
-        with contextlib.suppress(OSError):
+        try:
             shutil.rmtree(tmpdir, ignore_errors=True)
+        except OSError:
+            pass
 
 
 @shared_task(
@@ -248,9 +224,7 @@ def cleanup_temp_files():
 
     chunk_root = Path(tempfile.gettempdir()) / "aviato-audio-chunks"
     if not chunk_root.exists():
-        logger.info(
-            "cleanup_temp_files: chunk root %s does not exist — nothing to clean", chunk_root
-        )
+        logger.info("cleanup_temp_files: chunk root %s does not exist — nothing to clean", chunk_root)
         return
 
     cutoff = time.time() - (settings.AUDIO_CLEANUP_DAYS * 86400)
@@ -276,15 +250,12 @@ def cleanup_temp_files():
         except OSError as exc:
             error_count += 1
             logger.warning(
-                "cleanup_temp_files: failed to delete %s: %s",
-                child.name,
-                exc,
+                "cleanup_temp_files: failed to delete %s: %s", child.name, exc,
             )
 
     logger.info(
         "cleanup_temp_files: done — %d deleted, %d errors, %d remaining",
-        deleted_count,
-        error_count,
+        deleted_count, error_count,
         len(list(chunk_root.iterdir())) if chunk_root.exists() else 0,
     )
 

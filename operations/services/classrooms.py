@@ -7,11 +7,11 @@ overlapping session *and* with rooms and slots that are actually free — the
 same contract the aviation scheduling engine set in Sprint 10, so the UI can
 never show a refusal without a way forward.
 """
-
 from __future__ import annotations
 
 import datetime
 import logging
+from typing import Optional
 
 from django.conf import settings
 from django.utils import timezone
@@ -52,17 +52,19 @@ class BookingConflict(Exception):
 
 
 def scheduled_bookings(
-    *, classroom: Classroom | None = None, day: datetime.date | None = None
+    *, classroom: Optional[Classroom] = None, day: Optional[datetime.date] = None
 ) -> list[ClassroomBooking]:
     qs = ClassroomBooking.objects.filter(status="scheduled").select_related(
-        "classroom",
-        "instructor",
+        "classroom", "instructor",
     )
     if classroom is not None:
         qs = qs.filter(classroom=classroom)
     if day is not None:
-        start = timezone.make_aware(datetime.datetime.combine(day, datetime.time.min))
-        qs = qs.filter(start_at__lt=start + datetime.timedelta(days=1), end_at__gt=start)
+        start = timezone.make_aware(
+            datetime.datetime.combine(day, datetime.time.min)
+        )
+        qs = qs.filter(start_at__lt=start + datetime.timedelta(days=1),
+                      end_at__gt=start)
     return list(qs.order_by("start_at"))
 
 
@@ -71,8 +73,8 @@ def find_conflict(
     start_at: datetime.datetime,
     end_at: datetime.datetime,
     *,
-    exclude_booking: ClassroomBooking | None = None,
-) -> ClassroomBooking | None:
+    exclude_booking: Optional[ClassroomBooking] = None,
+) -> Optional[ClassroomBooking]:
     """The booking that would clash, or None. Half-open intervals."""
     qs = ClassroomBooking.objects.filter(
         classroom=classroom,
@@ -94,7 +96,7 @@ def suggest_alternatives(
     start_at: datetime.datetime,
     end_at: datetime.datetime,
     headcount: int = 0,
-    exclude_classroom: Classroom | None = None,
+    exclude_classroom: Optional[Classroom] = None,
     limit: int = 5,
 ) -> list[dict]:
     """
@@ -105,26 +107,23 @@ def suggest_alternatives(
     12-seat room for a 30-person lecture is not an alternative.
     """
     candidates = [
-        room
-        for room in Classroom.objects.filter(is_active=True)
+        room for room in Classroom.objects.filter(is_active=True)
         if _room_fits(room, headcount)
         and not (exclude_classroom and room.pk == exclude_classroom.pk)
     ]
     alternatives: list[dict] = []
     for room in candidates:
         if find_conflict(room, start_at, end_at) is None:
-            alternatives.append(
-                {
-                    "kind": "room",
-                    "classroom_id": room.pk,
-                    "code": room.code,
-                    "name": room.name,
-                    "capacity": room.capacity,
-                    "location": room.location,
-                    "start_at": start_at.isoformat(),
-                    "end_at": end_at.isoformat(),
-                }
-            )
+            alternatives.append({
+                "kind": "room",
+                "classroom_id": room.pk,
+                "code": room.code,
+                "name": room.name,
+                "capacity": room.capacity,
+                "location": room.location,
+                "start_at": start_at.isoformat(),
+                "end_at": end_at.isoformat(),
+            })
         if len(alternatives) >= limit:
             return alternatives
 
@@ -136,18 +135,16 @@ def suggest_alternatives(
             for slot in _day_slots(day, start_at.strftime("%H:%M")):
                 slot_start, slot_end = slot
                 if find_conflict(exclude_classroom, slot_start, slot_end) is None:
-                    alternatives.append(
-                        {
-                            "kind": "slot",
-                            "classroom_id": exclude_classroom.pk,
-                            "code": exclude_classroom.code,
-                            "name": exclude_classroom.name,
-                            "capacity": exclude_classroom.capacity,
-                            "location": exclude_classroom.location,
-                            "start_at": slot_start.isoformat(),
-                            "end_at": slot_end.isoformat(),
-                        }
-                    )
+                    alternatives.append({
+                        "kind": "slot",
+                        "classroom_id": exclude_classroom.pk,
+                        "code": exclude_classroom.code,
+                        "name": exclude_classroom.name,
+                        "capacity": exclude_classroom.capacity,
+                        "location": exclude_classroom.location,
+                        "start_at": slot_start.isoformat(),
+                        "end_at": slot_end.isoformat(),
+                    })
                     if len(alternatives) >= limit:
                         return alternatives
     return alternatives
@@ -184,7 +181,8 @@ def create_booking(
         raise ValueError("A room cannot be booked in the past.")
     if not classroom.fits(expected_attendance):
         raise ValueError(
-            f"{classroom.code} seats {classroom.capacity}; {expected_attendance} expected."
+            f"{classroom.code} seats {classroom.capacity}; {expected_attendance} "
+            f"expected."
         )
     clash = find_conflict(classroom, start_at, end_at)
     if clash is not None:
@@ -192,7 +190,8 @@ def create_booking(
             detail=(
                 f"{classroom.code} is already booked {clash.start_at:%Y-%m-%d %H:%M}–"
                 f"{clash.end_at:%H:%M} for “{clash.title}”"
-                + (f" ({clash.get_session_type_display()})" if clash.session_type else "")
+                + (f" ({clash.get_session_type_display()})"
+                   if clash.session_type else "")
                 + "."
             ),
             overlapping={
@@ -201,7 +200,9 @@ def create_booking(
                 "session_type": clash.session_type,
                 "start_at": clash.start_at.isoformat(),
                 "end_at": clash.end_at.isoformat(),
-                "instructor": (clash.instructor.get_full_name() if clash.instructor_id else ""),
+                "instructor": (
+                    clash.instructor.get_full_name() if clash.instructor_id else ""
+                ),
             },
             alternatives=suggest_alternatives(
                 start_at=start_at,
@@ -234,19 +235,17 @@ def _emit_booking_event(booking) -> None:
     try:
         from connectors.dispatch import emit
 
-        emit(
-            "booking.created",
-            {
-                "booking_id": booking.pk,
-                "resource": booking.classroom.code,
-                "title": booking.title,
-                "start_at": booking.start_at.isoformat(),
-                "end_at": booking.end_at.isoformat(),
-                "instructor": (booking.instructor.get_full_name() if booking.instructor_id else ""),
-                "expected_attendance": booking.expected_attendance,
-            },
-            event_id=f"booking-{booking.pk}",
-        )
+        emit("booking.created", {
+            "booking_id": booking.pk,
+            "resource": booking.classroom.code,
+            "title": booking.title,
+            "start_at": booking.start_at.isoformat(),
+            "end_at": booking.end_at.isoformat(),
+            "instructor": (
+                booking.instructor.get_full_name()
+                if booking.instructor_id else ""),
+            "expected_attendance": booking.expected_attendance,
+        }, event_id=f"booking-{booking.pk}")
     except Exception:  # noqa: BLE001 — outbound side effects never crash the write
         logger.exception("booking webhook emit failed")
 
@@ -256,26 +255,26 @@ def availability(classroom: Classroom, day: datetime.date) -> dict:
     bookings = scheduled_bookings(classroom=classroom, day=day)
     slots = []
     for hour in range(DAY_START_HOUR, DAY_END_HOUR):
-        start = timezone.make_aware(datetime.datetime.combine(day, datetime.time(hour)))
-        end = start + datetime.timedelta(hours=1)
-        clash = next((b for b in bookings if b.start_at < end and start < b.end_at), None)
-        slots.append(
-            {
-                "hour": hour,
-                "start_at": start.isoformat(),
-                "end_at": end.isoformat(),
-                "state": "in_use" if clash else "free",
-                "booking": None
-                if not clash
-                else {
-                    "id": clash.pk,
-                    "title": clash.title,
-                    "session_type": clash.session_type,
-                    "start_at": clash.start_at.isoformat(),
-                    "end_at": clash.end_at.isoformat(),
-                },
-            }
+        start = timezone.make_aware(
+            datetime.datetime.combine(day, datetime.time(hour))
         )
+        end = start + datetime.timedelta(hours=1)
+        clash = next(
+            (b for b in bookings if b.start_at < end and start < b.end_at), None
+        )
+        slots.append({
+            "hour": hour,
+            "start_at": start.isoformat(),
+            "end_at": end.isoformat(),
+            "state": "in_use" if clash else "free",
+            "booking": None if not clash else {
+                "id": clash.pk,
+                "title": clash.title,
+                "session_type": clash.session_type,
+                "start_at": clash.start_at.isoformat(),
+                "end_at": clash.end_at.isoformat(),
+            },
+        })
     return {
         "classroom": {"id": classroom.pk, "code": classroom.code, "name": classroom.name},
         "date": day.isoformat(),
@@ -293,10 +292,11 @@ def availability(classroom: Classroom, day: datetime.date) -> dict:
             for b in bookings
         ],
         "slots": slots,
-        "booked_hours": round(sum(b.duration_minutes for b in bookings) / 60, 2),
+        "booked_hours": round(
+            sum(b.duration_minutes for b in bookings) / 60, 2
+        ),
         "utilisation_percent": int(
-            100
-            * sum(b.duration_minutes for b in bookings)
+            100 * sum(b.duration_minutes for b in bookings)
             / max(1, (DAY_END_HOUR - DAY_START_HOUR) * 60)
         ),
     }
@@ -318,24 +318,16 @@ def day_conflicts(day: datetime.date) -> list[dict]:
     overlaps = []
     for room_id, bookings in by_room.items():
         ordered = sorted(bookings, key=lambda b: b.start_at)
-        for earlier, later in zip(ordered, ordered[1:], strict=False):
+        for earlier, later in zip(ordered, ordered[1:]):
             if earlier.end_at > later.start_at:
-                overlaps.append(
-                    {
-                        "classroom_id": room_id,
-                        "code": ordered[0].classroom.code,
-                        "earlier": {
-                            "id": earlier.pk,
-                            "title": earlier.title,
-                            "end_at": earlier.end_at.isoformat(),
-                        },
-                        "later": {
-                            "id": later.pk,
-                            "title": later.title,
-                            "start_at": later.start_at.isoformat(),
-                        },
-                    }
-                )
+                overlaps.append({
+                    "classroom_id": room_id,
+                    "code": ordered[0].classroom.code,
+                    "earlier": {"id": earlier.pk, "title": earlier.title,
+                                "end_at": earlier.end_at.isoformat()},
+                    "later": {"id": later.pk, "title": later.title,
+                              "start_at": later.start_at.isoformat()},
+                })
     return overlaps
 
 
@@ -355,7 +347,9 @@ def notify_booking_change(booking: ClassroomBooking, actor, *, cancelled: bool =
         return
 
     service = NotificationService()
-    template = "classroom_booking_cancelled" if cancelled else "classroom_booking_changed"
+    template = (
+        "classroom_booking_cancelled" if cancelled else "classroom_booking_changed"
+    )
     for recipient in recipients:
         service.send(
             template_key=template,
@@ -382,31 +376,25 @@ def calendar_feed(days: int = 30) -> list[dict]:
     """
     now = timezone.now()
     horizon = now + datetime.timedelta(days=days)
-    bookings = (
-        ClassroomBooking.objects.filter(
-            status="scheduled",
-            start_at__gte=now,
-            start_at__lt=horizon,
-        )
-        .select_related("classroom", "instructor")
-        .order_by("start_at")
-    )
+    bookings = ClassroomBooking.objects.filter(
+        status="scheduled", start_at__gte=now, start_at__lt=horizon,
+    ).select_related("classroom", "instructor").order_by("start_at")
 
     feed = []
     for booking in bookings:
-        feed.append(
-            {
-                "resource": "classroom",
-                "resource_id": booking.classroom_id,
-                "label": f"{booking.classroom.code} · {booking.title}",
-                "session_type": booking.session_type,
-                "location": booking.classroom.location,
-                "instructor": (booking.instructor.get_full_name() if booking.instructor_id else ""),
-                "start_at": booking.start_at.isoformat(),
-                "end_at": booking.end_at.isoformat(),
-                "booking_id": booking.pk,
-            }
-        )
+        feed.append({
+            "resource": "classroom",
+            "resource_id": booking.classroom_id,
+            "label": f"{booking.classroom.code} · {booking.title}",
+            "session_type": booking.session_type,
+            "location": booking.classroom.location,
+            "instructor": (
+                booking.instructor.get_full_name() if booking.instructor_id else ""
+            ),
+            "start_at": booking.start_at.isoformat(),
+            "end_at": booking.end_at.isoformat(),
+            "booking_id": booking.pk,
+        })
     return feed
 
 

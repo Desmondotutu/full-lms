@@ -7,6 +7,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     initial = True
 
     dependencies = [
@@ -206,11 +207,15 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "total_score",
-                    models.DecimalField(blank=True, decimal_places=2, max_digits=8, null=True),
+                    models.DecimalField(
+                        blank=True, decimal_places=2, max_digits=8, null=True
+                    ),
                 ),
                 (
                     "percentage",
-                    models.DecimalField(blank=True, decimal_places=2, max_digits=5, null=True),
+                    models.DecimalField(
+                        blank=True, decimal_places=2, max_digits=5, null=True
+                    ),
                 ),
                 ("passed", models.BooleanField(blank=True, null=True)),
                 ("created_at", models.DateTimeField(auto_now_add=True)),
@@ -318,7 +323,9 @@ class Migration(migrations.Migration):
                 ("last_saved_at", models.DateTimeField(blank=True, null=True)),
                 (
                     "save_version",
-                    models.PositiveIntegerField(default=0, help_text="Incremented on each save."),
+                    models.PositiveIntegerField(
+                        default=0, help_text="Incremented on each save."
+                    ),
                 ),
                 ("created_at", models.DateTimeField(auto_now_add=True)),
                 ("updated_at", models.DateTimeField(auto_now=True)),
@@ -351,7 +358,9 @@ class Migration(migrations.Migration):
                 ("saved_state", models.JSONField()),
                 (
                     "answers_saved",
-                    models.JSONField(help_text="Mapping of question_version_id → save_version"),
+                    models.JSONField(
+                        help_text="Mapping of question_version_id → save_version"
+                    ),
                 ),
                 ("created_at", models.DateTimeField(auto_now_add=True)),
                 (
@@ -437,11 +446,15 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "original_score",
-                    models.DecimalField(blank=True, decimal_places=2, max_digits=8, null=True),
+                    models.DecimalField(
+                        blank=True, decimal_places=2, max_digits=8, null=True
+                    ),
                 ),
                 (
                     "revised_score",
-                    models.DecimalField(blank=True, decimal_places=2, max_digits=8, null=True),
+                    models.DecimalField(
+                        blank=True, decimal_places=2, max_digits=8, null=True
+                    ),
                 ),
                 ("created_at", models.DateTimeField(auto_now_add=True)),
                 ("updated_at", models.DateTimeField(auto_now=True)),
@@ -498,7 +511,9 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "score",
-                    models.DecimalField(blank=True, decimal_places=2, max_digits=7, null=True),
+                    models.DecimalField(
+                        blank=True, decimal_places=2, max_digits=7, null=True
+                    ),
                 ),
                 (
                     "max_score",
@@ -657,11 +672,15 @@ class Migration(migrations.Migration):
                 ("reason", models.TextField(blank=True)),
                 (
                     "score_before",
-                    models.DecimalField(blank=True, decimal_places=2, max_digits=7, null=True),
+                    models.DecimalField(
+                        blank=True, decimal_places=2, max_digits=7, null=True
+                    ),
                 ),
                 (
                     "score_after",
-                    models.DecimalField(blank=True, decimal_places=2, max_digits=7, null=True),
+                    models.DecimalField(
+                        blank=True, decimal_places=2, max_digits=7, null=True
+                    ),
                 ),
                 ("taken_at", models.DateTimeField(default=django.utils.timezone.now)),
                 (
@@ -802,7 +821,9 @@ class Migration(migrations.Migration):
                 ("times_used", models.PositiveIntegerField(default=0)),
                 (
                     "average_score_pct",
-                    models.DecimalField(blank=True, decimal_places=2, max_digits=5, null=True),
+                    models.DecimalField(
+                        blank=True, decimal_places=2, max_digits=5, null=True
+                    ),
                 ),
                 ("created_at", models.DateTimeField(auto_now_add=True)),
                 ("updated_at", models.DateTimeField(auto_now=True)),
@@ -856,7 +877,9 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "file_key",
-                    models.CharField(help_text="S3 object key for the media file.", max_length=500),
+                    models.CharField(
+                        help_text="S3 object key for the media file.", max_length=500
+                    ),
                 ),
                 ("original_filename", models.CharField(max_length=500)),
                 (
@@ -1295,7 +1318,9 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name="question",
-            index=models.Index(fields=["difficulty"], name="assessment__difficu_e9da2a_idx"),
+            index=models.Index(
+                fields=["difficulty"], name="assessment__difficu_e9da2a_idx"
+            ),
         ),
         migrations.AddIndex(
             model_name="question",

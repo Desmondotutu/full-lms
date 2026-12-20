@@ -6,7 +6,6 @@ transition, escalating through the QMS NCR/CAPA machinery. Notification
 timelines and the authority to notify are read from settings so the D6/D7
 rulings plug in without code changes.
 """
-
 from __future__ import annotations
 
 import logging
@@ -26,15 +25,13 @@ DEFAULT_NOTIFICATION_AUTHORITY = "institution_admin"
 
 
 def _notification_deadline_hours() -> int:
-    return int(
-        getattr(
-            settings, "SECURITY_INCIDENT_NOTIFY_DEADLINE_HOURS", DEFAULT_NOTIFICATION_DEADLINE_HOURS
-        )
-    )
+    return int(getattr(settings, "SECURITY_INCIDENT_NOTIFY_DEADLINE_HOURS",
+                      DEFAULT_NOTIFICATION_DEADLINE_HOURS))
 
 
 def _notification_authority() -> str:
-    return getattr(settings, "SECURITY_INCIDENT_NOTIFY_AUTHORITY", DEFAULT_NOTIFICATION_AUTHORITY)
+    return getattr(settings, "SECURITY_INCIDENT_NOTIFY_AUTHORITY",
+                   DEFAULT_NOTIFICATION_AUTHORITY)
 
 
 def _audit(*, actor, action, target_type, target_id, metadata=None):
@@ -50,9 +47,8 @@ def _audit(*, actor, action, target_type, target_id, metadata=None):
         logger.debug("security incident audit failed", exc_info=True)
 
 
-def create_incident(
-    *, actor, title, description="", severity="medium", reference="", open_capa: bool = True
-):
+def create_incident(*, actor, title, description="", severity="medium",
+                    reference="", open_capa: bool = True):
     """Open a security incident; optionally auto-create a CAPA/CorrectiveAction.
 
     Every creation is audited; the CAPA is linked so closure is traceable. The
@@ -60,13 +56,13 @@ def create_incident(
     (the non-conformance), then a corrective action, so the existing QMS state
     machine applies unchanged.
     """
-    from academic.models import Institution
     from aviation.models import (
         ComplianceAudit,
         ComplianceFinding,
         CorrectiveAction,
         SecurityIncident,
     )
+    from academic.models import Institution
 
     institution = getattr(actor, "institution", None)
     if institution is None:
@@ -121,6 +117,7 @@ def create_incident(
 
 def transition_incident(*, incident, actor, new_stage, notify_authority=False):
     """Advance a security incident. Notification deadline/authority from settings."""
+    from aviation.models import SecurityIncident
 
     incident.transition(new_stage, actor=actor, notify_authority=notify_authority)
     _audit(

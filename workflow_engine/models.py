@@ -17,7 +17,6 @@ Design rules enforced here (from the D3 ruling, 13 Nov 2026):
 * Every template/version/rule mutation is written to the core audit log by
   the service/view layer (audit writer never throws).
 """
-
 from __future__ import annotations
 
 from django.conf import settings
@@ -164,10 +163,7 @@ class WorkflowVersion(models.Model):
         # Check D3 setting: allow custom events?
         try:
             from core_platform.models import get_setting
-
-            custom_events_allowed = get_setting("workflow_custom_events_allowed", {}).get(
-                "allowed", False
-            )
+            custom_events_allowed = get_setting("workflow_custom_events_allowed", {}).get("allowed", False)
         except Exception:
             custom_events_allowed = False
 
@@ -274,11 +270,9 @@ class WorkflowRuleExecution(models.Model):
         # Append-only: refuse in-place edits/deletes at the model level.
         if self.pk and WorkflowRuleExecution.objects.filter(pk=self.pk).exists():
             from django.core.exceptions import ValidationError
-
             raise ValidationError("WorkflowRuleExecution rows are immutable.")
         super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
         from django.core.exceptions import ValidationError
-
         raise ValidationError("WorkflowRuleExecution rows cannot be deleted.")

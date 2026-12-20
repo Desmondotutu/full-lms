@@ -13,7 +13,6 @@ Run:  .venv/Scripts/python scripts/dev_idp.py
 Then point a tenant's SSO config at issuer http://localhost:9000
 (http issuers are allowed for localhost only) and use the SPA sign-in button.
 """
-
 import base64
 import hashlib
 import json
@@ -30,19 +29,11 @@ CLIENT_ID = "aviato-lms-dev"
 CLIENT_SECRET = "dev-secret-please-change"
 
 PRIVATE_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-JWKS = {
-    "keys": [
-        dict(
-            RSAAlgorithm.to_jwk(PRIVATE_KEY.public_key(), as_dict=True),
-            kid="dev-key-1",
-            use="sig",
-            alg="RS256",
-        )
-    ]
-}
+JWKS = {"keys": [dict(RSAAlgorithm.to_jwk(PRIVATE_KEY.public_key(), as_dict=True),
+                      kid="dev-key-1", use="sig", alg="RS256")]}
 
-_pending = {}  # code -> {nonce, redirect_uri, email, exp}
-_tokens = {}  # access_token -> email
+_pending = {}   # code -> {nonce, redirect_uri, email, exp}
+_tokens = {}    # access_token -> email
 
 
 def _b64url(data: bytes) -> str:
@@ -69,7 +60,8 @@ class IdPHandler(BaseHTTPRequestHandler):
 
     def _form(self):
         length = int(self.headers.get("Content-Length") or 0)
-        return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(length).decode()).items()}
+        return {k: v[0] for k, v in
+                urllib.parse.parse_qs(self.rfile.read(length).decode()).items()}
 
     # ── GET routes ───────────────────────────────────────────────────────
     def do_GET(self):
@@ -77,29 +69,24 @@ class IdPHandler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in urllib.parse.parse_qs(parsed.query).items()}
 
         if parsed.path == "/.well-known/openid-configuration":
-            self._json(
-                200,
-                {
-                    "issuer": ISSUER,
-                    "authorization_endpoint": f"{ISSUER}/authorize",
-                    "token_endpoint": f"{ISSUER}/token",
-                    "userinfo_endpoint": f"{ISSUER}/userinfo",
-                    "jwks_uri": f"{ISSUER}/jwks.json",
-                    "scopes_supported": ["openid", "profile", "email"],
-                    "response_types_supported": ["code"],
-                    "subject_types_supported": ["public"],
-                    "id_token_signing_alg_values_supported": ["RS256"],
-                },
-            )
+            self._json(200, {
+                "issuer": ISSUER,
+                "authorization_endpoint": f"{ISSUER}/authorize",
+                "token_endpoint": f"{ISSUER}/token",
+                "userinfo_endpoint": f"{ISSUER}/userinfo",
+                "jwks_uri": f"{ISSUER}/jwks.json",
+                "scopes_supported": ["openid", "profile", "email"],
+                "response_types_supported": ["code"],
+                "subject_types_supported": ["public"],
+                "id_token_signing_alg_values_supported": ["RS256"],
+            })
 
         elif parsed.path == "/jwks.json":
             self._json(200, JWKS)
 
         elif parsed.path == "/authorize":
             email = q.get("email", "casey.jones@university.test")
-            self._send(
-                200,
-                f"""<!doctype html>
+            self._send(200, f"""<!doctype html>
 <html><head><title>University IdP — Sign in</title>
 <style>
  body {{ font-family: system-ui, sans-serif; background:#f5f5f5; display:flex;
@@ -112,17 +99,15 @@ class IdPHandler(BaseHTTPRequestHandler):
 </style></head>
 <body><div class="card">
  <h2 style="margin-top:0">University IdP</h2>
- <p class="muted">AviatoLMS is requesting: {q.get("scope", "openid")} — signing in as:</p>
+ <p class="muted">AviatoLMS is requesting: {q.get('scope', 'openid')} — signing in as:</p>
  <form method="post" action="/approve">
-   <input type="hidden" name="state" value="{q.get("state", "")}">
-   <input type="hidden" name="nonce" value="{q.get("nonce", "")}">
-   <input type="hidden" name="redirect_uri" value="{q.get("redirect_uri", "")}">
+   <input type="hidden" name="state" value="{q.get('state', '')}">
+   <input type="hidden" name="nonce" value="{q.get('nonce', '')}">
+   <input type="hidden" name="redirect_uri" value="{q.get('redirect_uri', '')}">
    <label>Email <input name="email" value="{email}"></label>
    <button type="submit">Approve sign-in</button>
  </form>
-</div></body></html>""".encode(),
-                content_type="text/html",
-            )
+</div></body></html>""".encode(), content_type="text/html")
 
         elif parsed.path == "/userinfo":
             auth = self.headers.get("Authorization", "")
@@ -130,18 +115,13 @@ class IdPHandler(BaseHTTPRequestHandler):
             if not email:
                 self._json(401, {"error": "invalid_token"})
                 return
-            self._json(
-                200,
-                {
-                    "sub": "dev-" + hashlib.md5(email.encode()).hexdigest()[:10],
-                    "email": email,
-                    "email_verified": True,
-                    "given_name": email.split("@")[0].split(".")[0].title(),
-                    "family_name": email.split("@")[0].split(".")[1].title()
-                    if "." in email.split("@")[0]
-                    else "Provider",
-                },
-            )
+            self._json(200, {
+                "sub": "dev-" + hashlib.md5(email.encode()).hexdigest()[:10],
+                "email": email, "email_verified": True,
+                "given_name": email.split("@")[0].split(".")[0].title(),
+                "family_name": email.split("@")[0].split(".")[1].title()
+                if "." in email.split("@")[0] else "Provider",
+            })
 
         else:
             self._json(404, {"error": "not_found", "path": parsed.path})
@@ -152,10 +132,8 @@ class IdPHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/approve":
             form = self._form()
-            code = (
-                "code-"
-                + _b64url(hashlib.sha256((form["state"] + str(time.time())).encode()).digest())[:24]
-            )
+            code = "code-" + _b64url(hashlib.sha256(
+                (form["state"] + str(time.time())).encode()).digest())[:24]
             _pending[code] = {
                 "nonce": form["nonce"],
                 "redirect_uri": form["redirect_uri"],
@@ -163,20 +141,17 @@ class IdPHandler(BaseHTTPRequestHandler):
                 "exp": time.time() + 120,
             }
             sep = "&" if "?" in form["redirect_uri"] else "?"
-            location = (
-                f"{form['redirect_uri']}{sep}code={code}&state={urllib.parse.quote(form['state'])}"
-            )
+            location = f"{form['redirect_uri']}{sep}code={code}&state={urllib.parse.quote(form['state'])}"
             self._send(302, b"", headers={"Location": location})
 
         elif parsed.path == "/token":
             form = self._form()
             auth = self.headers.get("Authorization", "")
-            expected_basic = (
-                "Basic " + base64.b64encode(f"{CLIENT_ID}:{CLIENT_SECRET}".encode()).decode()
-            )
-            creds_ok = auth == expected_basic or (
-                form.get("client_id") == CLIENT_ID and form.get("client_secret") == CLIENT_SECRET
-            )
+            expected_basic = "Basic " + base64.b64encode(
+                f"{CLIENT_ID}:{CLIENT_SECRET}".encode()).decode()
+            creds_ok = (auth == expected_basic or
+                        (form.get("client_id") == CLIENT_ID and
+                         form.get("client_secret") == CLIENT_SECRET))
             pending = _pending.get(form.get("code") or "")
 
             if not creds_ok:
@@ -189,38 +164,21 @@ class IdPHandler(BaseHTTPRequestHandler):
                 del _pending[form["code"]]  # single-use
                 email = pending["email"]
                 now = int(time.time())
-                id_token = jwt.encode(
-                    {
-                        "iss": ISSUER,
-                        "sub": "dev-" + email.split("@")[0],
-                        "aud": CLIENT_ID,
-                        "exp": now + 300,
-                        "iat": now,
-                        "auth_time": now,
-                        "nonce": pending["nonce"],
-                        "email": email,
-                        "email_verified": True,
-                        "given_name": email.split("@")[0].split(".")[0].title(),
-                        "family_name": email.split("@")[0].split(".")[1].title()
-                        if "." in email.split("@")[0]
-                        else "Provider",
-                    },
-                    PRIVATE_KEY,
-                    algorithm="RS256",
-                    headers={"kid": "dev-key-1"},
-                )
+                id_token = jwt.encode({
+                    "iss": ISSUER, "sub": "dev-" + email.split("@")[0],
+                    "aud": CLIENT_ID, "exp": now + 300, "iat": now,
+                    "auth_time": now, "nonce": pending["nonce"],
+                    "email": email, "email_verified": True,
+                    "given_name": email.split("@")[0].split(".")[0].title(),
+                    "family_name": email.split("@")[0].split(".")[1].title()
+                    if "." in email.split("@")[0] else "Provider",
+                }, PRIVATE_KEY, algorithm="RS256", headers={"kid": "dev-key-1"})
                 access = "at-" + _b64url(hashlib.sha256(form["code"].encode()).digest())[:20]
                 _tokens[access] = email
-                self._json(
-                    200,
-                    {
-                        "access_token": access,
-                        "token_type": "Bearer",
-                        "expires_in": 300,
-                        "id_token": id_token,
-                        "scope": "openid profile email",
-                    },
-                )
+                self._json(200, {
+                    "access_token": access, "token_type": "Bearer",
+                    "expires_in": 300, "id_token": id_token, "scope": "openid profile email",
+                })
 
         else:
             self._json(404, {"error": "not_found", "path": parsed.path})

@@ -7,6 +7,7 @@ from rest_framework import serializers
 from collaboration.models import (
     CalendarSubscription,
     Conversation,
+    ConversationOfferingShare,
     ConversationParticipant,
     NotificationPreference,
     Post,
@@ -34,31 +35,13 @@ class PostSerializer(serializers.ModelSerializer):
     class Meta:
         model = Post
         fields = [
-            "id",
-            "conversation",
-            "author_id",
-            "author_name",
-            "parent",
-            "body",
-            "is_deleted",
-            "deleted_at",
-            "edited_at",
-            "created_at",
-            "updated_at",
-            "mentions",
-            "can_delete",
+            "id", "conversation", "author_id", "author_name", "parent", "body",
+            "is_deleted", "deleted_at", "edited_at", "created_at", "updated_at",
+            "mentions", "can_delete",
         ]
         read_only_fields = [
-            "id",
-            "author_id",
-            "author_name",
-            "is_deleted",
-            "deleted_at",
-            "edited_at",
-            "created_at",
-            "updated_at",
-            "mentions",
-            "can_delete",
+            "id", "author_id", "author_name", "is_deleted", "deleted_at",
+            "edited_at", "created_at", "updated_at", "mentions", "can_delete",
         ]
 
     def get_author_name(self, obj):
@@ -90,17 +73,8 @@ class WikiRevisionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = WikiRevision
-        fields = [
-            "id",
-            "number",
-            "title",
-            "body",
-            "summary",
-            "author",
-            "author_name",
-            "created_at",
-            "is_current",
-        ]
+        fields = ["id", "number", "title", "body", "summary", "author",
+                  "author_name", "created_at", "is_current"]
         read_only_fields = fields
 
     def get_author_name(self, obj):
@@ -139,45 +113,18 @@ class ConversationSerializer(serializers.ModelSerializer):
     class Meta:
         model = Conversation
         fields = [
-            "id",
-            "kind",
-            "title",
-            "description",
-            "course_offering",
-            "tenant_wide",
-            "shared_offering_ids",
-            "visibility",
-            "author_id",
-            "author_name",
-            "course_code",
-            "is_pinned",
-            "is_locked",
-            "is_archived",
-            "current_revision",
-            "post_count",
-            "unread_hint",
-            "can_post",
-            "can_moderate",
-            "created_at",
-            "updated_at",
+            "id", "kind", "title", "description", "course_offering",
+            "tenant_wide", "shared_offering_ids", "visibility", "author_id",
+            "author_name", "course_code", "is_pinned", "is_locked",
+            "is_archived", "current_revision", "post_count", "unread_hint",
+            "can_post", "can_moderate", "created_at", "updated_at",
             "last_activity_at",
         ]
         read_only_fields = [
-            "id",
-            "kind",
-            "author_id",
-            "author_name",
-            "course_code",
-            "is_pinned",
-            "is_archived",
-            "current_revision",
-            "post_count",
-            "unread_hint",
-            "can_post",
-            "can_moderate",
-            "created_at",
-            "updated_at",
-            "last_activity_at",
+            "id", "kind", "author_id", "author_name", "course_code",
+            "is_pinned", "is_archived", "current_revision", "post_count",
+            "unread_hint", "can_post", "can_moderate", "created_at",
+            "updated_at", "last_activity_at",
         ]
 
     def get_author_name(self, obj):
@@ -212,9 +159,7 @@ class ConversationCreateSerializer(serializers.Serializer):
     kind = serializers.ChoiceField(choices=Conversation.Kind.choices)
     title = serializers.CharField(max_length=255)
     description = serializers.CharField(
-        required=False,
-        allow_blank=True,
-        default="",
+        required=False, allow_blank=True, default="",
     )
     course_offering = serializers.IntegerField(required=False, allow_null=True)
     tenant_wide = serializers.BooleanField(required=False, default=False)
@@ -222,19 +167,14 @@ class ConversationCreateSerializer(serializers.Serializer):
     # shared into. Permission (teaching authority in each) is enforced in the
     # engine, not here — the serializer only checks shape.
     shared_offering_ids = serializers.ListField(
-        child=serializers.IntegerField(),
-        required=False,
-        default=list,
+        child=serializers.IntegerField(), required=False, default=list,
     )
     visibility = serializers.ChoiceField(
         choices=Conversation.Visibility.choices,
-        required=False,
-        default=Conversation.Visibility.COURSE,
+        required=False, default=Conversation.Visibility.COURSE,
     )
     participant_ids = serializers.ListField(
-        child=serializers.IntegerField(),
-        required=False,
-        default=list,
+        child=serializers.IntegerField(), required=False, default=list,
     )
     # Class Conversations: anchor to a content item.
     content_item_id = serializers.IntegerField(required=False, allow_null=True)
@@ -265,12 +205,8 @@ class NotificationPreferenceSerializer(serializers.ModelSerializer):
     class Meta:
         model = NotificationPreference
         fields = [
-            "id",
-            "category",
-            "channel",
-            "is_enabled",
-            "quiet_start",
-            "quiet_end",
+            "id", "category", "channel", "is_enabled",
+            "quiet_start", "quiet_end",
         ]
         read_only_fields = ["id"]
 
@@ -286,11 +222,7 @@ class PushDeviceSerializer(serializers.ModelSerializer):
     class Meta:
         model = PushDevice
         fields = [
-            "id",
-            "token",
-            "platform",
-            "app_version",
-            "is_active",
+            "id", "token", "platform", "app_version", "is_active",
             "last_seen_at",
         ]
         read_only_fields = ["id", "is_active", "last_seen_at"]

@@ -5,6 +5,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         ("ai", "0002_sprint1_provider_registry_and_flags"),
     ]

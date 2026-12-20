@@ -4,7 +4,6 @@ AI governance models — data-handling policy and the immutable invocation log.
 Phase 2 Sprint 12 (§3.8 hardening, A16 auditability). Imported at the bottom
 of `ai/models.py` so Django discovers both models from one app.
 """
-
 from __future__ import annotations
 
 import hashlib
@@ -43,16 +42,12 @@ class AIDataPolicy(models.Model):
     ]
 
     institution = models.ForeignKey(
-        "academic.Institution",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
+        "academic.Institution", on_delete=models.CASCADE, null=True, blank=True,
         related_name="ai_data_policies",
         help_text="Leave empty for the tenant-wide policy.",
     )
     allowed_regions = models.JSONField(
-        default=list,
-        blank=True,
+        default=list, blank=True,
         help_text="Regions inference may happen in. Empty = local only.",
     )
     self_hosted_only = models.BooleanField(
@@ -65,10 +60,7 @@ class AIDataPolicy(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="ai_data_policies_updated",
     )
 
@@ -108,7 +100,7 @@ class AIDataPolicy(models.Model):
         )
 
     @classmethod
-    def resolve(cls, institution=None) -> AIDataPolicy | None:
+    def resolve(cls, institution=None) -> "AIDataPolicy | None":
         """Institution policy first, then the tenant-wide fallback."""
         policy = None
         if institution is not None and getattr(institution, "pk", None):
@@ -142,22 +134,15 @@ class AIInvocationLog(models.Model):
     ]
 
     actor = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="ai_invocations",
     )
     institution = models.ForeignKey(
-        "academic.Institution",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "academic.Institution", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="ai_invocations",
     )
     feature = models.CharField(
-        max_length=80,
-        blank=True,
+        max_length=80, blank=True,
         help_text="Capability or endpoint that made the call.",
     )
     provider = models.CharField(max_length=50)
@@ -170,8 +155,7 @@ class AIInvocationLog(models.Model):
     input_hash = models.CharField(max_length=64, blank=True)
     output_hash = models.CharField(max_length=64, blank=True)
     redactions = models.JSONField(
-        default=dict,
-        blank=True,
+        default=dict, blank=True,
         help_text="Counts per PII label; no values are stored.",
     )
 
@@ -179,15 +163,11 @@ class AIInvocationLog(models.Model):
     output_tokens = models.PositiveIntegerField(default=0)
     latency_ms = models.PositiveIntegerField(default=0)
     cost = models.DecimalField(
-        max_digits=10,
-        decimal_places=6,
-        default=0,
+        max_digits=10, decimal_places=6, default=0,
         help_text="USD. Always 0 for self-hosted inference.",
     )
     status = models.CharField(
-        max_length=20,
-        choices=STATUS_CHOICES,
-        default="completed",
+        max_length=20, choices=STATUS_CHOICES, default="completed",
     )
     provider_request_id = models.CharField(max_length=100, blank=True)
     error = models.TextField(blank=True)
@@ -207,10 +187,8 @@ class AIInvocationLog(models.Model):
         ]
 
     def __str__(self):
-        return (
-            f"{self.created_at:%Y-%m-%d %H:%M} {self.feature or 'ai'} "
-            f"{self.provider}/{self.model} ({self.status})"
-        )
+        return (f"{self.created_at:%Y-%m-%d %H:%M} {self.feature or 'ai'} "
+                f"{self.provider}/{self.model} ({self.status})")
 
     # ── Hash chain ────────────────────────────────────────────────────
 

@@ -37,10 +37,9 @@ instructor (``instructor123``) are development credentials for a development
 database — the command refuses to run when ``DEBUG`` is off, because a
 fixture that resets a password is not something to point at a real tenant.
 """
-
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -82,9 +81,7 @@ class Command(BaseCommand):
         parser.add_argument("--offering", type=int, help="CourseOffering id to fill.")
         parser.add_argument("--course-code", help="Course code to fill (its first offering).")
         parser.add_argument(
-            "--days-back",
-            type=int,
-            default=28,
+            "--days-back", type=int, default=28,
             help="How far back the attendance sessions spread (default 28).",
         )
 
@@ -93,13 +90,12 @@ class Command(BaseCommand):
         if not settings.DEBUG:
             raise CommandError(
                 "seed_course_demo resets demo passwords; refusing to run with "
-                f"DEBUG off (settings.DEBUG={settings.DEBUG!r})."
+                "DEBUG off (settings.DEBUG=%r)." % settings.DEBUG
             )
 
         offering = self._offering(options)
-        self.stdout.write(
-            f"Seeding {offering.course.code} · section {offering.section} (offering {offering.id})"
-        )
+        self.stdout.write(f"Seeding {offering.course.code} · section {offering.section} "
+                          f"(offering {offering.id})")
 
         students = self._roster(offering)
         if len(students) < 3:
@@ -123,17 +119,15 @@ class Command(BaseCommand):
         achievements = self._achievements(offering)
         summary = self._evaluate(offering)
 
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"Done. {len(students)} learners, {len(modules)} modules, "
-                f"{len(meetings)} sessions, {len(components)} components, "
-                f"{len(achievements)} achievements "
-                f"({summary['granted']} award(s) granted).\n"
-                f"  Instructor: {offering.instructor.email if offering.instructor_id else '—'} "
-                f"/ {INSTRUCTOR_PASSWORD}\n"
-                f"  Learners:   {STUDENT_PASSWORD} (first: {students[0].student.email})"
-            )
-        )
+        self.stdout.write(self.style.SUCCESS(
+            f"Done. {len(students)} learners, {len(modules)} modules, "
+            f"{len(meetings)} sessions, {len(components)} components, "
+            f"{len(achievements)} achievements "
+            f"({summary['granted']} award(s) granted).\n"
+            f"  Instructor: {offering.instructor.email if offering.instructor_id else '—'} "
+            f"/ {INSTRUCTOR_PASSWORD}\n"
+            f"  Learners:   {STUDENT_PASSWORD} (first: {students[0].student.email})"
+        ))
 
     # ── resolution ──────────────────────────────────────────────────────────
 
@@ -179,14 +173,9 @@ class Command(BaseCommand):
         offering.schedule_start_time = time(9, 0)
         offering.schedule_end_time = time(11, 0)
         offering.location = "Ground School Room 1"
-        offering.save(
-            update_fields=[
-                "schedule_days",
-                "schedule_start_time",
-                "schedule_end_time",
-                "location",
-            ]
-        )
+        offering.save(update_fields=[
+            "schedule_days", "schedule_start_time", "schedule_end_time", "location",
+        ])
 
     def _term_deadlines(self, offering):
         """Term deadlines with dates, so the calendar's deadline source has rows."""
@@ -194,10 +183,8 @@ class Command(BaseCommand):
         changed = []
         today = timezone.localdate()
         for field_name, offset in (
-            ("registration_open", -30),
-            ("registration_close", -14),
-            ("add_deadline", -7),
-            ("drop_deadline", 14),
+            ("registration_open", -30), ("registration_close", -14),
+            ("add_deadline", -7), ("drop_deadline", 14),
             ("grade_submission_deadline", 45),
         ):
             if getattr(term, field_name, None) is None:
@@ -223,9 +210,7 @@ class Command(BaseCommand):
                 "created_by_id": offering.instructor_id,
             },
         )
-        holiday_start = timezone.make_aware(
-            datetime.combine(today + timedelta(days=21), time(0, 0))
-        )
+        holiday_start = timezone.make_aware(datetime.combine(today + timedelta(days=21), time(0, 0)))
         CalendarEvent.objects.get_or_create(
             tenant_wide=True,
             event_type="holiday",
@@ -244,51 +229,24 @@ class Command(BaseCommand):
     def _content(self, offering):
         modules = []
         blueprint = [
-            (
-                "Foundations",
-                [
-                    (
-                        "Course orientation",
-                        "rich_text",
-                        "How this course runs, how attendance is recorded, and where to ask questions.",
-                    ),
-                    (
-                        "Principles of flight",
-                        "document",
-                        "The four forces, in the order the lessons use them.",
-                    ),
-                ],
-            ),
-            (
-                "Procedures",
-                [
-                    (
-                        "Standard operating procedures",
-                        "rich_text",
-                        "Normal, abnormal and emergency flows, as flown in the simulator.",
-                    ),
-                    (
-                        "Radio phraseology drill",
-                        "activity",
-                        "Practise the callsign and readback pattern.",
-                    ),
-                ],
-            ),
-            (
-                "Assessment",
-                [
-                    (
-                        "Revision checklist",
-                        "rich_text",
-                        "Everything the final examination covers, in one page.",
-                    ),
-                    (
-                        "Sample paper",
-                        "document",
-                        "The previous sitting's paper, with the answer key withheld.",
-                    ),
-                ],
-            ),
+            ("Foundations", [
+                ("Course orientation", "rich_text",
+                 "How this course runs, how attendance is recorded, and where to ask questions."),
+                ("Principles of flight", "document",
+                 "The four forces, in the order the lessons use them."),
+            ]),
+            ("Procedures", [
+                ("Standard operating procedures", "rich_text",
+                 "Normal, abnormal and emergency flows, as flown in the simulator."),
+                ("Radio phraseology drill", "activity",
+                 "Practise the callsign and readback pattern."),
+            ]),
+            ("Assessment", [
+                ("Revision checklist", "rich_text",
+                 "Everything the final examination covers, in one page."),
+                ("Sample paper", "document",
+                 "The previous sitting's paper, with the answer key withheld."),
+            ]),
         ]
 
         for order, (title, items) in enumerate(blueprint):
@@ -330,9 +288,7 @@ class Command(BaseCommand):
                     content_item=item,
                     defaults={
                         "started_at": now - timedelta(days=14 - position),
-                        "completed_at": (now - timedelta(days=13 - position))
-                        if completed
-                        else None,
+                        "completed_at": (now - timedelta(days=13 - position)) if completed else None,
                     },
                 )
 
@@ -433,12 +389,13 @@ class Command(BaseCommand):
         from academic.models import ChatMessage
         from academic.services import chat_link_service
 
-        activity = ContentItem.objects.filter(module__in=modules, content_type="activity").first()
+        activity = (
+            ContentItem.objects.filter(module__in=modules, content_type="activity").first()
+        )
         if activity is None:
             return
         channel = chat_link_service.ensure_item_channel(
-            activity,
-            actor=offering.instructor,
+            activity, actor=offering.instructor,
         )
         ChatMessage.objects.get_or_create(
             channel=channel,
@@ -461,8 +418,7 @@ class Command(BaseCommand):
         )
         for index, name in enumerate(("Alpha", "Bravo")):
             group, _created = CourseGroup.objects.get_or_create(
-                group_set=group_set,
-                name=name,
+                group_set=group_set, name=name,
                 defaults={"description": f"Simulator pair {name}."},
             )
             # Two members in Alpha, the rest in Bravo: one group is full, the
@@ -470,8 +426,7 @@ class Command(BaseCommand):
             assigned = students[:2] if index == 0 else students[2:]
             for enrollment in assigned:
                 GroupMembership.objects.get_or_create(
-                    group=group,
-                    enrollment=enrollment,
+                    group=group, enrollment=enrollment,
                     defaults={"added_by_id": offering.instructor_id},
                 )
 
@@ -528,12 +483,10 @@ class Command(BaseCommand):
     def _gradebook(self, offering, students):
         """Two weighted components, scored for everyone, two grades published."""
         components = []
-        for order, (name, weight) in enumerate(
-            (("Quizzes", Decimal("30.00")), ("Final examination", Decimal("70.00")))
-        ):
+        for order, (name, weight) in enumerate((("Quizzes", Decimal("30.00")),
+                                                ("Final examination", Decimal("70.00")))):
             component, _created = AssessmentComponent.objects.get_or_create(
-                course_offering=offering,
-                name=name,
+                course_offering=offering, name=name,
                 defaults={"weight": weight, "max_score": Decimal("100.00"), "order": order},
             )
             components.append(component)
@@ -547,19 +500,15 @@ class Command(BaseCommand):
                     # The third learner is missing the final: the gradebook's
                     # missing state, and a partial average in analytics.
                     ScoreEntry.objects.get_or_create(
-                        student=enrollment.student,
-                        component=component,
+                        student=enrollment.student, component=component,
                         defaults={"status": "missing", "earned_score": None},
                     )
                     continue
                 ScoreEntry.objects.get_or_create(
-                    student=enrollment.student,
-                    component=component,
+                    student=enrollment.student, component=component,
                     defaults={
                         "status": "graded",
-                        "earned_score": (component.max_score * percent / 100).quantize(
-                            Decimal("0.01")
-                        ),
+                        "earned_score": (component.max_score * percent / 100).quantize(Decimal("0.01")),
                         "graded_by_id": offering.instructor_id,
                         "graded_at": graded_at,
                     },
@@ -583,48 +532,19 @@ class Command(BaseCommand):
 
     def _achievements(self, offering):
         blueprint = [
-            (
-                "perfect-attendance",
-                "Perfect attendance",
-                "present a session, every session",
-                Achievement.Criterion.PERFECT_ATTENDANCE,
-                None,
-                "check",
-                10,
-            ),
-            (
-                "reliable",
-                "Reliable attendee",
-                "attendance at or above 80 %",
-                Achievement.Criterion.ATTENDANCE_RATE,
-                Decimal("80.00"),
-                "clock",
-                5,
-            ),
-            (
-                "course-complete",
-                "Course content completed",
-                "every content item completed",
-                Achievement.Criterion.COURSE_COMPLETED,
-                None,
-                "trophy",
-                20,
-            ),
-            (
-                "distinction",
-                "Distinction",
-                "an overall grade at or above 90 %",
-                Achievement.Criterion.GRADE_AVERAGE,
-                Decimal("90.00"),
-                "medal",
-                15,
-            ),
+            ("perfect-attendance", "Perfect attendance", "present a session, every session",
+             Achievement.Criterion.PERFECT_ATTENDANCE, None, "check", 10),
+            ("reliable", "Reliable attendee", "attendance at or above 80 %",
+             Achievement.Criterion.ATTENDANCE_RATE, Decimal("80.00"), "clock", 5),
+            ("course-complete", "Course content completed", "every content item completed",
+             Achievement.Criterion.COURSE_COMPLETED, None, "trophy", 20),
+            ("distinction", "Distinction", "an overall grade at or above 90 %",
+             Achievement.Criterion.GRADE_AVERAGE, Decimal("90.00"), "medal", 15),
         ]
         created = []
         for code, name, description, criterion, threshold, icon, points in blueprint:
             achievement, _created = Achievement.objects.get_or_create(
-                offering=offering,
-                code=code,
+                offering=offering, code=code,
                 defaults={
                     "name": name,
                     "description": description,

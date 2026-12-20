@@ -28,6 +28,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+
 # ---------------------------------------------------------------------------
 # 1. Syllabus & versions (Sprint 7)
 # ---------------------------------------------------------------------------
@@ -41,9 +42,7 @@ class Syllabus(models.Model):
     )
     program = models.ForeignKey(
         "academic.Program",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        on_delete=models.SET_NULL, null=True, blank=True,
         related_name="syllabi",
         help_text="Academic program this syllabus feeds, when one exists.",
     )
@@ -68,11 +67,8 @@ class Syllabus(models.Model):
     )
 
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="syllabi_created",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="syllabi_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -117,7 +113,9 @@ class SyllabusVersion(models.Model):
         ("retired", "Retired"),
     ]
 
-    syllabus = models.ForeignKey(Syllabus, on_delete=models.CASCADE, related_name="versions")
+    syllabus = models.ForeignKey(
+        Syllabus, on_delete=models.CASCADE, related_name="versions"
+    )
     version_number = models.PositiveIntegerField()
     state = models.CharField(max_length=20, choices=STATE_CHOICES, default="draft")
 
@@ -127,19 +125,13 @@ class SyllabusVersion(models.Model):
     content = models.JSONField(default=dict, blank=True)
 
     submitted_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="syllabus_versions_submitted",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="syllabus_versions_submitted",
     )
     submitted_at = models.DateTimeField(null=True, blank=True)
     approved_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="syllabus_versions_approved",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="syllabus_versions_approved",
     )
     approved_at = models.DateTimeField(null=True, blank=True)
     published_at = models.DateTimeField(null=True, blank=True)
@@ -176,7 +168,9 @@ class SyllabusVersion(models.Model):
 class TrainingStage(models.Model):
     """A named rung on a syllabus (Part III §3.2 stage progression)."""
 
-    syllabus = models.ForeignKey(Syllabus, on_delete=models.CASCADE, related_name="stages")
+    syllabus = models.ForeignKey(
+        Syllabus, on_delete=models.CASCADE, related_name="stages"
+    )
     code = models.CharField(max_length=30)
     title = models.CharField(max_length=255)
     order = models.PositiveIntegerField(default=1)
@@ -185,7 +179,9 @@ class TrainingStage(models.Model):
     prerequisites = models.ManyToManyField(
         "self", symmetrical=False, blank=True, related_name="unlocks"
     )
-    courses = models.ManyToManyField("academic.Course", blank=True, related_name="training_stages")
+    courses = models.ManyToManyField(
+        "academic.Course", blank=True, related_name="training_stages"
+    )
 
     class Meta:
         db_table = "aviation_training_stage"
@@ -209,31 +205,26 @@ class ProgressionRecord(models.Model):
     """
 
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="training_progression",
     )
-    stage = models.ForeignKey(TrainingStage, on_delete=models.CASCADE, related_name="progressions")
+    stage = models.ForeignKey(
+        TrainingStage, on_delete=models.CASCADE, related_name="progressions"
+    )
     entered_via = models.CharField(
         max_length=10,
         choices=[("enforced", "Prerequisites enforced"), ("waived", "Waived")],
         default="enforced",
     )
     waiver = models.ForeignKey(
-        "StageWaiver",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "StageWaiver", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="progressions",
     )
     entered_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     entered_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="progressions_granted",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="progressions_granted",
     )
 
     class Meta:
@@ -251,25 +242,28 @@ class ProgressionRecord(models.Model):
     def clean(self):
         if self.entered_via == "waived" and self.waiver_id is None:
             raise ValidationError(
-                "A waived entry must reference the StageWaiver that authorized it."
+                "A waived entry must reference the StageWaiver that "
+                "authorized it."
             )
         if self.entered_via == "enforced" and self.waiver_id is not None:
-            raise ValidationError("An enforced entry must not carry a waiver reference.")
+            raise ValidationError(
+                "An enforced entry must not carry a waiver reference."
+            )
 
 
 class StageWaiver(models.Model):
     """An audited manual override of prerequisite enforcement."""
 
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="stage_waivers",
     )
-    stage = models.ForeignKey(TrainingStage, on_delete=models.CASCADE, related_name="waivers")
+    stage = models.ForeignKey(
+        TrainingStage, on_delete=models.CASCADE, related_name="waivers"
+    )
     reason = models.TextField(help_text="Why the prerequisite is waived.")
     approved_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="stage_waivers_approved",
     )
     approved_at = models.DateTimeField(auto_now_add=True)
@@ -285,7 +279,10 @@ class StageWaiver(models.Model):
     def clean(self):
         from aviation.services.progression import APPROVER_ROLES
 
-        if self.approved_by_id and getattr(self.approved_by, "role", None) not in APPROVER_ROLES:
+        if (
+            self.approved_by_id
+            and getattr(self.approved_by, "role", None) not in APPROVER_ROLES
+        ):
             raise ValidationError(
                 f"Only training staff ({', '.join(APPROVER_ROLES)}) may "
                 f"approve a prerequisite waiver."
@@ -303,8 +300,7 @@ class AircraftType(models.Model):
     """An aircraft model a training operator flies (e.g. C172, PA28, DA42)."""
 
     institution = models.ForeignKey(
-        "academic.Institution",
-        on_delete=models.CASCADE,
+        "academic.Institution", on_delete=models.CASCADE,
         related_name="aircraft_types",
     )
     code = models.CharField(max_length=20, help_text="Type designation, e.g. C172.")
@@ -332,8 +328,7 @@ class AircraftTypeCertificate(models.Model):
     """A pilot's qualification to act on an aircraft type (expiry-aware)."""
 
     pilot = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="type_certificates",
     )
     aircraft_type = models.ForeignKey(
@@ -343,16 +338,12 @@ class AircraftTypeCertificate(models.Model):
     expires_on = models.DateField(null=True, blank=True)
     revoked = models.BooleanField(default=False)
     reference = models.CharField(
-        max_length=100,
-        blank=True,
+        max_length=100, blank=True,
         help_text="Certificate/endorsement reference (e.g. licence no.).",
     )
     recorded_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="type_certificates_recorded",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="type_certificates_recorded",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -405,54 +396,36 @@ class FlightLogEntry(models.Model):
     ]
     TIME_CHOICES = [("day", "Day"), ("night", "Night")]
     CONDITION_CHOICES = [("vfr", "VFR"), ("imc", "IMC")]
-    SOURCE_CHOICES = [
-        ("manual", "Entered manually"),
-        ("offline", "Offline capture, synced"),
-        ("simulator_session", "From a simulator session"),
-    ]
+    SOURCE_CHOICES = [("manual", "Entered manually"),
+                      ("offline", "Offline capture, synced"),
+                      ("simulator_session", "From a simulator session")]
 
     #: Fields an endorsement signature covers (also the lock set).
     SIGNED_FIELDS = (
-        "student_id",
-        "aircraft_type_id",
-        "kind",
-        "date",
-        "duration_minutes",
-        "role",
-        "time_of_day",
-        "conditions",
-        "scenario",
-        "stage_id",
+        "student_id", "aircraft_type_id", "kind", "date",
+        "duration_minutes", "role", "time_of_day", "conditions",
+        "scenario", "stage_id",
     )
 
     client_uuid = models.UUIDField(
-        default=uuid.uuid4,
-        unique=True,
+        default=uuid.uuid4, unique=True,
         help_text="Offline capture key — sync is idempotent on it.",
     )
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="flight_log_entries",
     )
     instructor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="flight_log_entries_taught",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="flight_log_entries_taught",
     )
     aircraft_type = models.ForeignKey(
-        "aviation.AircraftType",
-        on_delete=models.PROTECT,
+        "aviation.AircraftType", on_delete=models.PROTECT,
         related_name="flight_log_entries",
     )
     stage = models.ForeignKey(
-        "aviation.TrainingStage",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="flight_log_entries",
+        "aviation.TrainingStage", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="flight_log_entries",
     )
 
     kind = models.CharField(max_length=12, choices=KIND_CHOICES, default="flight")
@@ -461,18 +434,21 @@ class FlightLogEntry(models.Model):
         help_text="Block time in minutes (hours are derived, never stored twice)."
     )
     role = models.CharField(max_length=12, choices=ROLE_CHOICES, default="dual")
-    time_of_day = models.CharField(max_length=5, choices=TIME_CHOICES, default="day")
-    conditions = models.CharField(max_length=5, choices=CONDITION_CHOICES, default="vfr")
+    time_of_day = models.CharField(
+        max_length=5, choices=TIME_CHOICES, default="day"
+    )
+    conditions = models.CharField(
+        max_length=5, choices=CONDITION_CHOICES, default="vfr"
+    )
     scenario = models.CharField(max_length=100, blank=True)
     remarks = models.TextField(blank=True)
 
-    source = models.CharField(max_length=18, choices=SOURCE_CHOICES, default="manual")
+    source = models.CharField(
+        max_length=18, choices=SOURCE_CHOICES, default="manual"
+    )
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="flight_log_entries_created",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="flight_log_entries_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -482,12 +458,14 @@ class FlightLogEntry(models.Model):
         ordering = ["-date", "-created_at"]
         indexes = [
             models.Index(fields=["student", "date"], name="fle_student_date"),
-            models.Index(fields=["aircraft_type", "date"], name="fle_type_date"),
+            models.Index(fields=["aircraft_type", "date"],
+                         name="fle_type_date"),
         ]
 
     def __str__(self):
         return (
-            f"{self.student} · {self.date} · {self.aircraft_type.code} · {self.duration_minutes}m"
+            f"{self.student} · {self.date} · {self.aircraft_type.code} "
+            f"· {self.duration_minutes}m"
         )
 
     @property
@@ -501,7 +479,9 @@ class FlightLogEntry(models.Model):
 
     def clean(self):
         if self.date and self.date > timezone.localdate():
-            raise ValidationError("A flight log entry cannot be dated in the future.")
+            raise ValidationError(
+                "A flight log entry cannot be dated in the future."
+            )
         if self.duration_minutes == 0:
             raise ValidationError("Duration must be greater than zero minutes.")
         if (
@@ -515,7 +495,10 @@ class FlightLogEntry(models.Model):
             )
         if self.pk and self.is_signed_off():
             original = FlightLogEntry.objects.get(pk=self.pk)
-            changed = [f for f in self.SIGNED_FIELDS if getattr(original, f) != getattr(self, f)]
+            changed = [
+                f for f in self.SIGNED_FIELDS
+                if getattr(original, f) != getattr(self, f)
+            ]
             if changed:
                 raise ValidationError(
                     "This entry is covered by an instructor endorsement and "
@@ -538,42 +521,29 @@ class TrainingCheck(models.Model):
     ]
 
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="training_checks",
     )
     check_type = models.CharField(max_length=12, choices=TYPE_CHOICES)
     stage = models.ForeignKey(
-        "aviation.TrainingStage",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="checks",
+        "aviation.TrainingStage", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="checks",
     )
     aircraft_type = models.ForeignKey(
-        "aviation.AircraftType",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="checks",
+        "aviation.AircraftType", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="checks",
     )
     performed_on = models.DateField()
     examiner = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="training_checks_conducted",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="training_checks_conducted",
     )
     result = models.CharField(max_length=12, choices=RESULT_CHOICES)
     remarks = models.TextField(blank=True)
 
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="training_checks_created",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="training_checks_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -614,54 +584,49 @@ class InstructorEndorsement(models.Model):
     ]
 
     SIGNED_FIELDS = (
-        "student_id",
-        "instructor_id",
-        "endorsement_type",
-        "statement",
-        "flight_log_id",
-        "training_check_id",
+        "student_id", "instructor_id", "endorsement_type", "statement",
+        "flight_log_id", "training_check_id",
     )
 
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="endorsements_received",
     )
     instructor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.PROTECT,
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
         related_name="endorsements_signed",
         help_text="The signer — identity is part of the signature.",
     )
     endorsement_type = models.CharField(max_length=20, choices=TYPE_CHOICES)
-    statement = models.TextField(help_text="What the instructor attests to, in full.")
+    statement = models.TextField(
+        help_text="What the instructor attests to, in full."
+    )
     flight_log = models.ForeignKey(
-        FlightLogEntry,
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
+        FlightLogEntry, on_delete=models.PROTECT, null=True, blank=True,
         related_name="endorsements",
     )
     # NB: named ``training_check`` — ``check`` would shadow Django's
     # Model.check() class method (models.E020).
     training_check = models.ForeignKey(
-        TrainingCheck,
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
+        TrainingCheck, on_delete=models.PROTECT, null=True, blank=True,
         related_name="endorsements",
     )
 
     signed_at = models.DateTimeField(default=timezone.now)
     signature = models.CharField(max_length=64, editable=False)
-    signature_method = models.CharField(max_length=32, default="hmac-sha256-v1", editable=False)
+    signature_method = models.CharField(
+        max_length=32, default="hmac-sha256-v1", editable=False
+    )
 
     class Meta:
         db_table = "aviation_instructor_endorsement"
         ordering = ["-signed_at"]
 
     def __str__(self):
-        return f"{self.get_endorsement_display()} — {self.student} signed by {self.instructor}"
+        return (
+            f"{self.get_endorsement_display()} — {self.student} "
+            f"signed by {self.instructor}"
+        )
 
     def canonical_payload(self) -> bytes:
         """The byte string the signature covers (positional, ordered)."""
@@ -674,7 +639,9 @@ class InstructorEndorsement(models.Model):
 
     def compute_signature(self) -> str:
         key = settings.SECRET_KEY.encode("utf-8")
-        return hmac.new(key, self.canonical_payload(), hashlib.sha256).hexdigest()
+        return hmac.new(
+            key, self.canonical_payload(), hashlib.sha256
+        ).hexdigest()
 
     def sign(self) -> None:
         self.signature = self.compute_signature()
@@ -699,17 +666,24 @@ class InstructorEndorsement(models.Model):
                 "must come from someone other than its subject."
             )
         if self.flight_log_id and self.training_check_id:
-            raise ValidationError("An endorsement attests to a log entry or a check, not both.")
+            raise ValidationError(
+                "An endorsement attests to a log entry or a check, not both."
+            )
         if self.pk and self.signature:
             original = InstructorEndorsement.objects.get(pk=self.pk)
-            changed = [f for f in self.SIGNED_FIELDS if getattr(original, f) != getattr(self, f)]
+            changed = [
+                f for f in self.SIGNED_FIELDS
+                if getattr(original, f) != getattr(self, f)
+            ]
             if changed:
                 raise ValidationError(
                     "A signed endorsement is immutable — create a new "
                     f"endorsement instead ({', '.join(changed)} changed)."
                 )
             if self.signed_at != original.signed_at:
-                raise ValidationError("A signed endorsement's timestamp cannot be changed.")
+                raise ValidationError(
+                    "A signed endorsement's timestamp cannot be changed."
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -728,8 +702,7 @@ class CompetencyFramework(models.Model):
     """
 
     institution = models.ForeignKey(
-        "academic.Institution",
-        on_delete=models.CASCADE,
+        "academic.Institution", on_delete=models.CASCADE,
         related_name="competency_frameworks",
     )
     code = models.CharField(
@@ -740,11 +713,8 @@ class CompetencyFramework(models.Model):
     authority = models.CharField(
         max_length=20,
         choices=[
-            ("easa", "EASA"),
-            ("icao", "ICAO"),
-            ("faa", "FAA"),
-            ("caac", "CAAC"),
-            ("custom", "Institution-defined"),
+            ("easa", "EASA"), ("icao", "ICAO"), ("faa", "FAA"),
+            ("caac", "CAAC"), ("custom", "Institution-defined"),
         ],
         default="easa",
     )
@@ -753,27 +723,18 @@ class CompetencyFramework(models.Model):
     # Optional Sprint 7 hook: completing this framework's gate contributes
     # to entering this stage.
     stage_gate = models.ForeignKey(
-        "aviation.TrainingStage",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="competency_frameworks",
+        "aviation.TrainingStage", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="competency_frameworks",
     )
     description = models.TextField(blank=True)
     based_on = models.ForeignKey(
-        "self",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "self", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="derived_frameworks",
         help_text="Framework this version was derived from (amendment chain).",
     )
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="competency_frameworks_created",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="competency_frameworks_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -793,8 +754,7 @@ class CompetencyFramework(models.Model):
     def clean(self):
         if self.is_active:
             clash = CompetencyFramework.objects.filter(
-                institution=self.institution,
-                code=self.code,
+                institution=self.institution, code=self.code,
                 is_active=True,
             ).exclude(pk=self.pk)
             if clash.exists():
@@ -824,7 +784,9 @@ class Competency(models.Model):
     class Meta:
         db_table = "aviation_competency"
         constraints = [
-            models.UniqueConstraint(fields=["framework", "code"], name="uniq_competency_code"),
+            models.UniqueConstraint(
+                fields=["framework", "code"], name="uniq_competency_code"
+            ),
         ]
         ordering = ["framework_id", "order"]
 
@@ -845,7 +807,9 @@ class ObservableBehaviour(models.Model):
     class Meta:
         db_table = "aviation_observable_behaviour"
         constraints = [
-            models.UniqueConstraint(fields=["competency", "code"], name="uniq_ob_code"),
+            models.UniqueConstraint(
+                fields=["competency", "code"], name="uniq_ob_code"
+            ),
         ]
         ordering = ["competency_id", "order"]
 
@@ -857,8 +821,7 @@ class CompetencyScale(models.Model):
     """The scale a framework is graded on (default: 5-level KSA scale)."""
 
     institution = models.ForeignKey(
-        "academic.Institution",
-        on_delete=models.CASCADE,
+        "academic.Institution", on_delete=models.CASCADE,
         related_name="cbta_grading_scales",
     )
     code = models.CharField(max_length=40)
@@ -868,7 +831,9 @@ class CompetencyScale(models.Model):
     class Meta:
         db_table = "aviation_competency_scale"
         constraints = [
-            models.UniqueConstraint(fields=["institution", "code"], name="uniq_grading_scale_code"),
+            models.UniqueConstraint(
+                fields=["institution", "code"], name="uniq_grading_scale_code"
+            ),
         ]
         ordering = ["institution_id", "code"]
 
@@ -879,7 +844,9 @@ class CompetencyScale(models.Model):
 class CompetencyScaleLevel(models.Model):
     """One named level on a scale (e.g. 5 = Exemplary)."""
 
-    scale = models.ForeignKey(CompetencyScale, on_delete=models.CASCADE, related_name="levels")
+    scale = models.ForeignKey(
+        CompetencyScale, on_delete=models.CASCADE, related_name="levels"
+    )
     value = models.PositiveIntegerField()
     label = models.CharField(max_length=100)
     description = models.TextField(blank=True)
@@ -887,7 +854,9 @@ class CompetencyScaleLevel(models.Model):
     class Meta:
         db_table = "aviation_grading_scale_level"
         constraints = [
-            models.UniqueConstraint(fields=["scale", "value"], name="uniq_scale_level_value"),
+            models.UniqueConstraint(
+                fields=["scale", "value"], name="uniq_scale_level_value"
+            ),
         ]
         ordering = ["scale_id", "-value"]
 
@@ -905,36 +874,27 @@ class CompetencyAssessment(models.Model):
     """
 
     student = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="competency_assessments",
     )
     instructor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.PROTECT,
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
         related_name="competency_assessments_given",
     )
     observable_behaviour = models.ForeignKey(
-        ObservableBehaviour,
-        on_delete=models.PROTECT,
+        ObservableBehaviour, on_delete=models.PROTECT,
         related_name="assessments",
     )
     level = models.ForeignKey(
         CompetencyScaleLevel, on_delete=models.PROTECT, related_name="assessments"
     )
     flight_log = models.ForeignKey(
-        "aviation.FlightLogEntry",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="competency_assessments",
+        "aviation.FlightLogEntry", on_delete=models.CASCADE,
+        null=True, blank=True, related_name="competency_assessments",
     )
     training_check = models.ForeignKey(
-        "aviation.TrainingCheck",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="competency_assessments",
+        "aviation.TrainingCheck", on_delete=models.CASCADE,
+        null=True, blank=True, related_name="competency_assessments",
     )
     comment = models.TextField(blank=True)
     assessed_at = models.DateTimeField(default=timezone.now)
@@ -943,15 +903,21 @@ class CompetencyAssessment(models.Model):
         db_table = "aviation_competency_assessment"
         ordering = ["-assessed_at"]
         indexes = [
-            models.Index(fields=["student", "assessed_at"], name="ca_student_time"),
+            models.Index(fields=["student", "assessed_at"],
+                         name="ca_student_time"),
         ]
 
     def __str__(self):
-        return f"{self.student} · {self.observable_behaviour.code} = {self.level.value}"
+        return (
+            f"{self.student} · {self.observable_behaviour.code} "
+            f"= {self.level.value}"
+        )
 
     def clean(self):
         if self.flight_log_id and self.training_check_id:
-            raise ValidationError("An assessment grades a log entry or a check, not both.")
+            raise ValidationError(
+                "An assessment grades a log entry or a check, not both."
+            )
         if not self.flight_log_id and not self.training_check_id:
             raise ValidationError(
                 "An assessment must be anchored to a flight log entry or a "
@@ -971,27 +937,18 @@ class CompetencyAssessment(models.Model):
         from aviation.models import CompetencyScale
 
         framework = self.observable_behaviour.competency.framework
-        default = (
-            CompetencyScale.objects.filter(institution=framework.institution, is_default=True)
-            .values_list("id", flat=True)
-            .first()
-        )
+        default = CompetencyScale.objects.filter(
+            institution=framework.institution, is_default=True
+        ).values_list("id", flat=True).first()
         return {default} if default else {self.level.scale_id}
 
 
 # 5. Scheduling & resource management (Sprint 10) — separate module for
 # readability; imported here so the model registry and migrations see
 # them as part of the aviation app (string FKs, no circular import).
-# 8. Certificate lifecycle (Sprint 16) — the six-stage workflow. Imported here
-# so Django's app registry sees the models; the module is imported through
-# this path everywhere else.
-from aviation.certificate_models import (  # noqa: E402,F401
-    Certificate,
-    CertificateRun,
-    CertificateSigningIdentity,
-    CertificateStageEvent,
-    CertificateTemplate,
-    ExaminerResult,
+from aviation.scheduling_models import (  # noqa: E402,F401
+    DutyTimePolicy,
+    ResourceBooking,
 )
 
 # 6. QMS/SMS + licensing/currency (Sprint 11) — same rationale.
@@ -1010,14 +967,22 @@ from aviation.qms_models import (  # noqa: E402,F401
     SafetyRiskEntry,
     SecurityIncident,
 )
-from aviation.scheduling_models import (  # noqa: E402,F401
-    DutyTimePolicy,
-    ResourceBooking,
-)
 
 # 7. Simulator fleet (Sprint 15) — same rationale.
 from aviation.simulator_models import (  # noqa: E402,F401
     Simulator,
     SimulatorMaintenance,
     SimulatorSession,
+)
+
+# 8. Certificate lifecycle (Sprint 16) — the six-stage workflow. Imported here
+# so Django's app registry sees the models; the module is imported through
+# this path everywhere else.
+from aviation.certificate_models import (  # noqa: E402,F401
+    Certificate,
+    CertificateRun,
+    CertificateSigningIdentity,
+    CertificateStageEvent,
+    CertificateTemplate,
+    ExaminerResult,
 )

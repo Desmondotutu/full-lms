@@ -16,11 +16,11 @@ Access model:
 - Students see `all_students` channels of offerings they're enrolled in and
   `selected_members` channels they've been explicitly added to.
 """
-
 from datetime import timedelta
 
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import status, viewsets
+from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -29,13 +29,13 @@ from academic.models import (
     ChatChannel,
     ChatChannelMember,
     ChatMessage,
+    CourseOffering,
 )
-from academic.services import chat_service
 from core_platform.rbac import Permission, require_perm
-
+from academic.services import chat_service
 from .chat_serializers import (
-    ChatChannelMemberSerializer,
     ChatChannelSerializer,
+    ChatChannelMemberSerializer,
     ChatMessageSerializer,
 )
 
@@ -49,7 +49,9 @@ class ChatChannelViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         ids = chat_service.visible_channel_ids(user)
-        qs = ChatChannel.objects.filter(id__in=ids).select_related("offering__course", "created_by")
+        qs = ChatChannel.objects.filter(id__in=ids).select_related(
+            "offering__course", "created_by"
+        )
         offering_id = self.request.query_params.get("offering")
         if offering_id:
             qs = qs.filter(offering_id=offering_id)
@@ -112,7 +114,9 @@ class ChatChannelViewSet(viewsets.ModelViewSet):
         channel = self.get_object()
         if not chat_service.user_can_read_channel(request.user, channel):
             return Response(status=status.HTTP_403_FORBIDDEN)
-        qs = ChatChannelMember.objects.filter(channel=channel).select_related("user", "added_by")
+        qs = ChatChannelMember.objects.filter(channel=channel).select_related(
+            "user", "added_by"
+        )
         page = self.paginate_queryset(qs)
         ser = ChatChannelMemberSerializer(page if page is not None else qs, many=True)
         if page is not None:
@@ -130,16 +134,16 @@ class ChatChannelViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
         user_ids = request.data.get("user_ids")
-        if not isinstance(user_ids, list) or not all(isinstance(uid, int) for uid in user_ids):
+        if not isinstance(user_ids, list) or not all(
+            isinstance(uid, int) for uid in user_ids
+        ):
             return Response(
                 {"detail": "user_ids must be a list of integers."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
             chat_service.set_members(
-                channel=channel,
-                user_ids=user_ids,
-                actor=request.user,
+                channel=channel, user_ids=user_ids, actor=request.user,
             )
         except Exception as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -168,9 +172,13 @@ class ChatChannelViewSet(viewsets.ModelViewSet):
                 )
             except Exception as exc:
                 return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-            return Response(ChatMessageSerializer(msg).data, status=status.HTTP_201_CREATED)
+            return Response(
+                ChatMessageSerializer(msg).data, status=status.HTTP_201_CREATED
+            )
 
-        qs = ChatMessage.objects.filter(channel=channel).select_related("author", "deleted_by")
+        qs = ChatMessage.objects.filter(channel=channel).select_related(
+            "author", "deleted_by"
+        )
         after = request.query_params.get("after")
         if after:
             try:
@@ -183,7 +191,9 @@ class ChatChannelViewSet(viewsets.ModelViewSet):
         hours = request.query_params.get("hours")
         if hours:
             try:
-                qs = qs.filter(created_at__gte=timezone.now() - timedelta(hours=int(hours)))
+                qs = qs.filter(
+                    created_at__gte=timezone.now() - timedelta(hours=int(hours))
+                )
             except (TypeError, ValueError):
                 return Response(
                     {"detail": "hours must be an integer."},

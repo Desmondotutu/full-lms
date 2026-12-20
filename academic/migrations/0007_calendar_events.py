@@ -6,6 +6,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         ("academic", "0006_program_course_m2m"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),

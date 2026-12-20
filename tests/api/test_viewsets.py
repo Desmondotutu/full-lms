@@ -8,32 +8,27 @@ Verifies that:
 4. Deny-by-default: unauthenticated and unprivileged users get 403
 5. Reference data endpoints respect admin-only mutations
 """
-
 from datetime import timedelta
-
 import pytest
+from django.test import RequestFactory
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.utils import timezone
 from rest_framework.test import force_authenticate
 
 from academic.api.views import (
-    AddDropRequestViewSet,
-    AssessmentComponentViewSet,
-    CourseModuleViewSet,
-    CourseOfferingViewSet,
-    CourseViewSet,
-    DepartmentViewSet,
-    EnrollmentViewSet,
-    GradeRecordViewSet,
-    InstitutionViewSet,
-    ScoreEntryViewSet,
+    CourseViewSet, CourseOfferingViewSet, CourseModuleViewSet, ContentItemViewSet,
+    EnrollmentViewSet, AddDropRequestViewSet,
+    AssessmentComponentViewSet, ScoreEntryViewSet, GradeRecordViewSet,
+    GradingScaleViewSet, GradePointViewSet,
+    InstitutionViewSet, DepartmentViewSet, ProgramViewSet,
+    AcademicSessionViewSet, TermViewSet,
 )
-from core_platform.rbac import AuthContext, Permission, PolicyViolation, authorize, has_permission
+from core_platform.rbac import Permission, authorize, has_permission, AuthContext, PolicyViolation
 
 User = get_user_model()
 
 # ── Helpers ────────────────────────────────────────────────────────────────
-
 
 def _make_user(role: str, email: str = "test@aviatolms.com") -> User:
     """Create a test user with the given role."""
@@ -49,14 +44,10 @@ def _make_user(role: str, email: str = "test@aviatolms.com") -> User:
 def _make_term(session):
     """Create a Term with future deadlines so enrollment tests work."""
     from academic.models import Term
-
     now = timezone.now().date()
     return Term.objects.create(
-        session=session,
-        name="Fall 2025",
-        code="F25",
-        start_date=now,
-        end_date=now + timedelta(days=120),
+        session=session, name="Fall 2025", code="F25",
+        start_date=now, end_date=now + timedelta(days=120),
         registration_open=now - timedelta(days=30),
         registration_close=now + timedelta(days=30),
         add_deadline=now + timedelta(days=14),
@@ -74,7 +65,6 @@ def _setup_schema(cursor):
 
 # ── Course API Tests ───────────────────────────────────────────────────────
 
-
 class TestCourseAPI:
     """CRUD operations on /api/courses/ with RBAC."""
 
@@ -86,7 +76,6 @@ class TestCourseAPI:
         self.student = _make_user("student", "student@test.com")
         # Reference data needed for course creation
         from academic.models import Institution
-
         self.institution = Institution.objects.create(name="Test University", short_name="TU")
 
     def test_list_courses_accessible_to_authenticated(self, request_factory):
@@ -96,9 +85,7 @@ class TestCourseAPI:
             request.user = user
             view = CourseViewSet.as_view({"get": "list"})
             response = view(request)
-            assert (
-                response.status_code == 200
-            ), f"Expected 200 for {user.role}, got {response.status_code}"
+            assert response.status_code == 200, f"Expected 200 for {user.role}, got {response.status_code}"
 
     def test_create_course_requires_admin(self, request_factory):
         """Only institution_admin can create courses; instructor + student denied."""
@@ -114,9 +101,7 @@ class TestCourseAPI:
         force_authenticate(request, user=self.admin)
         view = CourseViewSet.as_view({"post": "create"})
         response = view(request)
-        assert (
-            response.status_code == 201
-        ), f"Admin create: expected 201, got {response.status_code}: {response.data}"
+        assert response.status_code == 201, f"Admin create: expected 201, got {response.status_code}: {response.data}"
 
         # An instructor is refused, as this test's name always claimed:
         # teaching a course does not grant the right to add records to the
@@ -133,69 +118,46 @@ class TestCourseAPI:
         force_authenticate(request, user=self.instructor)
         view = CourseViewSet.as_view({"post": "create"})
         response = view(request)
-        assert (
-            response.status_code == 403
-        ), f"Instructor create: expected 403, got {response.status_code}: {response.data}"
+        assert response.status_code == 403, f"Instructor create: expected 403, got {response.status_code}: {response.data}"
         from academic.models import Course
-
-        assert not Course.objects.filter(
-            code="CS102"
-        ).exists(), "a refused create must not leave a catalogue row behind"
+        assert not Course.objects.filter(code="CS102").exists(), (
+            "a refused create must not leave a catalogue row behind"
+        )
 
         # Student should be denied
         request = request_factory.post("/api/courses/", payload, content_type="application/json")
         force_authenticate(request, user=self.student)
         view = CourseViewSet.as_view({"post": "create"})
         response = view(request)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Student create: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Student create: expected 403, got {response.status_code}"
 
     def test_update_course_instructor_can_edit(self, request_factory):
         """Instructor can edit existing courses (COURSE_EDIT permission)."""
         from academic.models import Course
-
         course = Course.objects.create(
-            institution=self.institution,
-            code="CS102",
-            title="Data Structures",
-            credits=3,
-            level="undergraduate",
+            institution=self.institution, code="CS102", title="Data Structures",
+            credits=3, level="undergraduate",
         )
         payload = {"title": "Advanced Data Structures"}
         # Instructor should be able to edit
-        request = request_factory.patch(
-            f"/api/courses/{course.id}/", payload, content_type="application/json"
-        )
+        request = request_factory.patch(f"/api/courses/{course.id}/", payload, content_type="application/json")
         force_authenticate(request, user=self.instructor)
         view = CourseViewSet.as_view({"patch": "partial_update"})
         response = view(request, pk=course.id)
-        assert (
-            response.status_code == 200
-        ), f"Instructor edit: expected 200, got {response.status_code}"
+        assert response.status_code == 200, f"Instructor edit: expected 200, got {response.status_code}"
 
         # Student cannot edit
-        request = request_factory.patch(
-            f"/api/courses/{course.id}/", payload, content_type="application/json"
-        )
+        request = request_factory.patch(f"/api/courses/{course.id}/", payload, content_type="application/json")
         force_authenticate(request, user=self.student)
         response = view(request, pk=course.id)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Student edit: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Student edit: expected 403, got {response.status_code}"
 
     def test_delete_course_admin_only(self, request_factory):
         """Only institution_admin can delete courses."""
         from academic.models import Course
-
         course = Course.objects.create(
-            institution=self.institution,
-            code="CS103",
-            title="Algorithms",
-            credits=3,
-            level="undergraduate",
+            institution=self.institution, code="CS103", title="Algorithms",
+            credits=3, level="undergraduate",
         )
         view = CourseViewSet.as_view({"delete": "destroy"})
 
@@ -203,22 +165,16 @@ class TestCourseAPI:
         request = request_factory.delete(f"/api/courses/{course.id}/")
         force_authenticate(request, user=self.student)
         response = view(request, pk=course.id)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Student delete: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Student delete: expected 403, got {response.status_code}"
 
         # Admin can delete
         request = request_factory.delete(f"/api/courses/{course.id}/")
         force_authenticate(request, user=self.admin)
         response = view(request, pk=course.id)
-        assert (
-            response.status_code == 204
-        ), f"Admin delete: expected 204, got {response.status_code}"
+        assert response.status_code == 204, f"Admin delete: expected 204, got {response.status_code}"
 
 
 # ── Offering API Tests ─────────────────────────────────────────────────────
-
 
 class TestOfferingAPI:
     """Course offering management."""
@@ -228,22 +184,15 @@ class TestOfferingAPI:
         self.admin = _make_user("institution_admin", "admin@test.com")
         self.instructor = _make_user("instructor", "instructor@test.com")
         self.student = _make_user("student", "student@test.com")
-        from academic.models import AcademicSession, Course, Institution
-
+        from academic.models import Institution, Course, Term, AcademicSession
         self.institution = Institution.objects.create(name="Test U", short_name="TU")
         self.course = Course.objects.create(
-            institution=self.institution,
-            code="CS201",
-            title="OS",
-            credits=3,
-            level="undergraduate",
+            institution=self.institution, code="CS201", title="OS",
+            credits=3, level="undergraduate",
         )
         self.session = AcademicSession.objects.create(
-            institution=self.institution,
-            name="2025-2026",
-            code="AY25",
-            start_date="2025-09-01",
-            end_date="2026-06-15",
+            institution=self.institution, name="2025-2026", code="AY25",
+            start_date="2025-09-01", end_date="2026-06-15",
         )
         self.term = _make_term(self.session)
 
@@ -267,22 +216,16 @@ class TestOfferingAPI:
         request = request_factory.post("/api/offerings/", payload, content_type="application/json")
         force_authenticate(request, user=self.instructor)
         response = view(request)
-        assert (
-            response.status_code == 201
-        ), f"Instructor create: expected 201, got {response.status_code}"
+        assert response.status_code == 201, f"Instructor create: expected 201, got {response.status_code}"
 
         # Student cannot create
         request = request_factory.post("/api/offerings/", payload, content_type="application/json")
         force_authenticate(request, user=self.student)
         response = view(request)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Student create: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Student create: expected 403, got {response.status_code}"
 
 
 # ── Module & Content Item API Tests ────────────────────────────────────────
-
 
 class TestModuleAPI:
     """Course module management."""
@@ -292,23 +235,17 @@ class TestModuleAPI:
         self.admin = _make_user("institution_admin", "admin@test.com")
         self.instructor = _make_user("instructor", "instructor@test.com")
         self.student = _make_user("student", "student@test.com")
-        from academic.models import AcademicSession, Course, Institution
-
+        from academic.models import Institution, Course, AcademicSession
         self.institution = Institution.objects.create(name="Test U", short_name="TU")
         self.course = Course.objects.create(
-            institution=self.institution,
-            code="CS301",
-            title="Networks",
-            credits=3,
-            level="undergraduate",
+            institution=self.institution, code="CS301", title="Networks",
+            credits=3, level="undergraduate",
         )
         # A term so the test can make the instructor an offering's teacher,
         # which is what actually grants write access to the course.
         self.session = AcademicSession.objects.create(
-            institution=self.institution,
-            name="2025-2026",
-            start_date="2025-09-01",
-            end_date="2026-06-15",
+            institution=self.institution, name="2025-2026",
+            start_date="2025-09-01", end_date="2026-06-15",
         )
         self.term = _make_term(self.session)
 
@@ -327,39 +264,27 @@ class TestModuleAPI:
         request = request_factory.post("/api/modules/", payload, content_type="application/json")
         force_authenticate(request, user=self.instructor)
         response = view(request)
-        assert (
-            response.status_code == 403
-        ), f"Unassigned instructor: expected 403, got {response.status_code}"
+        assert response.status_code == 403, f"Unassigned instructor: expected 403, got {response.status_code}"
 
         # Assign them to the course; now the same request succeeds.
         from academic.models import CourseOffering
-
         CourseOffering.objects.create(
-            course=self.course,
-            term=self.term,
-            section="01",
-            instructor=self.instructor,
-            status="open",
+            course=self.course, term=self.term, section="01",
+            instructor=self.instructor, status="open",
         )
         request = request_factory.post("/api/modules/", payload, content_type="application/json")
         force_authenticate(request, user=self.instructor)
         response = view(request)
-        assert (
-            response.status_code == 201
-        ), f"Instructor create: expected 201, got {response.status_code}"
+        assert response.status_code == 201, f"Instructor create: expected 201, got {response.status_code}"
 
         # Student cannot create
         request = request_factory.post("/api/modules/", payload, content_type="application/json")
         force_authenticate(request, user=self.student)
         response = view(request)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Student create: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Student create: expected 403, got {response.status_code}"
 
 
 # ── Enrollment API Tests ───────────────────────────────────────────────────
-
 
 class TestEnrollmentAPI:
     """Enrollment assignment and add-drop workflow."""
@@ -370,30 +295,20 @@ class TestEnrollmentAPI:
         self.instructor = _make_user("instructor", "instructor@test.com")
         self.student = _make_user("student", "student@test.com")
         self.student2 = _make_user("student", "student2@test.com")
-        from academic.models import AcademicSession, Course, CourseOffering, Institution
-
+        from academic.models import Institution, Course, CourseOffering, Term, AcademicSession
         self.institution = Institution.objects.create(name="Test U", short_name="TU")
         self.course = Course.objects.create(
-            institution=self.institution,
-            code="CS401",
-            title="AI",
-            credits=3,
-            level="undergraduate",
+            institution=self.institution, code="CS401", title="AI",
+            credits=3, level="undergraduate",
         )
         self.session = AcademicSession.objects.create(
-            institution=self.institution,
-            name="2025-2026",
-            code="AY25",
-            start_date="2025-09-01",
-            end_date="2026-06-15",
+            institution=self.institution, name="2025-2026", code="AY25",
+            start_date="2025-09-01", end_date="2026-06-15",
         )
         self.term = _make_term(self.session)
         self.offering = CourseOffering.objects.create(
-            course=self.course,
-            term=self.term,
-            section="A1",
-            capacity=30,
-            status="open",
+            course=self.course, term=self.term, section="A1",
+            capacity=30, status="open",
         )
 
     def test_enrollment_list_instructor_scoped(self, request_factory):
@@ -402,9 +317,7 @@ class TestEnrollmentAPI:
         request = request_factory.get("/api/enrollments/")
         force_authenticate(request, user=self.instructor)
         response = view(request)
-        assert (
-            response.status_code == 200
-        ), f"Instructor view: expected 200, got {response.status_code}"
+        assert response.status_code == 200, f"Instructor view: expected 200, got {response.status_code}"
 
     def test_add_drop_request_student_enrollment_flow(self, request_factory):
         """A student creates an add-drop request; admin approves it."""
@@ -415,14 +328,10 @@ class TestEnrollmentAPI:
             "course_offering": self.offering.id,
             "request_type": "add",
         }
-        request = request_factory.post(
-            "/api/add-drop-requests/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/add-drop-requests/", payload, content_type="application/json")
         force_authenticate(request, user=self.student)
         response = view(request)
-        assert (
-            response.status_code == 201
-        ), f"Student add request: expected 201, got {response.status_code}"
+        assert response.status_code == 201, f"Student add request: expected 201, got {response.status_code}"
 
         # Step 2: Admin approves the request
         request_id = response.data["id"]
@@ -430,9 +339,7 @@ class TestEnrollmentAPI:
         request = request_factory.post(f"/api/add-drop-requests/{request_id}/approve/")
         force_authenticate(request, user=self.admin)
         response = view_approve(request, pk=request_id)
-        assert (
-            response.status_code == 200
-        ), f"Admin approve: expected 200, got {response.status_code}"
+        assert response.status_code == 200, f"Admin approve: expected 200, got {response.status_code}"
         assert response.data["status"] == "approved"
 
     def test_student_cannot_approve_own_request(self, request_factory):
@@ -444,9 +351,7 @@ class TestEnrollmentAPI:
             "course_offering": self.offering.id,
             "request_type": "add",
         }
-        request = request_factory.post(
-            "/api/add-drop-requests/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/add-drop-requests/", payload, content_type="application/json")
         force_authenticate(request, user=self.student)
         response = view_create(request)
         request_id = response.data["id"]
@@ -456,14 +361,10 @@ class TestEnrollmentAPI:
         request = request_factory.post(f"/api/add-drop-requests/{request_id}/approve/")
         force_authenticate(request, user=self.student)
         response = view_approve(request, pk=request_id)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Student self-approve: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Student self-approve: expected 403, got {response.status_code}"
 
 
 # ── Gradebook API Tests ────────────────────────────────────────────────────
-
 
 class TestGradebookAPI:
     """Assessment, scoring, and grade publication."""
@@ -474,56 +375,34 @@ class TestGradebookAPI:
         self.instructor = _make_user("instructor", "instructor@test.com")
         self.student = _make_user("student", "student@test.com")
         from academic.models import (
-            AcademicSession,
-            AssessmentComponent,
-            Course,
-            CourseOffering,
-            Enrollment,
-            GradeRecord,
-            Institution,
+            Institution, Course, CourseOffering, Term, AcademicSession,
+            AssessmentComponent, GradeRecord, Enrollment,
         )
-
         self.institution = Institution.objects.create(name="Test U", short_name="TU")
         self.course = Course.objects.create(
-            institution=self.institution,
-            code="CS501",
-            title="ML",
-            credits=3,
-            level="undergraduate",
+            institution=self.institution, code="CS501", title="ML",
+            credits=3, level="undergraduate",
         )
         self.session = AcademicSession.objects.create(
-            institution=self.institution,
-            name="2025-2026",
-            code="AY25",
-            start_date="2025-09-01",
-            end_date="2026-06-15",
+            institution=self.institution, name="2025-2026", code="AY25",
+            start_date="2025-09-01", end_date="2026-06-15",
         )
         self.term = _make_term(self.session)
         self.offering = CourseOffering.objects.create(
-            course=self.course,
-            term=self.term,
-            section="B1",
-            capacity=30,
-            status="open",
+            course=self.course, term=self.term, section="B1",
+            capacity=30, status="open",
         )
         self.component = AssessmentComponent.objects.create(
-            course_offering=self.offering,
-            name="Exam 1",
-            max_score=100,
-            weight=30,
-            order=1,
+            course_offering=self.offering, name="Exam 1",
+            max_score=100, weight=30, order=1,
         )
         # Enroll the student
         self.enrollment = Enrollment.objects.create(
-            student=self.student,
-            course_offering=self.offering,
-            status="active",
+            student=self.student, course_offering=self.offering, status="active",
         )
         self.grade_record = GradeRecord.objects.create(
-            student=self.student,
-            course_offering=self.offering,
-            total_score=0,
-            state="draft",
+            student=self.student, course_offering=self.offering,
+            total_score=0, state="draft",
         )
 
     def test_instructor_can_create_assessment(self, request_factory):
@@ -543,38 +422,25 @@ class TestGradebookAPI:
         view = AssessmentComponentViewSet.as_view({"post": "create"})
 
         # Before assignment, even an instructor is refused.
-        request = request_factory.post(
-            "/api/assessment-components/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/assessment-components/", payload, content_type="application/json")
         force_authenticate(request, user=self.instructor)
         response = view(request)
-        assert (
-            response.status_code == 403
-        ), f"Unassigned instructor: expected 403, got {response.status_code}"
+        assert response.status_code == 403, f"Unassigned instructor: expected 403, got {response.status_code}"
 
         self.offering.instructor = self.instructor
         self.offering.save(update_fields=["instructor"])
 
         # Instructor can create
-        request = request_factory.post(
-            "/api/assessment-components/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/assessment-components/", payload, content_type="application/json")
         force_authenticate(request, user=self.instructor)
         response = view(request)
-        assert (
-            response.status_code == 201
-        ), f"Instructor create: expected 201, got {response.status_code}"
+        assert response.status_code == 201, f"Instructor create: expected 201, got {response.status_code}"
 
         # Student cannot create
-        request = request_factory.post(
-            "/api/assessment-components/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/assessment-components/", payload, content_type="application/json")
         force_authenticate(request, user=self.student)
         response = view(request)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Student create: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Student create: expected 403, got {response.status_code}"
 
     def test_instructor_can_grade(self, request_factory):
         """An offering's own instructor can assign scores to its students.
@@ -584,6 +450,7 @@ class TestGradebookAPI:
         institution-wide, so without a membership check any instructor on the
         platform could enter marks into any course by naming its component id.
         """
+        from academic.models import ScoreEntry
         payload = {
             "student": self.student.id,
             "component": self.component.id,
@@ -592,26 +459,18 @@ class TestGradebookAPI:
         view = ScoreEntryViewSet.as_view({"post": "create"})
 
         # Not yet attached to the offering: refused.
-        request = request_factory.post(
-            "/api/score-entries/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/score-entries/", payload, content_type="application/json")
         force_authenticate(request, user=self.instructor)
         response = view(request)
-        assert (
-            response.status_code == 403
-        ), f"Unassigned instructor: expected 403, got {response.status_code}"
+        assert response.status_code == 403, f"Unassigned instructor: expected 403, got {response.status_code}"
 
         self.offering.instructor = self.instructor
         self.offering.save(update_fields=["instructor"])
 
-        request = request_factory.post(
-            "/api/score-entries/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/score-entries/", payload, content_type="application/json")
         force_authenticate(request, user=self.instructor)
         response = view(request)
-        assert (
-            response.status_code == 201
-        ), f"Instructor grade: expected 201, got {response.status_code}"
+        assert response.status_code == 201, f"Instructor grade: expected 201, got {response.status_code}"
         assert response.data["earned_score"] == "85.00"
 
     def test_student_cannot_assign_grades(self, request_factory):
@@ -623,15 +482,10 @@ class TestGradebookAPI:
         }
         view = ScoreEntryViewSet.as_view({"post": "create"})
 
-        request = request_factory.post(
-            "/api/score-entries/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/score-entries/", payload, content_type="application/json")
         force_authenticate(request, user=self.student)
         response = view(request)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Student grade: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Student grade: expected 403, got {response.status_code}"
 
     def test_instructor_can_publish_grades(self, request_factory):
         """Instructor can publish draft grade records."""
@@ -639,10 +493,7 @@ class TestGradebookAPI:
         request = request_factory.post(f"/api/grade-records/{self.grade_record.id}/publish/")
         force_authenticate(request, user=self.instructor)
         response = view(request, pk=self.grade_record.id)
-        assert response.status_code in (
-            200,
-            201,
-        ), f"Instructor publish: expected 200/201, got {response.status_code}"
+        assert response.status_code in (200, 201), f"Instructor publish: expected 200/201, got {response.status_code}"
 
     def test_student_cannot_publish_grades(self, request_factory):
         """Students cannot publish grade records."""
@@ -650,10 +501,7 @@ class TestGradebookAPI:
         request = request_factory.post(f"/api/grade-records/{self.grade_record.id}/publish/")
         force_authenticate(request, user=self.student)
         response = view(request, pk=self.grade_record.id)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Student publish: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Student publish: expected 403, got {response.status_code}"
 
     def test_student_can_view_own_grades(self, request_factory):
         """Students can view grade records (their own)."""
@@ -661,13 +509,10 @@ class TestGradebookAPI:
         request = request_factory.get("/api/grade-records/")
         request.user = self.student
         response = view(request)
-        assert (
-            response.status_code == 200
-        ), f"Student view grades: expected 200, got {response.status_code}"
+        assert response.status_code == 200, f"Student view grades: expected 200, got {response.status_code}"
 
 
 # ── Reference Data API Tests ───────────────────────────────────────────────
-
 
 class TestReferenceDataAPI:
     """Institutions, departments, programs etc."""
@@ -683,63 +528,43 @@ class TestReferenceDataAPI:
         payload = {"name": "New Uni", "short_name": "NU"}
         view = InstitutionViewSet.as_view({"post": "create"})
 
-        request = request_factory.post(
-            "/api/institutions/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/institutions/", payload, content_type="application/json")
         force_authenticate(request, user=self.student)
         response = view(request)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Student create institution: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Student create institution: expected 403, got {response.status_code}"
 
     def test_student_cannot_create_department(self, request_factory):
         """Only admin manages departments."""
         payload = {"name": "Physics", "code": "PHYS"}
         view = DepartmentViewSet.as_view({"post": "create"})
 
-        request = request_factory.post(
-            "/api/departments/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/departments/", payload, content_type="application/json")
         force_authenticate(request, user=self.student)
         response = view(request)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Student create department: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Student create department: expected 403, got {response.status_code}"
 
     def test_instructor_cannot_create_institution(self, request_factory):
         """Instructors cannot create reference data."""
         payload = {"name": "New Uni", "short_name": "NU"}
         view = InstitutionViewSet.as_view({"post": "create"})
 
-        request = request_factory.post(
-            "/api/institutions/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/institutions/", payload, content_type="application/json")
         force_authenticate(request, user=self.instructor)
         response = view(request)
-        assert response.status_code in (
-            403,
-            401,
-        ), f"Instructor create: expected 403, got {response.status_code}"
+        assert response.status_code in (403, 401), f"Instructor create: expected 403, got {response.status_code}"
 
     def test_admin_can_create_institution(self, request_factory):
         """Admin can create reference data."""
         payload = {"name": "Admin University", "short_name": "AU"}
         view = InstitutionViewSet.as_view({"post": "create"})
 
-        request = request_factory.post(
-            "/api/institutions/", payload, content_type="application/json"
-        )
+        request = request_factory.post("/api/institutions/", payload, content_type="application/json")
         force_authenticate(request, user=self.admin)
         response = view(request)
-        assert (
-            response.status_code == 201
-        ), f"Admin create: expected 201, got {response.status_code}: {response.data}"
+        assert response.status_code == 201, f"Admin create: expected 201, got {response.status_code}: {response.data}"
 
 
 # ── Auth & Unauthenticated Tests ───────────────────────────────────────────
-
 
 class TestUnauthenticatedAccess:
     """All API endpoints should require authentication."""
@@ -748,35 +573,22 @@ class TestUnauthenticatedAccess:
         view = CourseViewSet.as_view({"get": "list"})
         request = request_factory.get("/api/courses/")
         response = view(request)
-        assert response.status_code in (
-            401,
-            403,
-            302,
-        ), f"Expected auth error, got {response.status_code}"
+        assert response.status_code in (401, 403, 302), f"Expected auth error, got {response.status_code}"
 
     def test_unauthenticated_cannot_access_enrollments(self, request_factory):
         view = EnrollmentViewSet.as_view({"get": "list"})
         request = request_factory.get("/api/enrollments/")
         response = view(request)
-        assert response.status_code in (
-            401,
-            403,
-            302,
-        ), f"Expected auth error, got {response.status_code}"
+        assert response.status_code in (401, 403, 302), f"Expected auth error, got {response.status_code}"
 
     def test_unauthenticated_cannot_access_gradebook(self, request_factory):
         view = GradeRecordViewSet.as_view({"get": "list"})
         request = request_factory.get("/api/grade-records/")
         response = view(request)
-        assert response.status_code in (
-            401,
-            403,
-            302,
-        ), f"Expected auth error, got {response.status_code}"
+        assert response.status_code in (401, 403, 302), f"Expected auth error, got {response.status_code}"
 
 
 # ── RBAC Deny-By-Default Tests ─────────────────────────────────────────────
-
 
 class TestDenyByDefault:
     """Verify the core RBAC engine denies unknown roles."""

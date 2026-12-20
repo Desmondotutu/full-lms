@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import Optional
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -63,7 +64,6 @@ MENTION_RE = re.compile(r"@([A-Za-z0-9][A-Za-z0-9._'\-]{1,63})")
 
 # ── Membership ──────────────────────────────────────────────────────────────
 
-
 def member_ids(offering) -> set:
     """
     Everyone entitled to course-wide content in ``offering``.
@@ -77,16 +77,14 @@ def member_ids(offering) -> set:
     from academic.models.enrollment import Enrollment
 
     students = Enrollment.objects.filter(
-        course_offering=offering,
-        status__in=MEMBERSHIP_STATUSES,
+        course_offering=offering, status__in=MEMBERSHIP_STATUSES,
     ).values_list("student_id", flat=True)
     return offering_staff_ids(offering) | set(students)
 
 
 def is_staff(user, offering) -> bool:
-    return bool(
-        user and user.is_authenticated and offering and user.id in offering_staff_ids(offering)
-    )
+    return bool(user and user.is_authenticated and offering and
+                user.id in offering_staff_ids(offering))
 
 
 def _is_institution_admin(user) -> bool:
@@ -102,18 +100,16 @@ def _is_institution_admin(user) -> bool:
 def shared_offering_ids(conversation) -> set:
     """Offerings this conversation is additionally shared into."""
     return set(
-        ConversationOfferingShare.objects.filter(conversation=conversation).values_list(
-            "offering_id", flat=True
-        )
+        ConversationOfferingShare.objects.filter(conversation=conversation)
+        .values_list("offering_id", flat=True)
     )
 
 
 def _participant_ids(conversation) -> set:
     """Named participants of a ``visibility='participants'`` conversation."""
     return set(
-        ConversationParticipant.objects.filter(conversation=conversation).values_list(
-            "user_id", flat=True
-        )
+        ConversationParticipant.objects.filter(conversation=conversation)
+        .values_list("user_id", flat=True)
     )
 
 
@@ -128,7 +124,6 @@ def _shared_offerings(conversation) -> list:
 
 
 # ── Access rules ────────────────────────────────────────────────────────────
-
 
 def can_read(user, conversation) -> bool:
     """
@@ -167,8 +162,11 @@ def can_read(user, conversation) -> bool:
     if _is_institution_admin(user):
         return True
     if user.id in member_ids(offering):
-        return True  # Cross-course: a member of any *shared* offering reads too.
-    return any(user.id in member_ids(off) for off in _shared_offerings(conversation))
+        return True    # Cross-course: a member of any *shared* offering reads too.
+    return any(
+        user.id in member_ids(off)
+        for off in _shared_offerings(conversation)
+    )
 
 
 def can_post(user, conversation) -> bool:
@@ -191,14 +189,9 @@ def can_post(user, conversation) -> bool:
     if conversation.is_locked or conversation.is_archived:
         return False
     if conversation.visibility == Conversation.Visibility.PARTICIPANTS:
-        return (
-            user.id in _participant_ids(conversation)
-            or is_staff(
-                user,
-                conversation.course_offering,
-            )
-            or _is_institution_admin(user)
-        )
+        return user.id in _participant_ids(conversation) or is_staff(
+            user, conversation.course_offering,
+        ) or _is_institution_admin(user)
     return True
 
 
@@ -222,8 +215,7 @@ def can_moderate(user, conversation) -> bool:
         return True
     return user.id in set(
         ConversationParticipant.objects.filter(
-            conversation=conversation,
-            role=ConversationParticipant.Role.MODERATOR,
+            conversation=conversation, role=ConversationParticipant.Role.MODERATOR,
         ).values_list("user_id", flat=True)
     )
 
@@ -238,17 +230,14 @@ def can_close(user, conversation) -> bool:
     """
     if can_moderate(user, conversation):
         return True
-    return bool(user and user.is_authenticated and conversation.author_id == user.id)
+    return bool(
+        user and user.is_authenticated
+        and conversation.author_id == user.id
+    )
 
 
-def can_create(
-    kind: str,
-    user,
-    offering=None,
-    *,
-    tenant_wide: bool = False,
-    shared_offering_ids: list | None = None,
-) -> bool:
+def can_create(kind: str, user, offering=None, *, tenant_wide: bool = False,
+               shared_offering_ids: Optional[list] = None) -> bool:
     """
     May ``user`` open a conversation of this kind?
 
@@ -268,9 +257,7 @@ def can_create(
         return _is_institution_admin(user)
     if shared_offering_ids:
         return kind in SHAREABLE_KINDS and _is_cross_course_creator(
-            user,
-            offering,
-            shared_offering_ids,
+            user, offering, shared_offering_ids,
         )
     if user.id not in member_ids(offering):
         return False
@@ -316,22 +303,16 @@ def visible_conversations(user):
     from academic.models.enrollment import Enrollment
     from academic.models.teaching import TeachingAssignment
 
-    staff_offering_ids = set(
-        TeachingAssignment.objects.filter(
-            user=user,
-            role__in=["instructor", "ta", "assistant", "examiner"],
-        ).values_list("offering_id", flat=True)
-    )
+    staff_offering_ids = set(TeachingAssignment.objects.filter(
+        user=user, role__in=["instructor", "ta", "assistant", "examiner"],
+    ).values_list("offering_id", flat=True))
     # MEMBERSHIP_STATUSES, not a literal "active": this must agree with
     # member_ids() above. An earlier "active" here made the index narrower
     # than can_read, so a student who had completed a course passed the
     # per-conversation check and was silently never shown the conversation.
-    student_offering_ids = set(
-        Enrollment.objects.filter(
-            student=user,
-            status__in=MEMBERSHIP_STATUSES,
-        ).values_list("course_offering_id", flat=True)
-    )
+    student_offering_ids = set(Enrollment.objects.filter(
+        student=user, status__in=MEMBERSHIP_STATUSES,
+    ).values_list("course_offering_id", flat=True))
 
     member_offering_ids = staff_offering_ids | student_offering_ids
 
@@ -341,8 +322,7 @@ def visible_conversations(user):
 
     # Journals: only the caller's own, plus the ones in offerings they teach.
     journal_scope = Q(kind=Conversation.Kind.JOURNAL, author_id=user.id) | Q(
-        kind=Conversation.Kind.JOURNAL,
-        course_offering_id__in=staff_offering_ids,
+        kind=Conversation.Kind.JOURNAL, course_offering_id__in=staff_offering_ids,
     )
     # Course-wide scope covers every *other* kind, but not the two narrowed
     # kinds: a participants-only conversation is addressed, not broadcast, and
@@ -359,24 +339,14 @@ def visible_conversations(user):
     own_scope = Q(author_id=user.id)
     staff_participant_scope = Q(course_offering_id__in=staff_offering_ids)
 
-    qs = (
-        Conversation.objects.filter(
-            scope
-            | journal_scope
-            | course_scope
-            | shared_scope
-            | participants_scope
-            | own_scope
-            | staff_participant_scope,
-        )
-        .exclude(is_archived=True)
-        .distinct()
-    )
+    qs = Conversation.objects.filter(
+        scope | journal_scope | course_scope | shared_scope | participants_scope
+        | own_scope | staff_participant_scope,
+    ).exclude(is_archived=True).distinct()
     return qs
 
 
 # ── Creation ────────────────────────────────────────────────────────────────
-
 
 @transaction.atomic
 def create_conversation(
@@ -388,8 +358,8 @@ def create_conversation(
     course_offering=None,
     tenant_wide: bool = False,
     visibility: str = Conversation.Visibility.COURSE,
-    participant_ids: list | None = None,
-    shared_offering_ids: list | None = None,
+    participant_ids: Optional[list] = None,
+    shared_offering_ids: Optional[list] = None,
     content_item=None,
 ) -> Conversation:
     """Open a conversation, refusing anything the actor may not create."""
@@ -399,29 +369,35 @@ def create_conversation(
         raise ValidationError("A tenant-wide conversation has no course offering.")
     shared_offering_ids = [pk for pk in (shared_offering_ids or []) if pk]
     if shared_offering_ids and tenant_wide:
-        raise ValidationError("A tenant-wide conversation is already visible everywhere.")
-    if not can_create(
-        kind,
-        actor,
-        course_offering,
-        tenant_wide=tenant_wide,
-        shared_offering_ids=shared_offering_ids,
-    ):
+        raise ValidationError(
+            "A tenant-wide conversation is already visible everywhere."
+        )
+    if not can_create(kind, actor, course_offering,
+                      tenant_wide=tenant_wide,
+                      shared_offering_ids=shared_offering_ids):
         raise ValidationError(f"You may not open a {kind} here.")
     if shared_offering_ids:
         if course_offering is None:
-            raise ValidationError("A cross-course conversation needs a home course offering.")
+            raise ValidationError(
+                "A cross-course conversation needs a home course offering."
+            )
         if kind not in SHAREABLE_KINDS:
-            raise ValidationError("Only discussions and wikis may be shared across courses.")
+            raise ValidationError(
+                "Only discussions and wikis may be shared across courses."
+            )
 
     # Class conversations anchor to a content item in the same course.
     if kind == Conversation.Kind.CLASS_CONVERSATION:
         if content_item is None:
-            raise ValidationError("A class conversation requires a content_item.")
+            raise ValidationError(
+                "A class conversation requires a content_item."
+            )
         if course_offering is not None and (
             content_item.module.course_id != course_offering.course_id
         ):
-            raise ValidationError("The content item must belong to the conversation's course.")
+            raise ValidationError(
+                "The content item must belong to the conversation's course."
+            )
 
     conversation = Conversation.objects.create(
         kind=kind,
@@ -433,35 +409,26 @@ def create_conversation(
         author=actor,
         content_item=content_item,
     )
-    for uid in participant_ids or []:
+    for uid in (participant_ids or []):
         ConversationParticipant.objects.create(
-            conversation=conversation,
-            user_id=uid,
-            added_by=actor,
+            conversation=conversation, user_id=uid, added_by=actor,
         )
     if shared_offering_ids:
-        ConversationOfferingShare.objects.bulk_create(
-            [
-                ConversationOfferingShare(
-                    conversation=conversation,
-                    offering_id=pk,
-                    added_by=actor,
-                )
-                for pk in dict.fromkeys(shared_offering_ids)  # de-duplicated, order kept
-            ]
-        )
+        ConversationOfferingShare.objects.bulk_create([
+            ConversationOfferingShare(
+                conversation=conversation, offering_id=pk, added_by=actor,
+            )
+            for pk in dict.fromkeys(shared_offering_ids)  # de-duplicated, order kept
+        ])
 
     _audit(
         actor=actor,
         action=AuditEventAction.CONVERSATION_CREATED,
         target_type="conversation",
         target_id=conversation.pk,
-        metadata={
-            "kind": kind,
-            "offering": getattr(course_offering, "pk", None),
-            "tenant_wide": tenant_wide,
-            "shared_offerings": sorted(shared_offering_ids),
-        },
+        metadata={"kind": kind, "offering": getattr(course_offering, "pk", None),
+                  "tenant_wide": tenant_wide,
+                  "shared_offerings": sorted(shared_offering_ids)},
     )
     return conversation
 
@@ -472,7 +439,7 @@ def create_post(
     conversation: Conversation,
     author,
     body: str,
-    parent: Post | None = None,
+    parent: Optional[Post] = None,
     request=None,
 ) -> Post:
     """
@@ -501,10 +468,7 @@ def create_post(
             )
 
     post = Post.objects.create(
-        conversation=conversation,
-        author=author,
-        parent=parent,
-        body=body,
+        conversation=conversation, author=author, parent=parent, body=body,
     )
 
     resolved = resolve_mentions(body, audience_ids_for(conversation))
@@ -524,12 +488,9 @@ def create_post(
         action=AuditEventAction.POST_CREATED,
         target_type="post",
         target_id=post.pk,
-        metadata={
-            "conversation": conversation.pk,
-            "kind": conversation.kind,
-            "reply_to": parent.pk if parent else None,
-            "mentions": [u.pk for u, _ in resolved],
-        },
+        metadata={"conversation": conversation.pk, "kind": conversation.kind,
+                  "reply_to": parent.pk if parent else None,
+                  "mentions": [u.pk for u, _ in resolved]},
         request=request,
     )
     return post
@@ -562,16 +523,13 @@ def delete_post(*, post: Post, actor) -> Post:
         action=AuditEventAction.POST_DELETED,
         target_type="post",
         target_id=post.pk,
-        metadata={
-            "conversation": post.conversation_id,
-            "own_post": post.author_id == getattr(actor, "id", None),
-        },
+        metadata={"conversation": post.conversation_id,
+                  "own_post": post.author_id == getattr(actor, "id", None)},
     )
     return post
 
 
 # ── Mentions ────────────────────────────────────────────────────────────────
-
 
 def audience_ids_for(conversation) -> list:
     """
@@ -646,10 +604,8 @@ def _notify_mention(post: Post, user, token: str) -> None:
         title=f"{post.author.get_full_name() or post.author.email} mentioned you",
         body=post.body[:280],
         link_url=f"/courses/{post.conversation.course_offering_id}/conversations/{post.conversation_id}",
-        variables={
-            "actor": post.author.get_full_name() or post.author.email,
-            "title": post.conversation.title,
-        },
+        variables={"actor": post.author.get_full_name() or post.author.email,
+                   "title": post.conversation.title},
     )
 
 
@@ -663,15 +619,12 @@ def _notify_reply(post: Post, recipient) -> None:
         title=f"New reply in {post.conversation.title}",
         body=post.body[:280],
         link_url=f"/courses/{post.conversation.course_offering_id}/conversations/{post.conversation_id}",
-        variables={
-            "actor": post.author.get_full_name() or post.author.email,
-            "title": post.conversation.title,
-        },
+        variables={"actor": post.author.get_full_name() or post.author.email,
+                   "title": post.conversation.title},
     )
 
 
 # ── Wiki ────────────────────────────────────────────────────────────────────
-
 
 @transaction.atomic
 def save_revision(
@@ -694,7 +647,11 @@ def save_revision(
     if not can_post(user, conversation):
         raise ValidationError("You cannot edit this page.")
 
-    last = WikiRevision.objects.filter(conversation=conversation).order_by("-number").first()
+    last = (
+        WikiRevision.objects.filter(conversation=conversation)
+        .order_by("-number")
+        .first()
+    )
     revision = WikiRevision.objects.create(
         conversation=conversation,
         number=(last.number + 1) if last else 1,
@@ -707,14 +664,9 @@ def save_revision(
     if title:
         conversation.title = title[:255]
     conversation.last_activity_at = revision.created_at
-    conversation.save(
-        update_fields=[
-            "current_revision",
-            "last_activity_at",
-            "updated_at",
-        ]
-        + (["title"] if title else [])
-    )
+    conversation.save(update_fields=[
+        "current_revision", "last_activity_at", "updated_at",
+    ] + (["title"] if title else []))
     _audit(
         actor=user,
         action=AuditEventAction.WIKI_REVISION_SAVED,
@@ -726,9 +678,8 @@ def save_revision(
     return revision
 
 
-def restore_revision(
-    *, conversation: Conversation, user, number: int, request=None
-) -> WikiRevision:
+def restore_revision(*, conversation: Conversation, user, number: int,
+                      request=None) -> WikiRevision:
     """
     Restore an earlier revision *by appending a copy of it*.
 
@@ -743,8 +694,7 @@ def restore_revision(
     if not can_moderate(user, conversation):
         raise ValidationError("You cannot restore a revision of this page.")
     source = WikiRevision.objects.filter(
-        conversation=conversation,
-        number=number,
+        conversation=conversation, number=number,
     ).first()
     if source is None:
         raise ValidationError(f"Revision {number} does not exist.")
@@ -767,7 +717,6 @@ def revision_history(conversation: Conversation) -> list:
 
 
 # ── Moderation ──────────────────────────────────────────────────────────────
-
 
 @transaction.atomic
 def set_locked(*, conversation: Conversation, actor, locked: bool) -> Conversation:
@@ -802,7 +751,6 @@ def set_archived(*, conversation: Conversation, actor, archived: bool) -> Conver
 
 
 # ── Audit ───────────────────────────────────────────────────────────────────
-
 
 def _audit(*, actor, action, target_type, target_id, metadata=None, request=None):
     try:

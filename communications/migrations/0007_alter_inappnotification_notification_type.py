@@ -4,6 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         ("communications", "0006_drop_in_app_notification_fk"),
     ]

@@ -29,7 +29,7 @@ one store, which is the point of adopting xAPI at all.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from typing import Iterable
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -170,8 +170,7 @@ def _resolve_actor(raw_actor: dict) -> XapiActor:
     object_type = raw_actor.get("objectType", "Agent")
     name = _ident(raw_actor, "actor")
     row, _ = XapiActor.objects.get_or_create(
-        object_type=object_type,
-        name=name,
+        object_type=object_type, name=name,
         defaults={"display_name": _name_of(raw_actor)},
     )
     return row
@@ -222,9 +221,7 @@ def store_statements(raw_statements: Iterable[dict], *, course=None) -> dict:
             with transaction.atomic():
                 XapiStatement.objects.create(
                     statement_id=statement["id"],
-                    actor=actor,
-                    verb=verb,
-                    activity=activity,
+                    actor=actor, verb=verb, activity=activity,
                     timestamp=timestamp,
                     object_type=statement["object"].get("objectType", "Activity"),
                     result=statement.get("result"),
@@ -233,7 +230,8 @@ def store_statements(raw_statements: Iterable[dict], *, course=None) -> dict:
                 )
             stored += 1
         except IntegrityError:
-            existing = XapiStatement.objects.filter(statement_id=statement["id"]).first()
+            existing = XapiStatement.objects.filter(
+                statement_id=statement["id"]).first()
             if existing is not None and _canonical(existing.payload or {}) == payload:
                 duplicates += 1
             else:
@@ -252,13 +250,11 @@ def _canonical(statement: dict) -> str:
     copy of it, and a JSON column cannot hold bytes.
     """
     import json
-
     return json.dumps(statement, sort_keys=True, separators=(",", ":"))
 
 
-def _parse_timestamp(raw) -> object:
+def _parse_timestamp(raw) -> "object":
     from datetime import datetime
-
     if not raw:
         return timezone.now()
     try:
@@ -270,7 +266,8 @@ def _parse_timestamp(raw) -> object:
     return parsed
 
 
-def query_statements(*, actor=None, verb=None, activity=None, since=None, limit: int = 100) -> list:
+def query_statements(*, actor=None, verb=None, activity=None, since=None,
+                     limit: int = 100) -> list:
     """
     The read half of the LRS.
 
@@ -290,15 +287,12 @@ def query_statements(*, actor=None, verb=None, activity=None, since=None, limit:
     return list(qs[:limit])
 
 
-def put_state(
-    *, actor: XapiActor, activity: XapiActivity, state_id: str, document: str
-) -> XapiStateDocument:
+def put_state(*, actor: XapiActor, activity: XapiActivity, state_id: str,
+              document: str) -> XapiStateDocument:
     """State API put. ``stateId`` is scoped to the actor+activity pair."""
     _require(bool(state_id), "stateId is required.")
     row, _ = XapiStateDocument.objects.update_or_create(
-        actor=actor,
-        activity=activity,
-        state_id=state_id,
+        actor=actor, activity=activity, state_id=state_id,
         defaults={"document": document or ""},
     )
     return row
@@ -349,19 +343,11 @@ def statements_for_flight(*, flight, actor_user=None) -> list:
     }
     recorded = getattr(flight, "recorded_at", None) or timezone.now()
     return [
-        {
-            **base,
-            "id": str(uuid.uuid4()),
-            "verb": {"id": VERB["logged-flight"]},
-            "timestamp": recorded.isoformat(),
-        },
-        {
-            **base,
-            "id": str(uuid.uuid4()),
-            "verb": {"id": VERB["completed"]},
-            "timestamp": recorded.isoformat(),
-            "result": {"completion": True},
-        },
+        {**base, "id": str(uuid.uuid4()), "verb": {"id": VERB["logged-flight"]},
+         "timestamp": recorded.isoformat()},
+        {**base, "id": str(uuid.uuid4()), "verb": {"id": VERB["completed"]},
+         "timestamp": recorded.isoformat(),
+         "result": {"completion": True}},
     ]
 
 

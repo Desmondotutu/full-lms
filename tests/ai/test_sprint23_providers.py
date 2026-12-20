@@ -34,11 +34,8 @@ def _make_user(prefix, role):
 
     return CustomUser.objects.create_user(
         email=f"{prefix}_{uuid.uuid4().hex[:8]}@aviatolms.com",
-        password=TEST_PASSWORD,
-        first_name=prefix.title(),
-        last_name="Tester",
-        role=role,
-        is_active=True,
+        password=TEST_PASSWORD, first_name=prefix.title(), last_name="Tester",
+        role=role, is_active=True,
     )
 
 
@@ -81,7 +78,8 @@ class TestBackendFactory:
     ]
 
     @pytest.mark.parametrize("provider,model_key,backend_name", CASES)
-    def test_provider_resolves_to_its_adapter(self, monkeypatch, provider, model_key, backend_name):
+    def test_provider_resolves_to_its_adapter(
+            self, monkeypatch, provider, model_key, backend_name):
         from ai.provider_config import PROVIDER_CONFIGS, get_model_info
         from ai.services import create_backend
 
@@ -91,7 +89,8 @@ class TestBackendFactory:
 
         cfg = PROVIDER_CONFIGS[provider]
         monkeypatch.setattr(cfg, "api_key", "test-key-123")
-        monkeypatch.setattr(cfg, "base_url", f"https://{provider}.example.com/v1")
+        monkeypatch.setattr(cfg, "base_url",
+                            f"https://{provider}.example.com/v1")
 
         backend = create_backend(provider, model_key)
         assert backend is not None
@@ -109,7 +108,8 @@ class TestBackendFactory:
         # vendor default that does not exist — refuse loudly instead.
         assert create_backend("custom_openai", "custom/default") is None
 
-    def test_custom_openai_with_base_url_rides_openai_backend(self, monkeypatch):
+    def test_custom_openai_with_base_url_rides_openai_backend(
+            self, monkeypatch):
         from ai.provider_config import PROVIDER_CONFIGS
         from ai.services import OpenAIBackend, create_backend
 
@@ -144,7 +144,8 @@ class TestKeyVault:
         from ai.keys_models import ProviderKey
         from ai.keys_service import add_key, plaintext_for
 
-        key = add_key(provider="openai", plaintext="sk-super-secret-42", label="primary")
+        key = add_key(provider="openai", plaintext="sk-super-secret-42",
+                      label="primary")
         assert isinstance(key, ProviderKey)
         # The ciphertext column must not contain the plaintext...
         assert b"sk-super-secret-42" not in bytes(key._ciphertext)
@@ -207,8 +208,10 @@ class TestRotation:
         from ai.keys_models import KeyRotationEvent, ProviderKey
         from ai.keys_service import add_key, rotate
 
-        old = add_key(provider="azure_openai", plaintext="sk-old", label="retiring")
-        new, event = rotate(provider="azure_openai", new_plaintext="sk-brand-new", actor=None)
+        old = add_key(provider="azure_openai", plaintext="sk-old",
+                      label="retiring")
+        new, event = rotate(provider="azure_openai",
+                            new_plaintext="sk-brand-new", actor=None)
         old.refresh_from_db()
         assert old.status == ProviderKey.Status.RETIRED
         assert old.rotated_at is not None
@@ -217,43 +220,32 @@ class TestRotation:
         assert event.new_key_id == new.pk
         assert event.old_key_id == old.pk
         assert event.failed_requests == 0
-        assert (
-            ProviderKey.objects.filter(
-                provider="azure_openai", status=ProviderKey.Status.ACTIVE
-            ).count()
-            == 1
-        )
+        assert ProviderKey.objects.filter(
+            provider="azure_openai", status=ProviderKey.Status.ACTIVE
+        ).count() == 1
 
     def test_rotation_gate_counts_recent_incidents(self):
+        from django.utils import timezone
+
         from ai.keys_models import ProviderKey
         from ai.keys_service import add_key, rotate
         from ai.models import AIModel
         from ai.ops_models import AIIncident
 
         model = AIModel.objects.create(
-            provider="openai",
-            model_id="gate-test",
-            display_name="Gate",
-            version="1",
-            capabilities=["writing_scoring"],
-        )
+            provider="openai", model_id="gate-test", display_name="Gate",
+            version="1", capabilities=["writing_scoring"])
         AIIncident.objects.create(
-            feature="writing_scoring",
-            provider="openai",
-            model_id=model.model_id,
-            error="429 Too Many Requests",
-            latency_ms=0,
-        )
+            feature="writing_scoring", provider="openai",
+            model_id=model.model_id, error="429 Too Many Requests",
+            latency_ms=0)
         AIIncident.objects.create(
-            feature="writing_scoring",
-            provider="cohere",
-            model_id=model.model_id,
-            error="401 Unauthorized",
-            latency_ms=0,
-        )
+            feature="writing_scoring", provider="cohere",
+            model_id=model.model_id, error="401 Unauthorized", latency_ms=0)
 
         add_key(provider="openai", plaintext="sk-before")
-        _, event = rotate(provider="openai", new_plaintext="sk-after", trigger="scheduled")
+        _, event = rotate(provider="openai", new_plaintext="sk-after",
+                          trigger="scheduled")
         # Only this provider's incidents in the window count.
         assert event.failed_requests == 1
 

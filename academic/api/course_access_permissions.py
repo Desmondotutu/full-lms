@@ -17,11 +17,10 @@ Two checks, both needed:
     (and wrong) answer, and would let a client silently render an
     unauthorized view.
 """
-
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Optional
 
 from rest_framework.permissions import BasePermission
 
@@ -37,10 +36,9 @@ logger = logging.getLogger(__name__)
 
 # ── Resolving "which course is this request about?" ────────────────────────
 
-
 #: Query params that name a course, in the order a request is likely to
 #: carry them. Each maps to a resolver returning a course id or None.
-def _course_id_from_params(params: dict) -> int | None:
+def _course_id_from_params(params: dict) -> Optional[int]:
     course_id = params.get("course_id") or params.get("course")
     if course_id:
         try:
@@ -49,7 +47,8 @@ def _course_id_from_params(params: dict) -> int | None:
             return None
 
     offering_id = (
-        params.get("offering_id") or params.get("course_offering") or params.get("offering")
+        params.get("offering_id") or params.get("course_offering")
+        or params.get("offering")
     )
     if offering_id:
         try:
@@ -61,7 +60,11 @@ def _course_id_from_params(params: dict) -> int | None:
     if module_id:
         from academic.models.course import CourseModule
 
-        return CourseModule.objects.filter(id=module_id).values_list("course_id", flat=True).first()
+        return (
+            CourseModule.objects.filter(id=module_id)
+            .values_list("course_id", flat=True)
+            .first()
+        )
 
     # Scores name no offering or module, only the graded component. Without
     # this a POST /api/score-entries/ {"component": N} could not be resolved
@@ -75,10 +78,30 @@ def _course_id_from_params(params: dict) -> int | None:
             .values_list("course_offering__course_id", flat=True)
             .first()
         )
+
+    # Phase 4 content resources: a folder or book names its course directly.
+    folder_id = params.get("folder_id") or params.get("folder")
+    if folder_id:
+        from academic.models import CourseFolder
+
+        return (
+            CourseFolder.objects.filter(id=folder_id)
+            .values_list("course_id", flat=True)
+            .first()
+        )
+    book_id = params.get("book_id") or params.get("book")
+    if book_id:
+        from academic.models import CourseBook
+
+        return (
+            CourseBook.objects.filter(id=book_id)
+            .values_list("course_id", flat=True)
+            .first()
+        )
     return None
 
 
-def _course_id_from_body(request) -> int | None:
+def _course_id_from_body(request) -> Optional[int]:
     """Resolve the course a write targets from the request payload.
 
     Only for unsafe methods, and only when the serializer field is present:
@@ -93,7 +116,7 @@ def _course_id_from_body(request) -> int | None:
     return _course_id_from_params(data)
 
 
-def _course_id_from_object(obj: Any) -> int | None:
+def _course_id_from_object(obj: Any) -> Optional[int]:
     """Best-effort: find the course a model instance belongs to.
 
     Walks the shapes the gated viewsets actually use rather than guessing at
@@ -204,20 +227,17 @@ def require_course_perm(*permissions):
                 course_id = _course_id_from_object(obj)
             if course_id is None:
                 return JsonResponse(
-                    {
-                        "error": "forbidden",
-                        "detail": "Could not determine which course this request targets.",
-                    },
+                    {"error": "forbidden",
+                     "detail": "Could not determine which course this "
+                               "request targets."},
                     status=403,
                 )
             access = course_access(request.user, course_id)
             if not any(access.can(p) for p in permissions):
                 return JsonResponse(
-                    {
-                        "error": "forbidden",
-                        "detail": "Your role in this course does not grant "
-                        f"{[p.value for p in permissions]}.",
-                    },
+                    {"error": "forbidden",
+                     "detail": "Your role in this course does not grant "
+                               f"{[p.value for p in permissions]}."},
                     status=403,
                 )
             return func(view, request, *args, **kwargs)
@@ -228,7 +248,6 @@ def require_course_perm(*permissions):
 
 
 # ── Course-scoped permission checks for the finer-grained tabs ─────────────
-
 
 def require_course_permission(request, course_id: int, permission) -> bool:
     """Does the requester hold ``permission`` *for this course*?

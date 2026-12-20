@@ -4,6 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         ("academic", "0005_drop_audit_fk_db_constraint"),
     ]

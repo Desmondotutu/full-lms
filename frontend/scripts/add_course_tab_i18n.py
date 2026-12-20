@@ -1,7 +1,7 @@
+# -*- coding: utf-8 -*-
 """Add course tab i18n namespaces (courseCalendar/courseDiscussions/courseAnalytics/courseAchievements)
 to every locale's translation.json. Run from repo root: python flexicash-saas/frontend/scripts/add_course_tab_i18n.py
 """
-
 import json
 import os
 

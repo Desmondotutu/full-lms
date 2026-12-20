@@ -9,11 +9,13 @@ editable settings without a backing store:
 
 Every handler is staff/RBAC-gated.
 """
-
 from django.conf import settings
+from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+
+from core_platform.rbac import has_permission, Permission as Perm
 
 MIN_PASSWORD_LENGTH = 8
 
@@ -33,26 +35,25 @@ def _validator_summary(name: str) -> str:
 def password_policy_view(request):
     """GET /api/admin/password-policy/ — the validators login actually enforces."""
     if request.user.role not in ("institution_admin", "platform_admin"):
-        return Response(
-            {"detail": "You do not have permission to perform this action."}, status=403
-        )
+        return Response({"detail": "You do not have permission to perform this action."}, status=403)
 
     validator_names = [
-        spec.get("NAME", "").rsplit(".", 1)[-1] for spec in settings.AUTH_PASSWORD_VALIDATORS
+        spec.get("NAME", "").rsplit(".", 1)[-1]
+        for spec in settings.AUTH_PASSWORD_VALIDATORS
     ]
-    validators = [{"name": v, "summary": _validator_summary(v)} for v in validator_names]
-    return Response(
-        {
-            "min_length": MIN_PASSWORD_LENGTH,
-            "validators": validators,
-            "lockout": {
-                "threshold": getattr(settings, "LOGIN_LOCKOUT_THRESHOLD", 5),
-                "window_minutes": getattr(settings, "LOGIN_LOCKOUT_WINDOW_SECONDS", 15 * 60) // 60,
-                "duration_minutes": getattr(settings, "LOGIN_LOCKOUT_DURATION_SECONDS", 15 * 60)
-                // 60,
-            },
-        }
-    )
+    validators = [
+        {"name": v, "summary": _validator_summary(v)}
+        for v in validator_names
+    ]
+    return Response({
+        "min_length": MIN_PASSWORD_LENGTH,
+        "validators": validators,
+        "lockout": {
+            "threshold": getattr(settings, "LOGIN_LOCKOUT_THRESHOLD", 5),
+            "window_minutes": getattr(settings, "LOGIN_LOCKOUT_WINDOW_SECONDS", 15 * 60) // 60,
+            "duration_minutes": getattr(settings, "LOGIN_LOCKOUT_DURATION_SECONDS", 15 * 60) // 60,
+        },
+    })
 
 
 @api_view(["GET"])
@@ -60,18 +61,14 @@ def password_policy_view(request):
 def session_policy_view(request):
     """GET /api/admin/session-policy/ — deployed session configuration."""
     if request.user.role not in ("institution_admin", "platform_admin"):
-        return Response(
-            {"detail": "You do not have permission to perform this action."}, status=403
-        )
+        return Response({"detail": "You do not have permission to perform this action."}, status=403)
 
-    return Response(
-        {
-            "timeout_minutes": round(settings.SESSION_COOKIE_AGE / 60),
-            "concurrent_session_policy": "multiple",
-            "secure_cookie": bool(settings.SESSION_COOKIE_SECURE),
-            "source": "Django settings (deployed)",
-        }
-    )
+    return Response({
+        "timeout_minutes": round(settings.SESSION_COOKIE_AGE / 60),
+        "concurrent_session_policy": "multiple",
+        "secure_cookie": bool(settings.SESSION_COOKIE_SECURE),
+        "source": "Django settings (deployed)",
+    })
 
 
 @api_view(["GET"])
@@ -84,9 +81,7 @@ def notification_defaults_view(request):
     does not exist yet, so this stays read-only — §4.1: omit, do not fake.
     """
     if request.user.role not in ("institution_admin", "platform_admin"):
-        return Response(
-            {"detail": "You do not have permission to perform this action."}, status=403
-        )
+        return Response({"detail": "You do not have permission to perform this action."}, status=403)
 
     from academic.api.phase_f_views import NOTIFICATION_EVENT_KEYS
 

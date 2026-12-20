@@ -3,7 +3,6 @@
 ``start-dev.bat`` calls this instead of echoing its own copy of the passwords,
 so the banner cannot drift from what the seeders actually set.
 """
-
 from django.core.management.base import BaseCommand
 
 from core_platform.dev_credentials import display_lines

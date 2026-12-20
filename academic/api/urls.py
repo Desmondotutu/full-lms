@@ -4,12 +4,23 @@ API URL routing for Academic module (TG-2.1, TG-2.2, TG-2.3, TG-2.4, TG-2.5).
 All endpoints are tenant-scoped — they mount under `api/` in tenant_urls.py
 and are only accessible within a tenant schema context.
 """
-
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from .accessibility_views import AccessibilityCheckView, AlternativeFormatsView
 from .achievement_views import AchievementViewSet
+from .activity_type_views import (
+    AssignmentExtensionViewSet,
+    AssignmentFileDownloadView,
+    AssignmentGradeViewSet,
+    AssignmentSubmissionViewSet,
+    AssignmentViewSet,
+    LessonAnswerViewSet,
+    LessonAttemptViewSet,
+    LessonOverrideViewSet,
+    LessonPageViewSet,
+    LessonViewSet,
+)
 from .analytics_views import CourseAnalyticsView
 from .announcement_views import AnnouncementViewSet
 from .attendance_report_views import (
@@ -34,6 +45,25 @@ from .content_delivery_views import (
     ProgressReportViewSet,
 )
 from .course_copy_views import CourseCopyViewSet
+from .content_type_views import (
+    BookChapterViewSet,
+    CourseBookViewSet,
+    CourseFolderViewSet,
+    CourseLabelViewSet,
+    CoursePageViewSet,
+    FolderFileViewSet,
+)
+from .course_delivery_views import (
+    ActivityCompletionRuleViewSet,
+    ActivityViewSet,
+    AvailabilityNodeViewSet,
+    CourseCompletionCriteriaViewSet,
+    CourseCompletionReportView,
+    CourseCompletionSettingsViewSet,
+    CourseCompletionView,
+    CoursePageView,
+    CourseSectionViewSet,
+)
 from .course_export_views import CourseExportView
 from .course_map_views import CourseMapViewSet
 from .dashboard_views import DashboardViewSet
@@ -46,6 +76,12 @@ from .goals_views import (
     GoalAlignmentViewSet,
     GoalReportViewSet,
     GoalSetViewSet,
+)
+from .gradebook_phase4_views import (
+    GradeCategoryViewSet,
+    GradeHistoryViewSet,
+    GradebookReportView,
+    GradebookSettingsViewSet,
 )
 from .group_views import GroupSetViewSet
 from .teaching_views import TeachingAssignmentViewSet
@@ -105,13 +141,18 @@ router.register(r"enrollments", EnrollmentViewSet, basename="enrollment")
 router.register(r"add-drop-requests", AddDropRequestViewSet, basename="add-drop-request")
 
 # Gradebook
-router.register(
-    r"assessment-components", AssessmentComponentViewSet, basename="assessment-component"
-)
+router.register(r"assessment-components", AssessmentComponentViewSet, basename="assessment-component")
 router.register(r"score-entries", ScoreEntryViewSet, basename="score-entry")
 router.register(r"grade-records", GradeRecordViewSet, basename="grade-record")
 router.register(r"grading-scales", GradingScaleViewSet, basename="grading-scale")
 router.register(r"grade-points", GradePointViewSet, basename="grade-point")
+# Phase 4 gradebook: categories, settings, history.
+router.register(r"grade-categories", GradeCategoryViewSet, basename="grade-category")
+router.register(
+    r"gradebook-settings", GradebookSettingsViewSet,
+    basename="gradebook-settings",
+)
+router.register(r"grade-history", GradeHistoryViewSet, basename="grade-history")
 router.register(r"student", StudentDashboardViewSet, basename="student")
 
 # Bulk import
@@ -145,6 +186,54 @@ router.register(r"content-progress", ContentProgressViewSet, basename="content-p
 router.register(r"progress-reports", ProgressReportViewSet, basename="progress-report")
 router.register(r"availability-rules", AvailabilityRuleViewSet, basename="availability-rule")
 
+# Phase 0 course delivery (Moodle spec): sections, unified activities,
+# availability trees, completion rules/criteria/settings.
+router.register(r"sections", CourseSectionViewSet, basename="section")
+router.register(r"activities", ActivityViewSet, basename="activity")
+router.register(r"availability-nodes", AvailabilityNodeViewSet, basename="availability-node")
+router.register(
+    r"activity-completion-rules", ActivityCompletionRuleViewSet,
+    basename="activity-completion-rule",
+)
+router.register(
+    r"course-completion-settings", CourseCompletionSettingsViewSet,
+    basename="course-completion-settings",
+)
+router.register(
+    r"course-completion-criteria", CourseCompletionCriteriaViewSet,
+    basename="course-completion-criteria",
+)
+
+# Phase 4 content resources: page, label, folder, book.
+router.register(r"course-pages", CoursePageViewSet, basename="course-page-resource")
+router.register(r"course-labels", CourseLabelViewSet, basename="course-label")
+router.register(r"course-folders", CourseFolderViewSet, basename="course-folder")
+router.register(r"folder-files", FolderFileViewSet, basename="folder-file")
+router.register(r"course-books", CourseBookViewSet, basename="course-book")
+router.register(r"book-chapters", BookChapterViewSet, basename="book-chapter")
+
+# Phase 3 activities (Moodle spec): Assignment and Lesson.
+router.register(r"assignments", AssignmentViewSet, basename="assignment")
+router.register(
+    r"assignment-submissions", AssignmentSubmissionViewSet,
+    basename="assignment-submission",
+)
+router.register(
+    r"assignment-grades", AssignmentGradeViewSet,
+    basename="assignment-grade",
+)
+router.register(
+    r"assignment-extensions", AssignmentExtensionViewSet,
+    basename="assignment-extension",
+)
+router.register(r"lessons", LessonViewSet, basename="lesson")
+router.register(r"lesson-pages", LessonPageViewSet, basename="lesson-page")
+router.register(r"lesson-answers", LessonAnswerViewSet, basename="lesson-answer")
+router.register(r"lesson-attempts", LessonAttemptViewSet, basename="lesson-attempt")
+router.register(
+    r"lesson-overrides", LessonOverrideViewSet, basename="lesson-override",
+)
+
 # Role-aware dashboard
 dashboard_router = DefaultRouter()
 dashboard_router.register(r"dashboard", DashboardViewSet, basename="dashboard")
@@ -157,8 +246,34 @@ urlpatterns = [
         CourseMapViewSet.as_view({"get": "admin_dashboard_map"}),
         name="course-map-admin",
     ),
+    # Assignment file download (submission files and feedback files).
+    path(
+        "assignment-files/<int:pk>/download/",
+        AssignmentFileDownloadView.as_view(),
+        name="assignment-file-download",
+    ),
     # Batch edit of content items (Blackboard parity — T-BB-01)
     path("batch-edit/", BatchEditView.as_view(), name="batch-edit"),
+    path(
+        "offerings/<int:offering_id>/course-page/",
+        CoursePageView.as_view(),
+        name="course-page",
+    ),
+    path(
+        "courses/<int:course_id>/completion/me/",
+        CourseCompletionView.as_view(),
+        name="course-completion-me",
+    ),
+    path(
+        "courses/<int:course_id>/completion/report/",
+        CourseCompletionReportView.as_view(),
+        name="course-completion-report",
+    ),
+    path(
+        "offerings/<int:offering_id>/gradebook/report/",
+        GradebookReportView.as_view(),
+        name="gradebook-report",
+    ),
     # Course content/archive export (T-BB-12). Explicit path: the router's
     # detail route is /courses/{pk}/ and would never reach /export/.
     path(

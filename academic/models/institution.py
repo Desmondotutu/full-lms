@@ -6,17 +6,16 @@ Supports tenant-level configuration for academic calendars and grading policies.
 
 Tenant-scoped: all models run inside the tenant schema.
 """
-
 from decimal import Decimal
 
-from django.core.exceptions import ValidationError
 from django.db import models
+from django.core.exceptions import ValidationError
 from django.utils import timezone
+
 
 # ---------------------------------------------------------------------------
 # Institution
 # ---------------------------------------------------------------------------
-
 
 class Institution(models.Model):
     """Top-level academic institution within a tenant."""
@@ -37,10 +36,7 @@ class Institution(models.Model):
 
     # Academic policies
     default_grading_scale = models.ForeignKey(
-        "GradingScale",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "GradingScale", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="default_for_institutions",
     )
     max_credit_hours_per_term = models.PositiveSmallIntegerField(default=18)
@@ -61,7 +57,6 @@ class Institution(models.Model):
 # Department
 # ---------------------------------------------------------------------------
 
-
 class Department(models.Model):
     """Academic department nested under an institution."""
 
@@ -74,10 +69,7 @@ class Department(models.Model):
 
     # Department head
     head = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="departments_headed",
         help_text="User with instructor/institution_admin role",
     )
@@ -98,7 +90,6 @@ class Department(models.Model):
 # Program
 # ---------------------------------------------------------------------------
 
-
 class Program(models.Model):
     """A program of study (degree, certificate, diploma)."""
 
@@ -114,12 +105,11 @@ class Program(models.Model):
         ("cbta", "CBTA-Based"),
     ]
 
-    institution = models.ForeignKey(Institution, on_delete=models.CASCADE, related_name="programs")
+    institution = models.ForeignKey(
+        Institution, on_delete=models.CASCADE, related_name="programs"
+    )
     department = models.ForeignKey(
-        Department,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        Department, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="programs",
     )
     name = models.CharField(max_length=255)
@@ -138,15 +128,11 @@ class Program(models.Model):
 
     # Program-course associations for degree requirements
     required_courses = models.ManyToManyField(
-        "Course",
-        blank=True,
-        related_name="required_for_programs",
+        "Course", blank=True, related_name="required_for_programs",
         help_text="Courses that must be completed for this program.",
     )
     elective_courses = models.ManyToManyField(
-        "Course",
-        blank=True,
-        related_name="elective_for_programs",
+        "Course", blank=True, related_name="elective_for_programs",
         help_text="Elective course pool for this program.",
     )
 
@@ -194,11 +180,12 @@ class Program(models.Model):
 # Academic Session & Term
 # ---------------------------------------------------------------------------
 
-
 class AcademicSession(models.Model):
     """A named academic year/session, e.g. '2026-2027'."""
 
-    institution = models.ForeignKey(Institution, on_delete=models.CASCADE, related_name="sessions")
+    institution = models.ForeignKey(
+        Institution, on_delete=models.CASCADE, related_name="sessions"
+    )
     name = models.CharField(max_length=100, help_text="e.g. 'Academic Year 2026-2027'")
     code = models.CharField(max_length=20, help_text="e.g. 'AY2026-27'")
     start_date = models.DateField()
@@ -232,7 +219,9 @@ class Term(models.Model):
         ("custom", "Custom"),
     ]
 
-    session = models.ForeignKey(AcademicSession, on_delete=models.CASCADE, related_name="terms")
+    session = models.ForeignKey(
+        AcademicSession, on_delete=models.CASCADE, related_name="terms"
+    )
     name = models.CharField(max_length=100, help_text="e.g. 'Fall Semester 2026'")
     code = models.CharField(max_length=20, help_text="e.g. 'FA2026'")
     term_type = models.CharField(max_length=20, choices=TERM_TYPE_CHOICES, default="semester")
@@ -274,9 +263,7 @@ class Term(models.Model):
         if self.drop_deadline > self.end_date:
             errors["drop_deadline"] = "Drop deadline cannot be after term end."
         if self.grade_submission_deadline > self.end_date:
-            errors["grade_submission_deadline"] = (
-                "Grade submission deadline cannot be after term end."
-            )
+            errors["grade_submission_deadline"] = "Grade submission deadline cannot be after term end."
         if errors:
             raise ValidationError(errors)
 
@@ -297,7 +284,6 @@ class Term(models.Model):
 # ---------------------------------------------------------------------------
 # Grading Scale
 # ---------------------------------------------------------------------------
-
 
 class GradingScale(models.Model):
     """
@@ -357,18 +343,15 @@ class GradePoint(models.Model):
     )
     letter_grade = models.CharField(max_length=5, help_text="e.g. 'A', 'A-', 'B+'")
     grade_point = models.DecimalField(
-        max_digits=4,
-        decimal_places=2,
+        max_digits=4, decimal_places=2,
         help_text="Numeric value, e.g. 4.00 for A, 3.67 for A-",
     )
     min_percentage = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
+        max_digits=5, decimal_places=2,
         help_text="Minimum percentage for this grade, e.g. 90.00",
     )
     max_percentage = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
+        max_digits=5, decimal_places=2,
         help_text="Maximum percentage for this grade, e.g. 100.00",
     )
     is_passing = models.BooleanField(default=True)

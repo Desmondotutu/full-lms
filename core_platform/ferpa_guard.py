@@ -28,7 +28,6 @@ The guard fails open: if the cache is unavailable, access is
 never blocked and alerts are simply not raised — availability
 of the LMS outranks a monitoring gap.
 """
-
 from __future__ import annotations
 
 import logging
@@ -89,7 +88,8 @@ def _counter(key: str) -> int:
 
 
 def _bucket(scope: str, *parts) -> int:
-    key = "ferpa:{}:{}:{}".format(scope, ":".join(str(p) for p in parts), _window_start())
+    key = "ferpa:{}:{}:{}".format(
+        scope, ":".join(str(p) for p in parts), _window_start())
     return _counter(key)
 
 
@@ -103,14 +103,8 @@ def _already_alerted(latch_id: str) -> bool:
 
 
 def _raise_burst_alert(
-    actor,
-    target_user,
-    kind: str,
-    count: int,
-    threshold: int,
-    latch_id: str,
-    request=None,
-    extra=None,
+    actor, target_user, kind: str, count: int, threshold: int,
+    latch_id: str, request=None, extra=None,
 ) -> None:
     """Emit the burst alert (audited + logged), once per window."""
     if _already_alerted(latch_id):
@@ -144,14 +138,10 @@ def _raise_burst_alert(
         },
     )
     logger.warning(
-        "FERPA BURST | kind=%s | actor=%s (%s) | target_user=%s | count=%s (threshold %s per %ss)",
-        kind,
-        actor.id,
-        actor.role,
-        target_user.id,
-        count,
-        threshold,
-        ACCESS_WINDOW,
+        "FERPA BURST | kind=%s | actor=%s (%s) | target_user=%s | "
+        "count=%s (threshold %s per %ss)",
+        kind, actor.id, actor.role, target_user.id, count,
+        threshold, ACCESS_WINDOW,
     )
 
 
@@ -170,24 +160,14 @@ def guard_record_access(actor, student, request=None) -> dict:
     }
     if counts["actor_accesses"] >= ACCESS_BURST_THRESHOLD:
         _raise_burst_alert(
-            actor,
-            student,
-            "read_actor",
-            counts["actor_accesses"],
-            ACCESS_BURST_THRESHOLD,
-            f"read_actor:{actor.id}",
-            request,
-        )
+            actor, student, "read_actor",
+            counts["actor_accesses"], ACCESS_BURST_THRESHOLD,
+            f"read_actor:{actor.id}", request)
     if counts["student_accesses"] >= STUDENT_ACCESS_BURST_THRESHOLD:
         _raise_burst_alert(
-            actor,
-            student,
-            "read_student",
-            counts["student_accesses"],
-            STUDENT_ACCESS_BURST_THRESHOLD,
-            f"read_student:{student.id}",
-            request,
-        )
+            actor, student, "read_student",
+            counts["student_accesses"], STUDENT_ACCESS_BURST_THRESHOLD,
+            f"read_student:{student.id}", request)
     return counts
 
 
@@ -204,14 +184,9 @@ def guard_record_bulk_access(actor, request=None) -> dict:
     accesses = _bucket("actor_read", actor.id)
     if accesses >= ACCESS_BURST_THRESHOLD:
         _raise_burst_alert(
-            actor,
-            actor,
-            "read_actor",
-            accesses,
-            ACCESS_BURST_THRESHOLD,
-            f"read_actor:{actor.id}",
-            request,
-        )
+            actor, actor, "read_actor",
+            accesses, ACCESS_BURST_THRESHOLD,
+            f"read_actor:{actor.id}", request)
     return {
         "actor_accesses": accesses,
         "window_seconds": ACCESS_WINDOW,
@@ -223,8 +198,8 @@ def guard_record_export(actor, student, request=None) -> dict:
     exports = _bucket("actor_export", actor.id)
     if exports >= EXPORT_BURST_THRESHOLD:
         _raise_burst_alert(
-            actor, student, "export", exports, EXPORT_BURST_THRESHOLD, f"export:{actor.id}", request
-        )
+            actor, student, "export", exports,
+            EXPORT_BURST_THRESHOLD, f"export:{actor.id}", request)
     return {
         "actor_exports": exports,
         "window_seconds": ACCESS_WINDOW,
@@ -246,13 +221,8 @@ def guard_record_bulk_export(actor, students_count=0, request=None) -> dict:
     exports = _bucket("actor_export", actor.id)
     if exports >= EXPORT_BURST_THRESHOLD:
         _raise_burst_alert(
-            actor,
-            actor,
-            "export",
-            exports,
-            EXPORT_BURST_THRESHOLD,
-            f"export:{actor.id}",
-            request,
+            actor, actor, "export", exports,
+            EXPORT_BURST_THRESHOLD, f"export:{actor.id}", request,
             extra={"students_in_document": students_count},
         )
     return {

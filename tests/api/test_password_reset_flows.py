@@ -8,13 +8,15 @@ End-to-end tests for the identity lifecycle flows:
 Tokens are stateless (PasswordResetTokenGenerator): invalidated when the
 password changes, tamper-evident, time-limited by PASSWORD_RESET_TIMEOUT.
 """
-
 import uuid
 
-import pytest
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.test import override_settings
+from rest_framework import status
 from rest_framework.test import APIClient
+
+import pytest
 
 User = get_user_model()
 
@@ -40,8 +42,7 @@ def _extract_reset_link(email_body: str) -> str:
 
 
 def _uid_token_from_url(url: str) -> tuple[str, str]:
-    from urllib.parse import parse_qs, urlparse
-
+    from urllib.parse import urlparse, parse_qs
     qs = parse_qs(urlparse(url).query)
     return qs["uid"][0], qs["token"][0]
 
@@ -76,7 +77,6 @@ def admin_user(db):
 
 # ── Forgot password ─────────────────────────────────────────────────────────
 
-
 @pytest.mark.django_db
 class TestForgotPassword:
     def test_sends_email_and_returns_200_for_existing_user(self, existing_user):
@@ -101,7 +101,6 @@ class TestForgotPassword:
 
 # ── Reset password ──────────────────────────────────────────────────────────
 
-
 @pytest.mark.django_db
 class TestResetPassword:
     def test_full_flow_with_valid_token(self, existing_user):
@@ -112,12 +111,8 @@ class TestResetPassword:
 
         resp = _client().post(
             RESET_URL,
-            {
-                "uid": uid,
-                "token": token,
-                "new_password": "BrandNew123!",
-                "confirm_password": "BrandNew123!",
-            },
+            {"uid": uid, "token": token,
+             "new_password": "BrandNew123!", "confirm_password": "BrandNew123!"},
             format="json",
         )
         assert resp.status_code == 200, resp.content
@@ -129,29 +124,15 @@ class TestResetPassword:
         client.post(FORGOT_URL, {"email": existing_user.email}, format="json")
         uid, token = _uid_token_from_url(_extract_reset_link(mail.outbox[0].body))
 
-        r1 = _client().post(
-            RESET_URL,
-            {
-                "uid": uid,
-                "token": token,
-                "new_password": "BrandNew123!",
-                "confirm_password": "BrandNew123!",
-            },
-            format="json",
-        )
+        r1 = _client().post(RESET_URL, {"uid": uid, "token": token,
+                                        "new_password": "BrandNew123!",
+                                        "confirm_password": "BrandNew123!"}, format="json")
         assert r1.status_code == 200
 
         # Second use of the same link must fail (single-use via password change)
-        r2 = _client().post(
-            RESET_URL,
-            {
-                "uid": uid,
-                "token": token,
-                "new_password": "Another987!",
-                "confirm_password": "Another987!",
-            },
-            format="json",
-        )
+        r2 = _client().post(RESET_URL, {"uid": uid, "token": token,
+                                        "new_password": "Another987!",
+                                        "confirm_password": "Another987!"}, format="json")
         assert r2.status_code == 400
 
     def test_mismatched_confirmation(self, existing_user):
@@ -159,16 +140,9 @@ class TestResetPassword:
         client.post(FORGOT_URL, {"email": existing_user.email}, format="json")
         uid, token = _uid_token_from_url(_extract_reset_link(mail.outbox[0].body))
 
-        resp = _client().post(
-            RESET_URL,
-            {
-                "uid": uid,
-                "token": token,
-                "new_password": "BrandNew123!",
-                "confirm_password": "Different999!",
-            },
-            format="json",
-        )
+        resp = _client().post(RESET_URL, {"uid": uid, "token": token,
+                                          "new_password": "BrandNew123!",
+                                          "confirm_password": "Different999!"}, format="json")
         assert resp.status_code == 400
         assert "confirm_password" in resp.json()
 
@@ -177,35 +151,20 @@ class TestResetPassword:
         client.post(FORGOT_URL, {"email": existing_user.email}, format="json")
         uid, token = _uid_token_from_url(_extract_reset_link(mail.outbox[0].body))
 
-        resp = _client().post(
-            RESET_URL,
-            {
-                "uid": uid,
-                "token": token,
-                "new_password": "password",
-                "confirm_password": "password",
-            },
-            format="json",
-        )
+        resp = _client().post(RESET_URL, {"uid": uid, "token": token,
+                                          "new_password": "password",
+                                          "confirm_password": "password"}, format="json")
         assert resp.status_code == 400
         assert "new_password" in resp.json()
 
     def test_garbage_uid_and_token_rejected(self, db):
-        resp = _client().post(
-            RESET_URL,
-            {
-                "uid": "!!!",
-                "token": "!!!",
-                "new_password": "BrandNew123!",
-                "confirm_password": "BrandNew123!",
-            },
-            format="json",
-        )
+        resp = _client().post(RESET_URL, {"uid": "!!!", "token": "!!!",
+                                          "new_password": "BrandNew123!",
+                                          "confirm_password": "BrandNew123!"}, format="json")
         assert resp.status_code == 400
 
 
 # ── Admin invite ────────────────────────────────────────────────────────────
-
 
 @pytest.mark.django_db
 class TestInviteUser:
@@ -214,21 +173,13 @@ class TestInviteUser:
         client.force_authenticate(user=admin_user)
         resp = client.post(
             INVITE_URL,
-            {
-                "email": f"newbie_{uuid.uuid4().hex[:6]}@aviatolms.com",
-                "first_name": "Nora",
-                "last_name": "Newbie",
-                "role": "student",
-            },
+            {"email": f"newbie_{uuid.uuid4().hex[:6]}@aviatolms.com",
+             "first_name": "Nora", "last_name": "Newbie", "role": "student"},
             format="json",
         )
         assert resp.status_code == 201, resp.content
         assert len(mail.outbox) == 1
-        (
-            User.objects.get(email__iexact=resp.json().get("email", ""))
-            if resp.json().get("email")
-            else None
-        )
+        new_user = User.objects.get(email__iexact=resp.json().get("email", "")) if resp.json().get("email") else None
 
     def test_unauthenticated_cannot_invite(self, db):
         resp = _client().post(INVITE_URL, {"email": "x@y.com"}, format="json")
@@ -243,10 +194,7 @@ class TestInviteUser:
     def test_reinvite_stale_account_sends_link(self, admin_user, db):
         stale = User.objects.create(
             email=f"stale_{uuid.uuid4().hex[:6]}@aviatolms.com",
-            first_name="Stan",
-            last_name="Stale",
-            role="student",
-            is_active=False,
+            first_name="Stan", last_name="Stale", role="student", is_active=False,
         )
         stale.set_unusable_password()
         stale.save()
@@ -260,7 +208,6 @@ class TestInviteUser:
 
 # ── Accept invitation ───────────────────────────────────────────────────────
 
-
 @pytest.mark.django_db
 class TestAcceptInvitation:
     def test_accept_sets_password_verifies_email_and_signs_in(self, admin_user):
@@ -268,24 +215,14 @@ class TestAcceptInvitation:
         client = _client()
         client.force_authenticate(user=admin_user)
         email = f"accept_{uuid.uuid4().hex[:6]}@aviatolms.com"
-        client.post(
-            INVITE_URL,
-            {"email": email, "first_name": "Ivy", "last_name": "Invitee", "role": "student"},
-            format="json",
-        )
+        client.post(INVITE_URL, {"email": email, "first_name": "Ivy",
+                                 "last_name": "Invitee", "role": "student"}, format="json")
         uid, token = _uid_token_from_url(_extract_reset_link(mail.outbox[0].body))
 
         # Accept
-        resp = _client().post(
-            ACCEPT_URL,
-            {
-                "uid": uid,
-                "token": token,
-                "new_password": "Welcome123!",
-                "confirm_password": "Welcome123!",
-            },
-            format="json",
-        )
+        resp = _client().post(ACCEPT_URL, {"uid": uid, "token": token,
+                                           "new_password": "Welcome123!",
+                                           "confirm_password": "Welcome123!"}, format="json")
         assert resp.status_code == 200, resp.content
         user = User.objects.get(email__iexact=email)
         user.refresh_from_db()
@@ -297,56 +234,29 @@ class TestAcceptInvitation:
         email = f"twice_{uuid.uuid4().hex[:6]}@aviatolms.com"
         client = _client()
         client.force_authenticate(user=admin_user)
-        client.post(
-            INVITE_URL,
-            {"email": email, "first_name": "Ivy", "last_name": "Invitee", "role": "student"},
-            format="json",
-        )
+        client.post(INVITE_URL, {"email": email, "first_name": "Ivy",
+                                 "last_name": "Invitee", "role": "student"}, format="json")
         uid, token = _uid_token_from_url(_extract_reset_link(mail.outbox[0].body))
 
-        r1 = _client().post(
-            ACCEPT_URL,
-            {
-                "uid": uid,
-                "token": token,
-                "new_password": "Welcome123!",
-                "confirm_password": "Welcome123!",
-            },
-            format="json",
-        )
+        r1 = _client().post(ACCEPT_URL, {"uid": uid, "token": token,
+                                         "new_password": "Welcome123!",
+                                         "confirm_password": "Welcome123!"}, format="json")
         assert r1.status_code == 200
-        r2 = _client().post(
-            ACCEPT_URL,
-            {
-                "uid": uid,
-                "token": token,
-                "new_password": "Changed456!",
-                "confirm_password": "Changed456!",
-            },
-            format="json",
-        )
+        r2 = _client().post(ACCEPT_URL, {"uid": uid, "token": token,
+                                         "new_password": "Changed456!",
+                                         "confirm_password": "Changed456!"}, format="json")
         assert r2.status_code == 400
 
     def test_rejects_weak_password(self, admin_user):
         email = f"weak_{uuid.uuid4().hex[:6]}@aviatolms.com"
         client = _client()
         client.force_authenticate(user=admin_user)
-        client.post(
-            INVITE_URL,
-            {"email": email, "first_name": "Ivy", "last_name": "Invitee", "role": "student"},
-            format="json",
-        )
+        client.post(INVITE_URL, {"email": email, "first_name": "Ivy",
+                                 "last_name": "Invitee", "role": "student"}, format="json")
         uid, token = _uid_token_from_url(_extract_reset_link(mail.outbox[0].body))
 
-        resp = _client().post(
-            ACCEPT_URL,
-            {
-                "uid": uid,
-                "token": token,
-                "new_password": "password",
-                "confirm_password": "password",
-            },
-            format="json",
-        )
+        resp = _client().post(ACCEPT_URL, {"uid": uid, "token": token,
+                                           "new_password": "password",
+                                           "confirm_password": "password"}, format="json")
         assert resp.status_code == 400
         assert "new_password" in resp.json()

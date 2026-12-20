@@ -12,7 +12,6 @@ The WebAuthn credentials are produced by a minimal in-test ES256
 object (registration) and an ECDSA assertion signature (authentication) —
 the exact byte structures the webauthn library parses server-side.
 """
-
 import base64
 import hashlib
 import json
@@ -51,7 +50,6 @@ AAGUID = bytes.fromhex("adce0002" + "35bc" + "c60a" + "648b0b25f1f05503")
 
 # ── Fake authenticator ───────────────────────────────────────────────────────
 
-
 def _b64u(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
@@ -59,11 +57,8 @@ def _b64u(b: bytes) -> str:
 def _cose_key(pub) -> dict:
     nums = pub.public_numbers()
     return {
-        1: 2,
-        3: COSEAlgorithmIdentifier.ECDSA_SHA_256,
-        -1: 1,
-        -2: nums.x.to_bytes(32, "big"),
-        -3: nums.y.to_bytes(32, "big"),
+        1: 2, 3: COSEAlgorithmIdentifier.ECDSA_SHA_256, -1: 1,
+        -2: nums.x.to_bytes(32, "big"), -3: nums.y.to_bytes(32, "big"),
     }
 
 
@@ -97,18 +92,14 @@ class FakeAuthenticator:
         self.sign_count = 0
 
     def register(self, options: dict) -> dict:
-        attestation = cbor2.dumps(
-            {
-                "fmt": "none",
-                "attStmt": {},
-                "authData": _auth_data(
-                    self.rp_id,
-                    self.sign_count,
-                    self.cred_id,
-                    _cose_key(self.priv.public_key()),
-                ),
-            }
-        )
+        attestation = cbor2.dumps({
+            "fmt": "none",
+            "attStmt": {},
+            "authData": _auth_data(
+                self.rp_id, self.sign_count, self.cred_id,
+                _cose_key(self.priv.public_key()),
+            ),
+        })
         return {
             "id": _b64u(self.cred_id),
             "rawId": _b64u(self.cred_id),
@@ -126,8 +117,7 @@ class FakeAuthenticator:
         auth_data = _auth_data(self.rp_id, self.sign_count, None, None)
         cdj = _client_data("webauthn.get", options["challenge"])
         signature = self.priv.sign(
-            auth_data + hashlib.sha256(cdj).digest(),
-            ec.ECDSA(hashes.SHA256()),
+            auth_data + hashlib.sha256(cdj).digest(), ec.ECDSA(hashes.SHA256()),
         )
         return {
             "id": _b64u(self.cred_id),
@@ -144,7 +134,6 @@ class FakeAuthenticator:
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-
 def _client() -> APIClient:
     return APIClient(SERVER_NAME=TEST_DOMAIN)
 
@@ -152,40 +141,34 @@ def _client() -> APIClient:
 @pytest.fixture
 def user(db) -> User:
     return User.objects.create_user(
-        email=f"pass_{uuid.uuid4().hex[:8]}@aviatolms.com",
-        password=TEST_PASSWORD,
-        first_name="Pass",
-        last_name="Key",
-        role="student",
-        is_active=True,
+        email=f"pass_{uuid.uuid4().hex[:8]}@aviatolms.com", password=TEST_PASSWORD,
+        first_name="Pass", last_name="Key", role="student", is_active=True,
     )
 
 
-def _enroll(
-    client: APIClient, user: User, name: str = "Passkey", auth: FakeAuthenticator | None = None
-) -> PasskeyCredential:
+def _enroll(client: APIClient, user: User, name: str = "Passkey",
+            auth: FakeAuthenticator | None = None) -> PasskeyCredential:
     """Register a passkey via the API with a fake authenticator."""
     auth = auth or FakeAuthenticator()
     options = client.post(REG_BEGIN).data["options"]
     parsed = json.loads(options) if isinstance(options, str) else options
     assert parsed["rp"]["id"] == TEST_DOMAIN
     assert parsed["user"]["id"] == _b64u(str(user.id).encode())
-    resp = client.post(
-        REG_FINISH, {"credential": auth.register(parsed), "name": name}, format="json"
-    )
+    resp = client.post(REG_FINISH, {"credential": auth.register(parsed), "name": name},
+                       format="json")
     assert resp.status_code == 200, resp.content
     return PasskeyCredential.objects.get(user=user, credential_id=_b64u(auth.cred_id))
 
 
 def _login_mfa_pending(client: APIClient, user: User):
-    resp = client.post(LOGIN_URL, {"email": user.email, "password": TEST_PASSWORD}, format="json")
+    resp = client.post(LOGIN_URL, {"email": user.email, "password": TEST_PASSWORD},
+                       format="json")
     assert resp.status_code == 200
     assert resp.data.get("mfa_required") is True
     return resp
 
 
 # ── Enrollment ───────────────────────────────────────────────────────────────
-
 
 class TestPasskeyRegistration:
     def test_register_and_store(self, user):
@@ -214,23 +197,15 @@ class TestPasskeyRegistration:
         parsed = json.loads(c.post(REG_BEGIN).data["options"])
         auth = FakeAuthenticator()
         # Forge clientDataJSON bound to a foreign origin
-        attestation = cbor2.dumps(
-            {
-                "fmt": "none",
-                "attStmt": {},
-                "authData": _auth_data(
-                    TEST_DOMAIN, 0, auth.cred_id, _cose_key(auth.priv.public_key())
-                ),
-            }
-        )
+        attestation = cbor2.dumps({
+            "fmt": "none", "attStmt": {},
+            "authData": _auth_data(TEST_DOMAIN, 0, auth.cred_id,
+                                   _cose_key(auth.priv.public_key())),
+        })
         forged = auth.register(parsed)
-        forged["response"]["clientDataJSON"] = _b64u(
-            _client_data(
-                "webauthn.create",
-                parsed["challenge"],
-                "http://evil.example",
-            )
-        )
+        forged["response"]["clientDataJSON"] = _b64u(_client_data(
+            "webauthn.create", parsed["challenge"], "http://evil.example",
+        ))
         forged["response"]["attestationObject"] = _b64u(attestation)
         resp = c.post(REG_FINISH, {"credential": forged}, format="json")
         assert resp.status_code == 400
@@ -254,7 +229,6 @@ class TestPasskeyRegistration:
 
 
 # ── Second-factor login flow ────────────────────────────────────────────────
-
 
 class TestPasskeySecondFactor:
     def test_auth_finish_garbage_rejected_and_consumes_challenge(self, user):
@@ -350,11 +324,8 @@ class TestPasskeySecondFactor:
         _enroll(c, user, "Passkey")
         c.post(MFA_SETUP)
         device = TOTPDevice.objects.get(user=user, confirmed=False)
-        c.post(
-            MFA_ACTIVATE,
-            {"code": pyotp.TOTP(base64.b32encode(device.bin_key).decode()).now()},
-            format="json",
-        )
+        c.post(MFA_ACTIVATE, {"code": pyotp.TOTP(
+            base64.b32encode(device.bin_key).decode()).now()}, format="json")
         c.post("/api/auth/logout/")
 
         c2 = _client()
@@ -362,9 +333,9 @@ class TestPasskeySecondFactor:
 
         import datetime as dt
         import time as _time
-
         totp = pyotp.TOTP(base64.b32encode(device.bin_key).decode())
-        code = totp.at(dt.datetime.fromtimestamp(int(_time.time()) + device.step, dt.UTC))
+        code = totp.at(dt.datetime.fromtimestamp(
+            int(_time.time()) + device.step, dt.timezone.utc))
         assert c2.post(MFA_VERIFY, {"code": code}, format="json").status_code == 200
         assert c2.get("/api/enrollments/").status_code == 200
 
@@ -378,7 +349,6 @@ class TestPasskeySecondFactor:
 
 # ── Credential management ────────────────────────────────────────────────────
 
-
 class TestCredentialManagement:
     def test_list_rename_delete(self, user):
         c = _client()
@@ -389,35 +359,33 @@ class TestCredentialManagement:
         assert len(listing) == 1
         assert listing[0]["name"] == "Phone"
 
-        renamed = c.post(f"{CRED_URL}{cred.pk}/rename/", {"name": "My phone"}, format="json")
+        renamed = c.post(f"{CRED_URL}{cred.pk}/rename/", {"name": "My phone"},
+                         format="json")
         assert renamed.status_code == 200
         assert PasskeyCredential.objects.get(pk=cred.pk).name == "My phone"
 
-        wrong_pw = c.post(f"{CRED_URL}{cred.pk}/delete/", {"password": "nope"}, format="json")
+        wrong_pw = c.post(f"{CRED_URL}{cred.pk}/delete/", {"password": "nope"},
+                          format="json")
         assert wrong_pw.status_code == 400
         assert PasskeyCredential.objects.filter(pk=cred.pk).exists()
 
-        deleted = c.post(f"{CRED_URL}{cred.pk}/delete/", {"password": TEST_PASSWORD}, format="json")
+        deleted = c.post(f"{CRED_URL}{cred.pk}/delete/", {"password": TEST_PASSWORD},
+                         format="json")
         assert deleted.status_code == 200
         assert PasskeyCredential.objects.filter(pk=cred.pk).count() == 0
 
     def test_rename_missing_passkey_404(self, user):
         c = _client()
         c.force_authenticate(user=user)
-        assert c.post(f"{CRED_URL}99999/rename/", {"name": "x"}, format="json").status_code == 404
-        assert (
-            c.post(
-                f"{CRED_URL}99999/delete/", {"password": TEST_PASSWORD}, format="json"
-            ).status_code
-            == 404
-        )
+        assert c.post(f"{CRED_URL}99999/rename/", {"name": "x"},
+                      format="json").status_code == 404
+        assert c.post(f"{CRED_URL}99999/delete/", {"password": TEST_PASSWORD},
+                      format="json").status_code == 404
 
     def test_cannot_manage_other_users_passkeys(self, user, db):
         other = User.objects.create_user(
             email=f"other_{uuid.uuid4().hex[:8]}@aviatolms.com",
-            password=TEST_PASSWORD,
-            role="student",
-            is_active=True,
+            password=TEST_PASSWORD, role="student", is_active=True,
         )
         c = _client()
         c.force_authenticate(user=other)
@@ -425,15 +393,7 @@ class TestCredentialManagement:
 
         attacker = _client()
         attacker.force_authenticate(user=user)
-        assert (
-            attacker.post(
-                f"{CRED_URL}{cred.pk}/rename/", {"name": "hax"}, format="json"
-            ).status_code
-            == 404
-        )
-        assert (
-            attacker.post(
-                f"{CRED_URL}{cred.pk}/delete/", {"password": TEST_PASSWORD}, format="json"
-            ).status_code
-            == 404
-        )
+        assert attacker.post(f"{CRED_URL}{cred.pk}/rename/", {"name": "hax"},
+                             format="json").status_code == 404
+        assert attacker.post(f"{CRED_URL}{cred.pk}/delete/", {"password": TEST_PASSWORD},
+                             format="json").status_code == 404

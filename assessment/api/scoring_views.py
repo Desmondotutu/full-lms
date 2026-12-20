@@ -3,39 +3,37 @@ API views for TG-3.3: Scoring, Marking, and Appeals.
 
 Rubric management, manual marking queues, moderation workflow, and grade appeals.
 """
-
-from django.db import transaction
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import status, viewsets
+from django.db import transaction
+from rest_framework import viewsets, status
 from rest_framework.decorators import action
-from rest_framework.permissions import BasePermission, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, BasePermission
 from rest_framework.response import Response
+from django.shortcuts import get_object_or_404
 
-from assessment.api.scoring_serializers import (
-    GradeAppealListSerializer,
-    GradeAppealSerializer,
-    ManualMarkingListSerializer,
-    ManualMarkingQueueSerializer,
-    ManualMarkingSerializer,
-    ModerationActionSerializer,
-    ObjectiveAnswerKeySerializer,
-    RubricCriterionSerializer,
-    RubricListSerializer,
-    RubricSerializer,
-)
 from assessment.models import (
-    AssessmentAttempt,
-    GradeAppeal,
-    ManualMarking,
-    ManualMarkingQueue,
-    ModerationAction,
     ObjectiveAnswerKey,
     Rubric,
     RubricCriterion,
+    ManualMarking,
+    ManualMarkingQueue,
+    ModerationAction,
+    GradeAppeal,
+)
+from assessment.api.scoring_serializers import (
+    ObjectiveAnswerKeySerializer,
+    RubricSerializer,
+    RubricListSerializer,
+    RubricCriterionSerializer,
+    ManualMarkingSerializer,
+    ManualMarkingListSerializer,
+    ManualMarkingQueueSerializer,
+    ModerationActionSerializer,
+    GradeAppealSerializer,
+    GradeAppealListSerializer,
 )
 from core_platform.audit import AuditEventAction, AuditLogger
-from core_platform.rbac import Permission, require_perm
+from core_platform.rbac import require_perm, Permission
 
 
 def _audit_marking_change(marking, action, score_before, request) -> None:
@@ -73,23 +71,19 @@ def _audit_marking_change(marking, action, score_before, request) -> None:
         import logging
 
         logging.getLogger(__name__).exception(
-            "Failed to audit moderation of marking %s", marking.id
-        )
+            "Failed to audit moderation of marking %s", marking.id)
 
 
 class CanManageAssessments(BasePermission):
     """QA-GATE-3.1: Only instructors/admins can access answer keys."""
-
     def has_permission(self, request, view):
         return (
-            request.user
-            and request.user.is_authenticated
+            request.user and request.user.is_authenticated
             and request.user.role in ("instructor", "institution_admin", "platform_admin")
         )
 
 
 # ── Answer Keys ─────────────────────────────────────────────────────────────
-
 
 class ObjectiveAnswerKeyViewSet(viewsets.ModelViewSet):
     """Answer key CRUD. Separated from question versions for security.
@@ -112,10 +106,8 @@ class ObjectiveAnswerKeyViewSet(viewsets.ModelViewSet):
 
 # ── Rubrics ─────────────────────────────────────────────────────────────────
 
-
 class RubricViewSet(viewsets.ModelViewSet):
     """Full CRUD for scoring rubrics."""
-
     queryset = Rubric.objects.prefetch_related("criteria")
     serializer_class = RubricSerializer
 
@@ -147,7 +139,6 @@ class RubricViewSet(viewsets.ModelViewSet):
 
 class RubricCriterionViewSet(viewsets.ModelViewSet):
     """CRUD for individual rubric criteria."""
-
     queryset = RubricCriterion.objects.select_related("rubric")
     serializer_class = RubricCriterionSerializer
 
@@ -161,10 +152,8 @@ class RubricCriterionViewSet(viewsets.ModelViewSet):
 
 # ── Manual Marking ──────────────────────────────────────────────────────────
 
-
 class ManualMarkingViewSet(viewsets.ModelViewSet):
     """Manual marking of student answers."""
-
     queryset = ManualMarking.objects.select_related(
         "attempt_answer__attempt__student",
         "attempt_answer__attempt__assessment",
@@ -198,9 +187,7 @@ class ManualMarkingViewSet(viewsets.ModelViewSet):
             ).first()
             if primary and primary.score is not None and marking.score is not None:
                 if primary.score != 0:
-                    diff_pct = (
-                        abs(float(primary.score - marking.score)) / float(primary.score) * 100
-                    )
+                    diff_pct = abs(float(primary.score - marking.score)) / float(primary.score) * 100
                     if diff_pct > float(marking.discrepancy_threshold_pct):
                         primary.discrepancy_flagged = True
                         primary.save(update_fields=["discrepancy_flagged"])
@@ -210,10 +197,8 @@ class ManualMarkingViewSet(viewsets.ModelViewSet):
 
 # ── Manual Marking Queue ────────────────────────────────────────────────────
 
-
 class ManualMarkingQueueViewSet(viewsets.ModelViewSet):
     """Queue management for manual marking assignments."""
-
     queryset = ManualMarkingQueue.objects.select_related("assessment", "section", "marker")
     serializer_class = ManualMarkingQueueSerializer
 
@@ -243,10 +228,8 @@ class ManualMarkingQueueViewSet(viewsets.ModelViewSet):
 
 # ── Moderation ──────────────────────────────────────────────────────────────
 
-
 class ModerationActionViewSet(viewsets.ModelViewSet):
     """Moderation actions on manual markings with full audit trail."""
-
     queryset = ModerationAction.objects.select_related("manual_marking", "moderator")
     serializer_class = ModerationActionSerializer
 
@@ -296,14 +279,10 @@ class ModerationActionViewSet(viewsets.ModelViewSet):
 
 # ── Grade Appeals ───────────────────────────────────────────────────────────
 
-
 class GradeAppealViewSet(viewsets.ModelViewSet):
     """Grade appeal lifecycle: submit → review → uphold/deny/withdraw."""
-
     queryset = GradeAppeal.objects.select_related(
-        "attempt__assessment",
-        "student",
-        "reviewed_by",
+        "attempt__assessment", "student", "reviewed_by",
     ).prefetch_related("appealed_answers")
     serializer_class = GradeAppealSerializer
 

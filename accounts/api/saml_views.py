@@ -20,35 +20,34 @@ The SP private key is write-only via the config API (never echoed back);
 the IdP certificate is public material and is returned so admins can
 double-check what they pasted.
 """
-
 import secrets
 import time
 import uuid
 
+from django.conf import settings
 from django.http import HttpResponse
 from django.urls import reverse
 from lxml import etree
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from accounts import saml_binding
-from accounts.models.sso_config import SsoConfig
 from core_platform.api import rate_limit
-from core_platform.audit import AuditEventAction, AuditEventSeverity, AuditLogger
+from core_platform.audit import AuditLogger, AuditEventAction, AuditEventSeverity
 
+from accounts.models.sso_config import SsoConfig
+from accounts import saml_binding
 from .sso_views import (
-    SSO_STATE_TTL,
-    _establish_session,
-    _provision_user,
-    _sso_failure,
+    SSO_STATE_KEY, SSO_STATE_TTL,
+    _establish_session, _frontend_origin, _pop_state, _provision_user,
+    _sso_failure, ROLE_VALUES,
 )
 from .views import UserSerializer
 
 logger = __import__("logging").getLogger(__name__)
 
-SAML_STATE_KEY = "saml_state"  # session key: {token: {request_id, schema, next, created_at}}
+SAML_STATE_KEY = "saml_state"   # session key: {token: {request_id, schema, next, created_at}}
 
 # Process-local assertion-ID replay cache. Cross-worker replay is bounded by
 # the NotOnOrAfter window + single-use state; a shared store can replace this.
@@ -81,15 +80,11 @@ def saml_begin_view(request):
     """
     config = _saml_config()
     if not config:
-        return Response(
-            {"detail": "SAML SSO is not configured for this institution."},
-            status=status.HTTP_409_CONFLICT,
-        )
+        return Response({"detail": "SAML SSO is not configured for this institution."},
+                        status=status.HTTP_409_CONFLICT)
     if not (config.saml_idp_entity_id and config.saml_sso_url and config.saml_idp_certificate):
-        return Response(
-            {"detail": "The SAML identity provider configuration is incomplete."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        return Response({"detail": "The SAML identity provider configuration is incomplete."},
+                        status=status.HTTP_400_BAD_REQUEST)
 
     state_token = secrets.token_urlsafe(32)
     request_id = "_" + uuid.uuid4().hex
@@ -137,9 +132,8 @@ def saml_acs_view(request):
     saml_response_b64 = str(payload.get("SAMLResponse") or "")
     relay_state = str(payload.get("RelayState") or "")
     if not saml_response_b64:
-        return _sso_failure(
-            request, "no_response", "The identity provider did not return a sign-in response."
-        )
+        return _sso_failure(request, "no_response",
+                            "The identity provider did not return a sign-in response.")
 
     # RelayState IS the state token minted at begin().
     request.GET = request.GET.copy()
@@ -155,17 +149,16 @@ def saml_acs_view(request):
     request.session.cycle_key()
 
     if not entry:
-        return _sso_failure(
-            request, "invalid_state", "Sign-in session expired or invalid. Please try again."
-        )
+        return _sso_failure(request, "invalid_state",
+                            "Sign-in session expired or invalid. Please try again.")
     if time.time() - entry.get("created_at", 0) > SSO_STATE_TTL:
-        return _sso_failure(request, "expired_state", "Sign-in session expired. Please try again.")
+        return _sso_failure(request, "expired_state",
+                            "Sign-in session expired. Please try again.")
 
     config = _saml_config()
     if not config:
-        return _sso_failure(
-            request, "disabled", "SAML SSO is no longer enabled for this institution."
-        )
+        return _sso_failure(request, "disabled",
+                            "SAML SSO is no longer enabled for this institution.")
 
     try:
         doc = saml_binding.decode_response(saml_response_b64)
@@ -182,9 +175,8 @@ def saml_acs_view(request):
         return _sso_failure(request, exc.code, exc.detail)
     except Exception as exc:
         logger.warning("SAML response processing failed: %s", exc)
-        return _sso_failure(
-            request, "malformed", "Sign-in response validation failed. Please try again."
-        )
+        return _sso_failure(request, "malformed",
+                            "Sign-in response validation failed. Please try again.")
 
     claims = saml_binding.claims_from_response(result)
     try:
@@ -192,17 +184,13 @@ def saml_acs_view(request):
     except RuntimeError as exc:
         return _sso_failure(request, "provisioning", str(exc), http_status=403)
 
-    auth_result = _establish_session(
-        request, user, method="saml", idp=result["issuer"], created=created
-    )
+    auth_result = _establish_session(request, user, method="saml",
+                                     idp=result["issuer"], created=created)
     if created:
         AuditLogger().log(
-            actor=user,
-            action=AuditEventAction.USER_CREATED,
-            target_type="user",
-            target_id=user.id,
-            severity=AuditEventSeverity.INFO,
-            request=request,
+            actor=user, action=AuditEventAction.USER_CREATED,
+            target_type="user", target_id=user.id,
+            severity=AuditEventSeverity.INFO, request=request,
             metadata={"flow": "sso-saml-jit", "idp": result["issuer"]},
         )
 
@@ -217,18 +205,16 @@ def saml_metadata_view(request):
     """GET /api/auth/sso/saml/metadata/ — SP metadata for IdP administrators."""
     config = _saml_config()
     if not config:
-        return Response(
-            {"detail": "SAML SSO is not configured for this institution."},
-            status=status.HTTP_409_CONFLICT,
-        )
+        return Response({"detail": "SAML SSO is not configured for this institution."},
+                        status=status.HTTP_409_CONFLICT)
     acs = _acs_url(request)
     entity_id = config.saml_sp_entity_id or acs
     md = saml_binding.NS["md"]
     nsmap = {"md": md}
-    root = etree.Element(f"{{{md}}}EntityDescriptor", nsmap=nsmap)
+    root = etree.Element("{%s}EntityDescriptor" % md, nsmap=nsmap)
     root.set("entityID", entity_id)
 
-    sp_sso = etree.SubElement(root, f"{{{md}}}SPSSODescriptor")
+    sp_sso = etree.SubElement(root, "{%s}SPSSODescriptor" % md)
     sp_sso.set("AuthnRequestsSigned", "true" if config.saml_sp_private_key else "false")
     sp_sso.set("WantAssertionsSigned", "true")
     sp_sso.set("protocolSupportEnumeration", md)
@@ -236,9 +222,9 @@ def saml_metadata_view(request):
         "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified",
         "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
     ):
-        nidf = etree.SubElement(sp_sso, f"{{{md}}}NameIDFormat")
+        nidf = etree.SubElement(sp_sso, "{%s}NameIDFormat" % md)
         nidf.text = name_format
-    acs_el = etree.SubElement(sp_sso, f"{{{md}}}AssertionConsumerService")
+    acs_el = etree.SubElement(sp_sso, "{%s}AssertionConsumerService" % md)
     acs_el.set("Binding", "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST")
     acs_el.set("Location", acs)
     acs_el.set("index", "0")

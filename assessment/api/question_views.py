@@ -1,7 +1,8 @@
 """
 API views for TG-3.1: Question Bank.
 """
-
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -25,7 +26,6 @@ from core_platform.rbac import Permission, require_perm
 
 class QuestionCategoryViewSet(viewsets.ModelViewSet):
     """CRUD + tree view for question categories."""
-
     queryset = QuestionCategory.objects.all()
     serializer_class = QuestionCategorySerializer
 
@@ -43,7 +43,6 @@ class QuestionViewSet(viewsets.ModelViewSet):
     Published questions cannot be directly edited — use new_version() to
     create a draft for editing, which creates a new version on publish.
     """
-
     queryset = Question.objects.prefetch_related("versions", "media", "categories")
     serializer_class = QuestionSerializer
 
@@ -51,6 +50,14 @@ class QuestionViewSet(viewsets.ModelViewSet):
         if self.action == "list":
             return QuestionListSerializer
         return QuestionSerializer
+
+    def perform_content_negotiation(self, request, force=False):
+        # ``?format=xml|gift`` on export is our payload switch, not DRF's
+        # renderer override.  Ignore DRF negotiation for that action.
+        if self.action == "export":
+            renderer = self.get_renderers()[0]
+            return (renderer, renderer.media_type)
+        return super().perform_content_negotiation(request, force)
 
     @action(detail=True, methods=["post"])
     @require_perm(Permission.ASSESSMENT_CREATE)
@@ -79,10 +86,76 @@ class QuestionViewSet(viewsets.ModelViewSet):
         question.new_version()
         return Response({"status": "draft", "version": question.current_version_number})
 
+    @action(detail=True, methods=["get"])
+    def preview(self, request, pk=None):
+        """Question preview without answer leakage for non-staff roles."""
+        from assessment.services.question_engine import render_question
+        question = self.get_object()
+        version = question.versions.order_by("-version_number").first()
+        if version is None:
+            return Response(
+                {"error": "This question has no version."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        is_staff = request.user.role in (
+            "instructor", "institution_admin", "platform_admin",
+        )
+        return Response(render_question(version, include_answers=is_staff))
+
+    @action(detail=False, methods=["get"])
+    def export(self, request):
+        """GET /api/questions/export/?format=xml|gift&category=<id>."""
+        from assessment.services.question_import_export import export_questions
+        fmt = request.query_params.get("format", "xml")
+        if fmt not in ("xml", "gift"):
+            return Response(
+                {"error": "format must be xml or gift."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        category_id = request.query_params.get("category")
+        category = None
+        if category_id:
+            category = get_object_or_404(QuestionCategory, id=category_id)
+        ids = request.query_params.get("ids")
+        question_ids = [int(i) for i in ids.split(",") if i.strip().isdigit()] if ids else None
+        payload = export_questions(
+            fmt, category=category, question_ids=question_ids,
+        )
+        content_type = "application/xml" if fmt == "xml" else "text/plain"
+        return HttpResponse(payload, content_type=content_type)
+
+    @action(detail=False, methods=["post"], url_path="import-questions")
+    @require_perm(Permission.ASSESSMENT_CREATE)
+    def import_questions(self, request):
+        """POST /api/questions/import-questions/ — import XML or GIFT."""
+        from assessment.services.question_import_export import import_questions
+        fmt = request.data.get("format", "xml")
+        if fmt not in ("xml", "gift"):
+            return Response(
+                {"error": "format must be xml or gift."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        payload = request.data.get("payload") or request.data.get("text") or ""
+        category_id = request.data.get("category")
+        category = None
+        if category_id:
+            category = get_object_or_404(QuestionCategory, id=category_id)
+        try:
+            created = import_questions(
+                payload, fmt, category=category, owner=request.user,
+            )
+        except Exception as exc:  # parse errors should be a 400, not a 500
+            return Response(
+                {"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            {"count": len(created), "ids": [q.id for q in created]},
+            status=status.HTTP_201_CREATED,
+        )
+
 
 class QuestionVersionViewSet(viewsets.ReadOnlyModelViewSet):
     """Read-only access to question versions. No deletion."""
-
     queryset = QuestionVersion.objects.select_related("published_by")
     serializer_class = QuestionVersionSerializer
 

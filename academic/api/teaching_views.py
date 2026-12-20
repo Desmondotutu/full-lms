@@ -9,22 +9,25 @@ Only tenant admins and the offering's existing staff may manage roles.
 Assignment changes are audit-logged.
 """
 
-import contextlib
-
-from rest_framework import serializers, viewsets
+from django.shortcuts import get_object_or_404
+from rest_framework import serializers, viewsets, status
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from academic.models import TeachingAssignment
-from academic.services.chat_service import is_offering_staff
-from core_platform.audit import AuditLogger
+from academic.models import CourseOffering, TeachingAssignment
+from core_platform.audit import AuditLogger, AuditEventAction
 from core_platform.rbac import Permission, require_perm
+from academic.services.chat_service import is_offering_staff
 
 
 class TeachingAssignmentSerializer(serializers.ModelSerializer):
     user_name = serializers.CharField(source="user.get_full_name", read_only=True)
     user_email = serializers.CharField(source="user.email", read_only=True)
     avatar_url = serializers.SerializerMethodField()
-    role_display = serializers.CharField(source="get_role_display", read_only=True)
+    role_display = serializers.CharField(
+        source="get_role_display", read_only=True
+    )
     assigned_by_name = serializers.CharField(
         source="assigned_by.get_full_name", read_only=True, allow_null=True
     )
@@ -33,18 +36,9 @@ class TeachingAssignmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = TeachingAssignment
         fields = [
-            "id",
-            "offering",
-            "offering_label",
-            "user",
-            "user_name",
-            "user_email",
-            "avatar_url",
-            "role",
-            "role_display",
-            "assigned_by",
-            "assigned_by_name",
-            "assigned_at",
+            "id", "offering", "offering_label", "user", "user_name",
+            "user_email", "avatar_url", "role", "role_display", "assigned_by",
+            "assigned_by_name", "assigned_at",
         ]
         read_only_fields = ["id", "assigned_by", "assigned_at"]
 
@@ -53,7 +47,6 @@ class TeachingAssignmentSerializer(serializers.ModelSerializer):
 
     def get_avatar_url(self, obj) -> str:
         from accounts.api.serializers import avatar_url_for
-
         return avatar_url_for(obj.user)
 
     def validate(self, attrs):
@@ -70,11 +63,14 @@ class TeachingAssignmentSerializer(serializers.ModelSerializer):
 
             if not set(effective_system_roles(user)) & set(assignable_teaching_roles()):
                 raise serializers.ValidationError(
-                    f"A user whose system role is “{user.role}” cannot hold a teaching role."
+                    f"A user whose system role is “{user.role}” cannot hold a "
+                    f"teaching role."
                 )
         offering = attrs.get("offering")
         if offering and user:
-            if TeachingAssignment.objects.filter(offering=offering, user=user).exists():
+            if TeachingAssignment.objects.filter(
+                offering=offering, user=user
+            ).exists():
                 raise serializers.ValidationError(
                     "This user already has a teaching role in this offering."
                 )
@@ -91,7 +87,8 @@ class TeachingAssignmentSerializer(serializers.ModelSerializer):
             role = attrs.get("role")
             if role:
                 clash = (
-                    TeachingAssignment.objects.filter(user=user, offering__course=offering.course)
+                    TeachingAssignment.objects
+                    .filter(user=user, offering__course=offering.course)
                     .exclude(role=role)
                     .select_related("offering")
                     .first()
@@ -114,7 +111,9 @@ class TeachingAssignmentViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        qs = TeachingAssignment.objects.select_related("offering__course", "user", "assigned_by")
+        qs = TeachingAssignment.objects.select_related(
+            "offering__course", "user", "assigned_by"
+        )
         offering_id = self.request.query_params.get("offering")
         if offering_id:
             qs = qs.filter(offering_id=offering_id)
@@ -156,7 +155,7 @@ class TeachingAssignmentViewSet(viewsets.ModelViewSet):
 
 
 def _audit_assignment(action: str, instance: TeachingAssignment, actor) -> None:
-    with contextlib.suppress(Exception):
+    try:
         AuditLogger().log(
             actor=actor,
             action=f"teaching.role_{action}",
@@ -168,3 +167,5 @@ def _audit_assignment(action: str, instance: TeachingAssignment, actor) -> None:
                 "role": instance.role,
             },
         )
+    except Exception:
+        pass

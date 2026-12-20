@@ -11,7 +11,6 @@ of them, completions attributed to the week they completed and submissions to
 the week they were submitted — and two copies of that policy would eventually
 disagree about which week a student's work belongs to.
 """
-
 from __future__ import annotations
 
 from datetime import timedelta
@@ -42,15 +41,21 @@ def course_activity(offering, *, weeks: int = WEEKS) -> dict:
     now = timezone.now()
     start = now - timedelta(weeks=weeks)
 
-    progress = ContentProgress.objects.filter(
-        enrollment__course_offering=offering,
-        completed_at__gte=start,
-    ).values_list("enrollment_id", "completed_at")
-    submissions = AssessmentAttempt.objects.filter(
-        assessment__course_offering=offering,
-        status="submitted",
-        submitted_at__gte=start,
-    ).values_list("student_id", "submitted_at")
+    progress = (
+        ContentProgress.objects.filter(
+            enrollment__course_offering=offering,
+            completed_at__gte=start,
+        )
+        .values_list("enrollment_id", "completed_at")
+    )
+    submissions = (
+        AssessmentAttempt.objects.filter(
+            assessment__course_offering=offering,
+            status="submitted",
+            submitted_at__gte=start,
+        )
+        .values_list("student_id", "submitted_at")
+    )
 
     enrollment_names: dict[int, str] = {}
     student_names: dict[int, str] = {}
@@ -71,23 +76,18 @@ def course_activity(offering, *, weeks: int = WEEKS) -> dict:
     series = []
     for offset in range(weeks):
         week_start = (now - timedelta(weeks=weeks - 1 - offset)).replace(
-            hour=0,
-            minute=0,
-            second=0,
-            microsecond=0,
+            hour=0, minute=0, second=0, microsecond=0,
         )
         key = week_key(week_start)
-        series.append(
-            {
-                "week": week_start.date().isoformat(),
-                "completions": {
-                    enrollment_names.get(eid, f"enrollment {eid}"): count
-                    for eid, count in completion_buckets.get(key, {}).items()
-                },
-                "submissions": {
-                    student_names.get(sid, f"student {sid}"): count
-                    for sid, count in submission_buckets.get(key, {}).items()
-                },
-            }
-        )
+        series.append({
+            "week": week_start.date().isoformat(),
+            "completions": {
+                enrollment_names.get(eid, f"enrollment {eid}"): count
+                for eid, count in completion_buckets.get(key, {}).items()
+            },
+            "submissions": {
+                student_names.get(sid, f"student {sid}"): count
+                for sid, count in submission_buckets.get(key, {}).items()
+            },
+        })
     return {"offering_id": offering.id, "weeks": series}

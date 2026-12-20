@@ -6,29 +6,27 @@ Blackboard parity (docs/compare/blackboard-gap-analysis.md):
 - rows #48/#49: progress tracking + student progress matrix
 - row #21: conditional availability rules (date/performance/sequence/user/group)
 """
-
 import logging
 
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from django.utils.crypto import get_random_string
-from rest_framework import status, viewsets
+from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from academic.models import (
-    ContentAvailabilityRule,
-    ContentItem,
-    ContentProgress,
-    CourseOffering,
-    Enrollment,
-)
-from academic.services import content_delivery_service as cds
 from accounts.models.custom_user import CustomUser
 from core_platform.audit import AuditEventAction, AuditLogger
 from core_platform.ferpa_guard import guard_record_bulk_access
 from core_platform.rbac import Permission, require_perm
-
+from academic.models import (
+    Enrollment,
+    ContentAvailabilityRule,
+    ContentItem,
+    ContentProgress,
+    CourseOffering,
+)
+from academic.services import content_delivery_service as cds
 from .content_delivery_serializers import AvailabilityRuleSerializer
 
 logger = logging.getLogger(__name__)
@@ -85,7 +83,6 @@ class ContentProgressViewSet(viewsets.ViewSet):
     def course_summary(self, request, course_id=None):
         """The requesting student's per-item progress in one course."""
         from academic.models.course import Course
-
         course = get_object_or_404(Course, pk=course_id)
         student = _preview_student(request) or request.user
         enrollment = cds._active_enrollment(student, course)
@@ -105,21 +102,17 @@ class ContentProgressViewSet(viewsets.ViewSet):
                 st = "started"
             else:
                 st = "not_started"
-            items.append(
-                {
-                    "content_item_id": r["content_item_id"],
-                    "status": st,
-                    "started_at": r["started_at"],
-                    "completed_at": r["completed_at"],
-                }
-            )
-        return Response(
-            {
-                "enrollment_id": enrollment.id,
-                "course_id": course.id,
-                "items": items,
-            }
-        )
+            items.append({
+                "content_item_id": r["content_item_id"],
+                "status": st,
+                "started_at": r["started_at"],
+                "completed_at": r["completed_at"],
+            })
+        return Response({
+            "enrollment_id": enrollment.id,
+            "course_id": course.id,
+            "items": items,
+        })
 
     @staticmethod
     def _serialize(progress: ContentProgress) -> dict:
@@ -204,14 +197,12 @@ class ProgressReportViewSet(viewsets.ViewSet):
         preview_user = _preview_student(request)
         enrollment = cds._active_enrollment(preview_user, course) if preview_user else None
         learner_view = _learner_view_for_preview(course, preview_user, enrollment)
-        return Response(
-            {
-                "course_id": course.id,
-                "preview": True,
-                "preview_user": _preview_user_payload(preview_user) if preview_user else None,
-                "modules": learner_view,
-            }
-        )
+        return Response({
+            "course_id": course.id,
+            "preview": True,
+            "preview_user": _preview_user_payload(preview_user) if preview_user else None,
+            "modules": learner_view,
+        })
 
     # ── Session-backed student preview (enter / exit / state) ─────────
 
@@ -248,8 +239,7 @@ class ProgressReportViewSet(viewsets.ViewSet):
         offering_id = request.data.get("offering_id")
         offering = (
             CourseOffering.objects.filter(pk=offering_id, course=course).first()
-            if offering_id
-            else course.offerings.first()
+            if offering_id else course.offerings.first()
         )
         if offering is None:
             return Response(
@@ -281,17 +271,15 @@ class ProgressReportViewSet(viewsets.ViewSet):
                 "offering_id": offering.id,
             },
         )
-        return Response(
-            {
-                "active": True,
-                "course_id": course.id,
-                "course_code": course.code,
-                "course_title": course.title,
-                "offering_id": offering.id,
-                "preview_user": _preview_user_payload(preview_user),
-                "enrollment_id": enrollment.id,
-            }
-        )
+        return Response({
+            "active": True,
+            "course_id": course.id,
+            "course_code": course.code,
+            "course_title": course.title,
+            "offering_id": offering.id,
+            "preview_user": _preview_user_payload(preview_user),
+            "enrollment_id": enrollment.id,
+        })
 
     @require_perm(Permission.COURSE_VIEW)
     @action(detail=False, methods=["post"], url_path="student-preview/exit")
@@ -305,7 +293,9 @@ class ProgressReportViewSet(viewsets.ViewSet):
         """
         course_id = request.session.get("student_preview_course_id")
         user_id = request.session.get("student_preview_user_id")
-        preview_user = CustomUser.objects.filter(pk=user_id).first() if user_id else None
+        preview_user = (
+            CustomUser.objects.filter(pk=user_id).first() if user_id else None
+        )
         deleted = False
         if preview_user is not None and request.data.get("delete_data"):
             # Remove the preview student's footprint: its progress rows and
@@ -356,17 +346,16 @@ class ProgressReportViewSet(viewsets.ViewSet):
             return Response({"active": False})
         user_id = request.session.get("student_preview_user_id")
         preview_user = (
-            CustomUser.objects.filter(pk=user_id, is_active=True).first() if user_id else None
+            CustomUser.objects.filter(pk=user_id, is_active=True).first()
+            if user_id else None
         )
-        return Response(
-            {
-                "active": True,
-                "course_id": course.id,
-                "course_code": course.code,
-                "course_title": course.title,
-                "preview_user": _preview_user_payload(preview_user) if preview_user else None,
-            }
-        )
+        return Response({
+            "active": True,
+            "course_id": course.id,
+            "course_code": course.code,
+            "course_title": course.title,
+            "preview_user": _preview_user_payload(preview_user) if preview_user else None,
+        })
 
 
 def _preview_user_payload(user) -> dict:
@@ -389,8 +378,12 @@ def _get_or_create_preview_user(instructor) -> CustomUser:
     """
     local, _, domain = (instructor.email or f"user{instructor.id}").partition("@")
     local = local or f"user{instructor.id}"
-    email = f"{local}_previewuser@{domain}" if domain else f"{local}_previewuser@aviato.test"
-    last_name = f"{instructor.last_name}_PreviewUser" if instructor.last_name else "PreviewUser"
+    email = (
+        f"{local}_previewuser@{domain}" if domain else f"{local}_previewuser@aviato.test"
+    )
+    last_name = (
+        f"{instructor.last_name}_PreviewUser" if instructor.last_name else "PreviewUser"
+    )
     preview_user, created = CustomUser.objects.get_or_create(
         email=email,
         defaults={
@@ -444,11 +437,11 @@ def _preview_student(request):
 
 def _learner_view_for_preview(course, user=None, enrollment=None) -> list:
     """What an enrolled student would see — with their real progress."""
-    from academic.models.course import CourseModule
     from academic.services.content_delivery_service import (
         item_state,
         module_state,
     )
+    from academic.models.course import CourseModule
 
     progress_map = {}
     if enrollment:
@@ -465,29 +458,25 @@ def _learner_view_for_preview(course, user=None, enrollment=None) -> list:
         items_out = []
         for item in mod.content_items.order_by("order"):
             i_state = item_state(item, user, enrollment)
-            items_out.append(
-                {
-                    "id": item.id,
-                    "title": item.title,
-                    "content_type": item.content_type,
-                    "order": item.order,
-                    "is_formative": item.is_formative,
-                    "container_type": getattr(mod, "container_type", "folder"),
-                    "locked": not i_state.available,
-                    "lock_reason": "; ".join(i_state.reasons) if not i_state.available else "",
-                    "progress_status": progress_map.get(item.id, "not_started"),
-                }
-            )
-        out.append(
-            {
-                "id": mod.id,
-                "title": mod.title,
-                "order": mod.order,
-                "description": mod.description or "",
+            items_out.append({
+                "id": item.id,
+                "title": item.title,
+                "content_type": item.content_type,
+                "order": item.order,
+                "is_formative": item.is_formative,
                 "container_type": getattr(mod, "container_type", "folder"),
-                "content_items": items_out,
-            }
-        )
+                "locked": not i_state.available,
+                "lock_reason": "; ".join(i_state.reasons) if not i_state.available else "",
+                "progress_status": progress_map.get(item.id, "not_started"),
+            })
+        out.append({
+            "id": mod.id,
+            "title": mod.title,
+            "order": mod.order,
+            "description": mod.description or "",
+            "container_type": getattr(mod, "container_type", "folder"),
+            "content_items": items_out,
+        })
     return out
 
 
@@ -497,7 +486,6 @@ class AvailabilityRuleViewSet(viewsets.ModelViewSet):
 
     Instructors manage rules for courses they teach; tenant admins for all.
     """
-
     serializer_class = AvailabilityRuleSerializer
 
     def get_queryset(self):
@@ -510,11 +498,11 @@ class AvailabilityRuleViewSet(viewsets.ModelViewSet):
             qs = qs.filter(content_item_id=item_id)
         if user.role != "institution_admin":
             from academic.models.teaching import TeachingAssignment
-
-            taught_courses = set(user.courses_taught.values_list("course_id", flat=True)) | set(
+            taught_courses = set(
+                user.courses_taught.values_list("course_id", flat=True)
+            ) | set(
                 TeachingAssignment.objects.filter(user=user).values_list(
-                    "offering__course_id",
-                    flat=True,
+                    "offering__course_id", flat=True,
                 )
             )
             qs = qs.filter(content_item__module__course_id__in=taught_courses)

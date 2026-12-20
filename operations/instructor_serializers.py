@@ -6,9 +6,11 @@ invariants are mirrored in ``validate()``: a window must end after it starts,
 an absence must end after it starts, and a weekday outside 0–6 is a typing
 accident rather than a real day.
 """
-
 from __future__ import annotations
 
+import datetime
+
+from django.utils import timezone
 from rest_framework import serializers
 
 from accounts.models import CustomUser
@@ -19,12 +21,7 @@ from operations.instructor_models import (
 )
 
 WEEKDAY_NAMES = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
     "Sunday",
 ]
 MAX_ABSENCE_DAYS = 60
@@ -55,11 +52,8 @@ class DayField(serializers.Field):
         else:
             text = str(value).strip()
             index = next(
-                (
-                    i
-                    for i, name in enumerate(WEEKDAY_NAMES)
-                    if text.lower() in (name.lower(), name[:3].lower())
-                ),
+                (i for i, name in enumerate(WEEKDAY_NAMES)
+                 if text.lower() in (name.lower(), name[:3].lower())),
                 None,
             )
             if index is None:
@@ -85,9 +79,7 @@ class InstructorAvailabilityWindowSerializer(serializers.ModelSerializer):
     """
 
     weekday_name = serializers.CharField(
-        source="get_weekday_display",
-        read_only=True,
-        default=None,
+        source="get_weekday_display", read_only=True, default=None,
     )
     minutes = serializers.IntegerField(read_only=True)
     declared_by_name = serializers.SerializerMethodField()
@@ -97,8 +89,7 @@ class InstructorAvailabilityWindowSerializer(serializers.ModelSerializer):
     # `required=True` from the non-nullable FK and reject the common case.
     instructor = serializers.PrimaryKeyRelatedField(
         queryset=CustomUser.objects.all(),
-        required=False,
-        allow_null=True,
+        required=False, allow_null=True,
     )
     # Accepts "Tuesday" or 1; renders as 1. See DayField.
     weekday = DayField(required=False)
@@ -106,30 +97,14 @@ class InstructorAvailabilityWindowSerializer(serializers.ModelSerializer):
     class Meta:
         model = InstructorAvailabilityWindow
         fields = [
-            "id",
-            "instructor",
-            "weekday",
-            "weekday_name",
-            "start_time",
-            "end_time",
-            "preference",
-            "effective_from",
-            "effective_to",
-            "note",
-            "is_active",
-            "minutes",
-            "declared_by",
-            "declared_by_name",
-            "declared_on_behalf",
-            "is_for_coordinator",
-            "created_at",
-            "updated_at",
+            "id", "instructor", "weekday", "weekday_name", "start_time",
+            "end_time", "preference", "effective_from", "effective_to",
+            "note", "is_active", "minutes", "declared_by",
+            "declared_by_name", "declared_on_behalf", "is_for_coordinator",
+            "created_at", "updated_at",
         ]
         read_only_fields = [
-            "id",
-            "declared_by",
-            "declared_on_behalf",
-            "created_at",
+            "id", "declared_by", "declared_on_behalf", "created_at",
             "updated_at",
         ]
 
@@ -143,8 +118,12 @@ class InstructorAvailabilityWindowSerializer(serializers.ModelSerializer):
         return bool(obj.declared_on_behalf)
 
     def validate(self, attrs):
-        start_time = attrs.get("start_time") or getattr(self.instance, "start_time", None)
-        end_time = attrs.get("end_time") or getattr(self.instance, "end_time", None)
+        start_time = attrs.get("start_time") or getattr(
+            self.instance, "start_time", None
+        )
+        end_time = attrs.get("end_time") or getattr(
+            self.instance, "end_time", None
+        )
         if start_time and end_time and end_time <= start_time:
             raise serializers.ValidationError(
                 {"end_time": "An availability window must end after it starts."}
@@ -152,7 +131,9 @@ class InstructorAvailabilityWindowSerializer(serializers.ModelSerializer):
         effective_from = attrs.get("effective_from") or getattr(
             self.instance, "effective_from", None
         )
-        effective_to = attrs.get("effective_to") or getattr(self.instance, "effective_to", None)
+        effective_to = attrs.get("effective_to") or getattr(
+            self.instance, "effective_to", None
+        )
         if effective_from and effective_to and effective_to < effective_from:
             raise serializers.ValidationError(
                 {"effective_to": "The window cannot end before it begins."}
@@ -162,8 +143,7 @@ class InstructorAvailabilityWindowSerializer(serializers.ModelSerializer):
 
 class InstructorAbsenceSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(
-        source="get_category_display",
-        read_only=True,
+        source="get_category_display", read_only=True,
     )
     substitute_name = serializers.SerializerMethodField()
     duration_hours = serializers.SerializerMethodField()
@@ -171,23 +151,13 @@ class InstructorAbsenceSerializer(serializers.ModelSerializer):
     class Meta:
         model = InstructorAbsence
         fields = [
-            "id",
-            "instructor",
-            "start_at",
-            "end_at",
-            "category",
-            "category_display",
-            "reason",
-            "status",
-            "substitute",
-            "substitute_name",
-            "duration_hours",
-            "approved_by",
-            "created_by",
-            "created_at",
-            "updated_at",
+            "id", "instructor", "start_at", "end_at", "category",
+            "category_display", "reason", "status", "substitute",
+            "substitute_name", "duration_hours", "approved_by", "created_by",
+            "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "approved_by", "created_by", "created_at", "updated_at"]
+        read_only_fields = ["id", "approved_by", "created_by", "created_at",
+                            "updated_at"]
 
     def get_substitute_name(self, obj) -> str:
         if not obj.substitute_id:
@@ -210,12 +180,10 @@ class InstructorAbsenceSerializer(serializers.ModelSerializer):
             days = (end_at - start_at).days
             if days > MAX_ABSENCE_DAYS:
                 raise serializers.ValidationError(
-                    {
-                        "end_at": (
-                            f"An absence longer than {MAX_ABSENCE_DAYS} days "
-                            "belongs in the HR system, not as a scheduling block."
-                        )
-                    }
+                    {"end_at": (
+                        f"An absence longer than {MAX_ABSENCE_DAYS} days "
+                        "belongs in the HR system, not as a scheduling block."
+                    )}
                 )
         return attrs
 
@@ -230,17 +198,9 @@ class ClassroomAssignmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = ClassroomInstructorAssignment
         fields = [
-            "id",
-            "booking",
-            "instructor",
-            "instructor_name",
-            "instructor_role",
-            "role",
-            "assigned_by",
-            "assigned_by_name",
-            "assigned_at",
-            "start_at",
-            "end_at",
+            "id", "booking", "instructor", "instructor_name",
+            "instructor_role", "role", "assigned_by", "assigned_by_name",
+            "assigned_at", "start_at", "end_at",
         ]
         read_only_fields = ["id", "assigned_by", "assigned_at"]
 
@@ -268,8 +228,7 @@ class AssignmentRequestSerializer(serializers.Serializer):
 
     instructor = serializers.IntegerField()
     role = serializers.ChoiceField(
-        choices=ClassroomInstructorAssignment.ROLE_CHOICES,
-        default="lead",
+        choices=ClassroomInstructorAssignment.ROLE_CHOICES, default="lead",
     )
     enforce_declaration = serializers.BooleanField(required=False, default=False)
 
@@ -306,19 +265,19 @@ class AbsenceRequestSerializer(serializers.Serializer):
     start_at = serializers.DateTimeField()
     end_at = serializers.DateTimeField()
     category = serializers.ChoiceField(
-        choices=InstructorAbsence.CATEGORY_CHOICES,
-        default="leave",
+        choices=InstructorAbsence.CATEGORY_CHOICES, default="leave",
     )
     reason = serializers.CharField(required=False, allow_blank=True, default="")
     status = serializers.ChoiceField(
-        choices=InstructorAbsence.STATUS_CHOICES,
-        default="approved",
+        choices=InstructorAbsence.STATUS_CHOICES, default="approved",
     )
     substitute = serializers.IntegerField(required=False, allow_null=True)
 
     def validate(self, attrs):
         if attrs["end_at"] <= attrs["start_at"]:
-            raise serializers.ValidationError({"end_at": "An absence must end after it starts."})
+            raise serializers.ValidationError(
+                {"end_at": "An absence must end after it starts."}
+            )
         return attrs
 
 
@@ -329,10 +288,7 @@ class InstructorStatusSerializer(serializers.Serializer):
     name = serializers.CharField()
     status = serializers.ChoiceField(
         choices=[
-            "in_session",
-            "on_leave",
-            "available",
-            "preferred",
+            "in_session", "on_leave", "available", "preferred",
             "unavailable",
         ],
     )

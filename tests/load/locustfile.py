@@ -28,6 +28,7 @@ from typing import Any
 from locust import HttpUser, TaskSet, between, task
 from locust.exception import StopUser
 
+
 # ---- Auth -------------------------------------------------------------------
 CSRF_URL = "/api/auth/csrf/"
 LOGIN_URL = "/api/auth/login/"
@@ -94,7 +95,6 @@ DASHBOARD_URL = "/api/dashboard/"
 #  Helper utilities
 # ============================================================================
 
-
 def _pick(*items: str) -> str:
     """Return a random item so payloads vary across virtual users."""
     return random.choice(items)
@@ -108,7 +108,6 @@ def _uuid() -> str:
 # Mirrors frontend/src/api/client.ts: the frontend async-fetches a cookie from
 # /api/auth/csrf/ and retries on 403.  Locust is synchronous so we replicate
 # the pattern in steps.
-
 
 def fetch_csrf(user: HttpUser) -> None:
     """GET /api/auth/csrf/ to prime the csrftoken cookie."""
@@ -129,7 +128,6 @@ def _csrf_header(user: HttpUser) -> dict[str, str]:
 
 # -- Auth helpers ------------------------------------------------------------
 
-
 def authenticate(user: HttpUser, username: str, password: str) -> bool:
     """Log in and return True on success.  Fetches CSRF cookie first."""
     fetch_csrf(user)
@@ -149,19 +147,17 @@ def authenticate(user: HttpUser, username: str, password: str) -> bool:
 
 # -- Mutation wrappers (CSRF-aware) -------------------------------------------
 
-
 def _post(user: HttpUser, url: str, json_body: dict | None = None, **kw) -> Any:
     """POST with CSRF header, retrying once on 403 (mirrors client.ts pattern)."""
     headers = {**_csrf_header(user), "Content-Type": "application/json"}
-    with user.client.post(url, json=json_body, headers=headers, catch_response=True, **kw) as resp:
+    with user.client.post(
+        url, json=json_body, headers=headers, catch_response=True, **kw
+    ) as resp:
         if resp.status_code == 403 and not kw.get("_retried"):
             fetch_csrf(user)
             headers = {**_csrf_header(user), "Content-Type": "application/json"}
             with user.client.post(
-                url,
-                json=json_body,
-                headers=headers,
-                catch_response=True,
+                url, json=json_body, headers=headers, catch_response=True,
                 name=resp.request.label,
             ) as r2:
                 return r2
@@ -170,7 +166,9 @@ def _post(user: HttpUser, url: str, json_body: dict | None = None, **kw) -> Any:
 
 def _patch(user: HttpUser, url: str, json_body: dict | None = None, **kw) -> Any:
     headers = {**_csrf_header(user), "Content-Type": "application/json"}
-    with user.client.patch(url, json=json_body, headers=headers, catch_response=True, **kw) as resp:
+    with user.client.patch(
+        url, json=json_body, headers=headers, catch_response=True, **kw
+    ) as resp:
         return resp
 
 
@@ -180,7 +178,6 @@ def _safe_get(user: HttpUser, url: str, **kw) -> Any:
 
 
 # -- Session data (seeded once per simulated user) ----------------------------
-
 
 class TestData:
     """Lazily-populated references discovered during the user session."""
@@ -200,7 +197,6 @@ class TestData:
 # ============================================================================
 #  TaskSets
 # ============================================================================
-
 
 class StudentTasks(TaskSet):
     """Simulates a logged-in student: browse, learn, assess, SRS, gradebook."""
@@ -287,13 +283,9 @@ class StudentTasks(TaskSet):
                     self.data.assessment_ids = [a["id"] for a in results]
         if self.data.assessment_ids:
             aid = random.choice(self.data.assessment_ids)
-            resp = _post(
-                self.user,
-                f"{ATTEMPTS_URL}",
-                json_body={
-                    "assessment_id": aid,
-                },
-            )
+            resp = _post(self.user, f"{ATTEMPTS_URL}", json_body={
+                "assessment_id": aid,
+            })
             if resp.status_code == 201:
                 self.data.attempt_id = resp.json().get("id")
 
@@ -309,17 +301,13 @@ class StudentTasks(TaskSet):
         """Save an answer for the current attempt."""
         if not self.data.attempt_id:
             return
-        _post(
-            self.user,
-            f"{ANSWERS_URL}",
-            json_body={
-                "attempt_id": self.data.attempt_id,
-                "question_version_id": random.randint(1, 1000),
-                "answer_data": {"selected": _pick("A", "B", "C", "D")},
-                "status": "answered",
-                "question_order": random.randint(1, 20),
-            },
-        )
+        _post(self.user, f"{ANSWERS_URL}", json_body={
+            "attempt_id": self.data.attempt_id,
+            "question_version_id": random.randint(1, 1000),
+            "answer_data": {"selected": _pick("A", "B", "C", "D")},
+            "status": "answered",
+            "question_order": random.randint(1, 20),
+        })
 
     @task(4)
     def autosave_answers(self) -> None:
@@ -508,15 +496,11 @@ class InstructorTasks(TaskSet):
         if not self.data.marking_queue_ids:
             return
         qid = random.choice(self.data.marking_queue_ids)
-        _post(
-            self.user,
-            f"{MANUAL_MARKINGS_URL}",
-            json_body={
-                "marking_queue_id": qid,
-                "score": round(random.uniform(50, 100), 1),
-                "feedback": "Good work. Please review the feedback comments.",
-            },
-        )
+        _post(self.user, f"{MANUAL_MARKINGS_URL}", json_body={
+            "marking_queue_id": qid,
+            "score": round(random.uniform(50, 100), 1),
+            "feedback": "Good work. Please review the feedback comments.",
+        })
 
     @task(6)
     def view_grade_appeals(self) -> None:
@@ -570,19 +554,15 @@ class InstructorTasks(TaskSet):
     @task(7)
     def create_announcement(self) -> None:
         """Create a course announcement."""
-        resp = _post(
-            self.user,
-            f"{ANNOUNCEMENTS_URL}",
-            json_body={
-                "title": f"Week {random.randint(1, 12)} Update",
-                "body": (
-                    f"Reminder: Assignment due next Friday. "
-                    f"Office hours changed to Wednesday.\n\n"
-                    f"-- Prof. {random.randint(100, 999)}"
-                ),
-                "is_published": True,
-            },
-        )
+        resp = _post(self.user, f"{ANNOUNCEMENTS_URL}", json_body={
+            "title": f"Week {random.randint(1, 12)} Update",
+            "body": (
+                f"Reminder: Assignment due next Friday. "
+                f"Office hours changed to Wednesday.\n\n"
+                f"-- Prof. {random.randint(100, 999)}"
+            ),
+            "is_published": True,
+        })
         if resp.status_code == 201:
             self.data.announcement_ids.append(resp.json().get("id"))
 
@@ -659,16 +639,12 @@ class TenantAdminTasks(TaskSet):
     @task(4)
     def start_bulk_import(self) -> None:
         """Initiate a bulk data import."""
-        _post(
-            self.user,
-            f"{BULK_IMPORT_URL}",
-            json_body={
-                "import_type": _pick("students", "courses", "enrollments", "assessments"),
-                "dry_run": True,
-                "file_name": f"import-batch-{random.randint(1, 100)}.csv",
-                "data_rows": [{"name": "Sample Row", "email": "sample@test.local"}],
-            },
-        )
+        _post(self.user, f"{BULK_IMPORT_URL}", json_body={
+            "import_type": _pick("students", "courses", "enrollments", "assessments"),
+            "dry_run": True,
+            "file_name": f"import-batch-{random.randint(1, 100)}.csv",
+            "data_rows": [{"name": "Sample Row", "email": "sample@test.local"}],
+        })
 
     # -- Enrollment reports --------------------------------------------------
 
@@ -756,13 +732,11 @@ class TenantAdminTasks(TaskSet):
 #  User classes
 # ============================================================================
 
-
 class StudentUser(HttpUser):
     """Student: browse courses, take assessments, practice SRS, view grades.
 
     wait_time = between(1, 3)  -- students browse quickly
     """
-
     tasks = [StudentTasks]
     wait_time = between(1, 3)
 
@@ -772,7 +746,6 @@ class InstructorUser(HttpUser):
 
     wait_time = between(3, 10)  -- instructors spend more time reading/grading
     """
-
     tasks = [InstructorTasks]
     wait_time = between(3, 10)
 
@@ -782,7 +755,6 @@ class TenantAdminUser(HttpUser):
 
     wait_time = between(2, 8)  -- admin tasks vary widely
     """
-
     tasks = [TenantAdminTasks]
     wait_time = between(2, 8)
 
@@ -881,7 +853,9 @@ class MixedLoadUser(HttpUser):
                 if results:
                     self.data.deck_ids = [d["id"] for d in results]
         if self.data.deck_ids:
-            _safe_get(self, f"{SRS_DECKS_URL}{random.choice(self.data.deck_ids)}/due_items/")
+            _safe_get(
+                self, f"{SRS_DECKS_URL}{random.choice(self.data.deck_ids)}/due_items/"
+            )
 
     @task(3)
     def submit_srs_review(self) -> None:
@@ -923,15 +897,11 @@ class MixedLoadUser(HttpUser):
         if not self.data.marking_queue_ids:
             return
         qid = random.choice(self.data.marking_queue_ids)
-        _post(
-            self,
-            f"{MANUAL_MARKINGS_URL}",
-            json_body={
-                "marking_queue_id": qid,
-                "score": round(random.uniform(50, 100), 1),
-                "feedback": "Good work. Review the feedback comments.",
-            },
-        )
+        _post(self, f"{MANUAL_MARKINGS_URL}", json_body={
+            "marking_queue_id": qid,
+            "score": round(random.uniform(50, 100), 1),
+            "feedback": "Good work. Review the feedback comments.",
+        })
 
     @task(3)
     def view_cohort_analytics(self) -> None:
@@ -939,15 +909,11 @@ class MixedLoadUser(HttpUser):
 
     @task(2)
     def create_announcement(self) -> None:
-        _post(
-            self,
-            f"{ANNOUNCEMENTS_URL}",
-            json_body={
-                "title": f"Week {random.randint(1, 12)} Update",
-                "body": f"Reminder: Assignment due Friday.\n\n-- Prof. {random.randint(100, 999)}",
-                "is_published": True,
-            },
-        )
+        _post(self, f"{ANNOUNCEMENTS_URL}", json_body={
+            "title": f"Week {random.randint(1, 12)} Update",
+            "body": f"Reminder: Assignment due Friday.\n\n-- Prof. {random.randint(100, 999)}",
+            "is_published": True,
+        })
 
     # -- Admin actions (15% total weight) ------------------------------------
 

@@ -20,7 +20,6 @@ it is not the "who is failing" view (that is the progress report, which audits
 per-student access). It is still a read across the cohort, so it draws the
 FERPA bulk-read budget and is audited like the progress report.
 """
-
 from __future__ import annotations
 
 import logging
@@ -56,8 +55,7 @@ class CourseAnalyticsView(APIView):
     @require_perm(Permission.COURSE_VIEW)
     def get(self, request, offering_id, *args, **kwargs):
         offering = get_object_or_404(
-            CourseOffering.objects.select_related("course", "term"),
-            pk=offering_id,
+            CourseOffering.objects.select_related("course", "term"), pk=offering_id,
         )
 
         course_id = course_id_for_offering(offering.id)
@@ -118,40 +116,32 @@ class AdvancedAnalyticsView(APIView):
         if kind == "scatter":
             offering_id = request.query_params.get("offering_id")
             if not offering_id:
-                return Response(
-                    {"detail": "offering_id required."}, status=status.HTTP_400_BAD_REQUEST
-                )
+                return Response({"detail": "offering_id required."},
+                                status=status.HTTP_400_BAD_REQUEST)
             offering = self._staff_offering(request, offering_id)
             if offering is None:
-                return Response(
-                    {"detail": "Staff access required."}, status=status.HTTP_403_FORBIDDEN
-                )
+                return Response({"detail": "Staff access required."},
+                                status=status.HTTP_403_FORBIDDEN)
             return Response(offering_scatter(offering))
         if kind == "submissions":
             offering_id = request.query_params.get("offering_id")
             if not offering_id:
-                return Response(
-                    {"detail": "offering_id required."}, status=status.HTTP_400_BAD_REQUEST
-                )
+                return Response({"detail": "offering_id required."},
+                                status=status.HTTP_400_BAD_REQUEST)
             offering = self._staff_offering(request, offering_id)
             if offering is None:
-                return Response(
-                    {"detail": "Staff access required."}, status=status.HTTP_403_FORBIDDEN
-                )
+                return Response({"detail": "Staff access required."},
+                                status=status.HTTP_403_FORBIDDEN)
             return Response(offering_submission_summary(offering))
         if kind == "rollup":
             institution_id = request.query_params.get("institution_id")
             if not institution_id:
-                return Response(
-                    {"detail": "institution_id required."}, status=status.HTTP_400_BAD_REQUEST
-                )
+                return Response({"detail": "institution_id required."},
+                                status=status.HTTP_400_BAD_REQUEST)
             institution = get_object_or_404(Institution, pk=institution_id)
             if request.user.role != "institution_admin":
-                return Response(
-                    {"detail": "Admin access required."}, status=status.HTTP_403_FORBIDDEN
-                )
+                return Response({"detail": "Admin access required."},
+                                status=status.HTTP_403_FORBIDDEN)
             return Response(institution_rollup(institution))
-        return Response(
-            {"detail": "kind must be scatter|submissions|rollup."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        return Response({"detail": "kind must be scatter|submissions|rollup."},
+                        status=status.HTTP_400_BAD_REQUEST)

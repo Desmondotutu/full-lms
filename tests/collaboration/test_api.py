@@ -19,11 +19,11 @@ import base64
 import datetime
 
 import pytest
-from django.test import Client
 from django.utils import timezone
+from django.test import Client
 from rest_framework.test import APIClient
 
-from collaboration.models import NotificationPreference, Post
+from collaboration.models import Conversation, NotificationPreference, Post
 
 pytestmark = pytest.mark.django_db
 
@@ -38,7 +38,6 @@ def _anon():
 
 # ── Unified calendar ────────────────────────────────────────────────────────
 
-
 class TestUnifiedCalendarEndpoint:
     def test_it_is_403_until_the_flag_is_on(self, student, enrolled, offering):
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
@@ -49,12 +48,7 @@ class TestUnifiedCalendarEndpoint:
         assert r.json()["feature"] == "calendar.unified"
 
     def test_it_returns_the_window_and_its_events(
-        self,
-        student,
-        enrolled,
-        offering,
-        classroom_booking,
-        live_session,
+        self, student, enrolled, offering, classroom_booking, live_session,
         enable_flags,
     ):
         enable_flags(calendar=True)
@@ -68,11 +62,7 @@ class TestUnifiedCalendarEndpoint:
         assert body["by_day"]
 
     def test_an_unreadable_from_is_a_400_not_a_silent_default(
-        self,
-        student,
-        enrolled,
-        offering,
-        enable_flags,
+        self, student, enrolled, offering, enable_flags,
     ):
         """
         Sprint 18 found two endpoints that ignored a mangled bound. This one
@@ -86,11 +76,7 @@ class TestUnifiedCalendarEndpoint:
         assert r.json()["field"] == "from"
 
     def test_a_decoded_utc_offset_is_accepted(
-        self,
-        student,
-        enrolled,
-        offering,
-        enable_flags,
+        self, student, enrolled, offering, enable_flags,
     ):
         """``+00:00`` in a query string arrives as a space; it still parses."""
         enable_flags(calendar=True)
@@ -119,11 +105,7 @@ class TestUnifiedCalendarEndpoint:
 
 class TestCalendarSourcesEndpoint:
     def test_it_lists_every_source_with_its_label(
-        self,
-        student,
-        enrolled,
-        offering,
-        enable_flags,
+        self, student, enrolled, offering, enable_flags,
     ):
         enable_flags(calendar=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
@@ -154,7 +136,8 @@ class TestCalendarSubscriptions:
         enable_flags(calendar=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
-        r = c.post(f"{API}/calendar/subscriptions/", {"source": "telepathy"}, format="json")
+        r = c.post(f"{API}/calendar/subscriptions/",
+                   {"source": "telepathy"}, format="json")
         assert r.status_code == 400
 
     def test_the_list_is_scoped_to_the_caller(self, student, other_student, enable_flags):
@@ -162,9 +145,7 @@ class TestCalendarSubscriptions:
         from collaboration.models import CalendarSubscription
 
         CalendarSubscription.objects.create(
-            user=other_student,
-            source="flight",
-            is_enabled=False,
+            user=other_student, source="flight", is_enabled=False,
         )
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
@@ -173,7 +154,6 @@ class TestCalendarSubscriptions:
 
 # ── ICS feed ────────────────────────────────────────────────────────────────
 
-
 class TestICSFeed:
     def _token(self, user):
         from academic.models.integrations import CalendarFeedToken
@@ -181,12 +161,7 @@ class TestICSFeed:
         return CalendarFeedToken.objects.get_or_create(user=user)[0].token
 
     def test_a_token_subscriber_gets_a_calendar(
-        self,
-        student,
-        enrolled,
-        offering,
-        classroom_booking,
-        enable_flags,
+        self, student, enrolled, offering, classroom_booking, enable_flags,
     ):
         enable_flags(calendar=True)
         r = _anon().get(f"{API}/calendar/unified.ics?token={self._token(student)}")
@@ -203,29 +178,19 @@ class TestICSFeed:
 
     def test_a_bad_token_is_refused(self, enable_flags):
         enable_flags(calendar=True)
-        assert (
-            _anon()
-            .get(
-                f"{API}/calendar/unified.ics?token=nonsense",
-            )
-            .status_code
-            == 401
-        )
+        assert _anon().get(
+            f"{API}/calendar/unified.ics?token=nonsense",
+        ).status_code == 401
 
     def test_basic_auth_works_for_clients_without_a_cookie(
-        self,
-        student,
-        enrolled,
-        offering,
-        enable_flags,
+        self, student, enrolled, offering, enable_flags,
     ):
         enable_flags(calendar=True)
         credentials = base64.b64encode(
             f"{student.email}:{TEST_PASSWORD}".encode(),
         ).decode()
         r = _anon().get(
-            f"{API}/calendar/unified.ics",
-            HTTP_AUTHORIZATION=f"Basic {credentials}",
+            f"{API}/calendar/unified.ics", HTTP_AUTHORIZATION=f"Basic {credentials}",
         )
         assert r.status_code == 200
 
@@ -245,7 +210,6 @@ class TestICSFeed:
 
 
 # ── CalDAV ──────────────────────────────────────────────────────────────────
-
 
 class TestCalDAV:
     def _session(self, user):
@@ -267,11 +231,7 @@ class TestCalDAV:
         return CalendarFeedToken.objects.get_or_create(user=user)[0].token
 
     def test_options_advertises_calendar_access(
-        self,
-        student,
-        enrolled,
-        offering,
-        enable_flags,
+        self, student, enrolled, offering, enable_flags,
     ):
         enable_flags(calendar=True)
         r = self._session(student).options(f"{API}/caldav/")
@@ -279,19 +239,20 @@ class TestCalDAV:
         assert "calendar-access" in r["DAV"]
         assert "PROPFIND" in r["Allow"]
 
-    def test_the_collection_is_a_synced_vcalendar(
-        self, student, enrolled, offering, classroom_booking, enable_flags
-    ):
+    def test_the_collection_is_a_synced_vcalendar(self, student, enrolled,
+                                                  offering, classroom_booking,
+                                                  enable_flags):
         enable_flags(calendar=True)
         r = self._session(student).get(f"{API}/caldav/")
         assert r.status_code == 200
         body = r.content.decode()
         assert body.startswith("BEGIN:VCALENDAR")
-        assert f"classroom-{classroom_booking.pk}.ics" not in body  # uids, not hrefs
+        assert f"classroom-{classroom_booking.pk}.ics" not in body   # uids, not hrefs
         assert f"UID:classroom:{classroom_booking.pk}@aviatolms" in body
         assert r["ETag"]
 
-    def test_the_collection_honours_an_etag(self, student, enrolled, offering, enable_flags):
+    def test_the_collection_honours_an_etag(self, student, enrolled, offering,
+                                            enable_flags):
         enable_flags(calendar=True)
         c = self._session(student)
         first = c.get(f"{API}/caldav/")
@@ -306,11 +267,7 @@ class TestCalDAV:
         assert "WWW-Authenticate" in r
 
     def test_an_unknown_object_is_a_404(
-        self,
-        student,
-        enrolled,
-        offering,
-        enable_flags,
+        self, student, enrolled, offering, enable_flags,
     ):
         enable_flags(calendar=True)
         r = self._session(student).get(f"{API}/caldav/flight-999999.ics")
@@ -321,7 +278,6 @@ class TestCalDAV:
 
 # ── Conversations ───────────────────────────────────────────────────────────
 
-
 class TestConversationsAPI:
     def test_the_list_is_flag_gated(self, student, enrolled, offering):
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
@@ -331,79 +287,52 @@ class TestConversationsAPI:
         assert r.json()["code"] == "feature_disabled"
 
     def test_a_student_can_open_a_discussion_and_post(
-        self,
-        student,
-        enrolled,
-        offering,
-        enable_flags,
+        self, student, enrolled, offering, enable_flags,
     ):
         enable_flags(conversations=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
 
-        created = c.post(
-            f"{API}/conversations/",
-            {
-                "kind": "discussion",
-                "title": "Lift and drag",
-                "course_offering": offering.pk,
-            },
-            format="json",
-        )
+        created = c.post(f"{API}/conversations/", {
+            "kind": "discussion", "title": "Lift and drag",
+            "course_offering": offering.pk,
+        }, format="json")
         assert created.status_code == 201
         conversation_id = created.json()["id"]
 
-        posted = c.post(
-            f"{API}/conversations/{conversation_id}/posts/",
-            {"body": "Does lift cancel drag?"},
-            format="json",
-        )
+        posted = c.post(f"{API}/conversations/{conversation_id}/posts/",
+                        {"body": "Does lift cancel drag?"}, format="json")
         assert posted.status_code == 201
         assert posted.json()["author_name"]
 
-    def test_a_locked_conversation_answers_409(self, student, enrolled, offering, enable_flags):
+    def test_a_locked_conversation_answers_409(self, student, enrolled, offering,
+                                               enable_flags):
         enable_flags(conversations=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
-        created = c.post(
-            f"{API}/conversations/",
-            {
-                "kind": "discussion",
-                "title": "Closed",
-                "course_offering": offering.pk,
-            },
-            format="json",
-        )
+        created = c.post(f"{API}/conversations/", {
+            "kind": "discussion", "title": "Closed", "course_offering": offering.pk,
+        }, format="json")
         cid = created.json()["id"]
         assert c.post(f"{API}/conversations/{cid}/lock/", {}, format="json").status_code == 200
 
-        r = c.post(f"{API}/conversations/{cid}/posts/", {"body": "still here?"}, format="json")
+        r = c.post(f"{API}/conversations/{cid}/posts/", {"body": "still here?"},
+                   format="json")
         assert r.status_code == 409
 
     def test_a_journal_is_absent_from_a_peers_listing(
-        self,
-        student,
-        other_student,
-        instructor,
-        enrolled,
-        offering,
-        enable_flags,
+        self, student, other_student, instructor, enrolled, offering, enable_flags,
     ):
         from academic.models.enrollment import Enrollment
 
         enable_flags(conversations=True)
-        Enrollment.objects.create(student=other_student, course_offering=offering, status="active")
+        Enrollment.objects.create(student=other_student, course_offering=offering,
+                                  status="active")
         writer = APIClient(SERVER_NAME=TEST_DOMAIN)
         writer.force_authenticate(other_student)
-        writer.post(
-            f"{API}/conversations/",
-            {
-                "kind": "journal",
-                "title": "Private log",
-                "course_offering": offering.pk,
-            },
-            format="json",
-        )
+        writer.post(f"{API}/conversations/", {
+            "kind": "journal", "title": "Private log", "course_offering": offering.pk,
+        }, format="json")
 
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
@@ -412,13 +341,7 @@ class TestConversationsAPI:
         assert "Private log" not in titles
 
     def test_a_participants_only_conversation_is_404_for_a_fellow_student(
-        self,
-        student,
-        other_student,
-        instructor,
-        enrolled,
-        offering,
-        enable_flags,
+        self, student, other_student, instructor, enrolled, offering, enable_flags,
     ):
         """
         A course-wide discussion is visible to every member — correctly. The
@@ -428,20 +351,16 @@ class TestConversationsAPI:
         from academic.models.enrollment import Enrollment
 
         enable_flags(conversations=True)
-        Enrollment.objects.create(student=other_student, course_offering=offering, status="active")
+        Enrollment.objects.create(student=other_student, course_offering=offering,
+                                  status="active")
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(other_student)
-        created = c.post(
-            f"{API}/conversations/",
-            {
-                "kind": "discussion",
-                "title": "Exam board",
-                "course_offering": offering.pk,
-                "visibility": "participants",
-                "participant_ids": [other_student.pk],
-            },
-            format="json",
-        ).json()
+        created = c.post(f"{API}/conversations/", {
+            "kind": "discussion", "title": "Exam board",
+            "course_offering": offering.pk,
+            "visibility": "participants",
+            "participant_ids": [other_student.pk],
+        }, format="json").json()
 
         outsider = APIClient(SERVER_NAME=TEST_DOMAIN)
         outsider.force_authenticate(student)
@@ -449,37 +368,25 @@ class TestConversationsAPI:
         assert r.status_code == 404
 
     def test_a_wiki_saves_revisions_and_restores_by_appending(
-        self,
-        instructor,
-        offering,
-        enable_flags,
+        self, instructor, offering, enable_flags,
     ):
         enable_flags(conversations=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(instructor)
-        wiki = c.post(
-            f"{API}/conversations/",
-            {
-                "kind": "wiki",
-                "title": "Notes",
-                "course_offering": offering.pk,
-            },
-            format="json",
-        ).json()
+        wiki = c.post(f"{API}/conversations/", {
+            "kind": "wiki", "title": "Notes", "course_offering": offering.pk,
+        }, format="json").json()
 
-        first = c.post(
-            f"{API}/conversations/{wiki['id']}/save-revision/", {"body": "original"}, format="json"
-        )
+        first = c.post(f"{API}/conversations/{wiki['id']}/save-revision/",
+                       {"body": "original"}, format="json")
         assert first.status_code == 201
         assert first.json()["number"] == 1
 
-        c.post(
-            f"{API}/conversations/{wiki['id']}/save-revision/", {"body": "mistake"}, format="json"
-        )
+        c.post(f"{API}/conversations/{wiki['id']}/save-revision/",
+               {"body": "mistake"}, format="json")
 
-        restored = c.post(
-            f"{API}/conversations/{wiki['id']}/restore-revision/", {"number": 1}, format="json"
-        )
+        restored = c.post(f"{API}/conversations/{wiki['id']}/restore-revision/",
+                          {"number": 1}, format="json")
         assert restored.status_code == 201
         assert restored.json()["number"] == 3
         assert restored.json()["body"] == "original"
@@ -488,12 +395,7 @@ class TestConversationsAPI:
         assert [row["number"] for row in history] == [3, 2, 1]
 
     def test_an_enrolled_student_may_not_restore_a_revision(
-        self,
-        student,
-        instructor,
-        enrolled,
-        offering,
-        enable_flags,
+        self, student, instructor, enrolled, offering, enable_flags,
     ):
         """
         Reading a wiki must not imply rewriting it.
@@ -508,41 +410,24 @@ class TestConversationsAPI:
         enable_flags(conversations=True)
         owner = APIClient(SERVER_NAME=TEST_DOMAIN)
         owner.force_authenticate(instructor)
-        wiki = owner.post(
-            f"{API}/conversations/",
-            {
-                "kind": "wiki",
-                "title": "Notes",
-                "course_offering": offering.pk,
-            },
-            format="json",
-        ).json()
-        first = owner.post(
-            f"{API}/conversations/{wiki['id']}/save-revision/", {"body": "original"}, format="json"
-        ).json()
-        owner.post(
-            f"{API}/conversations/{wiki['id']}/save-revision/", {"body": "corrected"}, format="json"
-        )
+        wiki = owner.post(f"{API}/conversations/", {
+            "kind": "wiki", "title": "Notes", "course_offering": offering.pk,
+        }, format="json").json()
+        first = owner.post(f"{API}/conversations/{wiki['id']}/save-revision/",
+                           {"body": "original"}, format="json").json()
+        owner.post(f"{API}/conversations/{wiki['id']}/save-revision/",
+                   {"body": "corrected"}, format="json")
 
         # The student may read it...
         reader = APIClient(SERVER_NAME=TEST_DOMAIN)
         reader.force_authenticate(student)
         assert reader.get(f"{API}/conversations/{wiki['id']}/").status_code == 200
-        assert (
-            reader.post(
-                f"{API}/conversations/{wiki['id']}/save-revision/",
-                {"body": "student edit"},
-                format="json",
-            ).status_code
-            == 201
-        )
+        assert reader.post(f"{API}/conversations/{wiki['id']}/save-revision/",
+                           {"body": "student edit"}, format="json").status_code == 201
 
         # ...but must not be able to roll the page back.
-        r = reader.post(
-            f"{API}/conversations/{wiki['id']}/restore-revision/",
-            {"number": first["number"]},
-            format="json",
-        )
+        r = reader.post(f"{API}/conversations/{wiki['id']}/restore-revision/",
+                        {"number": first["number"]}, format="json")
         assert r.status_code == 403, r.content
 
         current = owner.get(f"{API}/conversations/{wiki['id']}/revisions/").json()
@@ -550,27 +435,16 @@ class TestConversationsAPI:
         assert current[0]["summary"] != f"Restored revision {first['number']}"
 
     def test_a_post_can_be_deleted_and_stays_soft_deleted(
-        self,
-        student,
-        enrolled,
-        offering,
-        enable_flags,
+        self, student, enrolled, offering, enable_flags,
     ):
         enable_flags(conversations=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
-        conversation = c.post(
-            f"{API}/conversations/",
-            {
-                "kind": "discussion",
-                "title": "T",
-                "course_offering": offering.pk,
-            },
-            format="json",
-        ).json()
-        post = c.post(
-            f"{API}/conversations/{conversation['id']}/posts/", {"body": "oops"}, format="json"
-        ).json()
+        conversation = c.post(f"{API}/conversations/", {
+            "kind": "discussion", "title": "T", "course_offering": offering.pk,
+        }, format="json").json()
+        post = c.post(f"{API}/conversations/{conversation['id']}/posts/",
+                      {"body": "oops"}, format="json").json()
 
         r = c.post(f"{API}/posts/{post['id']}/delete/", {}, format="json")
         assert r.status_code == 200
@@ -579,7 +453,6 @@ class TestConversationsAPI:
 
 
 # ── Notification preferences ────────────────────────────────────────────────
-
 
 class TestNotificationPreferences:
     def test_the_matrix_is_returned_with_defaults(self, student, enable_flags):
@@ -596,46 +469,29 @@ class TestNotificationPreferences:
         enable_flags(conversations=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
-        r = c.put(
-            f"{API}/notification-preferences/",
-            {
-                "preferences": [
-                    {"category": "calendar", "channel": "email", "is_enabled": False},
-                ],
-            },
-            format="json",
-        )
+        r = c.put(f"{API}/notification-preferences/", {
+            "preferences": [
+                {"category": "calendar", "channel": "email", "is_enabled": False},
+            ],
+        }, format="json")
         assert r.status_code == 200
         assert NotificationPreference.objects.filter(
-            user=student,
-            category="calendar",
-            channel="email",
-            is_enabled=False,
+            user=student, category="calendar", channel="email", is_enabled=False,
         ).exists()
         assert not NotificationPreference.objects.filter(
-            user=student,
-            category="grading",
+            user=student, category="grading",
         ).exists()
 
     def test_quiet_hours_round_trip(self, student, enable_flags):
         enable_flags(conversations=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
-        c.put(
-            f"{API}/notification-preferences/",
-            {
-                "preferences": [
-                    {
-                        "category": "conversation",
-                        "channel": "email",
-                        "is_enabled": True,
-                        "quiet_start": "22:00:00",
-                        "quiet_end": "06:00:00",
-                    }
-                ],
-            },
-            format="json",
-        )
+        c.put(f"{API}/notification-preferences/", {
+            "preferences": [{
+                "category": "conversation", "channel": "email", "is_enabled": True,
+                "quiet_start": "22:00:00", "quiet_end": "06:00:00",
+            }],
+        }, format="json")
         cell = c.get(f"{API}/notification-preferences/").json()["matrix"]["conversation"]["email"]
         assert cell["quiet_start"] == "22:00"
         assert cell["quiet_end"] == "06:00"
@@ -650,7 +506,6 @@ class TestNotificationPreferences:
 
 # ── Push devices ────────────────────────────────────────────────────────────
 
-
 class TestPushDevices:
     def test_registration_is_flag_gated(self, student):
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
@@ -661,9 +516,8 @@ class TestPushDevices:
         enable_flags(push=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
-        created = c.post(
-            f"{API}/push/devices/", {"token": "tok-1", "platform": "ios"}, format="json"
-        )
+        created = c.post(f"{API}/push/devices/",
+                         {"token": "tok-1", "platform": "ios"}, format="json")
         assert created.status_code == 201
         assert len(c.get(f"{API}/push/devices/").json()) == 1
 
@@ -671,12 +525,12 @@ class TestPushDevices:
         enable_flags(push=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
-        r = c.post(
-            f"{API}/push/devices/", {"token": "tok", "platform": "smoke-signal"}, format="json"
-        )
+        r = c.post(f"{API}/push/devices/",
+                   {"token": "tok", "platform": "smoke-signal"}, format="json")
         assert r.status_code == 400
 
-    def test_another_users_device_cannot_be_deleted(self, student, other_student, enable_flags):
+    def test_another_users_device_cannot_be_deleted(self, student, other_student,
+                                                    enable_flags):
         from collaboration.push import register_device
 
         enable_flags(push=True)
@@ -687,7 +541,6 @@ class TestPushDevices:
 
 
 # ── Agent tools ─────────────────────────────────────────────────────────────
-
 
 class TestAgentToolEndpoint:
     def test_the_list_is_empty_without_the_flag(self, student):
@@ -704,20 +557,14 @@ class TestAgentToolEndpoint:
         names = {tool["name"] for tool in body["tools"]}
         assert {"get_my_schedule", "search_conversations"} <= names
 
-    def test_calling_a_tool_returns_its_result(
-        self, student, enrolled, offering, flight_booking, enable_flags
-    ):
+    def test_calling_a_tool_returns_its_result(self, student, enrolled, offering,
+                                                flight_booking, enable_flags):
         enable_flags(agent_tools=True, calendar=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
-        r = c.post(
-            f"{API}/agent-tools/",
-            {
-                "name": "get_my_schedule",
-                "arguments": {"days": 3},
-            },
-            format="json",
-        )
+        r = c.post(f"{API}/agent-tools/", {
+            "name": "get_my_schedule", "arguments": {"days": 3},
+        }, format="json")
         assert r.status_code == 200
         assert r.json()["result"]["events"]
 
@@ -725,14 +572,9 @@ class TestAgentToolEndpoint:
         enable_flags(agent_tools=True)
         c = APIClient(SERVER_NAME=TEST_DOMAIN)
         c.force_authenticate(student)
-        r = c.post(
-            f"{API}/agent-tools/",
-            {
-                "name": "reply_to_conversation",
-                "arguments": {"conversation_id": 1},
-            },
-            format="json",
-        )
+        r = c.post(f"{API}/agent-tools/", {
+            "name": "reply_to_conversation", "arguments": {"conversation_id": 1},
+        }, format="json")
         assert r.status_code in (400, 403)
         assert r.json()["code"] in ("invalid_arguments", "not_found")
 

@@ -6,6 +6,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         ("communications", "0004_drop_audit_fk_db_constraint"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),

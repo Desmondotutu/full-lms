@@ -6,10 +6,9 @@ submitted attempts among the students; each reviewer scores their
 assigned attempts (optionally against a rubric) without seeing other
 reviews, and the reviewee's identity is hidden from the reviewer.
 """
-
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.db import models
+from django.core.exceptions import ValidationError
 
 
 class PeerReview(models.Model):
@@ -22,39 +21,29 @@ class PeerReview(models.Model):
     ]
 
     assessment = models.ForeignKey(
-        "assessment.Assessment",
-        on_delete=models.CASCADE,
+        "assessment.Assessment", on_delete=models.CASCADE,
         related_name="peer_reviews",
     )
     reviewer = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="peer_reviews_assigned",
         limit_choices_to={"role": "student"},
     )
     reviewee_attempt = models.ForeignKey(
-        "assessment.AssessmentAttempt",
-        on_delete=models.CASCADE,
+        "assessment.AssessmentAttempt", on_delete=models.CASCADE,
         related_name="peer_reviews_received",
     )
     rubric = models.ForeignKey(
-        "assessment.Rubric",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "assessment.Rubric", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="peer_reviews",
     )
     status = models.CharField(max_length=15, choices=STATUS_CHOICES, default="pending")
     score = models.DecimalField(
-        max_digits=7,
-        decimal_places=2,
-        null=True,
-        blank=True,
+        max_digits=7, decimal_places=2, null=True, blank=True,
         help_text="Overall score the reviewer awards (out of attempt total).",
     )
     rubric_scores = models.JSONField(
-        default=dict,
-        blank=True,
+        default=dict, blank=True,
         help_text="Mapping of rubric criterion_id → score.",
     )
     comments = models.TextField(blank=True)

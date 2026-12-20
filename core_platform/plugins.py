@@ -20,13 +20,12 @@ settings) turns a plugin off. Its routes then answer 404 and ``/api/plugins/``
 marks it as disabled so the frontend can hide its links. Core plugins cannot
 be disabled; the registry keeps them on and ``manage.py check`` warns.
 """
-
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Iterable
 
 import yaml
 from django.apps import apps
@@ -182,9 +181,7 @@ class PluginRegistry:
             return ()
         entries = []
         for item in raw:
-            if not isinstance(item, dict) or not all(
-                item.get(key) for key in ("key", "label", "path")
-            ):
+            if not isinstance(item, dict) or not all(item.get(key) for key in ("key", "label", "path")):
                 self._error("E005", f"{manifest}: each nav entry needs key, label and path.")
                 continue
             entries.append(

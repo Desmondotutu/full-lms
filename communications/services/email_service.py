@@ -4,12 +4,11 @@ Branded email notification service for AviatoLMS.
 All emails are rendered through Django's template engine with tenant branding
 injected automatically. Templates live in communications/templates/emails/.
 """
-
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, List, Optional
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives, get_connection
@@ -53,11 +52,11 @@ class EmailService:
         self,
         to_email: str,
         template_name: str,
-        context: dict | None = None,
+        context: Optional[dict] = None,
         tenant: Any = None,
         subject: str = "",
-        bcc: list[str] | None = None,
-        reply_to: list[str] | None = None,
+        bcc: Optional[List[str]] = None,
+        reply_to: Optional[List[str]] = None,
     ) -> int:
         """
         Send a single branded email.
@@ -151,9 +150,9 @@ class EmailService:
 
     def send_bulk(
         self,
-        recipients: list[str],
+        recipients: List[str],
         template_name: str,
-        context: dict | None = None,
+        context: Optional[dict] = None,
         tenant: Any = None,
         subject: str = "",
     ) -> int:
@@ -263,15 +262,13 @@ class EmailService:
         resolved = {
             "platform_name": getattr(settings, "PLATFORM_NAME", "AviatoLMS"),
             "support_email": getattr(settings, "SUPPORT_EMAIL", "support@aviatolms.com"),
-            "current_year": datetime.now(UTC).year,
+            "current_year": datetime.now(timezone.utc).year,
         }
 
         # Tenant branding
         if tenant is not None:
             resolved["tenant_name"] = getattr(tenant, "organization_name", "")
-            resolved["contact_email"] = (
-                getattr(tenant, "organization_email", "") or resolved["support_email"]
-            )
+            resolved["contact_email"] = getattr(tenant, "organization_email", "") or resolved["support_email"]
             resolved["brand_color"] = getattr(tenant, "brand_color", "#1a56db") or "#1a56db"
 
             logo = getattr(tenant, "logo", None)

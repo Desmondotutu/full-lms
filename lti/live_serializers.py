@@ -8,7 +8,6 @@ refuses with a coded 409 rather than DRF answering a bare 400 with no
 ``code`` at all. Foreign keys stay real fields: pointing a class at an
 offering that does not exist is the database's business, not a string's.
 """
-
 from rest_framework import serializers
 
 from .models_live import LiveRecording, LiveSession
@@ -31,10 +30,7 @@ class RecordingUploadSerializer(serializers.Serializer):
 
     title = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
     provider_recording_id = serializers.CharField(
-        max_length=255,
-        required=False,
-        allow_blank=True,
-        default="",
+        max_length=255, required=False, allow_blank=True, default="",
     )
     duration_seconds = serializers.IntegerField(required=False, min_value=0, default=0)
     available_at = serializers.DateTimeField(required=False, allow_null=True)
@@ -45,16 +41,9 @@ class RecordingSerializer(serializers.ModelSerializer):
     class Meta:
         model = LiveRecording
         fields = [
-            "id",
-            "session",
-            "title",
-            "provider_recording_id",
-            "duration_seconds",
-            "size_bytes",
-            "mime_type",
-            "state",
-            "available_at",
-            "created_at",
+            "id", "session", "title", "provider_recording_id",
+            "duration_seconds", "size_bytes", "mime_type", "state",
+            "available_at", "created_at",
         ]
         read_only_fields = ["id", "session", "created_at", "size_bytes", "mime_type"]
 
@@ -65,14 +54,7 @@ class SessionSerializer(serializers.ModelSerializer):
     class Meta:
         model = LiveSession
         fields = [
-            "id",
-            "course_offering",
-            "provider",
-            "title",
-            "agenda",
-            "starts_at",
-            "ends_at",
-            "status",
-            "join_url",
+            "id", "course_offering", "provider", "title", "agenda",
+            "starts_at", "ends_at", "status", "join_url",
         ]
         read_only_fields = fields

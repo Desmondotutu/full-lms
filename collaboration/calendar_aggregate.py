@@ -30,10 +30,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import Optional
 
 from collaboration.calendar_sources import (
     REGISTRY,
+    UnifiedEvent,
     Window,
     offering_course_map,
     offering_ids_for,
@@ -90,14 +92,17 @@ def active_sources(user) -> dict:
     """
     from collaboration.models import CalendarSubscription
 
-    overrides = {row.source: row for row in CalendarSubscription.objects.filter(user=user)}
+    overrides = {
+        row.source: row
+        for row in CalendarSubscription.objects.filter(user=user)
+    }
     out = {}
     for key in source_keys():
         row = overrides.get(key)
         if row is not None and not row.is_enabled:
             continue
         spec = REGISTRY[key]
-        color = row.color_override if row and row.color_override else spec.default_color
+        color = (row.color_override if row and row.color_override else spec.default_color)
         out[key] = color
     return out
 
@@ -106,7 +111,7 @@ def build_calendar(
     *,
     user,
     window: Window,
-    sources: list | None = None,
+    sources: Optional[list] = None,
     include_cancelled: bool = True,
     max_events: int = 500,
 ) -> CalendarResult:
@@ -155,8 +160,7 @@ def build_calendar(
     if len(events) > max_events:
         logger.warning(
             "Unified calendar truncated: %d events requested, %d returned",
-            len(events),
-            max_events,
+            len(events), max_events,
         )
         events = events[:max_events]
 
@@ -231,8 +235,7 @@ def _bookings_win_over_timetable(events: list) -> list:
             same_day = booked.get((ev.course_offering_id, ev.start.date()), [])
             if any(b.start < ev.end and b.end > ev.start for b in same_day):
                 logger.debug(
-                    "Timetable entry %s superseded by a booking",
-                    ev.uid,
+                    "Timetable entry %s superseded by a booking", ev.uid,
                 )
                 continue
         out.append(ev)

@@ -17,8 +17,8 @@ Usage:
 
 from __future__ import annotations
 
-import logging
 import time
+import logging
 
 from django.http import HttpRequest, HttpResponse
 
@@ -30,13 +30,12 @@ logger = logging.getLogger(__name__)
 
 try:
     from prometheus_client import (
-        CONTENT_TYPE_LATEST,
         Counter,
-        Gauge,
         Histogram,
+        Gauge,
         generate_latest,
+        CONTENT_TYPE_LATEST,
     )
-
     PROMETHEUS_AVAILABLE = True
 except ImportError:
     PROMETHEUS_AVAILABLE = False
@@ -111,7 +110,6 @@ def _get_or_create_metrics():
 # Metric access helpers — call these from anywhere
 # ---------------------------------------------------------------------------
 
-
 def _m(name):
     """Get a metric by name, creating if needed."""
     return _get_or_create_metrics().get(name)
@@ -162,17 +160,15 @@ def update_db_connections(count: int) -> None:
 # Django middleware for HTTP metrics
 # ---------------------------------------------------------------------------
 
-
 def _collapse_url_path(path: str) -> str:
     """Collapse numeric IDs in URL paths for metric cardinality control."""
     import re
-
     # Replace /api/courses/42/modules/7 → /api/courses/{id}/modules/{id}
-    path = re.sub(r"/\d+(?=/|$)", "/{id}", path)
+    path = re.sub(r'/\d+(?=/|$)', '/{id}', path)
     # Also collapse UUIDs
     path = re.sub(
-        r"/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-        "/{uuid}",
+        r'/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+        '/{uuid}',
         path,
         flags=re.IGNORECASE,
     )
@@ -210,7 +206,6 @@ class MetricsMiddleware:
 # Metrics view
 # ---------------------------------------------------------------------------
 
-
 def metrics_view(request: HttpRequest) -> HttpResponse:
     """
     Expose Prometheus metrics at /metrics/.
@@ -242,7 +237,6 @@ def metrics_view(request: HttpRequest) -> HttpResponse:
 # Gauge refresh — called periodically
 # ---------------------------------------------------------------------------
 
-
 def _refresh_gauges() -> None:
     """Update gauge values from live data sources."""
     _refresh_db_connections()
@@ -252,7 +246,6 @@ def _refresh_db_connections() -> None:
     """Estimate active DB connections via Django's connection info."""
     try:
         from django.db import connection
-
         # Attempt a lightweight query — connection info is driver-dependent
         with connection.cursor() as cursor:
             cursor.execute("SELECT count(*) FROM pg_stat_activity WHERE state = 'active'")

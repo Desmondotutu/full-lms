@@ -15,7 +15,7 @@ never called it.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from typing import Iterable
 
 from django.utils import timezone
 
@@ -24,7 +24,8 @@ from collaboration.models import PushDelivery, PushDevice
 logger = logging.getLogger(__name__)
 
 
-def register_device(*, user, token: str, platform: str, app_version: str = "") -> PushDevice:
+def register_device(*, user, token: str, platform: str,
+                    app_version: str = "") -> PushDevice:
     """
     Register (or re-register) a device for ``user``.
 
@@ -54,8 +55,7 @@ def register_device(*, user, token: str, platform: str, app_version: str = "") -
         },
     )
     logger.info(
-        "Push device %s for user %s",
-        "registered" if created else "reactivated",
+        "Push device %s for user %s", "registered" if created else "reactivated",
         user.pk,
     )
     return device
@@ -64,15 +64,13 @@ def register_device(*, user, token: str, platform: str, app_version: str = "") -
 def deactivate_device(*, user, token: str) -> bool:
     """Sign a device out. The row is kept so its delivery history survives."""
     updated = PushDevice.objects.filter(user=user, token=token).update(
-        is_active=False,
-        last_seen_at=timezone.now(),
+        is_active=False, last_seen_at=timezone.now(),
     )
     return bool(updated)
 
 
-def queue_push(
-    *, user, notification_type: str, title: str, body: str = "", link_url: str = ""
-) -> list:
+def queue_push(*, user, notification_type: str, title: str, body: str = "",
+               link_url: str = "") -> list:
     """
     Record one queued push per active device of ``user``.
 
@@ -103,7 +101,8 @@ def queue_push(
 def pending_for(user) -> Iterable:
     """Queued deliveries for a user's active devices (Sprint 24 drains this)."""
     return (
-        PushDelivery.objects.filter(device__user=user, status=PushDelivery.Status.QUEUED)
+        PushDelivery.objects
+        .filter(device__user=user, status=PushDelivery.Status.QUEUED)
         .select_related("device")
         .order_by("created_at")
     )

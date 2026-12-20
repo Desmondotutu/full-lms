@@ -71,9 +71,7 @@ def _may_use_vendor(request, offering) -> bool:
     if offering.instructor_id == user.id:
         return True
     return TeachingAssignment.objects.filter(
-        user=user,
-        offering=offering,
-        role__in=_VENDOR_ROLES,
+        user=user, offering=offering, role__in=_VENDOR_ROLES,
     ).exists()
 
 
@@ -95,20 +93,9 @@ class ToolConnectorSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ToolConnector
-        fields = [
-            "id",
-            "provider_key",
-            "label",
-            "display_label",
-            "kind",
-            "is_authorised",
-            "authorised_at",
-            "settings",
-            "last_used_at",
-            "capabilities",
-            "has_adapter",
-            "offerable_kinds",
-        ]
+        fields = ["id", "provider_key", "label", "display_label", "kind",
+                  "is_authorised", "authorised_at", "settings", "last_used_at",
+                  "capabilities", "has_adapter", "offerable_kinds"]
 
     def get_display_label(self, obj) -> str:
         adapter = _adapter_for(obj.provider_key, authorised=obj.is_authorised)
@@ -193,27 +180,28 @@ class ToolProxyView(APIView):
     def post(self, request, key, capability):
         from academic.models.course import CourseOffering
 
-        offering = CourseOffering.objects.filter(pk=request.data.get("offering")).first()
+        offering = CourseOffering.objects.filter(
+            pk=request.data.get("offering")).first()
         if offering is None:
-            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "Not found."},
+                            status=status.HTTP_404_NOT_FOUND)
         if not _may_use_vendor(request, offering):
-            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "Not found."},
+                            status=status.HTTP_404_NOT_FOUND)
 
         connector = ToolConnector.objects.filter(provider_key=key).first()
         if connector is None or not connector.is_authorised:
             # Name the vendor: the reader has to go and arrange the grant. An
             # empty list would read as "you have no files".
             return Response(
-                {
-                    "detail": f"{key} is not authorised for this tenant.",
-                    "code": "not_authorised",
-                    "provider": key,
-                    "remediation": {"action": "authorise_account", "provider": key},
-                },
+                {"detail": f"{key} is not authorised for this tenant.",
+                 "code": "not_authorised", "provider": key,
+                 "remediation": {"action": "authorise_account", "provider": key}},
                 status=status.HTTP_403_FORBIDDEN,
             )
         if not connector.is_available_to(offering):
-            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "Not found."},
+                            status=status.HTTP_404_NOT_FOUND)
 
         try:
             adapter = tool_adapters.get_adapter(key, authorised=True)
@@ -221,43 +209,37 @@ class ToolProxyView(APIView):
             # 502: the tenant has authorised a provider this deployment has no
             # adapter for. Nothing the caller can retry will change that.
             logger.warning("connector %s has no adapter: %s", key, exc.detail)
-            return Response(
-                {"detail": exc.detail, "code": exc.code, "remediation": exc.remediation},
-                status=status.HTTP_502_BAD_GATEWAY,
-            )
+            return Response({"detail": exc.detail, "code": exc.code,
+                             "remediation": exc.remediation},
+                            status=status.HTTP_502_BAD_GATEWAY)
 
         if capability not in adapter.capabilities:
             return Response(
-                {
-                    "detail": f"{key} does not support {capability!r}.",
-                    "code": "capability_unsupported",
-                    "capabilities": list(adapter.capabilities),
-                },
+                {"detail": f"{key} does not support {capability!r}.",
+                 "code": "capability_unsupported",
+                 "capabilities": list(adapter.capabilities)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        kwargs = {
-            k: request.data[k] for k in _CAPABILITY_ARGS.get(capability, ()) if k in request.data
-        }
+        kwargs = {k: request.data[k]
+                  for k in _CAPABILITY_ARGS.get(capability, ())
+                  if k in request.data}
         try:
             result = getattr(adapter, capability)(**kwargs)
         except tool_adapters.NotAuthorised as exc:
-            return Response(
-                {"detail": exc.detail, "code": exc.code, "remediation": exc.remediation},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            return Response({"detail": exc.detail, "code": exc.code,
+                             "remediation": exc.remediation},
+                            status=status.HTTP_403_FORBIDDEN)
         except tool_adapters.ToolError as exc:
-            return Response(
-                {"detail": exc.detail, "code": exc.code, "remediation": exc.remediation},
-                status=status.HTTP_502_BAD_GATEWAY,
-            )
+            return Response({"detail": exc.detail, "code": exc.code,
+                             "remediation": exc.remediation},
+                            status=status.HTTP_502_BAD_GATEWAY)
         except TypeError as exc:
             # A missing or misspelled argument. 400, naming the message, rather
             # than a 500 that blames the vendor.
-            return Response(
-                {"detail": str(exc), "accepted": list(_CAPABILITY_ARGS.get(capability, ()))},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({"detail": str(exc),
+                             "accepted": list(_CAPABILITY_ARGS.get(capability, ()))},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         connector.mark_used()
         return Response(result)

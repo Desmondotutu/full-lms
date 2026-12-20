@@ -28,7 +28,6 @@ Design rules held here (T-WF-01, D3 ruling):
   ``workflow_authoring_roles`` says), matching ``services._can_author_workflow``.
 * Every mutation is audited. The audit writer never throws.
 """
-
 from __future__ import annotations
 
 import logging
@@ -77,8 +76,9 @@ def _version_json(version: WorkflowVersion) -> dict:
         "definition": version.definition or {},
         "is_current": version.is_current,
         "created_by": version.created_by_id,
-        "created_by_name": getattr(version.created_by, "full_name", None)
-        or (getattr(version.created_by, "email", "") or None),
+        "created_by_name": getattr(version.created_by, "full_name", None) or (
+            getattr(version.created_by, "email", "") or None
+        ),
         "created_at": version.created_at,
     }
 
@@ -92,8 +92,9 @@ def _template_json(template: WorkflowTemplate, *, include_versions: bool = False
         "department": template.department,
         "is_active": template.is_active,
         "author": template.author_id,
-        "author_name": getattr(template.author, "full_name", None)
-        or (getattr(template.author, "email", "") or None),
+        "author_name": getattr(template.author, "full_name", None) or (
+            getattr(template.author, "email", "") or None
+        ),
         "current_version": _version_json(current) if current else None,
         "version_count": template.versions.count(),
         "rule_count": WorkflowRule.objects.filter(version__template=template).count(),
@@ -102,8 +103,7 @@ def _template_json(template: WorkflowTemplate, *, include_versions: bool = False
     }
     if include_versions:
         data["versions"] = [
-            _version_json(v)
-            for v in template.versions.select_related("created_by").order_by("-version_number")
+            _version_json(v) for v in template.versions.select_related("created_by").order_by("-version_number")
         ]
     return data
 
@@ -169,23 +169,22 @@ class WorkflowEventListView(WorkflowAuthorView):
 
     def get(self, request):
         return Response(
-            [{"key": key, "label": EVENT_LABELS.get(key, key)} for key in sorted(KNOWN_EVENTS)]
+            [
+                {"key": key, "label": EVENT_LABELS.get(key, key)}
+                for key in sorted(KNOWN_EVENTS)
+            ]
         )
 
 
 class WorkflowTemplateListView(WorkflowAuthorView):
     def get(self, request):
         templates = WorkflowTemplate.objects.select_related("author").prefetch_related("versions")
-        return Response(
-            {"count": templates.count(), "results": [_template_json(t) for t in templates]}
-        )
+        return Response({"count": templates.count(), "results": [_template_json(t) for t in templates]})
 
     def post(self, request):
         name = (request.data.get("name") or "").strip()
         if not name:
-            return Response(
-                {"name": ["This field is required."]}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return Response({"name": ["This field is required."]}, status=status.HTTP_400_BAD_REQUEST)
         definition = request.data.get("definition") or {}
         if not isinstance(definition, dict):
             return Response(
@@ -221,7 +220,9 @@ class WorkflowTemplateListView(WorkflowAuthorView):
 
 class WorkflowTemplateDetailView(WorkflowAuthorView):
     def get(self, request, pk: int):
-        template = get_object_or_404(WorkflowTemplate.objects.select_related("author"), pk=pk)
+        template = get_object_or_404(
+            WorkflowTemplate.objects.select_related("author"), pk=pk
+        )
         return Response(_template_json(template, include_versions=True))
 
     def patch(self, request, pk: int):
@@ -284,7 +285,9 @@ class WorkflowVersionListView(WorkflowAuthorView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
-            version = create_new_version(template, definition=definition, created_by=request.user)
+            version = create_new_version(
+                template, definition=definition, created_by=request.user
+            )
         except ValidationError as exc:
             return _definition_error(exc)
 
@@ -300,7 +303,9 @@ class WorkflowVersionListView(WorkflowAuthorView):
 
 class WorkflowRuleListView(WorkflowAuthorView):
     def get(self, request):
-        rules = WorkflowRule.objects.select_related("version__template", "version__created_by")
+        rules = WorkflowRule.objects.select_related(
+            "version__template", "version__created_by"
+        )
         template_id = request.query_params.get("template")
         if template_id:
             rules = rules.filter(version__template_id=template_id)
@@ -313,13 +318,9 @@ class WorkflowRuleListView(WorkflowAuthorView):
         name = (request.data.get("name") or "").strip()
         version_id = request.data.get("version")
         if not name:
-            return Response(
-                {"name": ["This field is required."]}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return Response({"name": ["This field is required."]}, status=status.HTTP_400_BAD_REQUEST)
         if not version_id:
-            return Response(
-                {"version": ["This field is required."]}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return Response({"version": ["This field is required."]}, status=status.HTTP_400_BAD_REQUEST)
         version = get_object_or_404(WorkflowVersion, pk=version_id)
 
         rule = WorkflowRule.objects.create(
@@ -342,12 +343,16 @@ class WorkflowRuleListView(WorkflowAuthorView):
 
 class WorkflowRuleDetailView(WorkflowAuthorView):
     def get(self, request, pk: int):
-        rule = get_object_or_404(WorkflowRule.objects.select_related("version__template"), pk=pk)
+        rule = get_object_or_404(
+            WorkflowRule.objects.select_related("version__template"), pk=pk
+        )
         return Response(_rule_json(rule))
 
     def patch(self, request, pk: int):
         """Enable / disable — the only mutable field on a live rule."""
-        rule = get_object_or_404(WorkflowRule.objects.select_related("version__template"), pk=pk)
+        rule = get_object_or_404(
+            WorkflowRule.objects.select_related("version__template"), pk=pk
+        )
         unknown = set(request.data) - {"enabled"}
         if unknown:
             return Response(
@@ -379,7 +384,9 @@ class WorkflowExecutionListView(WorkflowAuthorView):
     """Execution history. Append-only rows written by the engine."""
 
     def get(self, request):
-        executions = WorkflowRuleExecution.objects.select_related("rule__version__template")
+        executions = WorkflowRuleExecution.objects.select_related(
+            "rule__version__template"
+        )
         rule_id = request.query_params.get("rule")
         if rule_id:
             executions = executions.filter(rule_id=rule_id)

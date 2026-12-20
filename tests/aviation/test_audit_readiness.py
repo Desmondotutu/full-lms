@@ -115,29 +115,13 @@ def _clean_aviation_rows(db):
     from aviation.scheduling_models import ResourceBooking
 
     for model in (
-        CorrectiveAction,
-        ComplianceFinding,
-        ComplianceAudit,
-        SafetyRiskEntry,
-        RequirementEvidence,
-        ComplianceRequirement,
-        TypeRating,
-        MedicalCertificate,
-        PilotLicense,
-        CompetencyAssessment,
-        InstructorEndorsement,
-        TrainingCheck,
-        AircraftTypeCertificate,
-        ResourceBooking,
-        FlightLogEntry,
-        ProgressionRecord,
-        StageWaiver,
-        ObservableBehaviour,
-        CompetencyScaleLevel,
-        CompetencyScale,
-        SyllabusVersion,
-        TrainingStage,
-        Syllabus,
+        CorrectiveAction, ComplianceFinding, ComplianceAudit, SafetyRiskEntry,
+        RequirementEvidence, ComplianceRequirement, TypeRating,
+        MedicalCertificate, PilotLicense, CompetencyAssessment,
+        InstructorEndorsement, TrainingCheck, AircraftTypeCertificate,
+        ResourceBooking, FlightLogEntry, ProgressionRecord, StageWaiver,
+        ObservableBehaviour, CompetencyScaleLevel, CompetencyScale,
+        SyllabusVersion, TrainingStage, Syllabus,
     ):
         model.objects.all().delete()
 
@@ -147,11 +131,8 @@ def syllabus(db, institution):
     from aviation.models import Syllabus
 
     return Syllabus.objects.create(
-        institution=institution,
-        program=None,
-        code="PPL",
-        title="Private Pilot Licence",
-        authority="easa",
+        institution=institution, program=None, code="PPL",
+        title="Private Pilot Licence", authority="easa",
     )
 
 
@@ -160,22 +141,20 @@ def aircraft(db, institution):
     from aviation.models import AircraftType
 
     return AircraftType.objects.create(
-        institution=institution,
-        code="C172",
-        manufacturer="Cessna",
+        institution=institution, code="C172", manufacturer="Cessna",
     )
 
 
 @pytest.fixture
 def trained_pilot(db, institution, student, syllabus, aircraft):
     """A pilot with a complete-looking record: 48 h, check ride, medical."""
-    from aviation.licensing_models import MedicalCertificate, PilotLicense
     from aviation.models import (
         AircraftTypeCertificate,
         FlightLogEntry,
         InstructorEndorsement,
         TrainingCheck,
     )
+    from aviation.licensing_models import MedicalCertificate, PilotLicense
 
     instructor = _user("auditinstr", "instructor")
     today = timezone.localdate()
@@ -183,50 +162,31 @@ def trained_pilot(db, institution, student, syllabus, aircraft):
     for index in range(12):
         solo = index < 2
         FlightLogEntry.objects.create(
-            student=student,
-            instructor=None if solo else instructor,
-            aircraft_type=aircraft,
-            kind="solo" if solo else "dual",
+            student=student, instructor=None if solo else instructor,
+            aircraft_type=aircraft, kind="solo" if solo else "dual",
             date=today - datetime.timedelta(days=index),
-            duration_minutes=240,
-            role="pic" if solo else "dual",
+            duration_minutes=240, role="pic" if solo else "dual",
             created_by=instructor,
         )
     TrainingCheck.objects.create(
-        student=student,
-        check_type="preflight",
-        examiner=instructor,
-        performed_on=today,
-        result="pass",
-        created_by=instructor,
+        student=student, check_type="preflight", examiner=instructor,
+        performed_on=today, result="pass", created_by=instructor,
     )
     InstructorEndorsement.objects.create(
-        student=student,
-        instructor=instructor,
-        endorsement_type="solo",
+        student=student, instructor=instructor, endorsement_type="solo",
         statement="Cleared for supervised solo cross-country.",
     )
     AircraftTypeCertificate.objects.create(
-        pilot=student,
-        aircraft_type=aircraft,
-        issued_on=_days(-200),
+        pilot=student, aircraft_type=aircraft, issued_on=_days(-200),
         reference="TCR-AUDIT",
     )
     PilotLicense.objects.create(
-        pilot=student,
-        licence_number="DE.FCL.AUDIT1",
-        licence_type="ppl",
-        issued_on=_days(-200),
-        expires_on=_days(400),
-        recorded_by=instructor,
+        pilot=student, licence_number="DE.FCL.AUDIT1", licence_type="ppl",
+        issued_on=_days(-200), expires_on=_days(400), recorded_by=instructor,
     )
     MedicalCertificate.objects.create(
-        pilot=student,
-        certificate_number="MED-AUDIT1",
-        medical_class="l1mc",
-        issued_on=_days(-100),
-        expires_on=_days(400),
-        recorded_by=instructor,
+        pilot=student, certificate_number="MED-AUDIT1", medical_class="l1mc",
+        issued_on=_days(-100), expires_on=_days(400), recorded_by=instructor,
     )
     return student
 
@@ -239,14 +199,7 @@ class TestAuthorityCatalogue:
         body = _client(_user("catalog", "student")).get(AUTHORITIES).data
         codes = {a["code"] for a in body["authorities"]}
         assert codes == {
-            "faa",
-            "easa",
-            "casa",
-            "anac",
-            "tcca",
-            "dgca",
-            "gcaa",
-            "caap",
+            "faa", "easa", "casa", "anac", "tcca", "dgca", "gcaa", "caap",
         }
 
     def test_every_authority_has_requirements(self, db):
@@ -308,14 +261,13 @@ class TestAuditPackage:
         from aviation.models import Syllabus as SyllabusModel
 
         SyllabusModel.objects.create(
-            institution=syllabus.institution,
-            program=None,
-            code="CPL",
-            title="Commercial Pilot Licence",
-            authority="easa",
+            institution=syllabus.institution, program=None, code="CPL",
+            title="Commercial Pilot Licence", authority="easa",
         )
         package = regulatory.audit_package(student, "easa")
-        syllabus_requirement = next(r for r in package["requirements"] if r["key"] == "syllabus")
+        syllabus_requirement = next(
+            r for r in package["requirements"] if r["key"] == "syllabus"
+        )
         assert syllabus_requirement["met"] is False
         assert syllabus_requirement["evidence"]["resolved_by"] == "none"
         assert "syllabus" in {g["key"] for g in package["gaps"]}
@@ -323,9 +275,7 @@ class TestAuditPackage:
     def test_syllabus_attribution_records_how_it_was_resolved(self, trained_pilot):
         facts = regulatory.gather_facts(trained_pilot)
         assert facts.syllabus_source in (
-            "progression",
-            "institution",
-            "sole_tenant_syllabus",
+            "progression", "institution", "sole_tenant_syllabus",
             "aircraft_institution",
         )
 
@@ -363,7 +313,10 @@ class TestCurrencyBlocksReadiness:
 
         PilotLicense.objects.filter(pilot=trained_pilot).update(expires_on=_days(-1))
         package = regulatory.audit_package(trained_pilot, "easa")
-        assert any("expired" in blocker for blocker in package["student"]["currency_blockers"])
+        assert any(
+            "expired" in blocker
+            for blocker in package["student"]["currency_blockers"]
+        )
         assert package["readiness"]["complete"] is False
 
     def test_expired_medical_and_licence_make_both_fail(self, trained_pilot):
@@ -400,11 +353,11 @@ class TestTrainingRecordExport:
         assert len(response.content) > 2000
 
     def test_a_pilot_cannot_export_another_pilots_record(
-        self,
-        student,
-        other_student,
+        self, student, other_student,
     ):
-        assert _client(student).get(f"{EXPORT}/{other_student.id}/export/").status_code == 403
+        assert _client(student).get(
+            f"{EXPORT}/{other_student.id}/export/"
+        ).status_code == 403
 
     def test_an_auditor_can_export_any_pilots_record(self, auditor, other_student):
         response = _client(auditor).get(f"{EXPORT}/{other_student.id}/export/")
@@ -420,9 +373,7 @@ class TestTrainingRecordExport:
         assert self._package(trained_pilot, **{"as": "docx"}).status_code == 400
 
     def test_institution_admin_may_read_the_matrix_but_not_export_a_record(
-        self,
-        other_student,
-        db,
+        self, other_student, db,
     ):
         """Reading the audit trail is a tenant-admin job; taking a package
         out of the building is an auditor's."""
@@ -450,54 +401,29 @@ class TestPdfRenderer:
             "generated_at": "2026-10-03T12:00:00+00:00",
             "authority": {"code": "easa", "name": "EASA", "rules": "Part-FCL"},
             "student": {
-                "name": "Test Pilot",
-                "student_id": 1,
-                "email": "p@example.test",
+                "name": "Test Pilot", "student_id": 1, "email": "p@example.test",
                 "syllabus": {"code": "PPL", "title": "Private Pilot"},
-                "hours_total": 48.0,
-                "hours_by_kind": {"dual": 45.0},
-                "endorsements": 2,
-                "training_checks": 1,
-                "type_certificates": 2,
-                "competency_assessments": 0,
-                "waivers": 0,
-                "open_findings": 0,
+                "hours_total": 48.0, "hours_by_kind": {"dual": 45.0},
+                "endorsements": 2, "training_checks": 1, "type_certificates": 2,
+                "competency_assessments": 0, "waivers": 0, "open_findings": 0,
                 "currency_blockers": [],
             },
             "requirements": [
-                {
-                    "key": "syllabus",
-                    "label": "Approved syllabus",
-                    "reference": "ORO.FC.220(a)",
-                    "met": True,
-                    "evidence": {"ok": True},
-                },
-                {
-                    "key": "medical",
-                    "label": "Medical",
-                    "reference": "FCL.030(b)",
-                    "met": False,
-                    "evidence": {},
-                },
+                {"key": "syllabus", "label": "Approved syllabus",
+                 "reference": "ORO.FC.220(a)", "met": True, "evidence": {"ok": True}},
+                {"key": "medical", "label": "Medical", "reference": "FCL.030(b)",
+                 "met": False, "evidence": {}},
             ],
             "readiness": {"total": 2, "met": 1, "percent": 50, "complete": False},
             "record": {
                 "hours_by_kind": {"dual": 45.0},
                 "hours_by_aircraft": {"C172": 48.0},
-                "endorsements": [
-                    {
-                        "type": "solo",
-                        "instructor": "Bob",
-                        "signed_at": "2026-10-01T09:00:00",
-                        "signature": "abc123",
-                    }
-                ],
-                "training_checks": [
-                    {"type": "preflight", "date": "2026-10-01", "result": "pass", "examiner": "Bob"}
-                ],
-                "type_certificates": [],
-                "licences": [],
-                "medicals": [],
+                "endorsements": [{"type": "solo", "instructor": "Bob",
+                                  "signed_at": "2026-10-01T09:00:00",
+                                  "signature": "abc123"}],
+                "training_checks": [{"type": "preflight", "date": "2026-10-01",
+                                     "result": "pass", "examiner": "Bob"}],
+                "type_certificates": [], "licences": [], "medicals": [],
                 "type_ratings": [],
                 "competency": {"assessments": 0, "levels": {}},
                 "waivers": [],
@@ -512,9 +438,7 @@ class TestPdfRenderer:
 
 class TestReadinessMatrix:
     def test_matrix_lists_pilots_and_their_ready_authorities(
-        self,
-        trained_pilot,
-        other_student,
+        self, trained_pilot, other_student,
     ):
         body = _client(_user("matrix", "platform_admin")).get(READINESS).data
         rows = {r["student_id"]: r for r in body["students"]}
@@ -532,7 +456,9 @@ class TestReadinessMatrix:
         ), "a record-less pilot should gap on every authority"
 
     def test_matrix_can_be_narrowed_to_one_authority(self, trained_pilot):
-        body = _client(_user("matrix", "platform_admin")).get(f"{READINESS}?authority=faa").data
+        body = _client(_user("matrix", "platform_admin")).get(
+            f"{READINESS}?authority=faa"
+        ).data
         assert [a["code"] for a in body["authorities"]] == ["faa"]
         for row in body["students"]:
             assert set(row["authorities"]) == {"faa"}
@@ -543,9 +469,9 @@ class TestReadinessMatrix:
         assert response.status_code == 400
 
     def test_single_pilot_view(self, trained_pilot):
-        body = (
-            _client(_user("matrix", "platform_admin")).get(f"{READINESS}{trained_pilot.id}/").data
-        )
+        body = _client(_user("matrix", "platform_admin")).get(
+            f"{READINESS}{trained_pilot.id}/"
+        ).data
         assert body["student_id"] == trained_pilot.id
         assert set(body["authorities"]) == set(regulatory.AUTHORITY_CODES)
 

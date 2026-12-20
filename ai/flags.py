@@ -21,13 +21,12 @@ Given (key, user, tenant, institution):
      so a user is always in or out for a given key — no flip-flopping
      between requests.
 """
-
 from __future__ import annotations
 
 import hashlib
 import logging
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -39,22 +38,22 @@ class FlagDecision:
     enabled: bool
     key: str
     reason: str
-    matched_scope: str | None = None  # 'global' | 'tenant' | 'institution' | None
-    matched_id: int | None = None
+    matched_scope: Optional[str] = None  # 'global' | 'tenant' | 'institution' | None
+    matched_id: Optional[int] = None
     role_allowed: bool = True
-    percentage_bucket: int | None = None
+    percentage_bucket: Optional[int] = None
 
 
 def _bucket_for(key: str, user_id: Any) -> int:
     """Deterministic 0-99 bucket for a user — stable across restarts."""
-    digest = hashlib.sha256(f"{key}:{user_id}".encode()).hexdigest()
+    digest = hashlib.sha256(f"{key}:{user_id}".encode("utf-8")).hexdigest()
     return int(digest[:8], 16) % 100
 
 
 @dataclass
 class _Row:
     scope: str
-    scope_id: int | None
+    scope_id: Optional[int]
     enabled: bool
     rollout_percentage: int
     roles: list
@@ -117,11 +116,7 @@ def flag_decision(
     matched = None
     for scope, scope_id in candidates:
         row = next(
-            (
-                r
-                for r in rows
-                if r.scope == scope and (scope_id == r.scope_id if scope != "global" else True)
-            ),
+            (r for r in rows if r.scope == scope and (scope_id == r.scope_id if scope != "global" else True)),
             None,
         )
         if row is not None:
@@ -131,9 +126,7 @@ def flag_decision(
 
     if chosen is None or not chosen.enabled:
         return FlagDecision(
-            False,
-            key,
-            "scope_disabled",
+            False, key, "scope_disabled",
             matched[0] if matched else None,
             matched[1] if matched else None,
         )
@@ -141,12 +134,8 @@ def flag_decision(
     # 4a) Role restriction
     if chosen.roles and user_role not in chosen.roles:
         return FlagDecision(
-            False,
-            key,
-            "role_not_allowed",
-            matched[0],
-            matched[1],
-            role_allowed=False,
+            False, key, "role_not_allowed",
+            matched[0], matched[1], role_allowed=False,
         )
 
     # 4b) Percentage rollout (users only; anonymous → only 100%)
@@ -154,23 +143,15 @@ def flag_decision(
         bucket = None
         if chosen.rollout_percentage < 100:
             return FlagDecision(
-                False,
-                key,
-                "anonymous_user",
-                matched[0],
-                matched[1],
-                percentage_bucket=None,
+                False, key, "anonymous_user",
+                matched[0], matched[1], percentage_bucket=None,
             )
     else:
         bucket = _bucket_for(key, user_id)
         if bucket >= chosen.rollout_percentage:
             return FlagDecision(
-                False,
-                key,
-                "outside_rollout_percentage",
-                matched[0],
-                matched[1],
-                percentage_bucket=bucket,
+                False, key, "outside_rollout_percentage",
+                matched[0], matched[1], percentage_bucket=bucket,
             )
 
     return FlagDecision(True, key, "enabled", matched[0], matched[1], True, bucket)

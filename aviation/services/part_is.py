@@ -24,87 +24,87 @@ PART_IS_REQUIREMENTS: list[dict] = [
         "code": "IS.A.1.1",
         "title": "Information security policy",
         "description": "The organisation shall define and maintain an "
-        "information security policy approved by "
-        "management, covering all IS.A activities.",
+                       "information security policy approved by "
+                       "management, covering all IS.A activities.",
         "category": "information_security",
     },
     {
         "code": "IS.A.1.2",
         "title": "Policy review",
         "description": "The information security policy shall be reviewed "
-        "at planned intervals and on significant changes.",
+                       "at planned intervals and on significant changes.",
         "category": "information_security",
     },
     {
         "code": "IS.A.2.1",
         "title": "Information security risk assessment",
         "description": "Identify information security threats and evaluate "
-        "their likelihood and impact.",
+                       "their likelihood and impact.",
         "category": "information_security",
     },
     {
         "code": "IS.A.2.2",
         "title": "Risk treatment plan",
         "description": "Define, implement and monitor security measures and "
-        "residual risks from the assessment.",
+                       "residual risks from the assessment.",
         "category": "information_security",
     },
     {
         "code": "IS.A.3.1",
         "title": "Asset inventory",
         "description": "Maintain an inventory of information assets and "
-        "their owners, including the training records "
-        "held by this platform.",
+                       "their owners, including the training records "
+                       "held by this platform.",
         "category": "information_security",
     },
     {
         "code": "IS.A.3.2",
         "title": "Access control",
         "description": "Restrict access to information assets to "
-        "authorised personnel on least-privilege grounds.",
+                       "authorised personnel on least-privilege grounds.",
         "category": "information_security",
     },
     {
         "code": "IS.A.4.1",
         "title": "Access to records",
         "description": "Every read of and change to a training record is "
-        "logged to an immutable audit trail.",
+                       "logged to an immutable audit trail.",
         "category": "information_security",
     },
     {
         "code": "IS.A.4.2",
         "title": "Record integrity",
         "description": "Records shall be tamper-evident and recoverable "
-        "from backup with a documented RPO/RTO.",
+                       "from backup with a documented RPO/RTO.",
         "category": "continuity",
     },
     {
         "code": "IS.A.5.1",
         "title": "Incident handling",
         "description": "Information security events shall be reported, "
-        "triaged and recorded per the incident-response "
-        "runbook (NIST SP 800-61 aligned).",
+                       "triaged and recorded per the incident-response "
+                       "runbook (NIST SP 800-61 aligned).",
         "category": "information_security",
     },
     {
         "code": "IS.A.5.2",
         "title": "Personnel security",
         "description": "Personnel with privileged access shall be vetted "
-        "and trained in security responsibilities.",
+                       "and trained in security responsibilities.",
         "category": "information_security",
     },
     {
         "code": "IS.A.6.1",
         "title": "Training and awareness",
         "description": "Staff shall receive security awareness training, "
-        "recurrent at the interval the organisation sets.",
+                       "recurrent at the interval the organisation sets.",
         "category": "training",
     },
     {
         "code": "IS.A.7.1",
         "title": "Supplier assurance",
         "description": "External providers of security-relevant services "
-        "shall be assessed and their controls monitored.",
+                       "shall be assessed and their controls monitored.",
         "category": "operations",
     },
 ]
@@ -137,7 +137,8 @@ def import_part_is(*, authority: str = "part_is", actor=None) -> dict:
                 action="aviation.part_is_catalogue_imported",
                 target_type="compliance_requirement",
                 target_id=None,
-                metadata={"created": created, "updated": updated, "authority": authority},
+                metadata={"created": created, "updated": updated,
+                          "authority": authority},
             )
         except Exception:
             pass

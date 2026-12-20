@@ -4,46 +4,40 @@ API views for TG-3.4: Language Test Framework.
 CRUD for language tests, sections, CEFR mappings, score conversion tables,
 attempts, audio recordings, and result reports.
 """
-
-from decimal import Decimal
-
 from django.utils import timezone
-from rest_framework import status, viewsets
+from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from core_platform.rbac import Permission, require_perm
-from language.api.serializers import (
-    CEFRMappingSerializer,
-    LanguageTestAttemptListSerializer,
-    LanguageTestAttemptSerializer,
-    LanguageTestListSerializer,
-    LanguageTestReportSerializer,
-    LanguageTestSectionSerializer,
-    LanguageTestSerializer,
-    ScoreConversionTableSerializer,
-    SpeakingAudioRecordingSerializer,
-)
 from language.models import (
-    CEFRMapping,
     LanguageTest,
-    LanguageTestAttempt,
-    LanguageTestReport,
     LanguageTestSection,
+    CEFRMapping,
     ScoreConversionTable,
+    LanguageTestAttempt,
     SpeakingAudioRecording,
+    LanguageTestReport,
 )
+from language.api.serializers import (
+    LanguageTestSerializer,
+    LanguageTestListSerializer,
+    LanguageTestSectionSerializer,
+    CEFRMappingSerializer,
+    ScoreConversionTableSerializer,
+    LanguageTestAttemptSerializer,
+    LanguageTestAttemptListSerializer,
+    SpeakingAudioRecordingSerializer,
+    LanguageTestReportSerializer,
+)
+from core_platform.rbac import require_perm, Permission
+
 
 # ── Language Test ──────────────────────────────────────────────────────────
 
-
 class LanguageTestViewSet(viewsets.ModelViewSet):
     """Full CRUD for language test definitions."""
-
     queryset = LanguageTest.objects.prefetch_related(
-        "sections",
-        "cefr_mappings",
-        "score_conversions",
+        "sections", "cefr_mappings", "score_conversions",
     )
     serializer_class = LanguageTestSerializer
 
@@ -68,10 +62,8 @@ class LanguageTestViewSet(viewsets.ModelViewSet):
 
 # ── Language Test Sections ─────────────────────────────────────────────────
 
-
 class LanguageTestSectionViewSet(viewsets.ModelViewSet):
     """CRUD for language test sections."""
-
     queryset = LanguageTestSection.objects.select_related("language_test")
     serializer_class = LanguageTestSectionSerializer
 
@@ -85,10 +77,8 @@ class LanguageTestSectionViewSet(viewsets.ModelViewSet):
 
 # ── CEFR Mappings ──────────────────────────────────────────────────────────
 
-
 class CEFRMappingViewSet(viewsets.ModelViewSet):
     """CEFR level mappings for language tests."""
-
     queryset = CEFRMapping.objects.select_related("language_test", "created_by")
     serializer_class = CEFRMappingSerializer
 
@@ -122,10 +112,8 @@ class CEFRMappingViewSet(viewsets.ModelViewSet):
 
 # ── Score Conversion Tables ────────────────────────────────────────────────
 
-
 class ScoreConversionTableViewSet(viewsets.ModelViewSet):
     """Score conversion tables — versioned, no retroactive mutation."""
-
     queryset = ScoreConversionTable.objects.select_related("language_test")
     serializer_class = ScoreConversionTableSerializer
 
@@ -169,14 +157,10 @@ class ScoreConversionTableViewSet(viewsets.ModelViewSet):
 
 # ── Language Test Attempts ─────────────────────────────────────────────────
 
-
 class LanguageTestAttemptViewSet(viewsets.ModelViewSet):
     """Language test attempts with per-skill scoring and CEFR calculation."""
-
     queryset = LanguageTestAttempt.objects.select_related(
-        "language_test",
-        "student",
-        "assessment_attempt",
+        "language_test", "student", "assessment_attempt",
     ).prefetch_related("audio_recordings")
     serializer_class = LanguageTestAttemptSerializer
 
@@ -207,7 +191,9 @@ class LanguageTestAttemptViewSet(viewsets.ModelViewSet):
 
         # Gather raw scores
         skill_scores = request.data.get("skill_scores", {})
-        total_raw = sum(Decimal(str(s.get("raw", 0))) for s in skill_scores.values())
+        total_raw = sum(
+            Decimal(str(s.get("raw", 0))) for s in skill_scores.values()
+        )
 
         # Apply score conversion
         conversion = test.score_conversions.filter(is_active=True).first()
@@ -219,9 +205,7 @@ class LanguageTestAttemptViewSet(viewsets.ModelViewSet):
         else:
             total_scaled = total_raw
 
-        total_pct = (
-            (total_scaled / test.total_max_score * 100) if test.total_max_score else Decimal("0")
-        )
+        total_pct = (total_scaled / test.total_max_score * 100) if test.total_max_score else Decimal("0")
 
         # Determine CEFR level
         cefr_mappings = test.cefr_mappings.filter(is_active=True)
@@ -260,14 +244,12 @@ class LanguageTestAttemptViewSet(viewsets.ModelViewSet):
         for skill, data in (attempt.skill_scores or {}).items():
             skill_section = test.sections.filter(skill=skill).first()
             section_max = float(skill_section.max_score) if skill_section else 100
-            float(data.get("raw", 0))
+            raw = float(data.get("raw", 0))
             scaled = float(data.get("scaled", 0))
             pct = (scaled / section_max * 100) if section_max else 0
 
             skill_cefr = None
-            for mapping in test.cefr_mappings.filter(
-                is_active=True, skill_thresholds__has_key=skill
-            ).order_by("-min_score_pct"):
+            for mapping in test.cefr_mappings.filter(is_active=True, skill_thresholds__has_key=skill).order_by("-min_score_pct"):
                 threshold = Decimal(str(mapping.skill_thresholds.get(skill, 0)))
                 if Decimal(str(scaled)) >= threshold:
                     skill_cefr = mapping.cefr_level
@@ -287,28 +269,20 @@ class LanguageTestAttemptViewSet(viewsets.ModelViewSet):
                 weaknesses.append(skill)
 
         # Progress vs previous
-        prev = (
-            LanguageTestAttempt.objects.filter(
-                language_test=test,
-                student=attempt.student,
-                status="completed",
-            )
-            .exclude(id=attempt.id)
-            .order_by("-completed_at")
-            .first()
-        )
+        prev = LanguageTestAttempt.objects.filter(
+            language_test=test, student=attempt.student,
+            status="completed",
+        ).exclude(id=attempt.id).order_by("-completed_at").first()
 
         progress = {}
         if prev and prev.total_percentage and attempt.total_percentage:
             progress["total_change_pct"] = round(
-                float(attempt.total_percentage - prev.total_percentage),
-                1,
+                float(attempt.total_percentage - prev.total_percentage), 1,
             )
 
         cefr_desc = ""
         cefr_mapping = test.cefr_mappings.filter(
-            cefr_level=attempt.cefr_level,
-            is_active=True,
+            cefr_level=attempt.cefr_level, is_active=True,
         ).first()
         if cefr_mapping:
             cefr_desc = cefr_mapping.level_description
@@ -331,10 +305,8 @@ class LanguageTestAttemptViewSet(viewsets.ModelViewSet):
 
 # ── Speaking Audio Recordings ──────────────────────────────────────────────
 
-
 class SpeakingAudioRecordingViewSet(viewsets.ModelViewSet):
     """Audio recordings for speaking sections."""
-
     queryset = SpeakingAudioRecording.objects.select_related("attempt", "section")
     serializer_class = SpeakingAudioRecordingSerializer
 
@@ -349,25 +321,19 @@ class SpeakingAudioRecordingViewSet(viewsets.ModelViewSet):
     def resume_upload(self, request, pk=None):
         """Check upload progress for resumable uploads."""
         recording = self.get_object()
-        return Response(
-            {
-                "upload_id": recording.upload_id,
-                "upload_progress_bytes": recording.upload_progress_bytes,
-                "file_size_bytes": recording.file_size_bytes,
-            }
-        )
+        return Response({
+            "upload_id": recording.upload_id,
+            "upload_progress_bytes": recording.upload_progress_bytes,
+            "file_size_bytes": recording.file_size_bytes,
+        })
 
 
 # ── Language Test Reports ──────────────────────────────────────────────────
 
-
 class LanguageTestReportViewSet(viewsets.ReadOnlyModelViewSet):
     """Read-only access to generated reports."""
-
     queryset = LanguageTestReport.objects.select_related(
-        "attempt",
-        "language_test",
-        "generated_by",
+        "attempt", "language_test", "generated_by",
     )
     serializer_class = LanguageTestReportSerializer
 

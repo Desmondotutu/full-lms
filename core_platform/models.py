@@ -2,7 +2,6 @@
 Admin-configurable system settings (D3/D5 rulings).
 Settings are stored in the database, not code, so admins can adjust them without deployment.
 """
-
 from django.conf import settings
 from django.db import models
 
@@ -12,11 +11,10 @@ class AdminSetting(models.Model):
     Key-value store for admin-configurable system rules.
     Use for D3/D5 decisions and similar configuration that may change.
     """
-
     KEY_CHOICES = [
-        ("course_map_covered_rule", "Course Map Covered Rule (D5)"),
-        ("workflow_authoring_roles", "Workflow Authoring Roles (D3)"),
-        ("workflow_custom_events_allowed", "Allow Custom Workflow Events (D3)"),
+        ('course_map_covered_rule', 'Course Map Covered Rule (D5)'),
+        ('workflow_authoring_roles', 'Workflow Authoring Roles (D3)'),
+        ('workflow_custom_events_allowed', 'Allow Custom Workflow Events (D3)'),
     ]
 
     key = models.CharField(max_length=100, choices=KEY_CHOICES, unique=True)

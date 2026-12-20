@@ -9,15 +9,14 @@ Design:
 - Controlled corrections: instead of editing, a new CORRECTION event is appended
   that references the original event.
 """
-
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
 import zlib
-from datetime import UTC, datetime
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -146,19 +145,9 @@ def hash_event(previous_hash: str, event_data: dict) -> str:
 # and detect in-place tampering. Changing this tuple invalidates existing
 # chains — treat as a security-relevant migration.
 AUDIT_HASHED_FIELDS = (
-    "actor_id",
-    "actor_email",
-    "actor_role",
-    "action",
-    "target_type",
-    "target_id",
-    "severity",
-    "before_state",
-    "after_state",
-    "metadata",
-    "request_id",
-    "ip_address",
-    "previous_hash",
+    "actor_id", "actor_email", "actor_role", "action", "target_type",
+    "target_id", "severity", "before_state", "after_state", "metadata",
+    "request_id", "ip_address", "previous_hash",
 )
 
 
@@ -186,11 +175,11 @@ def build_audit_event(
     target_id: str,
     tenant_schema: str,
     severity: str = AuditEventSeverity.INFO,
-    before_state: dict | None = None,
-    after_state: dict | None = None,
-    metadata: dict | None = None,
-    request_id: str | None = None,
-    ip_address: str | None = None,
+    before_state: Optional[dict] = None,
+    after_state: Optional[dict] = None,
+    metadata: Optional[dict] = None,
+    request_id: Optional[str] = None,
+    ip_address: Optional[str] = None,
 ) -> dict:
     """
     Build a structured audit event payload ready for storage.
@@ -216,7 +205,7 @@ def build_audit_event(
     Returns:
         Dict representing the audit event.
     """
-    now = datetime.now(UTC)
+    now = datetime.now(timezone.utc)
     return {
         "timestamp": now.isoformat(),
         "actor_id": actor_id,
@@ -252,7 +241,7 @@ class AuditLogger:
     """
 
     def __init__(self):
-        self._last_event_hash: str | None = None
+        self._last_event_hash: Optional[str] = None
 
     def log(
         self,
@@ -262,9 +251,9 @@ class AuditLogger:
         target_type: str,
         target_id: Any,
         severity: str = AuditEventSeverity.INFO,
-        before_state: dict | None = None,
-        after_state: dict | None = None,
-        metadata: dict | None = None,
+        before_state: Optional[dict] = None,
+        after_state: Optional[dict] = None,
+        metadata: Optional[dict] = None,
         request: Any = None,
     ) -> dict:
         """
@@ -335,23 +324,23 @@ class AuditLogger:
             # chains do not contend.
             with transaction.atomic():
                 if connection.vendor == "postgresql":
-                    lock_key = zlib.crc32(f"audit.chain:{event['tenant_schema']}".encode())
+                    lock_key = zlib.crc32(
+                        f"audit.chain:{event['tenant_schema']}".encode()
+                    )
                     with connection.cursor() as cursor:
-                        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [lock_key])
+                        cursor.execute(
+                            "SELECT pg_advisory_xact_lock(%s)", [lock_key]
+                        )
 
                 # Get the hash of the most recent event for this tenant for chaining
                 last_event = (
-                    AuditEventModel.objects.order_by("-created_at", "-id")
-                    .values("event_hash")
-                    .first()
+                    AuditEventModel.objects.order_by("-created_at", "-id").values("event_hash").first()
                 )
                 previous_hash = last_event["event_hash"] if last_event else "genesis"
 
                 # Compute chained hash over the deterministic DB-stored fields
                 # (verifiable — see AUDIT_HASHED_FIELDS / compute_event_hash).
-                computed_hash = compute_event_hash(
-                    previous_hash, {**event, "previous_hash": previous_hash}
-                )
+                computed_hash = compute_event_hash(previous_hash, {**event, "previous_hash": previous_hash})
 
                 AuditEventModel.objects.create(
                     actor_id=event["actor_id"],

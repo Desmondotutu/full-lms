@@ -18,7 +18,6 @@ feedback, attempt history):
     /api/assessments/{id}/result/{student_id}/ (staff), json|pdf,
     scope enforcement, rate limiting, FERPA guard wiring.
 """
-
 import datetime
 import json
 import uuid
@@ -47,11 +46,11 @@ BURST_EVENT = "education_record.burst_alert"
 #: reach a result document or PDF.
 SECRET_STEM = "Explain the difference between V1 and Vne."
 KEY_TOKENS = (
-    "THE-CORRECT-OPTION-B",  # option b's is_correct marker text
-    "PARIS-ACCEPTABLE",  # fill_blank acceptable answer
+    "THE-CORRECT-OPTION-B",   # option b's is_correct marker text
+    "PARIS-ACCEPTABLE",       # fill_blank acceptable answer
     "SUGGESTED-ESSAY-ANSWER",  # essay suggested_answer
-    "KEY-EXPLANATION",  # explanation / ObjectiveAnswerKey text
-    "B612-PAIR-LEFT",  # matching pair answer
+    "KEY-EXPLANATION",        # explanation / ObjectiveAnswerKey text
+    "B612-PAIR-LEFT",         # matching pair answer
 )
 
 
@@ -112,79 +111,56 @@ def env(db, instructor, student, other_student):
     from academic.models.course import Course, CourseOffering
     from academic.models.enrollment import Enrollment
     from academic.models.institution import (
-        AcademicSession,
-        Institution,
-        Term,
+        AcademicSession, Institution, Term,
     )
     from assessment.models import (
-        Assessment,
-        AssessmentAttempt,
-        AttemptAnswer,
-        ManualMarking,
-        ObjectiveAnswerKey,
-        Question,
-        QuestionVersion,
-        Rubric,
+        Assessment, AssessmentAttempt, AttemptAnswer, ManualMarking,
+        ObjectiveAnswerKey, Question, QuestionVersion, Rubric,
         RubricCriterion,
     )
 
     suffix = uuid.uuid4().hex[:6]
-    institution = Institution.objects.create(name=f"RS Inst {suffix}", short_name=f"RS{suffix}")
+    institution = Institution.objects.create(
+        name=f"RS Inst {suffix}", short_name=f"RS{suffix}")
     session = AcademicSession.objects.create(
-        institution=institution,
-        name="2026",
+        institution=institution, name="2026",
         start_date=datetime.date(2026, 1, 1),
-        end_date=datetime.date(2026, 12, 31),
-        is_current=True,
-    )
+        end_date=datetime.date(2026, 12, 31), is_current=True)
     term = Term.objects.create(
-        session=session,
-        name="Fall 2026",
-        code=f"RS{suffix}",
+        session=session, name="Fall 2026", code=f"RS{suffix}",
         start_date=datetime.date(2026, 9, 1),
         end_date=datetime.date(2026, 12, 20),
         registration_open=datetime.date(2026, 8, 1),
         registration_close=datetime.date(2026, 9, 15),
         add_deadline=datetime.date(2027, 9, 10),
         drop_deadline=datetime.date(2027, 9, 20),
-        grade_submission_deadline=datetime.date(2027, 12, 20),
-    )
+        grade_submission_deadline=datetime.date(2027, 12, 20))
     course = Course.objects.create(
-        code=f"RS{suffix}", title="Results 101", institution=institution, credits=3
-    )
+        code=f"RS{suffix}", title="Results 101",
+        institution=institution, credits=3)
     offering = CourseOffering.objects.create(
-        course=course, term=term, section="01", instructor=instructor, status="open", capacity=30
-    )
+        course=course, term=term, section="01", instructor=instructor,
+        status="open", capacity=30)
     enrollment = Enrollment.objects.create(
-        student=student, course_offering=offering, status="active", enrollment_source="test"
-    )
+        student=student, course_offering=offering, status="active",
+        enrollment_source="test")
     Enrollment.objects.create(
-        student=other_student, course_offering=offering, status="active", enrollment_source="test"
-    )
+        student=other_student, course_offering=offering,
+        status="active", enrollment_source="test")
 
     assessment = Assessment.objects.create(
-        course_offering=offering,
-        title="Midterm Essay",
-        total_points=Decimal("100.00"),
-        passing_score_pct=Decimal("60.00"),
-        time_limit_minutes=90,
-        max_attempts=2,
+        course_offering=offering, title="Midterm Essay",
+        total_points=Decimal("100.00"), passing_score_pct=Decimal("60.00"),
+        time_limit_minutes=90, max_attempts=2,
         # Released results by default; gated tests flip this.
-        show_results_after=True,
-        status="published",
-        created_by=instructor,
-    )
+        show_results_after=True, status="published",
+        created_by=instructor)
 
     essay_q = Question.objects.create(
-        title="V1 vs Vne",
-        question_type="essay",
-        difficulty="advanced",
-        owner=instructor,
-        status="published",
-    )
+        title="V1 vs Vne", question_type="essay",
+        difficulty="advanced", owner=instructor, status="published")
     essay_v = QuestionVersion.objects.create(
-        question=essay_q,
-        version_number=1,
+        question=essay_q, version_number=1,
         points=Decimal("40.00"),
         content={
             "prompt": SECRET_STEM,
@@ -193,146 +169,99 @@ def env(db, instructor, student, other_student):
             "suggested_answer": "SUGGESTED-ESSAY-ANSWER",
             "explanation": "KEY-EXPLANATION",
             "rubric_id": None,
-        },
-    )
+        })
     mcq_q = Question.objects.create(
-        title="Capital",
-        question_type="mcq_single",
-        difficulty="beginner",
-        owner=instructor,
-        status="published",
-    )
+        title="Capital", question_type="mcq_single",
+        difficulty="beginner", owner=instructor, status="published")
     mcq_v = QuestionVersion.objects.create(
-        question=mcq_q,
-        version_number=1,
-        points=Decimal("20.00"),
+        question=mcq_q, version_number=1, points=Decimal("20.00"),
         content={
             "stem": "What is the capital?",
             "options": [
                 {"id": "a", "text": "London", "is_correct": False},
-                {"id": "b", "text": "THE-CORRECT-OPTION-B", "is_correct": True},
+                {"id": "b", "text": "THE-CORRECT-OPTION-B",
+                 "is_correct": True},
             ],
             "explanation": "KEY-EXPLANATION",
-        },
-    )
+        })
     # A fill_blank version carries the third leak shape
     # (acceptable_answers) and is answered by the student, so it
     # lands on the attempt and its content blob is genuinely walked
     # by the document builder.
     blank_q = Question.objects.create(
-        title="Capital blank",
-        question_type="fill_blank",
-        difficulty="beginner",
-        owner=instructor,
-        status="published",
-    )
+        title="Capital blank", question_type="fill_blank",
+        difficulty="beginner", owner=instructor, status="published")
     blank_v = QuestionVersion.objects.create(
-        question=blank_q,
-        version_number=1,
-        points=Decimal("10.00"),
+        question=blank_q, version_number=1, points=Decimal("10.00"),
         content={
             "stem_with_blanks": "The capital of France is {{0}}.",
-            "acceptable_answers": [{"text": "PARIS-ACCEPTABLE", "is_exact": True}],
+            "acceptable_answers": [{"text": "PARIS-ACCEPTABLE",
+                                    "is_exact": True}],
             "case_sensitive": True,
-        },
-    )
+        })
     ObjectiveAnswerKey.objects.create(
         question_version=mcq_v,
         correct_answer={"selected_option_id": "b"},
-        explanation="KEY-EXPLANATION",
-    )
+        explanation="KEY-EXPLANATION")
     ObjectiveAnswerKey.objects.create(
         question_version=blank_v,
-        correct_answer={"answers": [{"blank_index": 0, "text": "PARIS-ACCEPTABLE"}]},
-        explanation="KEY-EXPLANATION",
-    )
+        correct_answer={"answers": [{"blank_index": 0,
+                                     "text": "PARIS-ACCEPTABLE"}]},
+        explanation="KEY-EXPLANATION")
 
     rubric = Rubric.objects.create(
-        title="Essay Rubric",
-        assessment=assessment,
-        total_max_score=Decimal("40.00"),
-        created_by=instructor,
-    )
+        title="Essay Rubric", assessment=assessment,
+        total_max_score=Decimal("40.00"), created_by=instructor)
     thesis = RubricCriterion.objects.create(
-        rubric=rubric, name="Thesis", max_score=Decimal("20.00"), sort_order=0
-    )
+        rubric=rubric, name="Thesis", max_score=Decimal("20.00"),
+        sort_order=0)
     evidence = RubricCriterion.objects.create(
-        rubric=rubric, name="Evidence", max_score=Decimal("20.00"), sort_order=1
-    )
+        rubric=rubric, name="Evidence", max_score=Decimal("20.00"),
+        sort_order=1)
 
     now = timezone.now()
     attempt = AssessmentAttempt.objects.create(
-        assessment=assessment,
-        student=student,
-        attempt_number=1,
-        status="submitted",
-        started_at=now - datetime.timedelta(hours=2),
+        assessment=assessment, student=student, attempt_number=1,
+        status="submitted", started_at=now - datetime.timedelta(hours=2),
         deadline_at=now + datetime.timedelta(minutes=30),
         submitted_at=now - datetime.timedelta(minutes=90),
         accumulated_time_seconds=4200,
-        total_score=Decimal("72.00"),
-        percentage=Decimal("72.00"),
-        passed=True,
-    )
+        total_score=Decimal("72.00"), percentage=Decimal("72.00"),
+        passed=True)
     essay_answer = AttemptAnswer.objects.create(
-        attempt=attempt,
-        question_version=essay_v,
-        section_order=0,
-        question_order=0,
-        answer_data={"text": "My essay body..."},
-        status="submitted",
-        time_spent_seconds=3000,
-    )
+        attempt=attempt, question_version=essay_v,
+        section_order=0, question_order=0,
+        answer_data={"text": "My essay body..."}, status="submitted",
+        time_spent_seconds=3000)
     mcq_answer = AttemptAnswer.objects.create(
-        attempt=attempt,
-        question_version=mcq_v,
-        section_order=0,
-        question_order=1,
-        answer_data={"selected_option_id": "b"},
-        status="submitted",
-        time_spent_seconds=60,
-    )
+        attempt=attempt, question_version=mcq_v,
+        section_order=0, question_order=1,
+        answer_data={"selected_option_id": "b"}, status="submitted",
+        time_spent_seconds=60)
     AttemptAnswer.objects.create(
-        attempt=attempt,
-        question_version=blank_v,
-        section_order=0,
-        question_order=2,
+        attempt=attempt, question_version=blank_v,
+        section_order=0, question_order=2,
         answer_data={"answers": [{"blank_index": 0, "text": "Paris"}]},
-        status="submitted",
-        time_spent_seconds=45,
-    )
+        status="submitted", time_spent_seconds=45)
     marking = ManualMarking.objects.create(
-        attempt_answer=essay_answer,
-        marker=instructor,
-        score=Decimal("32.00"),
-        max_score=Decimal("40.00"),
+        attempt_answer=essay_answer, marker=instructor,
+        score=Decimal("32.00"), max_score=Decimal("40.00"),
         rubric_scores={str(thesis.id): "18.00", str(evidence.id): "14.00"},
         general_comment="Strong thesis; cite more sources.",
         inline_comments=[{"position": 12, "text": "Define Vne here."}],
-        marked_at=now - datetime.timedelta(hours=1),
-    )
+        marked_at=now - datetime.timedelta(hours=1))
 
     return {
-        "institution": institution,
-        "term": term,
-        "course": course,
-        "offering": offering,
-        "enrollment": enrollment,
-        "assessment": assessment,
-        "attempt": attempt,
-        "essay_question": essay_q,
-        "essay_version": essay_v,
-        "mcq_version": mcq_v,
-        "essay_answer": essay_answer,
-        "mcq_answer": mcq_answer,
-        "blank_version": blank_v,
+        "institution": institution, "term": term, "course": course,
+        "offering": offering, "enrollment": enrollment,
+        "assessment": assessment, "attempt": attempt,
+        "essay_question": essay_q, "essay_version": essay_v,
+        "mcq_version": mcq_v,        "essay_answer": essay_answer,
+        "mcq_answer": mcq_answer, "blank_version": blank_v,
         "rubric": rubric,
-        "thesis": thesis,
-        "evidence": evidence,
-        "marking": marking,
-        "instructor": instructor,
-        "student": student,
-        "other_student": other_student,
+        "thesis": thesis, "evidence": evidence,
+        "marking": marking, "instructor": instructor,
+        "student": student, "other_student": other_student,
     }
 
 
@@ -366,7 +295,9 @@ class TestResultDocument:
 
     def test_rubric_breakdown_and_feedback(self, env):
         doc = self._build(env)
-        essay = next(q for q in doc["questions"] if q["answer_id"] == env["essay_answer"].id)
+        essay = next(
+            q for q in doc["questions"]
+            if q["answer_id"] == env["essay_answer"].id)
 
         assert essay["marked"] is True
         assert essay["earned_score"] == "32.00"
@@ -386,7 +317,9 @@ class TestResultDocument:
         """Objective items have no per-answer row — report that,
         don't fabricate a number the platform never stored."""
         doc = self._build(env)
-        mcq = next(q for q in doc["questions"] if q["answer_id"] == env["mcq_answer"].id)
+        mcq = next(
+            q for q in doc["questions"]
+            if q["answer_id"] == env["mcq_answer"].id)
 
         assert mcq["marked"] is False
         assert mcq["earned_score"] is None
@@ -401,16 +334,12 @@ class TestResultDocument:
         from assessment.models import AssessmentAttempt
 
         AssessmentAttempt.objects.create(
-            assessment=env["assessment"],
-            student=env["student"],
-            attempt_number=2,
-            status="submitted",
+            assessment=env["assessment"], student=env["student"],
+            attempt_number=2, status="submitted",
             deadline_at=timezone.now() + datetime.timedelta(minutes=5),
             submitted_at=timezone.now(),
-            total_score=Decimal("85.00"),
-            percentage=Decimal("85.00"),
-            passed=True,
-        )
+            total_score=Decimal("85.00"), percentage=Decimal("85.00"),
+            passed=True)
 
         doc = self._build(env)
 
@@ -425,20 +354,14 @@ class TestResultDocument:
         ModerationAction.objects.create(
             manual_marking=env["marking"],
             moderator=env["instructor"],
-            action="override",
-            reason="Recount of criterion 2",
-            score_before=Decimal("30.00"),
-            score_after=Decimal("32.00"),
-        )
+            action="override", reason="Recount of criterion 2",
+            score_before=Decimal("30.00"), score_after=Decimal("32.00"))
         GradeAppeal.objects.create(
-            attempt=env["attempt"],
-            student=env["student"],
+            attempt=env["attempt"], student=env["student"],
             reason="Evidence criterion misapplied",
-            status="denied",
-            original_score=Decimal("72.00"),
+            status="denied", original_score=Decimal("72.00"),
             appeal_deadline=timezone.now() + datetime.timedelta(days=7),
-            review_notes="Re-mark confirmed correct.",
-        )
+            review_notes="Re-mark confirmed correct.")
 
         doc = self._build(env)
 
@@ -455,14 +378,13 @@ class TestResultDocument:
         ManualMarking.objects.create(
             attempt_answer=env["essay_answer"],
             marker=env["instructor"],
-            score=Decimal("24.00"),
-            max_score=Decimal("40.00"),
-            is_secondary=True,
-            discrepancy_flagged=True,
-        )
+            score=Decimal("24.00"), max_score=Decimal("40.00"),
+            is_secondary=True, discrepancy_flagged=True)
 
         doc = self._build(env)
-        essay = next(q for q in doc["questions"] if q["answer_id"] == env["essay_answer"].id)
+        essay = next(
+            q for q in doc["questions"]
+            if q["answer_id"] == env["essay_answer"].id)
 
         assert essay["earned_score"] == "32.00"  # primary, unchanged
         assert essay["secondary_marking"]["earned_score"] == "24.00"
@@ -476,14 +398,10 @@ class TestResultDocument:
         from assessment.models import AssessmentAttempt
 
         newer = AssessmentAttempt.objects.create(
-            assessment=env["assessment"],
-            student=env["student"],
-            attempt_number=2,
-            status="submitted",
+            assessment=env["assessment"], student=env["student"],
+            attempt_number=2, status="submitted",
             deadline_at=timezone.now(),
-            total_score=Decimal("90.00"),
-            percentage=Decimal("90.00"),
-        )
+            total_score=Decimal("90.00"), percentage=Decimal("90.00"))
         # Attempt 1 (the fixture's, with the marking) is superseded.
         assert env["attempt"].attempt_number == 1
 
@@ -502,25 +420,22 @@ class TestResultDocument:
         from assessment.services import assessment_result_service as ars
 
         AssessmentAttempt.objects.filter(
-            assessment=env["assessment"], student=other_student
-        ).delete()
+            assessment=env["assessment"], student=other_student).delete()
         with pytest.raises(LookupError):
             ars.build_assessment_result(
-                assessment=env["assessment"], student=other_student, requester=env["instructor"]
-            )
+                assessment=env["assessment"], student=other_student,
+                requester=env["instructor"])
 
-    def test_attempt_belongs_to_other_student_rejected(self, env, other_student):
+    def test_attempt_belongs_to_other_student_rejected(self, env,
+                                                       other_student):
         """Never render another student's attempt through a route
         that resolved a different subject."""
         from assessment.services import assessment_result_service as ars
 
         with pytest.raises(LookupError):
             ars.build_assessment_result(
-                assessment=env["assessment"],
-                student=other_student,
-                requester=env["instructor"],
-                attempt=env["attempt"],
-            )
+                assessment=env["assessment"], student=other_student,
+                requester=env["instructor"], attempt=env["attempt"])
 
     def test_specific_attempt_selectable(self, env):
         """An explicit attempt wins over the highest-numbered one."""
@@ -528,20 +443,13 @@ class TestResultDocument:
         from assessment.services import assessment_result_service as ars
 
         AssessmentAttempt.objects.create(
-            assessment=env["assessment"],
-            student=env["student"],
-            attempt_number=2,
-            status="submitted",
-            deadline_at=timezone.now(),
-            total_score=Decimal("90.00"),
-        )
+            assessment=env["assessment"], student=env["student"],
+            attempt_number=2, status="submitted",
+            deadline_at=timezone.now(), total_score=Decimal("90.00"))
 
         doc = ars.build_assessment_result(
-            assessment=env["assessment"],
-            student=env["student"],
-            requester=env["instructor"],
-            attempt=env["attempt"],
-        )
+            assessment=env["assessment"], student=env["student"],
+            requester=env["instructor"], attempt=env["attempt"])
 
         assert doc["attempt"]["attempt_id"] == env["attempt"].id
         assert doc["result"]["total_score"] == "72.00"
@@ -561,8 +469,7 @@ class TestAnswerKeyNeverLeaks:
         from assessment.services import assessment_result_service as ars
 
         return ars.build_assessment_result(
-            assessment=env["assessment"],
-            student=env["student"],
+            assessment=env["assessment"], student=env["student"],
             requester=requester or env["student"],
         )
 
@@ -573,14 +480,17 @@ class TestAnswerKeyNeverLeaks:
         blob = json.dumps(document, default=str)
 
         for token in KEY_TOKENS:
-            assert token not in blob, f"answer-key value {token!r} leaked into the result document"
+            assert token not in blob, (
+                f"answer-key value {token!r} leaked into the result "
+                "document")
 
     def test_no_key_values_in_a_staff_document_either(self, env):
         """Staff scope is not a licence to dump the key — the §5.1
         row is a student-facing result, not an authoring view."""
         import json
 
-        blob = json.dumps(self._doc(env, requester=env["instructor"]), default=str)
+        blob = json.dumps(
+            self._doc(env, requester=env["instructor"]), default=str)
 
         for token in KEY_TOKENS:
             assert token not in blob
@@ -623,23 +533,19 @@ class TestAnswerKeyNeverLeaks:
         from assessment.models import ObjectiveAnswerKey, QuestionVersion
 
         extra = QuestionVersion.objects.create(
-            question=env["essay_question"],
-            version_number=2,
+            question=env["essay_question"], version_number=2,
             points=Decimal("40.00"),
             content={
                 "prompt": SECRET_STEM,
                 "acceptable_answers": [{"text": "PARIS-ACCEPTABLE"}],
-            },
-        )
+            })
         ObjectiveAnswerKey.objects.create(
             question_version=extra,
             correct_answer={"text": "PARIS-ACCEPTABLE"},
             explanation="KEY-EXPLANATION",
-            partial_credit_rules={"keyword": "PARIS-ACCEPTABLE"},
-        )
+            partial_credit_rules={"keyword": "PARIS-ACCEPTABLE"})
 
         import json
-
         blob = json.dumps(self._doc(env), default=str)
         for token in KEY_TOKENS:
             assert token not in blob
@@ -658,11 +564,9 @@ class TestResultPdf:
         import re
 
         shown = re.findall(rb"\((?:[^()\\]|\\.)*\)\s*Tj", pdf)
-        return (
-            b"".join(chunk[1 : chunk.rindex(b")")] for chunk in shown)
-            .replace(b"\\(", b"(")
-            .replace(b"\\)", b")")
-        )
+        return b"".join(
+            chunk[1:chunk.rindex(b")")] for chunk in shown
+        ).replace(b"\\(", b"(").replace(b"\\)", b")")
 
     def _render(self, document):
         from reportlab.pdfgen import canvas as pdf_canvas
@@ -678,14 +582,15 @@ class TestResultPdf:
                 self.setPageCompression(0)
 
         assert issubclass(PlainCanvas, pdf_canvas.Canvas)
-        return render_assessment_result_pdf(document, canvasmaker=PlainCanvas)
+        return render_assessment_result_pdf(
+            document, canvasmaker=PlainCanvas)
 
     def _document(self, env):
         from assessment.services import assessment_result_service as ars
 
         return ars.build_assessment_result(
-            assessment=env["assessment"], student=env["student"], requester=env["student"]
-        )
+            assessment=env["assessment"], student=env["student"],
+            requester=env["student"])
 
     def test_renders_every_matrix_column(self, env):
         """§5.1: assessment name, score, rubric breakdown, feedback,
@@ -695,16 +600,15 @@ class TestResultPdf:
 
         assert pdf.startswith(b"%PDF-")
         assert b"Assessment Result" in drawn
-        assert b"Midterm Essay" in drawn  # assessment name
-        assert b"72.00" in drawn  # score
+        assert b"Midterm Essay" in drawn           # assessment name
+        assert b"72.00" in drawn                   # score
         assert b"Thesis" in drawn and b"Evidence" in drawn  # rubric
-        assert b"Strong thesis" in drawn  # feedback
-        assert b"Attempt History" in drawn  # attempt history
+        assert b"Strong thesis" in drawn           # feedback
+        assert b"Attempt History" in drawn         # attempt history
         assert env["student"].get_full_name().encode() in drawn
         assert b"CONFIDENTIAL" in drawn
         assert b"FERPA" in drawn
         import re
-
         assert re.search(rb"Page 1 of \d+", pdf)
 
     def test_pdf_carries_no_answer_key(self, env):
@@ -713,35 +617,26 @@ class TestResultPdf:
         drawn = self._render(self._document(env))
 
         for token in KEY_TOKENS:
-            assert (
-                token.encode() not in drawn
-            ), f"answer-key value {token!r} leaked into the result PDF"
+            assert token.encode() not in drawn, (
+                f"answer-key value {token!r} leaked into the result PDF")
 
     def test_renders_moderation_and_appeals_when_present(self, env):
         from assessment.models import GradeAppeal, ModerationAction
         from assessment.services import assessment_result_service as ars
 
         ModerationAction.objects.create(
-            manual_marking=env["marking"],
-            moderator=env["instructor"],
-            action="override",
-            reason="Recount",
-            score_before=Decimal("30.00"),
-            score_after=Decimal("32.00"),
-        )
+            manual_marking=env["marking"], moderator=env["instructor"],
+            action="override", reason="Recount", score_before=Decimal("30.00"),
+            score_after=Decimal("32.00"))
         GradeAppeal.objects.create(
-            attempt=env["attempt"],
-            student=env["student"],
-            reason="Criterion misapplied",
-            status="upheld",
-            original_score=Decimal("72.00"),
-            revised_score=Decimal("76.00"),
-            appeal_deadline=timezone.now() + datetime.timedelta(days=7),
-        )
+            attempt=env["attempt"], student=env["student"],
+            reason="Criterion misapplied", status="upheld",
+            original_score=Decimal("72.00"), revised_score=Decimal("76.00"),
+            appeal_deadline=timezone.now() + datetime.timedelta(days=7))
 
         document = ars.build_assessment_result(
-            assessment=env["assessment"], student=env["student"], requester=env["student"]
-        )
+            assessment=env["assessment"], student=env["student"],
+            requester=env["student"])
         drawn = self._drawn_text(self._render(document))
 
         assert b"Moderation Actions" in drawn
@@ -810,12 +705,10 @@ class TestReleaseGate:
         from assessment.services import assessment_result_service as ars
 
         AssessmentException.objects.create(
-            assessment=env["assessment"],
-            student=env["student"],
+            assessment=env["assessment"], student=env["student"],
             extra_attempts=0,
             hide_results_at=timezone.now() - datetime.timedelta(minutes=1),
-            granted_by=env["instructor"],
-        )
+            granted_by=env["instructor"])
 
         with pytest.raises(ars.ResultNotReleased):
             self._build(env, env["student"])
@@ -829,12 +722,10 @@ class TestReleaseGate:
         from assessment.models import AssessmentException
 
         AssessmentException.objects.create(
-            assessment=assessment,
-            student=env["student"],
+            assessment=assessment, student=env["student"],
             extra_attempts=0,
             show_results_at=timezone.now() - datetime.timedelta(minutes=1),
-            granted_by=env["instructor"],
-        )
+            granted_by=env["instructor"])
 
         doc = self._build(env, env["student"])
 
@@ -865,9 +756,11 @@ class TestSelfEndpoint:
         assert event.metadata["access_frequency"]["actor_accesses"] == 1
 
     def test_json_is_a_read_not_an_export(self, env, student):
-        _client(student).get(SELF_URL.format(assessment_id=env["assessment"].id))
+        _client(student).get(
+            SELF_URL.format(assessment_id=env["assessment"].id))
 
-        assert not AuditEvent.objects.filter(action=EXPORT_EVENT).exists()
+        assert not AuditEvent.objects.filter(
+            action=EXPORT_EVENT).exists()
 
     def test_pdf_served_as_attachment_and_logged(self, env, student):
         url = SELF_URL.format(assessment_id=env["assessment"].id)
@@ -880,22 +773,21 @@ class TestSelfEndpoint:
 
         events = AuditEvent.objects.filter(action=EXPORT_EVENT)
         assert events.count() == 1
-        assert events.first().metadata["record_type"] == ("assessment_result")
-        assert events.first().metadata["export_frequency"]["actor_exports"] == 1
+        assert events.first().metadata["record_type"] == (
+            "assessment_result")
+        assert events.first().metadata["export_frequency"][
+            "actor_exports"] == 1
         assert not AuditEvent.objects.filter(action=ACCESS_EVENT).exists()
 
-    def test_attempt_query_param_selects_earlier_attempt(self, env, student):
+    def test_attempt_query_param_selects_earlier_attempt(self, env,
+                                                         student):
         from assessment.models import AssessmentAttempt
 
         AssessmentAttempt.objects.create(
-            assessment=env["assessment"],
-            student=student,
-            attempt_number=2,
-            status="submitted",
-            deadline_at=timezone.now(),
-            submitted_at=timezone.now(),
-            total_score=Decimal("90.00"),
-        )
+            assessment=env["assessment"], student=student,
+            attempt_number=2, status="submitted",
+            deadline_at=timezone.now(), submitted_at=timezone.now(),
+            total_score=Decimal("90.00"))
         url = SELF_URL.format(assessment_id=env["assessment"].id)
 
         response = _client(student).get(url, {"attempt": 1})
@@ -906,8 +798,8 @@ class TestSelfEndpoint:
 
     def test_unknown_attempt_number_404(self, env, student):
         response = _client(student).get(
-            SELF_URL.format(assessment_id=env["assessment"].id), {"attempt": 7}
-        )
+            SELF_URL.format(assessment_id=env["assessment"].id),
+            {"attempt": 7})
         assert response.status_code == 404
 
     @pytest.mark.parametrize("bad", ["latest", "1.5", ""])
@@ -926,23 +818,27 @@ class TestSelfEndpoint:
     def test_student_answer_text_is_not_in_the_json(self, env, student):
         """The route returns the document built by the service, so
         the redaction guarantee holds over HTTP too."""
-        response = _client(student).get(SELF_URL.format(assessment_id=env["assessment"].id))
+        response = _client(student).get(
+            SELF_URL.format(assessment_id=env["assessment"].id))
 
         body = json.dumps(response.data)
         for token in KEY_TOKENS:
             assert token not in body
         assert "My essay body" not in body
 
-    def test_caller_with_no_attempt_gets_404_not_a_record(self, env, other_student):
+    def test_caller_with_no_attempt_gets_404_not_a_record(
+            self, env, other_student):
         """other_student is enrolled but never took the assessment.
         The route is always the caller's *own* record, so there is
         nothing to disclose — the answer is 'no attempt', never
         someone else's result."""
-        response = _client(other_student).get(SELF_URL.format(assessment_id=env["assessment"].id))
+        response = _client(other_student).get(
+            SELF_URL.format(assessment_id=env["assessment"].id))
 
         assert response.status_code == 404
         assert "attempt" in response.data["detail"].lower()
-        assert not AuditEvent.objects.filter(action=ACCESS_EVENT).exists()
+        assert not AuditEvent.objects.filter(
+            action=ACCESS_EVENT).exists()
 
     def test_own_result_readable_after_unenrolling(self, env, student):
         """A student's own record is theirs whether or not they are
@@ -950,15 +846,18 @@ class TestSelfEndpoint:
         result they earned."""
         from academic.models import Enrollment
 
-        Enrollment.objects.filter(student=student, course_offering=env["offering"]).delete()
-        response = _client(student).get(SELF_URL.format(assessment_id=env["assessment"].id))
+        Enrollment.objects.filter(
+            student=student, course_offering=env["offering"]).delete()
+        response = _client(student).get(
+            SELF_URL.format(assessment_id=env["assessment"].id))
 
         assert response.status_code == 200
         assert response.data["scope"] == "self"
         assert response.data["student"]["id"] == student.id
 
     def test_unknown_assessment_404(self, student):
-        response = _client(student).get(SELF_URL.format(assessment_id=999999))
+        response = _client(student).get(
+            SELF_URL.format(assessment_id=999999))
         assert response.status_code == 404
 
     def test_unauthenticated(self):
@@ -971,10 +870,11 @@ class TestSelfEndpoint:
 class TestStaffEndpoint:
     def _url(self, env, student=None):
         return STAFF_URL.format(
-            assessment_id=env["assessment"].id, student_id=(student or env["student"]).id
-        )
+            assessment_id=env["assessment"].id,
+            student_id=(student or env["student"]).id)
 
-    def test_instructor_reads_and_logs_staff_scope(self, env, instructor, student):
+    def test_instructor_reads_and_logs_staff_scope(self, env, instructor,
+                                                   student):
         response = _client(instructor).get(self._url(env))
 
         assert response.status_code == 200
@@ -998,14 +898,17 @@ class TestStaffEndpoint:
         response = _client(outsider).get(self._url(env))
 
         assert response.status_code == 403
-        assert "legitimate educational interest" in (response.data["detail"])
+        assert "legitimate educational interest" in (
+            response.data["detail"])
         # Scope denial short-circuits before the guard and the
         # audit call, so it leaves no record-access event behind:
         # only the release-gate denial is audited (it is a denial
         # *of an entitled* caller, which is the useful signal).
-        assert not AuditEvent.objects.filter(action=ACCESS_EVENT).exists()
+        assert not AuditEvent.objects.filter(
+            action=ACCESS_EVENT).exists()
 
-    def test_student_cannot_read_another_student(self, env, other_student):
+    def test_student_cannot_read_another_student(self, env,
+                                                 other_student):
         """The route is the *staff* route: ASSESSMENT_VIEW is a
         student permission too, so scope enforcement has to be in the
         view. Either a denial or a miss — never another student's
@@ -1013,7 +916,8 @@ class TestStaffEndpoint:
         response = _client(other_student).get(self._url(env))
 
         assert response.status_code in (403, 404)
-        assert not AuditEvent.objects.filter(action=ACCESS_EVENT).exists()
+        assert not AuditEvent.objects.filter(
+            action=ACCESS_EVENT).exists()
 
     def test_self_via_staff_route_is_self_scope(self, env, student):
         """A student hitting /result/{own_id}/ gets self semantics —
@@ -1024,23 +928,27 @@ class TestStaffEndpoint:
         assert response.status_code == 200
         assert response.data["scope"] == "self"
 
-    def test_both_routes_agree_for_an_unenrolled_caller(self, env, student):
+    def test_both_routes_agree_for_an_unenrolled_caller(self, env,
+                                                        student):
         """The two routes must not disagree about a student's access
         to their own record — an enrollment rule on one and not the
         other would make the stricter route bypassable rather than
         protective."""
         from academic.models import Enrollment
 
-        Enrollment.objects.filter(student=student, course_offering=env["offering"]).delete()
+        Enrollment.objects.filter(
+            student=student, course_offering=env["offering"]).delete()
         via_staff = _client(student).get(self._url(env))
-        via_self = _client(student).get(SELF_URL.format(assessment_id=env["assessment"].id))
+        via_self = _client(student).get(
+            SELF_URL.format(assessment_id=env["assessment"].id))
 
         assert via_staff.status_code == 200
         assert via_self.status_code == 200
         assert via_staff.data["scope"] == via_self.data["scope"] == "self"
 
     def test_export_logged_for_staff_scope(self, env, instructor):
-        response = _client(instructor).get(self._url(env), {"format": "pdf"})
+        response = _client(instructor).get(
+            self._url(env), {"format": "pdf"})
 
         assert response.status_code == 200
         event = AuditEvent.objects.filter(action=EXPORT_EVENT).first()
@@ -1048,9 +956,8 @@ class TestStaffEndpoint:
         assert event.metadata["viewer_role"] == "instructor"
 
     def test_unknown_student_404(self, env, instructor):
-        response = _client(instructor).get(
-            STAFF_URL.format(assessment_id=env["assessment"].id, student_id=999999)
-        )
+        response = _client(instructor).get(STAFF_URL.format(
+            assessment_id=env["assessment"].id, student_id=999999))
         assert response.status_code == 404
 
 
@@ -1063,8 +970,8 @@ class TestFormatAndGate:
     @pytest.mark.parametrize("fmt", ["csv", "xlsx", "html", "docx"])
     def test_unsupported_format_400(self, env, student, fmt):
         response = _client(student).get(
-            SELF_URL.format(assessment_id=env["assessment"].id), {"format": fmt}
-        )
+            SELF_URL.format(assessment_id=env["assessment"].id),
+            {"format": fmt})
 
         assert response.status_code == 400
         assert "json" in response.data["detail"]
@@ -1073,8 +980,8 @@ class TestFormatAndGate:
     def test_uppercase_format_accepted(self, env, student):
         """?format=PDF is the same request as ?format=pdf."""
         response = _client(student).get(
-            SELF_URL.format(assessment_id=env["assessment"].id), {"format": "PDF"}
-        )
+            SELF_URL.format(assessment_id=env["assessment"].id),
+            {"format": "PDF"})
         assert response.status_code == 200
         assert response["Content-Type"] == "application/pdf"
 
@@ -1085,7 +992,8 @@ class TestFormatAndGate:
         assessment.show_results_after = False
         assessment.save(update_fields=["show_results_after"])
 
-        response = _client(student).get(SELF_URL.format(assessment_id=assessment.id))
+        response = _client(student).get(
+            SELF_URL.format(assessment_id=assessment.id))
 
         assert response.status_code == 403
         assert "not released" in response.data["detail"].lower()
@@ -1096,32 +1004,26 @@ class TestFormatAndGate:
         # denial event's metadata.
         assert "result" not in (event.metadata or {})
 
-    def test_gate_is_per_student(self, env, instructor, student, other_student):
+    def test_gate_is_per_student(self, env, instructor, student,
+                                 other_student):
         """Withdrawing one student's results must not hide another's:
         the exception row is scoped to its subject."""
         from assessment.models import AssessmentAttempt, AssessmentException
 
         AssessmentAttempt.objects.create(
-            assessment=env["assessment"],
-            student=other_student,
-            attempt_number=1,
-            status="submitted",
-            started_at=timezone.now(),
-            submitted_at=timezone.now(),
-            deadline_at=timezone.now(),
-            total_score=Decimal("55.00"),
-            percentage=Decimal("55.00"),
-        )
+            assessment=env["assessment"], student=other_student,
+            attempt_number=1, status="submitted",
+            started_at=timezone.now(), submitted_at=timezone.now(),
+            deadline_at=timezone.now(), total_score=Decimal("55.00"),
+            percentage=Decimal("55.00"))
         AssessmentException.objects.create(
-            assessment=env["assessment"],
-            student=student,
+            assessment=env["assessment"], student=student,
             extra_attempts=0,
             hide_results_at=timezone.now() - datetime.timedelta(minutes=1),
-            granted_by=instructor,
-        )
-
-        def url_for(target):
-            return STAFF_URL.format(assessment_id=env["assessment"].id, student_id=target.id)
+            granted_by=instructor)
+        url_for = lambda target: STAFF_URL.format(
+            assessment_id=env["assessment"].id,
+            student_id=target.id)
 
         withdrawn = _client(student).get(url_for(student))
         neighbour = _client(other_student).get(url_for(other_student))
@@ -1155,27 +1057,33 @@ def _allow_limiter(monkeypatch):
     """
     from assessment.api import assessment_result_views as views
 
-    monkeypatch.setattr(views, "check_rate_limit", lambda request, key: (True, 0))
+    monkeypatch.setattr(
+        views, "check_rate_limit", lambda request, key: (True, 0))
 
 
 class TestBurstAlerts:
     def test_staff_read_burst_alerts_on_actor_and_student(
-        self, env, instructor, student, monkeypatch
-    ):
+            self, env, instructor, student, monkeypatch):
         _allow_limiter(monkeypatch)
-        url = STAFF_URL.format(assessment_id=env["assessment"].id, student_id=student.id)
+        url = STAFF_URL.format(
+            assessment_id=env["assessment"].id, student_id=student.id)
         client = _client(instructor)
         for _ in range(ferpa_guard.ACCESS_BURST_THRESHOLD):
             assert client.get(url).status_code == 200
 
         alerts = AuditEvent.objects.filter(action=BURST_EVENT)
-        assert {a.metadata["kind"] for a in alerts} == {"read_actor", "read_student"}
+        assert {a.metadata["kind"] for a in alerts} == {
+            "read_actor", "read_student"}
         # Two thresholds, two counts: the subject trips first.
-        student_alert = next(a for a in alerts if a.metadata["kind"] == "read_student")
+        student_alert = next(
+            a for a in alerts if a.metadata["kind"] == "read_student")
         assert student_alert.target_id == str(student.id)
-        assert student_alert.metadata["count"] == (ferpa_guard.STUDENT_ACCESS_BURST_THRESHOLD)
-        actor_alert = next(a for a in alerts if a.metadata["kind"] == "read_actor")
-        assert actor_alert.metadata["count"] == (ferpa_guard.ACCESS_BURST_THRESHOLD)
+        assert student_alert.metadata["count"] == (
+            ferpa_guard.STUDENT_ACCESS_BURST_THRESHOLD)
+        actor_alert = next(
+            a for a in alerts if a.metadata["kind"] == "read_actor")
+        assert actor_alert.metadata["count"] == (
+            ferpa_guard.ACCESS_BURST_THRESHOLD)
         # Attribution contract for a per-student read: the *subject*
         # is the target (who was exposed), the official is actor_id.
         # Only bulk alerts target the actor themself.
@@ -1193,9 +1101,11 @@ class TestBurstAlerts:
             assert client.get(url).status_code == 200
 
         alerts = AuditEvent.objects.filter(action=BURST_EVENT)
-        assert {a.metadata["kind"] for a in alerts} == {"read_actor", "read_student"}
+        assert {a.metadata["kind"] for a in alerts} == {
+            "read_actor", "read_student"}
 
-    def test_latch_holds_one_alert_per_window(self, env, student, monkeypatch):
+    def test_latch_holds_one_alert_per_window(self, env, student,
+                                              monkeypatch):
         """Past the threshold the counter keeps climbing and auditing,
         but the alert latches: one per window per latch id, so a
         1000-read sweep is one page worth of signal, not a thousand."""
@@ -1205,26 +1115,28 @@ class TestBurstAlerts:
         for _ in range(ferpa_guard.ACCESS_BURST_THRESHOLD * 2):
             assert client.get(url).status_code == 200
 
-        assert (
-            AuditEvent.objects.filter(action=BURST_EVENT, metadata__kind="read_actor").count() == 1
-        )
-        assert AuditEvent.objects.filter(action=ACCESS_EVENT).count() == (
-            ferpa_guard.ACCESS_BURST_THRESHOLD * 2
-        )
+        assert AuditEvent.objects.filter(
+            action=BURST_EVENT, metadata__kind="read_actor").count() == 1
+        assert AuditEvent.objects.filter(
+            action=ACCESS_EVENT).count() == (
+            ferpa_guard.ACCESS_BURST_THRESHOLD * 2)
 
     def test_export_burst_alerts(self, env, student, monkeypatch):
         _allow_limiter(monkeypatch)
         url = SELF_URL.format(assessment_id=env["assessment"].id)
         client = _client(student)
         for _ in range(ferpa_guard.EXPORT_BURST_THRESHOLD):
-            assert client.get(url, {"format": "pdf"}).status_code == 200
+            assert client.get(
+                url, {"format": "pdf"}).status_code == 200
 
         alerts = AuditEvent.objects.filter(action=BURST_EVENT)
         assert alerts.count() == 1
         assert alerts.first().metadata["kind"] == "export"
-        assert alerts.first().metadata["count"] == (ferpa_guard.EXPORT_BURST_THRESHOLD)
+        assert alerts.first().metadata["count"] == (
+            ferpa_guard.EXPORT_BURST_THRESHOLD)
 
-    def test_downloads_trip_the_export_budget_not_the_read_one(self, env, student, monkeypatch):
+    def test_downloads_trip_the_export_budget_not_the_read_one(
+            self, env, student, monkeypatch):
         """A download is the export path: it draws ``actor_export``
         (threshold 10) rather than ``actor_read`` (threshold 50), so
         ten PDFs alert while ten JSON reads would not — the tighter
@@ -1235,39 +1147,46 @@ class TestBurstAlerts:
         url = SELF_URL.format(assessment_id=env["assessment"].id)
         client = _client(student)
         for _ in range(ferpa_guard.EXPORT_BURST_THRESHOLD):
-            assert client.get(url, {"format": "pdf"}).status_code == 200
+            assert client.get(
+                url, {"format": "pdf"}).status_code == 200
 
         alerts = AuditEvent.objects.filter(action=BURST_EVENT)
         assert {a.metadata["kind"] for a in alerts} == {"export"}
-        assert alerts.first().metadata["count"] == (ferpa_guard.EXPORT_BURST_THRESHOLD)
-        assert not AuditEvent.objects.filter(action=ACCESS_EVENT).exists()
+        assert alerts.first().metadata["count"] == (
+            ferpa_guard.EXPORT_BURST_THRESHOLD)
+        assert not AuditEvent.objects.filter(
+            action=ACCESS_EVENT).exists()
 
     def test_result_and_roster_exports_share_one_export_budget(
-        self, env, instructor, student, monkeypatch
-    ):
+            self, env, instructor, student, monkeypatch):
         """Rotating *document types* cannot dilute an export burst:
         the per-student result PDF and the bulk attendance roster both
         draw ``actor_export``, so 9 + 1 trips the alert."""
         _allow_limiter(monkeypatch)
         from academic.api import attendance_report_views as att_views
 
-        monkeypatch.setattr(att_views, "check_rate_limit", lambda request, key: (True, 0))
+        monkeypatch.setattr(
+            att_views, "check_rate_limit", lambda request, key: (True, 0))
         client = _client(instructor)
-        result_url = STAFF_URL.format(assessment_id=env["assessment"].id, student_id=student.id)
+        result_url = STAFF_URL.format(
+            assessment_id=env["assessment"].id, student_id=student.id)
         for _ in range(ferpa_guard.EXPORT_BURST_THRESHOLD - 1):
-            assert client.get(result_url, {"format": "pdf"}).status_code == 200
+            assert client.get(
+                result_url, {"format": "pdf"}).status_code == 200
 
-        roster_url = f"/api/courses/{env['offering'].id}/attendance/print/"
-        assert client.get(roster_url, {"format": "csv"}).status_code == 200
+        roster_url = (
+            f"/api/courses/{env['offering'].id}/attendance/print/")
+        assert client.get(
+            roster_url, {"format": "csv"}).status_code == 200
 
         alerts = AuditEvent.objects.filter(action=BURST_EVENT)
         assert alerts.count() == 1
         assert alerts.first().metadata["kind"] == "export"
-        assert alerts.first().metadata["count"] == (ferpa_guard.EXPORT_BURST_THRESHOLD)
+        assert alerts.first().metadata["count"] == (
+            ferpa_guard.EXPORT_BURST_THRESHOLD)
 
     def test_rotating_students_shares_one_actor_budget(
-        self, env, instructor, student, other_student, monkeypatch
-    ):
+            self, env, instructor, student, other_student, monkeypatch):
         """Half the reads on one student, half on another: neither
         crosses the per-student threshold (30), but the official
         crossed their own (50) — which is exactly the pattern the
@@ -1275,37 +1194,38 @@ class TestBurstAlerts:
         from assessment.models import AssessmentAttempt
 
         AssessmentAttempt.objects.create(
-            assessment=env["assessment"],
-            student=other_student,
-            attempt_number=1,
-            status="submitted",
-            started_at=timezone.now(),
-            submitted_at=timezone.now(),
+            assessment=env["assessment"], student=other_student,
+            attempt_number=1, status="submitted",
+            started_at=timezone.now(), submitted_at=timezone.now(),
             deadline_at=timezone.now(),
             total_score=Decimal("55.00"),
-            percentage=Decimal("55.00"),
-        )
+            percentage=Decimal("55.00"))
         _allow_limiter(monkeypatch)
         client = _client(instructor)
         half = ferpa_guard.ACCESS_BURST_THRESHOLD // 2
-        for target, count in (
-            (student, half),
-            (other_student, ferpa_guard.ACCESS_BURST_THRESHOLD - half),
-        ):
-            url = STAFF_URL.format(assessment_id=env["assessment"].id, student_id=target.id)
+        for target, count in ((student, half),
+                              (other_student,
+                               ferpa_guard.ACCESS_BURST_THRESHOLD - half)):
+            url = STAFF_URL.format(
+                assessment_id=env["assessment"].id,
+                student_id=target.id)
             for _ in range(count):
                 assert client.get(url).status_code == 200
 
         alerts = AuditEvent.objects.filter(action=BURST_EVENT)
         assert {a.metadata["kind"] for a in alerts} == {"read_actor"}
-        assert alerts.first().metadata["count"] == (ferpa_guard.ACCESS_BURST_THRESHOLD)
+        assert alerts.first().metadata["count"] == (
+            ferpa_guard.ACCESS_BURST_THRESHOLD)
 
-    def test_rotating_endpoints_cannot_dilute_the_budget(self, env, instructor, monkeypatch):
+    def test_rotating_endpoints_cannot_dilute_the_budget(
+            self, env, instructor, monkeypatch):
         """Result reads and grade-record reads draw one actor budget."""
         _allow_limiter(monkeypatch)
         client = _client(instructor)
         half = ferpa_guard.ACCESS_BURST_THRESHOLD // 2
-        url = STAFF_URL.format(assessment_id=env["assessment"].id, student_id=env["student"].id)
+        url = STAFF_URL.format(
+            assessment_id=env["assessment"].id,
+            student_id=env["student"].id)
         for _ in range(half):
             assert client.get(url).status_code == 200
         for _ in range(ferpa_guard.ACCESS_BURST_THRESHOLD - half):
@@ -1330,9 +1250,9 @@ class TestRateLimiting:
             return False, 45
 
         monkeypatch.setattr(views, "check_rate_limit", deny)
-        response = _client(instructor).get(
-            STAFF_URL.format(assessment_id=env["assessment"].id, student_id=env["student"].id)
-        )
+        response = _client(instructor).get(STAFF_URL.format(
+            assessment_id=env["assessment"].id,
+            student_id=env["student"].id))
 
         assert response.status_code == 429
         assert response.get("Retry-After") == "45"
@@ -1341,20 +1261,25 @@ class TestRateLimiting:
         body = json.loads(response.content)
         assert "assessment result" in body["detail"].lower()
 
-    def test_rate_limit_runs_before_any_db_lookup(self, env, student, monkeypatch):
+    def test_rate_limit_runs_before_any_db_lookup(self, env, student,
+                                                  monkeypatch):
         """An exhausted caller gets 429 even for ids that do not
         exist: the limiter answers before ``get_object_or_404``, so
         the response leaks nothing about which ids are real and costs
         no queries."""
         from assessment.api import assessment_result_views as views
 
-        monkeypatch.setattr(views, "check_rate_limit", lambda r, k: (False, 60))
-        response = _client(student).get(STAFF_URL.format(assessment_id=999999, student_id=999999))
+        monkeypatch.setattr(
+            views, "check_rate_limit", lambda r, k: (False, 60))
+        response = _client(student).get(STAFF_URL.format(
+            assessment_id=999999, student_id=999999))
 
         assert response.status_code == 429
-        assert not AuditEvent.objects.filter(action=ACCESS_EVENT).exists()
+        assert not AuditEvent.objects.filter(
+            action=ACCESS_EVENT).exists()
 
-    def test_limiter_runs_after_format_validation(self, env, student, monkeypatch):
+    def test_limiter_runs_after_format_validation(self, env, student,
+                                                  monkeypatch):
         """A bad format is a client error, not load — answering it
         must not consume the render budget."""
         from assessment.api import assessment_result_views as views
@@ -1367,23 +1292,28 @@ class TestRateLimiting:
 
         monkeypatch.setattr(views, "check_rate_limit", record)
         response = _client(student).get(
-            SELF_URL.format(assessment_id=env["assessment"].id), {"format": "csv"}
-        )
+            SELF_URL.format(assessment_id=env["assessment"].id),
+            {"format": "csv"})
 
         assert response.status_code == 400
         assert calls == []
 
-    def test_denied_scope_does_not_move_the_guard_counters(self, env, student, monkeypatch):
+    def test_denied_scope_does_not_move_the_guard_counters(
+            self, env, student, monkeypatch):
         """An outsider's repeated denial must not tip anyone over a
         burst threshold — the guard is not called for a 403."""
         _allow_limiter(monkeypatch)
         outsider = _user("rsoutburst", "instructor")
-        url = STAFF_URL.format(assessment_id=env["assessment"].id, student_id=env["student"].id)
+        url = STAFF_URL.format(
+            assessment_id=env["assessment"].id,
+            student_id=env["student"].id)
         for _ in range(5):
             assert _client(outsider).get(url).status_code == 403
 
-        assert not AuditEvent.objects.filter(action=ACCESS_EVENT).exists()
-        assert not AuditEvent.objects.filter(action=BURST_EVENT).exists()
+        assert not AuditEvent.objects.filter(
+            action=ACCESS_EVENT).exists()
+        assert not AuditEvent.objects.filter(
+            action=BURST_EVENT).exists()
 
 
 # ── Fail-open wiring ──────────────────────────
@@ -1394,28 +1324,19 @@ class TestWiringFailOpen:
 
     def test_cache_down_never_blocks(self, env, student, monkeypatch):
         monkeypatch.setattr(ferpa_guard, "cache", _DeadCache())
-        response = _client(student).get(SELF_URL.format(assessment_id=env["assessment"].id))
+        response = _client(student).get(
+            SELF_URL.format(assessment_id=env["assessment"].id))
 
         assert response.status_code == 200
-        assert not AuditEvent.objects.filter(action=BURST_EVENT).exists()
+        assert not AuditEvent.objects.filter(
+            action=BURST_EVENT).exists()
         # Still audited, with a counter of 1 instead of a real window
         # count — fail-open, not fail-silent.
         event = AuditEvent.objects.filter(action=ACCESS_EVENT).first()
         assert event.metadata["access_frequency"]["actor_accesses"] == 1
 
-    def test_audit_down_never_breaks_the_read(self, env, student, monkeypatch):
-        from core_platform.audit import AuditLogger
-
-        def boom(*args, **kwargs):
-            raise RuntimeError("audit pipeline down")
-
-        monkeypatch.setattr(AuditLogger, "log", boom)
-        response = _client(student).get(SELF_URL.format(assessment_id=env["assessment"].id))
-
-        assert response.status_code == 200
-        assert response.data["result"]["total_score"] == "72.00"
-
-    def test_audit_down_never_breaks_the_export(self, env, student, monkeypatch):
+    def test_audit_down_never_breaks_the_read(self, env, student,
+                                              monkeypatch):
         from core_platform.audit import AuditLogger
 
         def boom(*args, **kwargs):
@@ -1423,13 +1344,28 @@ class TestWiringFailOpen:
 
         monkeypatch.setattr(AuditLogger, "log", boom)
         response = _client(student).get(
-            SELF_URL.format(assessment_id=env["assessment"].id), {"format": "pdf"}
-        )
+            SELF_URL.format(assessment_id=env["assessment"].id))
+
+        assert response.status_code == 200
+        assert response.data["result"]["total_score"] == "72.00"
+
+    def test_audit_down_never_breaks_the_export(self, env, student,
+                                                monkeypatch):
+        from core_platform.audit import AuditLogger
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("audit pipeline down")
+
+        monkeypatch.setattr(AuditLogger, "log", boom)
+        response = _client(student).get(
+            SELF_URL.format(assessment_id=env["assessment"].id),
+            {"format": "pdf"})
 
         assert response.status_code == 200
         assert response.content.startswith(b"%PDF")
 
-    def test_pdf_render_failure_is_500_not_a_leak(self, env, student, monkeypatch):
+    def test_pdf_render_failure_is_500_not_a_leak(self, env, student,
+                                                  monkeypatch):
         """If rendering blows up the caller gets an error page, not a
         half-written body or a traceback."""
         from assessment.api import assessment_result_views as views
@@ -1437,11 +1373,14 @@ class TestWiringFailOpen:
         def explode(document):
             raise RuntimeError("reportlab exploded")
 
-        monkeypatch.setattr(views, "render_assessment_result_pdf", explode)
+        monkeypatch.setattr(views, "render_assessment_result_pdf",
+                            explode)
         response = _client(student).get(
-            SELF_URL.format(assessment_id=env["assessment"].id), {"format": "pdf"}
-        )
+            SELF_URL.format(assessment_id=env["assessment"].id),
+            {"format": "pdf"})
 
         assert response.status_code == 500
         assert "72.00" not in str(response.data)
         assert "reportlab" not in str(response.data)
+
+

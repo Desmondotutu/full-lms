@@ -11,10 +11,10 @@ Design:
 - AI defaults to OFF — explicit opt-in required.
 - Model registry tracks deployment status and version history.
 """
-
 from __future__ import annotations
 
 import hashlib
+import json
 from decimal import Decimal
 
 from django.conf import settings
@@ -29,8 +29,8 @@ from .hardening import (
     assert_region_allowed,
 )
 
-# ── Model Registry ──────────────────────────────────────────────────────────
 
+# ── Model Registry ──────────────────────────────────────────────────────────
 
 class AIModel(models.Model):
     """
@@ -58,28 +58,16 @@ class AIModel(models.Model):
         ("essay_generation", "Essay Generation (non-scoring)"),
     ]
 
-    provider = models.CharField(
-        max_length=50, help_text="e.g., 'openai', 'anthropic', 'azure', 'local'"
-    )
-    model_id = models.CharField(
-        max_length=100, help_text="Provider's model identifier, e.g., 'gpt-4o'"
-    )
+    provider = models.CharField(max_length=50, help_text="e.g., 'openai', 'anthropic', 'azure', 'local'")
+    model_id = models.CharField(max_length=100, help_text="Provider's model identifier, e.g., 'gpt-4o'")
     display_name = models.CharField(max_length=255)
     version = models.CharField(max_length=50)
-    capabilities = models.JSONField(
-        default=list, help_text="List of CAPABILITY_CHOICES values this model supports."
-    )
-    deployment_status = models.CharField(
-        max_length=20, choices=DEPLOYMENT_STATUS_CHOICES, default="development"
-    )
+    capabilities = models.JSONField(default=list, help_text="List of CAPABILITY_CHOICES values this model supports.")
+    deployment_status = models.CharField(max_length=20, choices=DEPLOYMENT_STATUS_CHOICES, default="development")
 
     # Cost tracking
-    cost_per_1k_input_tokens = models.DecimalField(
-        max_digits=10, decimal_places=6, default=Decimal("0.000000")
-    )
-    cost_per_1k_output_tokens = models.DecimalField(
-        max_digits=10, decimal_places=6, default=Decimal("0.000000")
-    )
+    cost_per_1k_input_tokens = models.DecimalField(max_digits=10, decimal_places=6, default=Decimal("0.000000"))
+    cost_per_1k_output_tokens = models.DecimalField(max_digits=10, decimal_places=6, default=Decimal("0.000000"))
 
     # Performance
     average_latency_ms = models.PositiveIntegerField(null=True, blank=True)
@@ -112,7 +100,6 @@ class AIModel(models.Model):
 
 # ── Prompt Registry ─────────────────────────────────────────────────────────
 
-
 class PromptTemplate(models.Model):
     """
     A versioned prompt template.
@@ -129,19 +116,14 @@ class PromptTemplate(models.Model):
     template_body = models.TextField(help_text="Prompt template with {variable} placeholders.")
 
     # Variables expected by this template
-    variables = models.JSONField(
-        default=list, help_text="List of variable names expected in the template."
-    )
+    variables = models.JSONField(default=list, help_text="List of variable names expected in the template.")
 
     version = models.PositiveIntegerField(default=1)
     is_active = models.BooleanField(default=True)
 
     # Audit
     created_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -163,7 +145,6 @@ class PromptTemplate(models.Model):
 
 
 # ── AI Evaluation Result ────────────────────────────────────────────────────
-
 
 class AIEvaluationResult(models.Model):
     """
@@ -194,25 +175,17 @@ class AIEvaluationResult(models.Model):
     # What was evaluated
     evaluation_type = models.CharField(max_length=30, choices=EVALUATION_TYPE_CHOICES)
     attempt_answer = models.ForeignKey(
-        "assessment.AttemptAnswer",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="ai_evaluations",
+        "assessment.AttemptAnswer", on_delete=models.CASCADE,
+        null=True, blank=True, related_name="ai_evaluations",
     )
     language_attempt = models.ForeignKey(
-        "language.LanguageTestAttempt",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="ai_evaluations",
+        "language.LanguageTestAttempt", on_delete=models.CASCADE,
+        null=True, blank=True, related_name="ai_evaluations",
     )
 
     # Input tracking
     input_hash = models.CharField(max_length=64, help_text="SHA-256 hash of the input content.")
-    input_length = models.PositiveIntegerField(
-        default=0, help_text="Character/token count of input."
-    )
+    input_length = models.PositiveIntegerField(default=0, help_text="Character/token count of input.")
 
     # Output
     score = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
@@ -222,17 +195,11 @@ class AIEvaluationResult(models.Model):
 
     # Traceability (QA-GATE-5.1)
     model = models.ForeignKey(AIModel, on_delete=models.PROTECT, related_name="evaluations")
-    prompt_template = models.ForeignKey(
-        PromptTemplate, on_delete=models.PROTECT, related_name="evaluations"
-    )
-    rubric_version = models.PositiveIntegerField(
-        null=True, help_text="Rubric version at time of evaluation."
-    )
+    prompt_template = models.ForeignKey(PromptTemplate, on_delete=models.PROTECT, related_name="evaluations")
+    rubric_version = models.PositiveIntegerField(null=True, help_text="Rubric version at time of evaluation.")
 
     # Confidence
-    confidence_score = models.FloatField(
-        null=True, blank=True, help_text="0.0–1.0 model confidence estimate."
-    )
+    confidence_score = models.FloatField(null=True, blank=True, help_text="0.0–1.0 model confidence estimate.")
     confidence_threshold_met = models.BooleanField(default=True)
 
     # Processing metadata
@@ -240,14 +207,10 @@ class AIEvaluationResult(models.Model):
     input_tokens = models.PositiveIntegerField(null=True, blank=True)
     output_tokens = models.PositiveIntegerField(null=True, blank=True)
     cost_estimate = models.DecimalField(max_digits=10, decimal_places=6, null=True, blank=True)
-    request_id = models.CharField(
-        max_length=100, blank=True, help_text="Provider's request ID for debugging."
-    )
+    request_id = models.CharField(max_length=100, blank=True, help_text="Provider's request ID for debugging.")
 
     # Content hashing for caching
-    prompt_hash = models.CharField(
-        max_length=64, blank=True, help_text="SHA-256 of rendered prompt + input for dedup."
-    )
+    prompt_hash = models.CharField(max_length=64, blank=True, help_text="SHA-256 of rendered prompt + input for dedup.")
     output_hash = models.CharField(max_length=64, blank=True, help_text="SHA-256 of AI response.")
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
@@ -255,10 +218,7 @@ class AIEvaluationResult(models.Model):
 
     # Override tracking (QA-GATE-5.2)
     overridden_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="ai_overrides_performed",
     )
     overridden_at = models.DateTimeField(null=True, blank=True)
@@ -298,7 +258,6 @@ class AIEvaluationResult(models.Model):
 
 # ── Feature Flags ───────────────────────────────────────────────────────────
 
-
 class AIFeatureFlag(models.Model):
     """
     TG-5.2.4: AI features are gated behind per-tenant, per-course, and
@@ -320,10 +279,7 @@ class AIFeatureFlag(models.Model):
 
     # Audit
     changed_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
     )
     changed_at = models.DateTimeField(auto_now=True)
     reason = models.TextField(blank=True)
@@ -333,13 +289,10 @@ class AIFeatureFlag(models.Model):
         ordering = ["scope", "scope_id"]
 
     def __str__(self):
-        return (
-            f"{self.capability} @ {self.scope}#{self.scope_id}: {'ON' if self.enabled else 'OFF'}"
-        )
+        return f"{self.capability} @ {self.scope}#{self.scope_id}: {'ON' if self.enabled else 'OFF'}"
 
 
 # ── AI Usage Log ────────────────────────────────────────────────────────────
-
 
 class AIUsageLog(models.Model):
     """
@@ -350,10 +303,7 @@ class AIUsageLog(models.Model):
 
     model = models.ForeignKey(AIModel, on_delete=models.PROTECT, related_name="usage_logs")
     evaluation_result = models.ForeignKey(
-        AIEvaluationResult,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        AIEvaluationResult, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="usage_logs",
     )
 
@@ -364,17 +314,11 @@ class AIUsageLog(models.Model):
     # user, and an unattributed cost cannot be charged to either — so these two
     # columns are what make `AIBudget` enforceable rather than decorative.
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
+        "academic.CourseOffering", on_delete=models.CASCADE, null=True, blank=True,
         related_name="ai_usage_logs",
     )
     actor = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
         related_name="ai_usage_logs",
     )
 
@@ -403,7 +347,6 @@ class AIUsageLog(models.Model):
 
 
 # ── Model Card ──────────────────────────────────────────────────────────────
-
 
 class ModelCard(models.Model):
     """
@@ -434,7 +377,6 @@ class ModelCard(models.Model):
 
 # ── AI Service (internal API, not a model) ──────────────────────────────────
 
-
 class AIServiceProvider:
     """
     AI provider interface — TG-5.2.1, DEC-14.
@@ -462,10 +404,7 @@ class AIServiceProvider:
           tenant flag ON AND (course flag ON OR no course flag) AND (assessment flag ON OR no assessment flag).
         """
         tenant_enabled = AIFeatureFlag.objects.filter(
-            scope="tenant",
-            scope_id=0,
-            capability=capability,
-            enabled=True,
+            scope="tenant", scope_id=0, capability=capability, enabled=True,
         ).exists()
         return tenant_enabled  # Simplified — expand for course/assessment scope
 
@@ -481,32 +420,23 @@ class AIServiceProvider:
     @staticmethod
     def get_prompt_for_capability(capability: str) -> PromptTemplate | None:
         """Resolve the active prompt for a capability."""
-        return (
-            PromptTemplate.objects.filter(
-                capability=capability,
-                is_active=True,
-            )
-            .order_by("-version")
-            .first()
-        )
+        return PromptTemplate.objects.filter(
+            capability=capability,
+            is_active=True,
+        ).order_by("-version").first()
 
     @staticmethod
     def check_cache(prompt_hash: str) -> AIEvaluationResult | None:
         """Check if we have a cached result for this exact prompt+input."""
         from django.conf import settings
-
         cache_ttl_minutes = getattr(settings, "AI_CACHE_TTL_MINUTES", 60)
         cutoff = timezone.now() - timezone.timedelta(minutes=cache_ttl_minutes)
 
-        return (
-            AIEvaluationResult.objects.filter(
-                prompt_hash=prompt_hash,
-                status="completed",
-                created_at__gte=cutoff,
-            )
-            .order_by("-created_at")
-            .first()
-        )
+        return AIEvaluationResult.objects.filter(
+            prompt_hash=prompt_hash,
+            status="completed",
+            created_at__gte=cutoff,
+        ).order_by("-created_at").first()
 
     @staticmethod
     def evaluate(
@@ -537,7 +467,6 @@ class AIServiceProvider:
             AIEvaluationResult with status="completed" (success) or "failed" (error).
         """
         import logging
-
         from django.conf import settings
 
         from .provider_config import DEFAULT_PROVIDER
@@ -550,9 +479,7 @@ class AIServiceProvider:
 
         input_hash = AIEvaluationResult.compute_hash(input_content)
         prompt_hash = AIEvaluationResult.compute_hash(
-            input_content,
-            prompt.template_body if prompt else "",
-            str(context or {}),
+            input_content, prompt.template_body if prompt else "", str(context or {}),
         )
 
         # Check cache (only when creating new results, not updating existing ones)
@@ -579,9 +506,9 @@ class AIServiceProvider:
         # Get or load the result record
         if result_id is not None:
             try:
-                result = AIEvaluationResult.objects.select_related("model", "prompt_template").get(
-                    pk=result_id, status="pending"
-                )
+                result = AIEvaluationResult.objects.select_related(
+                    "model", "prompt_template"
+                ).get(pk=result_id, status="pending")
                 # Use the model/prompt from the existing result if available
                 if result.model:
                     model = result.model
@@ -630,7 +557,7 @@ class AIServiceProvider:
             # Region pinning happens BEFORE a backend is built: a call the
             # policy forbids must be refused (and logged as a refusal)
             # whether or not the provider happens to be configured.
-            assert_region_allowed(resolved_provider, policy)
+            region = assert_region_allowed(resolved_provider, policy)
 
             # Attempt real AI evaluation
             backend = create_backend(
@@ -643,7 +570,9 @@ class AIServiceProvider:
             if backend is None:
                 AIServiceProvider.handle_failure(
                     result,
-                    f"Could not create AI backend for provider={resolved_provider}, model={model_key}",
+                    "Could not create AI backend for provider={}, model={}".format(
+                        resolved_provider, model_key
+                    ),
                 )
                 return result
 
@@ -658,16 +587,17 @@ class AIServiceProvider:
 
             # Update the result record with AI output
             result.score = (
-                Decimal(str(round(ai_response.score, 2))) if ai_response.score is not None else None
+                Decimal(str(round(ai_response.score, 2)))
+                if ai_response.score is not None
+                else None
             )
             result.per_criterion_scores = ai_response.per_criterion_scores
-            result.feedback_text = (
-                ai_response.feedback_text[:5000] if ai_response.feedback_text else ""
-            )
+            result.feedback_text = ai_response.feedback_text[:5000] if ai_response.feedback_text else ""
             result.analysis_data = ai_response.analysis_data
             result.confidence_score = ai_response.confidence_score
             result.confidence_threshold_met = (
-                ai_response.confidence_score is None or ai_response.confidence_score >= 0.7
+                ai_response.confidence_score is None
+                or ai_response.confidence_score >= 0.7
             )
             result.latency_ms = ai_response.latency_ms
             result.input_tokens = ai_response.input_tokens
@@ -747,9 +677,7 @@ class AIServiceProvider:
         AIUsageLog.objects.create(
             model=result.model,
             evaluation_result=result,
-            capability=result.model.capabilities[0]
-            if result.model and result.model.capabilities
-            else "",
+            capability=result.model.capabilities[0] if result.model and result.model.capabilities else "",
             success=False,
             error_type="ai_service_error",
         )
@@ -785,31 +713,21 @@ class AIProviderCredential(models.Model):
     ]
 
     provider_type = models.CharField(max_length=30, choices=PROVIDER_TYPE_CHOICES, unique=True)
-    display_name = models.CharField(
-        max_length=120, help_text="Operator-facing label, e.g. 'OpenAI (prod)'."
-    )
+    display_name = models.CharField(max_length=120, help_text="Operator-facing label, e.g. 'OpenAI (prod)'.")
 
     # Secrets — never serialized. api_key_ciphertext = nonce||AES-GCM blob.
     api_key_ciphertext = models.BinaryField(null=True, blank=True, editable=False)
     api_key_fingerprint = models.CharField(
-        max_length=32,
-        blank=True,
-        editable=False,
+        max_length=32, blank=True, editable=False,
         help_text="Short hash of the saved key so operators can tell keys apart.",
     )
     key_set_at = models.DateTimeField(null=True, blank=True, editable=False)
     key_set_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="ai_keys_set",
-        editable=False,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="ai_keys_set", editable=False,
     )
 
-    base_url = models.URLField(
-        blank=True, help_text="Override the provider's default endpoint (Azure, proxies)."
-    )
+    base_url = models.URLField(blank=True, help_text="Override the provider's default endpoint (Azure, proxies).")
     default_model = models.CharField(max_length=100, blank=True)
     enabled = models.BooleanField(default=False)
 
@@ -872,21 +790,16 @@ class FeatureFlag(models.Model):
 
     key = models.CharField(
         max_length=100,
-        validators=[
-            RegexValidator(
-                regex=r"^[a-z0-9]+([._-][a-z0-9]+)*$",
-                message=(
-                    "Key must be lowercase letters/digits separated by dots, "
-                    "underscores, or hyphens — e.g. 'certificates.lifecycle'."
-                ),
-            )
-        ],
+        validators=[RegexValidator(
+            regex=r"^[a-z0-9]+([._-][a-z0-9]+)*$",
+            message=("Key must be lowercase letters/digits separated by dots, "
+                     "underscores, or hyphens — e.g. 'certificates.lifecycle'."),
+        )],
         help_text="Stable capability key, e.g. 'certificates.lifecycle'.",
     )
     scope = models.CharField(max_length=20, choices=SCOPE_CHOICES, default="global")
     scope_id = models.PositiveIntegerField(
-        null=True,
-        blank=True,
+        null=True, blank=True,
         help_text="Tenant or institution PK (ignored for global scope).",
     )
     enabled = models.BooleanField(default=False)
@@ -897,17 +810,13 @@ class FeatureFlag(models.Model):
         help_text="Percentage rollout for the covered population (0-100).",
     )
     roles = models.JSONField(
-        default=list,
-        blank=True,
+        default=list, blank=True,
         help_text="Restrict to these CustomUser roles; empty list = all roles.",
     )
 
     description = models.CharField(max_length=255, blank=True)
     created_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="feature_flags_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -920,9 +829,7 @@ class FeatureFlag(models.Model):
 
     def __str__(self):
         target = self.scope if self.scope_id is None else f"{self.scope}#{self.scope_id}"
-        return (
-            f"{self.key} @ {target}: {'ON' if self.enabled else 'OFF'} ({self.rollout_percentage}%)"
-        )
+        return f"{self.key} @ {target}: {'ON' if self.enabled else 'OFF'} ({self.rollout_percentage}%)"
 
     def clean(self):
         if self.scope in ("tenant", "institution") and not self.scope_id:
@@ -939,8 +846,24 @@ class FeatureFlag(models.Model):
 
 
 # Phase 2 Sprint 12: data-handling policy + immutable invocation log.
-from .governance_models import AIDataPolicy, AIInvocationLog  # noqa: E402, F401
-
-# Phase 4 Sprint 23: multi-provider key vault, rotation and health.
+from .governance_models import AIInvocationLog, AIDataPolicy  # noqa: E402
 
 # Phase 3 Sprint 18: operational layer — routing, budgets, incidents, approval.
+from .ops_models import (  # noqa: E402
+    AIBudget,
+    AIBudgetAlert,
+    AIContentDraft,
+    AIDraftEvent,
+    AI_FEATURE_CHOICES,
+    AIIncident,
+    AIFeatureRoute,
+    TutorConversation,
+    TutorMessage,
+)
+
+# Phase 4 Sprint 23: multi-provider key vault, rotation and health.
+from .keys_models import (  # noqa: E402
+    KeyRotationEvent,
+    ProviderHealthCheck,
+    ProviderKey,
+)

@@ -11,12 +11,14 @@ zero-downtime rather than merely fast.
 """
 
 import logging
+import time
 
 from django.db import transaction
 from django.utils import timezone
 
 from .crypto import decrypt_value, encrypt_value, key_fingerprint
-from .keys_models import KeyRotationEvent, ProviderHealthCheck, ProviderKey
+from .keys_models import (KeyRotationEvent, ProviderHealthCheck,
+                          ProviderKey)
 
 logger = logging.getLogger(__name__)
 
@@ -26,30 +28,24 @@ logger = logging.getLogger(__name__)
 _RR: dict[str, int] = {}
 
 
-def add_key(
-    *, provider: str, plaintext: str, label: str = "", priority: int = 1, actor=None
-) -> ProviderKey:
+def add_key(*, provider: str, plaintext: str, label: str = "",
+            priority: int = 1, actor=None) -> ProviderKey:
     """Register a key. Duplicate fingerprints are refused, not merged."""
     fingerprint = key_fingerprint(plaintext)
-    if ProviderKey.objects.filter(provider=provider, fingerprint=fingerprint).exists():
+    if ProviderKey.objects.filter(
+            provider=provider, fingerprint=fingerprint).exists():
         raise ValueError("This key is already registered for the provider.")
     return ProviderKey.objects.create(
-        provider=provider,
-        label=label,
-        _ciphertext=encrypt_value(plaintext),
-        fingerprint=fingerprint,
-        priority=priority,
-        created_by=actor,
-    )
+        provider=provider, label=label,
+        _ciphertext=encrypt_value(plaintext), fingerprint=fingerprint,
+        priority=priority, created_by=actor)
 
 
 def pick_key(provider: str) -> ProviderKey:
     """The key for the next request. Raises KeyError when none is active."""
-    keys = list(
-        ProviderKey.objects.filter(
-            provider=provider, status=ProviderKey.Status.ACTIVE, priority__gt=0
-        ).order_by("priority", "id")
-    )
+    keys = list(ProviderKey.objects.filter(
+        provider=provider, status=ProviderKey.Status.ACTIVE,
+        priority__gt=0).order_by("priority", "id"))
     if not keys:
         raise KeyError(f"No active key for provider '{provider}'.")
     top_priority = keys[0].priority
@@ -73,14 +69,14 @@ def mark_exhausted(key: ProviderKey) -> None:
 
 
 @transaction.atomic
-def rotate(
-    *, provider: str, new_plaintext: str, trigger: str = "scheduled", actor=None
-) -> tuple[ProviderKey, KeyRotationEvent]:
+def rotate(*, provider: str, new_plaintext: str, trigger: str = "scheduled",
+           actor=None) -> tuple[ProviderKey, KeyRotationEvent]:
     """Zero-downtime rotation: add the new key, retire the old, record it."""
-    new_key = add_key(provider=provider, plaintext=new_plaintext, priority=1, actor=actor)
+    new_key = add_key(provider=provider, plaintext=new_plaintext,
+                      priority=1, actor=actor)
     old_keys = ProviderKey.objects.filter(
-        provider=provider, status=ProviderKey.Status.ACTIVE
-    ).exclude(pk=new_key.pk)
+        provider=provider, status=ProviderKey.Status.ACTIVE).exclude(
+        pk=new_key.pk)
     start = timezone.now()
     failed = _probe_failed_requests(provider)
     for old in old_keys:
@@ -88,13 +84,9 @@ def rotate(
         old.rotated_at = start
         old.save(update_fields=["status", "rotated_at"])
     event = KeyRotationEvent.objects.create(
-        provider=provider,
-        new_key=new_key,
-        old_key=old_keys.first(),
-        trigger=trigger,
-        failed_requests=failed,
-        performed_by=actor,
-    )
+        provider=provider, new_key=new_key,
+        old_key=old_keys.first(), trigger=trigger,
+        failed_requests=failed, performed_by=actor)
     return new_key, event
 
 
@@ -105,15 +97,14 @@ def _probe_failed_requests(provider: str) -> int:
     from .ops_models import AIIncident
 
     since = timezone.now() - datetime.timedelta(minutes=5)
-    return AIIncident.objects.filter(provider=provider, created_at__gte=since).count()
+    return AIIncident.objects.filter(
+        provider=provider, created_at__gte=since).count()
 
 
-def record_health(
-    provider: str, *, ok: bool, latency_ms: int = 0, error: str = ""
-) -> ProviderHealthCheck:
+def record_health(provider: str, *, ok: bool, latency_ms: int = 0,
+                  error: str = "") -> ProviderHealthCheck:
     return ProviderHealthCheck.objects.create(
-        provider=provider, ok=ok, latency_ms=latency_ms, error=error[:255]
-    )
+        provider=provider, ok=ok, latency_ms=latency_ms, error=error[:255])
 
 
 def health_snapshot() -> dict:
@@ -122,16 +113,12 @@ def health_snapshot() -> dict:
     import datetime
 
     since = timezone.now() - datetime.timedelta(hours=24)
-    providers = sorted(
-        set(
-            ProviderHealthCheck.objects.filter(checked_at__gte=since).values_list(
-                "provider", flat=True
-            )
-        )
-    )
+    providers = sorted(set(ProviderHealthCheck.objects.filter(
+        checked_at__gte=since).values_list("provider", flat=True)))
     out = {}
     for provider in providers:
-        checks = ProviderHealthCheck.objects.filter(provider=provider, checked_at__gte=since)
+        checks = ProviderHealthCheck.objects.filter(
+            provider=provider, checked_at__gte=since)
         # Probes written in the same transaction share ``checked_at``; the
         # ``-id`` tiebreaker keeps "latest" deterministic.
         latest = checks.order_by("-checked_at", "-id").first()

@@ -14,14 +14,10 @@ part of the immutable record.
 ⚠ Run in a maintenance window: concurrent audit writes during the re-chain
 would be re-hashed with a stale previous_hash. Dev/demo: safe anytime.
 """
-
 from django.core.management.base import BaseCommand
 
 from core_platform.audit import (
-    AUDIT_HASHED_FIELDS,
-    AuditEventSeverity,
-    AuditLogger,
-    compute_event_hash,
+    AuditLogger, AuditEventSeverity, compute_event_hash, AUDIT_HASHED_FIELDS,
 )
 
 
@@ -30,8 +26,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
-            "--dry-run",
-            action="store_true",
+            "--dry-run", action="store_true",
             help="Report what would change without writing.",
         )
 
@@ -60,8 +55,7 @@ class Command(BaseCommand):
                 # save() would need update_fields; bulk-ish loop is fine for
                 # audit-sized tables (thousands of rows at most).
                 AuditEvent.objects.filter(pk=row.pk).update(
-                    previous_hash=row.previous_hash,
-                    event_hash=row.event_hash,
+                    previous_hash=row.previous_hash, event_hash=row.event_hash,
                 )
 
         AuditLogger().log(
@@ -72,11 +66,9 @@ class Command(BaseCommand):
             severity=AuditEventSeverity.WARNING,
             metadata={"rechained": changed, "reason": "hash algorithm migration"},
         )
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"Re-chained {changed} events and appended the audit.chain_rechained marker."
-            )
-        )
+        self.stdout.write(self.style.SUCCESS(
+            f"Re-chained {changed} events and appended the audit.chain_rechained marker."
+        ))
 
 
 def _system_actor():

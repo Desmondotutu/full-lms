@@ -8,14 +8,7 @@ Peer review service (Blackboard parity row #32).
   state, and self-review ban.
 - review_payload: anonymized view of the attempt for the reviewer.
 """
-
-import contextlib
-from typing import TYPE_CHECKING
-
 from django.core.exceptions import ValidationError
-
-if TYPE_CHECKING:
-    from assessment.models.peer_review import PeerReview
 from django.db import transaction
 from django.utils import timezone
 
@@ -31,10 +24,8 @@ def _is_assessment_staff(user, assessment) -> bool:
     if user.id == offering.instructor_id:
         return True
     from academic.models.teaching import TeachingAssignment
-
     return TeachingAssignment.objects.filter(
-        offering=offering,
-        user=user,
+        offering=offering, user=user,
     ).exists()
 
 
@@ -46,6 +37,7 @@ def distribute(*, assessment, actor) -> list:
     other submitters. Idempotent-ish: skips assignments that already exist.
     """
     from assessment.models import AssessmentAttempt, PeerReview
+    from academic.models import Enrollment
 
     if not _is_assessment_staff(actor, assessment):
         raise PermissionError("Only assessment staff can distribute reviews.")
@@ -55,20 +47,19 @@ def distribute(*, assessment, actor) -> list:
 
     submissions = list(
         AssessmentAttempt.objects.filter(
-            assessment=assessment,
-            status="submitted",
+            assessment=assessment, status="submitted",
         ).order_by("id")
     )
-    reviewers = list(
-        {s.student_id for s in submissions}
-    )  # reviewers are the submitters (Blackboard behaviour)
+    reviewers = list({
+        s.student_id for s in submissions
+    })  # reviewers are the submitters (Blackboard behaviour)
 
     n = max(1, assessment.peer_review_count)
     created = []
     for offset, attempt in enumerate(submissions):
         # rotate the reviewer ring by offset so each attempt gets n distinct
         # reviewers, skipping its own author
-        ring = reviewers[offset % len(reviewers) :] + reviewers[: offset % len(reviewers)]
+        ring = reviewers[offset % len(reviewers):] + reviewers[: offset % len(reviewers)]
         assigned = 0
         for reviewer_id in ring:
             if reviewer_id == attempt.student_id or assigned >= n:
@@ -86,9 +77,8 @@ def distribute(*, assessment, actor) -> list:
 
 
 @transaction.atomic
-def submit_review(
-    *, review: "PeerReview", reviewer, score=None, rubric_scores=None, comments=""
-) -> "PeerReview":
+def submit_review(*, review: "PeerReview", reviewer, score=None,
+                  rubric_scores=None, comments="") -> "PeerReview":
     if review.reviewer_id != reviewer.id:
         raise PermissionError("This review is not assigned to you.")
     if review.status == "submitted":
@@ -102,7 +92,8 @@ def submit_review(
     review.comments = comments or ""
     review.submitted_at = timezone.now()
     review.save()
-    _audit(reviewer, "peerreview.submitted", review, {"assessment_id": review.assessment_id})
+    _audit(reviewer, "peerreview.submitted", review,
+           {"assessment_id": review.assessment_id})
     return review
 
 
@@ -124,14 +115,11 @@ def review_payload(review: "PeerReview") -> dict:
     snapshot = getattr(attempt, "snapshot", None)
     sections = []
     if snapshot:
-        sections = redact_snapshot_data(snapshot.assessment_data.get("sections", []))
-    answers = list(
-        attempt.answers.values(
-            "question_version_id",
-            "answer_data",
-            "status",
-        )
-    )
+        sections = redact_snapshot_data(
+            snapshot.assessment_data.get("sections", []))
+    answers = list(attempt.answers.values(
+        "question_version_id", "answer_data", "status",
+    ))
     return {
         "review_id": review.id,
         "status": review.status,
@@ -150,7 +138,7 @@ def assessment_title(review) -> str:
 
 
 def _audit(actor, action, target, metadata):
-    with contextlib.suppress(Exception):
+    try:
         AuditLogger().log(
             actor=actor,
             action=action,
@@ -158,3 +146,5 @@ def _audit(actor, action, target, metadata):
             target_id=target.id,
             metadata=metadata or {},
         )
+    except Exception:
+        pass

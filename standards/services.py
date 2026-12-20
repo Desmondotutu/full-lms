@@ -23,7 +23,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from standards import aicc as aicc_mod
-from standards import scorm_api
+from standards import cmi, scorm_api
 from standards.models import AiccAttempt, ScormRuntime
 
 #: Completion/success values that map onto ``SCORMAttempt``'s narrower choices.
@@ -64,14 +64,14 @@ def commit_runtime(runtime: ScormRuntime) -> ScormRuntime:
         runtime.session_seconds = 0
 
     runtime.committed_at = _now()
-    runtime.save(update_fields=["total_time", "session_seconds", "committed_at", "updated_at"])
+    runtime.save(update_fields=["total_time", "session_seconds", "committed_at",
+                                "updated_at"])
     _write_through(runtime)
     return runtime
 
 
 def _now():
     from django.utils import timezone
-
     return timezone.now()
 
 
@@ -94,10 +94,10 @@ def _write_through(runtime: ScormRuntime) -> None:
         best = runtime
 
     SCORMAttempt.objects.update_or_create(
-        package=runtime.package,
-        student=runtime.student,
+        package=runtime.package, student=runtime.student,
         defaults={
-            "completion_status": _TO_COMPLETION.get(best.completion_status, "unknown"),
+            "completion_status": _TO_COMPLETION.get(
+                best.completion_status, "unknown"),
             "success_status": _TO_SUCCESS.get(best.success_status, "unknown"),
             "score_raw": _normalise_score(best),
             "session_seconds": scorm_api.parse_duration(best.total_time or "PT0S"),
@@ -106,7 +106,9 @@ def _write_through(runtime: ScormRuntime) -> None:
 
 
 def _best_attempt(runtime: ScormRuntime) -> ScormRuntime | None:
-    attempts = list(ScormRuntime.objects.filter(package=runtime.package, student=runtime.student))
+    attempts = list(
+        ScormRuntime.objects.filter(package=runtime.package, student=runtime.student)
+    )
     if not attempts:
         return None
     return max(attempts, key=_attempt_rank)
@@ -156,22 +158,18 @@ def open_scorm_session(*, package, student, version=None) -> ScormRuntime:
 
 # ── AICC ────────────────────────────────────────────────────────────────────
 
-
 @transaction.atomic
 def open_aicc_attempt(*, package, student) -> AiccAttempt:
     """AICC has no ``entry``/``resume`` handshake — the status string carries it."""
     existing = (
         AiccAttempt.objects.filter(package=package, student=student)
-        .order_by("-attempt_number")
-        .first()
+        .order_by("-attempt_number").first()
     )
     if existing is not None and not _aicc_finished(existing):
         return existing
     number = (existing.attempt_number + 1) if existing is not None else 1
     return AiccAttempt.objects.create(
-        package=package,
-        student=student,
-        attempt_number=number,
+        package=package, student=student, attempt_number=number,
     )
 
 
@@ -249,22 +247,18 @@ def commit_aicc(attempt: AiccAttempt) -> AiccAttempt:
         attempt.total_time = scorm_api.format_duration(already + elapsed)
         attempt.session_seconds = 0
     attempt.committed_at = _now()
-    attempt.save(update_fields=["total_time", "session_seconds", "committed_at", "updated_at"])
+    attempt.save(update_fields=["total_time", "session_seconds", "committed_at",
+                                "updated_at"])
 
     status = (attempt.lesson_status or "").upper()
     SCORMAttempt.objects.update_or_create(
-        package=attempt.package,
-        student=attempt.student,
+        package=attempt.package, student=attempt.student,
         defaults={
             "completion_status": {
-                "P": "completed",
-                "F": "completed",
-                "C": "completed",
-                "I": "incomplete",
-                "B": "incomplete",
+                "P": "completed", "F": "completed", "C": "completed",
+                "I": "incomplete", "B": "incomplete",
             }.get(next((c for c in status if c in "PCFIB"), ""), "unknown"),
-            "success_status": "passed"
-            if "P" in status
+            "success_status": "passed" if "P" in status
             else ("failed" if "F" in status else "unknown"),
             "score_raw": attempt.score_raw,
             "session_seconds": scorm_api.parse_duration(attempt.total_time or "PT0S"),
@@ -308,7 +302,6 @@ def active_offerings_for(student) -> list:
 
     return list(
         Enrollment.objects.filter(
-            student=student,
-            status__in=("active", "completed"),
+            student=student, status__in=("active", "completed"),
         ).values_list("course_offering_id", flat=True)
     )

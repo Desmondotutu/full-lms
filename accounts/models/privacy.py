@@ -4,7 +4,6 @@ GDPR/FERPA privacy models.
 Single-app installation: these tables live in the one 'public' schema.
 Consent records and subject requests are scoped by user, not by schema.
 """
-
 from django.conf import settings
 from django.db import models
 
@@ -20,17 +19,14 @@ class ConsentRecord(models.Model):
     ]
 
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="consent_records",
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="consent_records",
     )
     purpose = models.CharField(max_length=50, choices=PURPOSES)
     granted = models.BooleanField()
     granted_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
     source = models.CharField(
-        max_length=50,
-        default="web",
+        max_length=50, default="web",
         help_text="Where consent was captured: web, signup, admin, import…",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -64,9 +60,7 @@ class PrivacyRequest(models.Model):
     ]
 
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="privacy_requests",
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="privacy_requests",
     )
     request_type = models.CharField(max_length=20, choices=REQUEST_TYPES)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
@@ -74,18 +68,14 @@ class PrivacyRequest(models.Model):
 
     # Admin review
     reviewed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="reviewed_privacy_requests",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="reviewed_privacy_requests",
     )
     review_note = models.TextField(blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     result_path = models.CharField(
-        max_length=500,
-        blank=True,
+        max_length=500, blank=True,
         help_text="Media path of the generated export file (export requests only).",
     )
 

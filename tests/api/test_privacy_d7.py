@@ -4,7 +4,6 @@ D7 — privacy notice + personal-data-breach routing (T-PR-01/02).
 - The privacy notice is config-driven (settings.PRIVACY_NOTICE_TEXT).
 - A personal-data breach routes through the security-incident workflow.
 """
-
 import pytest
 from rest_framework.test import APIClient
 
@@ -14,21 +13,16 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def institution(db):
     from academic.models import Institution
-
     return Institution.objects.create(name="Test Institution", short_name="TI")
 
 
 @pytest.fixture
 def admin(db):
     from django.contrib.auth import get_user_model
-
     User = get_user_model()
     return User.objects.create(
-        email="admin@test.com",
-        first_name="A",
-        last_name="D",
-        role="institution_admin",
-        is_active=True,
+        email="admin@test.com", first_name="A", last_name="D",
+        role="institution_admin", is_active=True,
     )
 
 
@@ -50,7 +44,6 @@ class TestPrivacyNotice:
 class TestPrivacyBreach:
     def test_breach_creates_incident(self, admin, institution):
         from aviation.models import SecurityIncident
-
         c = _client(admin)
         resp = c.post(
             "/api/privacy/breaches/",

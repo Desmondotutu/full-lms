@@ -6,7 +6,6 @@ Phase F API — the "what is left" bundle:
 - Notification channel preferences + daily digest
 - Offering 'complete' read-only freeze enforcement (serializer level)
 """
-
 import logging
 
 from django.core.exceptions import ValidationError
@@ -15,26 +14,27 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from academic.api.phase_e_views import _audit
 from academic.models import CourseOffering, SCORMAttempt, SCORMPackage
 from academic.models.chat import ChatChannel
 from academic.models.course import ContentItem
 from academic.services import chat_link_service, scorm_service
-from academic.services.content_delivery_service import is_course_staff
 from academic.services.digest_service import build_digest, render_digest_text
+from academic.services.content_delivery_service import is_course_staff
+from academic.api.phase_e_views import _audit
 
 logger = logging.getLogger(__name__)
 
 
 # ── Offering freeze (roadmap: 'complete' read-only enforcement) ──────────────
 
-
 def _offering_staff(user, offering) -> bool:
     if not user or not user.is_authenticated:
         return False
     if user.role == "institution_admin":
         return True
-    return user.id == offering.instructor_id or is_course_staff(user, offering.course)
+    return user.id == offering.instructor_id or is_course_staff(
+        user, offering.course
+    )
 
 
 class OfferingFreezeMixin:
@@ -45,7 +45,8 @@ class OfferingFreezeMixin:
     """
 
     FROZEN_DETAIL = (
-        "This offering is marked complete and is read-only. Reopen the offering to make changes."
+        "This offering is marked complete and is read-only. "
+        "Reopen the offering to make changes."
     )
 
     def _frozen_response(self):
@@ -81,7 +82,6 @@ class OfferingFreezeMixin:
 
 # ── SCORM runtime (row #18) ──────────────────────────────────────────────────
 
-
 class SCORMRuntimeViewSet(viewsets.ViewSet):
     """
     Player-facing SCORM runtime + instructor rollup.
@@ -108,12 +108,10 @@ class SCORMRuntimeViewSet(viewsets.ViewSet):
             )
         except ValidationError as exc:
             return Response(
-                {"detail": exc.messages},
-                status=status.HTTP_400_BAD_REQUEST,
+                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
             )
-        _audit(
-            request.user, "scorm.runtime_commit", package, {"completion": attempt.completion_status}
-        )
+        _audit(request.user, "scorm.runtime_commit", package,
+               {"completion": attempt.completion_status})
         return Response(self._serialize(attempt))
 
     @action(detail=True, methods=["get"], url_path="rollup")
@@ -121,36 +119,32 @@ class SCORMRuntimeViewSet(viewsets.ViewSet):
         package = SCORMPackage.objects.select_related("course").filter(pk=pk).first()
         if package is None:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
-        offering = (
-            CourseOffering.objects.filter(
-                course=package.course,
-            )
-            .order_by("-id")
-            .first()
-        )
+        offering = CourseOffering.objects.filter(
+            course=package.course,
+        ).order_by("-id").first()
         if offering is None or not _offering_staff(request.user, offering):
             return Response(
                 {"detail": "Only course staff can view SCORM rollups."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        return Response(
-            {
-                "package_id": package.id,
-                "title": package.title,
-                "attempts": [
-                    {
-                        "student": a.student_id,
-                        "student_name": (a.student.get_full_name() if a.student else ""),
-                        "completion_status": a.completion_status,
-                        "success_status": a.success_status,
-                        "score_raw": str(a.score_raw) if a.score_raw is not None else None,
-                        "session_seconds": a.session_seconds,
-                        "updated_at": a.updated_at,
-                    }
-                    for a in package.attempts.select_related("student")
-                ],
-            }
-        )
+        return Response({
+            "package_id": package.id,
+            "title": package.title,
+            "attempts": [
+                {
+                    "student": a.student_id,
+                    "student_name": (
+                        a.student.get_full_name() if a.student else ""
+                    ),
+                    "completion_status": a.completion_status,
+                    "success_status": a.success_status,
+                    "score_raw": str(a.score_raw) if a.score_raw is not None else None,
+                    "session_seconds": a.session_seconds,
+                    "updated_at": a.updated_at,
+                }
+                for a in package.attempts.select_related("student")
+            ],
+        })
 
     @action(detail=False, methods=["get"], url_path="offering-rollup")
     def offering_rollup(self, request):
@@ -163,12 +157,10 @@ class SCORMRuntimeViewSet(viewsets.ViewSet):
                 {"detail": "Only course staff can view SCORM rollups."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        return Response(
-            {
-                "offering_id": offering.id,
-                "packages": scorm_service.rollup_for_offering(offering),
-            }
-        )
+        return Response({
+            "offering_id": offering.id,
+            "packages": scorm_service.rollup_for_offering(offering),
+        })
 
     @staticmethod
     def _serialize(a: SCORMAttempt) -> dict:
@@ -187,7 +179,6 @@ class SCORMRuntimeViewSet(viewsets.ViewSet):
 
 # ── Content-item chat linking ────────────────────────────────────────────────
 
-
 class ItemChatLinkViewSet(viewsets.ViewSet):
     """
     Per-item discussion channels (auto-linked).
@@ -197,13 +188,9 @@ class ItemChatLinkViewSet(viewsets.ViewSet):
     """
 
     def _item(self, item_id):
-        return (
-            ContentItem.objects.select_related(
-                "module__course",
-            )
-            .filter(pk=item_id)
-            .first()
-        )
+        return ContentItem.objects.select_related(
+            "module__course",
+        ).filter(pk=item_id).first()
 
     def retrieve(self, request, pk=None):
         item = self._item(pk)
@@ -229,7 +216,8 @@ class ItemChatLinkViewSet(viewsets.ViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
         channel = chat_link_service.ensure_item_channel(item, actor=request.user)
-        _audit(request.user, "chat.item_channel_linked", item, {"channel_id": channel.id})
+        _audit(request.user, "chat.item_channel_linked", item,
+               {"channel_id": channel.id})
         return Response(
             {"linked": True, "channel": self._channel_payload(channel)},
             status=status.HTTP_201_CREATED,
@@ -292,18 +280,16 @@ class NotificationPreferenceViewSet(viewsets.ViewSet):
 
     def list(self, request):
         stored = request.user.notification_preferences or {}
-        return Response(
-            [
-                {
-                    "event": event,
-                    "in_app": bool(row.get("in_app", True)),
-                    "email": bool(row.get("email", False)),
-                    "digest": bool(row.get("digest", False)),
-                }
-                for event in NOTIFICATION_EVENT_KEYS
-                for row in [stored.get(event) or {}]
-            ]
-        )
+        return Response([
+            {
+                "event": event,
+                "in_app": bool(row.get("in_app", True)),
+                "email": bool(row.get("email", False)),
+                "digest": bool(row.get("digest", False)),
+            }
+            for event in NOTIFICATION_EVENT_KEYS
+            for row in [stored.get(event) or {}]
+        ])
 
     def update(self, request, pk=None):
         event = pk or ""
@@ -313,19 +299,22 @@ class NotificationPreferenceViewSet(viewsets.ViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
         serializer = NotificationPreferenceSerializer(
-            data=request.data,
-            partial=True,
+            data=request.data, partial=True,
         )
         serializer.is_valid(raise_exception=True)
         stored = dict(request.user.notification_preferences or {})
         current = stored.get(event) or {}
-        current.update(
-            {
-                "in_app": serializer.validated_data.get("in_app", current.get("in_app", True)),
-                "email": serializer.validated_data.get("email", current.get("email", False)),
-                "digest": serializer.validated_data.get("digest", current.get("digest", False)),
-            }
-        )
+        current.update({
+            "in_app": serializer.validated_data.get(
+                "in_app", current.get("in_app", True)
+            ),
+            "email": serializer.validated_data.get(
+                "email", current.get("email", False)
+            ),
+            "digest": serializer.validated_data.get(
+                "digest", current.get("digest", False)
+            ),
+        })
         stored[event] = current
         request.user.notification_preferences = stored
         request.user.save(update_fields=["notification_preferences"])

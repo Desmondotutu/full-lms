@@ -12,27 +12,24 @@ Sprint 2 (Unified Upgrade) additions on the user console:
   mandatory reason; exit via POST /api/auth/login-as/exit/.
 - FERPA: every education-record access (retrieve) is audit-logged.
 """
-
 import csv
 import io
 
 from django.contrib.auth import login as auth_login
 from django.contrib.auth.models import Group, Permission
 from django.db import transaction
-from rest_framework import filters, status, viewsets
+from rest_framework import status, viewsets, filters
 from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models.custom_user import CustomUser
-from core_platform.audit import AuditEventAction, AuditEventSeverity, AuditLogger
-from core_platform.rbac import Permission as Perm
-from core_platform.rbac import require_perm
+from core_platform.audit import AuditLogger, AuditEventSeverity, AuditEventAction
+from core_platform.rbac import require_perm, Permission as Perm
 
 from .admin_serializers import (
-    AdminUserCreateSerializer,
-    AdminUserSerializer,
-    GroupSerializer,
-    PermissionSerializer,
+    AdminUserSerializer, AdminUserCreateSerializer,
+    GroupSerializer, PermissionSerializer,
 )
 
 
@@ -45,19 +42,10 @@ class AdminUserViewSet(viewsets.ModelViewSet):
     POST      /api/admin/users/import/
     POST      /api/admin/users/{id}/login-as/
     """
-
     queryset = CustomUser.objects.all()
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ["staff_id", "email", "first_name", "last_name"]
-    ordering_fields = [
-        "email",
-        "first_name",
-        "last_name",
-        "role",
-        "is_staff",
-        "is_active",
-        "date_joined",
-    ]
+    ordering_fields = ["email", "first_name", "last_name", "role", "is_staff", "is_active", "date_joined"]
     ordering = ["-date_joined"]
 
     def get_serializer_class(self):
@@ -106,17 +94,13 @@ class AdminUserViewSet(viewsets.ModelViewSet):
             )
 
         permanent = str(request.query_params.get("permanent", "")).lower() in (
-            "1",
-            "true",
-            "yes",
+            "1", "true", "yes",
         )
         if permanent:
             if not (request.user.is_superuser or request.user.role == "platform_admin"):
                 return Response(
-                    {
-                        "detail": "Permanent deletion is restricted to platform admins. "
-                        "Omit ?permanent=true to deactivate instead."
-                    },
+                    {"detail": "Permanent deletion is restricted to platform admins. "
+                               "Omit ?permanent=true to deactivate instead."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
             AuditLogger().log(
@@ -161,16 +145,14 @@ class AdminUserViewSet(viewsets.ModelViewSet):
             try:
                 text = upload.read().decode("utf-8-sig")
             except UnicodeDecodeError:
-                return Response(
-                    {"file": ["File must be UTF-8 encoded."]}, status=status.HTTP_400_BAD_REQUEST
-                )
+                return Response({"file": ["File must be UTF-8 encoded."]},
+                                status=status.HTTP_400_BAD_REQUEST)
             rows = list(csv.DictReader(io.StringIO(text)))
         elif isinstance(request.data, dict) and request.data.get("rows"):
             rows = request.data["rows"]
             if not isinstance(rows, list):
-                return Response(
-                    {"rows": ["Must be a list of row objects."]}, status=status.HTTP_400_BAD_REQUEST
-                )
+                return Response({"rows": ["Must be a list of row objects."]},
+                                status=status.HTTP_400_BAD_REQUEST)
         else:
             return Response(
                 {"detail": "Provide a CSV 'file' upload or a JSON 'rows' list."},
@@ -178,11 +160,11 @@ class AdminUserViewSet(viewsets.ModelViewSet):
             )
 
         if not rows:
-            return Response({"detail": "No rows to import."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": "No rows to import."},
+                            status=status.HTTP_400_BAD_REQUEST)
         if len(rows) > 500:
-            return Response(
-                {"detail": "Maximum 500 rows per import."}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return Response({"detail": "Maximum 500 rows per import."},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         valid_roles = {choice for choice, _ in CustomUser.ROLE_CHOICES}
         created, errors = [], []
@@ -210,23 +192,21 @@ class AdminUserViewSet(viewsets.ModelViewSet):
                     if CustomUser.objects.filter(email=email).exists():
                         raise ValueError("user with this email already exists")
                     user = CustomUser(
-                        email=email,
-                        first_name=first,
-                        last_name=last,
-                        role=role,
-                        staff_id=staff_id,
-                        is_active=True,
+                        email=email, first_name=first, last_name=last,
+                        role=role, staff_id=staff_id, is_active=True,
                     )
                     user.set_unusable_password()  # credentials arrive via invite
                     user.full_clean(exclude=["password"])
                     user.save()
             except ValueError as exc:
-                errors.append({"row": idx, "email": email, "errors": [str(exc)]})
+                errors.append({"row": idx, "email": email,
+                               "errors": [str(exc)]})
                 continue
             except Exception as exc:  # unique staff_id, DB-level issues
                 errors.append({"row": idx, "email": email, "errors": [str(exc)]})
                 continue
-            created.append({"row": idx, "id": user.id, "email": user.email, "role": user.role})
+            created.append({"row": idx, "id": user.id,
+                            "email": user.email, "role": user.role})
 
         AuditLogger().log(
             actor=request.user,
@@ -236,15 +216,12 @@ class AdminUserViewSet(viewsets.ModelViewSet):
             request=request,
             metadata={"created": len(created), "errors": len(errors)},
         )
-        return Response(
-            {
-                "created_count": len(created),
-                "error_count": len(errors),
-                "created": created,
-                "errors": errors,
-            },
-            status=status.HTTP_200_OK,
-        )
+        return Response({
+            "created_count": len(created),
+            "error_count": len(errors),
+            "created": created,
+            "errors": errors,
+        }, status=status.HTTP_200_OK)
 
     @require_perm(Perm.TENANT_MANAGE_USERS)
     @action(detail=True, methods=["post"], url_path="login-as")
@@ -262,10 +239,8 @@ class AdminUserViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if target.id == request.user.id:
-            return Response(
-                {"detail": "You are already signed in as yourself."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({"detail": "You are already signed in as yourself."},
+                            status=status.HTTP_400_BAD_REQUEST)
         if request.session.get("login_as"):
             return Response(
                 {"detail": "Already impersonating — exit the current Login As session first."},
@@ -279,10 +254,8 @@ class AdminUserViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
         if not target.is_active:
-            return Response(
-                {"detail": "Cannot impersonate an inactive user."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({"detail": "Cannot impersonate an inactive user."},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         admin = request.user
         audit_payload = {
@@ -306,19 +279,16 @@ class AdminUserViewSet(viewsets.ModelViewSet):
             request=request,
             metadata=audit_payload,
         )
-        return Response(
-            {
-                "detail": f"Now signed in as {target.email}.",
-                "impersonation": audit_payload,
-            }
-        )
+        return Response({
+            "detail": f"Now signed in as {target.email}.",
+            "impersonation": audit_payload,
+        })
 
 
 class AdminGroupViewSet(viewsets.ModelViewSet):
     """
     CRUD for auth Groups — mirrors Django admin Group admin.
     """
-
     queryset = Group.objects.all()
     serializer_class = GroupSerializer
 
@@ -351,7 +321,6 @@ class AdminPermissionViewSet(viewsets.ReadOnlyModelViewSet):
     """
     Read-only view for auth Permissions — mirrors Django admin Permission admin.
     """
-
     queryset = Permission.objects.all()
     serializer_class = PermissionSerializer
 

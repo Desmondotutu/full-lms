@@ -11,26 +11,24 @@ Export endpoints:
   - GET /api/dashboard/grades_csv/?offering_id=N — download grade report as CSV
   - GET /api/dashboard/enrollment_report_csv/ — download full enrollment report as CSV
 """
-
 import csv
 import io
 
-from django.db.models import Count
-from django.http import HttpResponse
-from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from django.http import HttpResponse
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
 from academic.models import (
-    Course,
-    CourseOffering,
-    Enrollment,
-    GradeRecord,
+    Course, CourseOffering, Enrollment,
+    Institution, GradeRecord, ScoreEntry,
 )
 from accounts.models import CustomUser
-from core_platform.rbac import Permission, require_perm
+from core_platform.rbac import require_perm, Permission
 
 
 class DashboardViewSet(viewsets.ViewSet):
@@ -66,34 +64,27 @@ class DashboardViewSet(viewsets.ViewSet):
 
         offering = get_object_or_404(CourseOffering, id=offering_id)
         enrollments = (
-            Enrollment.objects.filter(course_offering=offering)
+            Enrollment.objects
+            .filter(course_offering=offering)
             .select_related("student")
             .order_by("student__last_name", "student__first_name")
         )
 
         buffer = io.StringIO()
         writer = csv.writer(buffer)
-        writer.writerow(
-            [
-                "Student Name",
-                "Email",
-                "Staff ID",
-                "Status",
-                "Enrolled At",
-                "Dropped At",
-            ]
-        )
+        writer.writerow([
+            "Student Name", "Email", "Staff ID", "Status",
+            "Enrolled At", "Dropped At",
+        ])
         for e in enrollments:
-            writer.writerow(
-                [
-                    e.student.get_full_name(),
-                    e.student.email,
-                    e.student.staff_id or "",
-                    e.status,
-                    str(e.enrolled_at),
-                    str(e.dropped_at) if e.dropped_at else "",
-                ]
-            )
+            writer.writerow([
+                e.student.get_full_name(),
+                e.student.email,
+                e.student.staff_id or "",
+                e.status,
+                str(e.enrolled_at),
+                str(e.dropped_at) if e.dropped_at else "",
+            ])
 
         filename = f"roster_{offering.course.code}_{offering.section}.csv"
         response = HttpResponse(buffer.getvalue(), content_type="text/csv")
@@ -113,36 +104,28 @@ class DashboardViewSet(viewsets.ViewSet):
 
         offering = get_object_or_404(CourseOffering, id=offering_id)
         grades = (
-            GradeRecord.objects.filter(course_offering=offering)
+            GradeRecord.objects
+            .filter(course_offering=offering)
             .select_related("student")
             .order_by("student__last_name", "student__first_name")
         )
 
         buffer = io.StringIO()
         writer = csv.writer(buffer)
-        writer.writerow(
-            [
-                "Student Name",
-                "Email",
-                "Staff ID",
-                "Total Score (%)",
-                "Letter Grade",
-                "State",
-                "Published At",
-            ]
-        )
+        writer.writerow([
+            "Student Name", "Email", "Staff ID",
+            "Total Score (%)", "Letter Grade", "State", "Published At",
+        ])
         for g in grades:
-            writer.writerow(
-                [
-                    g.student.get_full_name(),
-                    g.student.email,
-                    g.student.staff_id or "",
-                    str(g.total_score),
-                    g.letter_grade,
-                    g.state,
-                    str(g.published_at) if g.published_at else "",
-                ]
-            )
+            writer.writerow([
+                g.student.get_full_name(),
+                g.student.email,
+                g.student.staff_id or "",
+                str(g.total_score),
+                g.letter_grade,
+                g.state,
+                str(g.published_at) if g.published_at else "",
+            ])
 
         filename = f"grades_{offering.course.code}_{offering.section}.csv"
         response = HttpResponse(buffer.getvalue(), content_type="text/csv")
@@ -157,15 +140,10 @@ class DashboardViewSet(viewsets.ViewSet):
         dept_id = request.query_params.get("department_id")
 
         qs = Enrollment.objects.select_related(
-            "student",
-            "course_offering__course",
-            "course_offering__term",
+            "student", "course_offering__course", "course_offering__term",
             "course_offering__course__department",
-        ).order_by(
-            "course_offering__term__start_date",
-            "course_offering__course__code",
-            "student__last_name",
-        )
+        ).order_by("course_offering__term__start_date", "course_offering__course__code",
+                   "student__last_name")
 
         if term_id:
             qs = qs.filter(course_offering__term_id=term_id)
@@ -174,39 +152,26 @@ class DashboardViewSet(viewsets.ViewSet):
 
         buffer = io.StringIO()
         writer = csv.writer(buffer)
-        writer.writerow(
-            [
-                "Student Name",
-                "Email",
-                "Staff ID",
-                "Course Code",
-                "Course Title",
-                "Section",
-                "Term",
-                "Department",
-                "Status",
-                "Enrolled At",
-                "Source",
-            ]
-        )
+        writer.writerow([
+            "Student Name", "Email", "Staff ID",
+            "Course Code", "Course Title", "Section",
+            "Term", "Department", "Status",
+            "Enrolled At", "Source",
+        ])
         for e in qs:
-            writer.writerow(
-                [
-                    e.student.get_full_name(),
-                    e.student.email,
-                    e.student.staff_id or "",
-                    e.course_offering.course.code,
-                    e.course_offering.course.title,
-                    e.course_offering.section,
-                    e.course_offering.term.name,
-                    e.course_offering.course.department.name
-                    if e.course_offering.course.department
-                    else "",
-                    e.status,
-                    str(e.enrolled_at),
-                    e.enrollment_source,
-                ]
-            )
+            writer.writerow([
+                e.student.get_full_name(),
+                e.student.email,
+                e.student.staff_id or "",
+                e.course_offering.course.code,
+                e.course_offering.course.title,
+                e.course_offering.section,
+                e.course_offering.term.name,
+                e.course_offering.course.department.name if e.course_offering.course.department else "",
+                e.status,
+                str(e.enrolled_at),
+                e.enrollment_source,
+            ])
 
         filename = f"enrollment_report_{timezone.now().strftime('%Y%m%d')}.csv"
         response = HttpResponse(buffer.getvalue(), content_type="text/csv")
@@ -231,7 +196,9 @@ class DashboardViewSet(viewsets.ViewSet):
                 "active_enrollments": Enrollment.objects.filter(status="active").count(),
             },
             "recent_users": list(
-                CustomUser.objects.order_by("-id")[:10].values("id", "email", "role", "is_active")
+                CustomUser.objects.order_by("-id")[:10].values(
+                    "id", "email", "role", "is_active"
+                )
             ),
         }
 
@@ -241,7 +208,8 @@ class DashboardViewSet(viewsets.ViewSet):
 
     def _admin_dashboard(self, user=None):
         user_counts = dict(
-            CustomUser.objects.filter(is_global_user=False)
+            CustomUser.objects
+            .filter(is_global_user=False)
             .values("role")
             .annotate(count=Count("id"))
             .values_list("role", "count")
@@ -254,35 +222,33 @@ class DashboardViewSet(viewsets.ViewSet):
 
         # Per-offering enrollment breakdown
         offerings = (
-            CourseOffering.objects.select_related("course", "instructor")
+            CourseOffering.objects
+            .select_related("course", "instructor")
             .annotate(enrolled=Count("enrollments"))
             .order_by("course__code", "section")
         )[:20]
 
         recent_enrollments = list(
-            Enrollment.objects.select_related("student", "course_offering__course")
+            Enrollment.objects
+            .select_related("student", "course_offering__course")
             .order_by("-enrolled_at")[:10]
-            .values(
-                "id",
-                "student__first_name",
-                "student__last_name",
-                "course_offering__course__code",
-                "course_offering__course__title",
-                "status",
-                "enrolled_at",
-            )
+            .values("id", "student__first_name", "student__last_name",
+                     "course_offering__course__code", "course_offering__course__title",
+                     "status", "enrolled_at")
         )
 
         # Enrollment by term (for dashboards)
         enrollment_by_term = list(
-            Enrollment.objects.values("course_offering__term__name")
+            Enrollment.objects
+            .values("course_offering__term__name")
             .annotate(count=Count("id"))
             .order_by("course_offering__term__start_date")
         )
 
         # Grade distribution
         grade_distribution = list(
-            GradeRecord.objects.filter(state__in=["published", "corrected"])
+            GradeRecord.objects
+            .filter(state__in=["published", "corrected"])
             .values("letter_grade")
             .annotate(count=Count("id"))
             .order_by("letter_grade")
@@ -295,11 +261,8 @@ class DashboardViewSet(viewsets.ViewSet):
                 "users_by_role": {
                     role: user_counts.get(role, 0)
                     for role in (
-                        "institution_admin",
-                        "instructor",
-                        "student",
-                        "transcript_officer",
-                        "guest",
+                        "institution_admin", "instructor", "student",
+                        "transcript_officer", "guest",
                     )
                 },
                 "total_courses": total_courses,
@@ -336,7 +299,8 @@ class DashboardViewSet(viewsets.ViewSet):
                 for e in enrollment_by_term
             ],
             "grade_distribution": [
-                {"grade": g["letter_grade"], "count": g["count"]} for g in grade_distribution
+                {"grade": g["letter_grade"], "count": g["count"]}
+                for g in grade_distribution
             ],
         }
 
@@ -346,7 +310,8 @@ class DashboardViewSet(viewsets.ViewSet):
 
     def _instructor_dashboard(self, user):
         my_offerings = (
-            CourseOffering.objects.filter(instructor=user)
+            CourseOffering.objects
+            .filter(instructor=user)
             .select_related("course", "term")
             .annotate(enrolled=Count("enrollments"))
             .order_by("course__code", "section")
@@ -354,13 +319,15 @@ class DashboardViewSet(viewsets.ViewSet):
 
         # Students in instructor's courses
         my_enrollments = (
-            Enrollment.objects.filter(course_offering__instructor=user, status="active")
+            Enrollment.objects
+            .filter(course_offering__instructor=user, status="active")
             .select_related("student", "course_offering__course")
             .order_by("course_offering__course__code", "student__last_name")
         )
 
         total_students = (
-            Enrollment.objects.filter(course_offering__instructor=user, status="active")
+            Enrollment.objects
+            .filter(course_offering__instructor=user, status="active")
             .values("student")
             .distinct()
             .count()
@@ -381,9 +348,7 @@ class DashboardViewSet(viewsets.ViewSet):
                     "status": o.status,
                     "enrollment_count": o.enrolled,
                     "capacity": o.capacity,
-                    "schedule": f"{o.schedule_days} {o.schedule_start_time}-{o.schedule_end_time}"
-                    if o.schedule_days
-                    else "",
+                    "schedule": f"{o.schedule_days} {o.schedule_start_time}-{o.schedule_end_time}" if o.schedule_days else "",
                     "location": o.location,
                 }
                 for o in my_offerings
@@ -407,7 +372,6 @@ class DashboardViewSet(viewsets.ViewSet):
 
     def _student_dashboard(self, user):
         from academic.services.student_service import StudentDashboardService
-
         data = StudentDashboardService.get_dashboard(user)
         data["role"] = "student"
         return data

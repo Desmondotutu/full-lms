@@ -6,11 +6,11 @@ every user row, but the field's ``choices`` tuple also carries the slug,
 so this migration updates the field definition to match. Choices are
 validation-only (no DB constraint), so this is a no-op on stored data.
 """
-
 from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         ("accounts", "0020_rename_tenant_admin_to_institution_admin"),
     ]

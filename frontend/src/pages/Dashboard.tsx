@@ -506,4 +506,4 @@ function CapacityBar({ count, capacity }: { count: number; capacity: number }) {
       <span className="text-xs text-neutral-500 tabular-nums whitespace-nowrap">{count}/{capacity}</span>
     </div>
   );
-}
+}

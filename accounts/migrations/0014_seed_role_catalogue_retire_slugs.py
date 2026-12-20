@@ -60,8 +60,7 @@ def seed_catalogue(apps, schema_editor):
     Role = apps.get_model("accounts", "Role")
     for slug, name, scope in ROLE_CATALOGUE:
         Role.objects.update_or_create(
-            slug=slug,
-            defaults={"name": name, "scope": scope},
+            slug=slug, defaults={"name": name, "scope": scope},
         )
 
 
@@ -95,6 +94,7 @@ def restore_slugs(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         ("accounts", "0013_role_catalogue_and_user_roles"),
     ]

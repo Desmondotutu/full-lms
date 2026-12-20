@@ -13,9 +13,10 @@ Usage — called once from settings.py after SENTRY_DSN is configured:
 
 from __future__ import annotations
 
-import logging
 import os
 import re
+import logging
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -23,23 +24,15 @@ logger = logging.getLogger(__name__)
 # PII sanitation helpers
 # ---------------------------------------------------------------------------
 
-_EMAIL_RE = re.compile(r"([a-zA-Z0-9_.+-]+)@([a-zA-Z0-9-]+\.[a-zA-Z]{2,})")
+_EMAIL_RE = re.compile(r'([a-zA-Z0-9_.+-]+)@([a-zA-Z0-9-]+\.[a-zA-Z]{2,})')
 _PASSWORD_FIELDS = {
-    "password",
-    "token",
-    "secret",
-    "api_key",
-    "pin",
-    "credit_card",
-    "ssn",
-    "passport",
-    "access_token",
-    "refresh_token",
-    "authorization",
+    "password", "token", "secret", "api_key", "pin",
+    "credit_card", "ssn", "passport", "access_token",
+    "refresh_token", "authorization",
 }
 
 
-def _sanitize_event(event: dict, hint: dict) -> dict | None:
+def _sanitize_event(event: dict, hint: dict) -> Optional[dict]:
     """
     Sentry `before_send` hook.
 
@@ -127,7 +120,9 @@ def _redact_dict(data: dict) -> dict:
         elif isinstance(value, dict):
             result[key] = _redact_dict(value)
         elif isinstance(value, list):
-            result[key] = [_redact_dict(v) if isinstance(v, dict) else v for v in value]
+            result[key] = [
+                _redact_dict(v) if isinstance(v, dict) else v for v in value
+            ]
         else:
             result[key] = value
     return result
@@ -137,8 +132,7 @@ def _redact_dict(data: dict) -> dict:
 # Transaction naming for DRF views
 # ---------------------------------------------------------------------------
 
-
-def _before_send_transaction(event: dict, hint: dict) -> dict | None:
+def _before_send_transaction(event: dict, hint: dict) -> Optional[dict]:
     """
     Override transaction name to `{method} {route_pattern}` for DRF views.
 
@@ -164,7 +158,7 @@ def _before_send_transaction(event: dict, hint: dict) -> dict | None:
     return event
 
 
-_PATH_ID_RE = re.compile(r"/\d+(?=/|$)")
+_PATH_ID_RE = re.compile(r'/\d+(?=/|$)')
 
 
 def _collapse_path(path: str) -> str:
@@ -205,10 +199,10 @@ def init_sentry() -> None:
 
     try:
         import sentry_sdk
-        from sentry_sdk.integrations.celery import CeleryIntegration
         from sentry_sdk.integrations.django import DjangoIntegration
-        from sentry_sdk.integrations.logging import LoggingIntegration
+        from sentry_sdk.integrations.celery import CeleryIntegration
         from sentry_sdk.integrations.redis import RedisIntegration
+        from sentry_sdk.integrations.logging import LoggingIntegration
 
         environment = getattr(settings, "SENTRY_ENVIRONMENT", "production")
         traces_sample_rate = getattr(settings, "SENTRY_TRACES_SAMPLE_RATE", 0.1)

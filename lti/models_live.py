@@ -17,7 +17,6 @@ So the live classroom is a small layer *on top of* LTI 1.3 rather than a
 parallel integration: a session points at an :class:`LtiTool` through its
 provider, and joining is an ordinary LTI launch that happens to leave a mark.
 """
-
 from django.db import models
 from django.utils import timezone
 
@@ -40,10 +39,7 @@ class LiveProvider(models.Model):
     key = models.CharField(max_length=32, unique=True, choices=KEY_CHOICES)
     name = models.CharField(max_length=80)
     tool = models.ForeignKey(
-        "lti.LtiTool",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "lti.LtiTool", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="live_providers",
         help_text=(
             "The LTI 1.3 tool this provider launches through. Null means the "
@@ -99,20 +95,14 @@ class LiveSession(models.Model):
     ]
 
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
+        "academic.CourseOffering", on_delete=models.CASCADE,
         related_name="live_sessions",
     )
     provider = models.ForeignKey(
-        LiveProvider,
-        on_delete=models.PROTECT,
-        related_name="sessions",
+        LiveProvider, on_delete=models.PROTECT, related_name="sessions",
     )
     deployment = models.ForeignKey(
-        "lti.LtiDeployment",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "lti.LtiDeployment", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="live_sessions",
         help_text=(
             "The deployment a launch resolves to. Attendance is matched on "
@@ -126,19 +116,15 @@ class LiveSession(models.Model):
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     status = models.CharField(
-        max_length=16,
-        choices=STATUS_CHOICES,
-        default=STATUS_SCHEDULED,
+        max_length=16, choices=STATUS_CHOICES, default=STATUS_SCHEDULED,
     )
 
     join_url = models.CharField(
-        max_length=500,
-        blank=True,
+        max_length=500, blank=True,
         help_text="Where the room actually is, from the provider.",
     )
     external_id = models.CharField(
-        max_length=255,
-        blank=True,
+        max_length=255, blank=True,
         help_text="The provider's own meeting id — needed to fetch a recording.",
     )
 
@@ -147,18 +133,12 @@ class LiveSession(models.Model):
     # register. A OneToOne here made the second class unschedulable with a
     # UniqueViolation rather than a useful message.
     attendance_meeting = models.ForeignKey(
-        "academic.AttendanceMeeting",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="live_sessions",
+        "academic.AttendanceMeeting", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="live_sessions",
     )
     calendar_event = models.ForeignKey(
-        "academic.CalendarEvent",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="live_sessions",
+        "academic.CalendarEvent", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="live_sessions",
     )
 
     student_recording_access = models.BooleanField(
@@ -171,9 +151,7 @@ class LiveSession(models.Model):
     )
 
     created_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True,
         related_name="live_sessions_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -192,7 +170,6 @@ class LiveSession(models.Model):
     def clean(self):
         if self.ends_at and self.starts_at and self.ends_at <= self.starts_at:
             from django.core.exceptions import ValidationError
-
             raise ValidationError({"ends_at": "The session must end after it starts."})
 
     @property
@@ -221,32 +198,22 @@ class LiveAttendance(models.Model):
     """
 
     session = models.ForeignKey(
-        LiveSession,
-        on_delete=models.CASCADE,
-        related_name="attendance",
+        LiveSession, on_delete=models.CASCADE, related_name="attendance",
     )
     user = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.CASCADE,
+        "accounts.CustomUser", on_delete=models.CASCADE,
         related_name="live_attendance",
     )
     enrollment = models.ForeignKey(
-        "academic.Enrollment",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "academic.Enrollment", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="live_attendance",
     )
     launch = models.ForeignKey(
-        "lti.LtiLaunchRecord",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "lti.LtiLaunchRecord", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="live_attendance",
     )
     is_host = models.BooleanField(
-        default=False,
-        help_text="Instructor or teaching assistant, per the launch roles.",
+        default=False, help_text="Instructor or teaching assistant, per the launch roles.",
     )
     first_joined_at = models.DateTimeField(default=timezone.now)
     last_joined_at = models.DateTimeField(default=timezone.now)
@@ -279,35 +246,25 @@ class LiveRecording(models.Model):
     ]
 
     session = models.ForeignKey(
-        LiveSession,
-        on_delete=models.CASCADE,
-        related_name="recordings",
+        LiveSession, on_delete=models.CASCADE, related_name="recordings",
     )
     title = models.CharField(max_length=200, blank=True)
     file = models.FileField(
-        upload_to="live-recordings/%Y/%m/",
-        blank=True,
-        null=True,
+        upload_to="live-recordings/%Y/%m/", blank=True, null=True,
     )
     provider_recording_id = models.CharField(max_length=255, blank=True)
     duration_seconds = models.PositiveIntegerField(default=0)
     size_bytes = models.BigIntegerField(default=0)
     mime_type = models.CharField(max_length=100, blank=True)
     state = models.CharField(
-        max_length=16,
-        choices=STATE_CHOICES,
-        default=PROCESSING,
+        max_length=16, choices=STATE_CHOICES, default=PROCESSING,
     )
     available_at = models.DateTimeField(
-        null=True,
-        blank=True,
+        null=True, blank=True,
         help_text="When the provider finished producing it. Before this, it is not playable.",
     )
     uploaded_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="recordings_uploaded",
     )
     created_at = models.DateTimeField(auto_now_add=True)

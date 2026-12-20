@@ -2,19 +2,14 @@
 Enrollment service — orchestrates add/drop operations with business rule
 validation, audit logging, and optimistic concurrency handling.
 """
-
 import logging
 
-from django.db import transaction
+from django.db import transaction, DatabaseError
 from django.utils import timezone
-
 from academic.models.enrollment import (
-    AddDropRequest,
-    Enrollment,
-    EnrollmentAudit,
-    EnrollmentRules,
+    Enrollment, EnrollmentAudit, EnrollmentRules, AddDropRequest,
 )
-from core_platform.audit import AuditEventAction, AuditLogger
+from core_platform.audit import AuditLogger, AuditEventAction
 
 logger = logging.getLogger(__name__)
 
@@ -75,9 +70,8 @@ class EnrollmentService:
         # Notify student
         _notify_enrollment(student, course_offering, "enrolled")
 
-        _emit_enrollment_event(
-            "enrollment.created", enrollment, event_id=f"enrollment-{enrollment.pk}"
-        )
+        _emit_enrollment_event("enrollment.created", enrollment,
+                               event_id=f"enrollment-{enrollment.pk}")
 
         return enrollment
 
@@ -90,7 +84,9 @@ class EnrollmentService:
         Full audit trail records the prior state.
         """
         if enrollment.status not in ("active", "waitlisted"):
-            raise ValueError(f"Cannot drop enrollment with status '{enrollment.status}'.")
+            raise ValueError(
+                f"Cannot drop enrollment with status '{enrollment.status}'."
+            )
 
         course_offering = enrollment.course_offering
         violations = EnrollmentRules.validate_drop(enrollment.student, course_offering)
@@ -120,11 +116,11 @@ class EnrollmentService:
         )
 
         # Notify student
-        _notify_enrollment(enrollment.student, enrollment.course_offering, "dropped")
+        _notify_enrollment(enrollment.student, enrollment.course_offering,
+                           "dropped")
 
-        _emit_enrollment_event(
-            "enrollment.dropped", enrollment, event_id=f"enrollment-dropped-{enrollment.pk}"
-        )
+        _emit_enrollment_event("enrollment.dropped", enrollment,
+                               event_id=f"enrollment-dropped-{enrollment.pk}")
 
         return enrollment
 
@@ -139,7 +135,9 @@ class EnrollmentService:
         or drop_enrollment().
         """
         if request_obj.status != "pending":
-            raise ValueError(f"Request {request_obj.id} is already {request_obj.status}.")
+            raise ValueError(
+                f"Request {request_obj.id} is already {request_obj.status}."
+            )
 
         if action == "approve":
             request_obj.status = "approved"
@@ -180,7 +178,8 @@ class EnrollmentService:
         return request_obj
 
 
-def _emit_enrollment_event(event_key: str, enrollment: Enrollment, *, event_id: str) -> None:
+def _emit_enrollment_event(event_key: str, enrollment: Enrollment, *,
+                           event_id: str) -> None:
     """Fire the §4.7 outbound event for an enrollment state change.
 
     Best-effort by design: a webhook fault must never roll back an
@@ -193,15 +192,11 @@ def _emit_enrollment_event(event_key: str, enrollment: Enrollment, *, event_id: 
     try:
         from connectors.dispatch import emit
 
-        emit(
-            event_key,
-            {
-                "student_email": enrollment.student.email,
-                "course_code": enrollment.course_offering.course.code,
-                "offering_id": enrollment.course_offering_id,
-            },
-            event_id=event_id,
-        )
+        emit(event_key, {
+            "student_email": enrollment.student.email,
+            "course_code": enrollment.course_offering.course.code,
+            "offering_id": enrollment.course_offering_id,
+        }, event_id=event_id)
     except Exception:  # noqa: BLE001 — outbound side effects never crash the write
         logger.exception("enrollment webhook emit failed (%s)", event_key)
 
@@ -209,16 +204,12 @@ def _emit_enrollment_event(event_key: str, enrollment: Enrollment, *, event_id: 
 def _notify_enrollment(student, course_offering, action: str) -> None:
     """Send an enrollment notification to the student."""
     try:
-        from core_platform.notifications import (
-            NotificationChannel,
-            NotificationPriority,
-            NotificationService,
-        )
-
+        from core_platform.notifications import NotificationService, NotificationChannel, NotificationPriority
         notifier = NotificationService()
         course_name = f"{course_offering.course.code} — {course_offering.course.title}"
         instructor_name = (
-            course_offering.instructor.get_full_name() if course_offering.instructor else "TBD"
+            course_offering.instructor.get_full_name()
+            if course_offering.instructor else "TBD"
         )
         if action == "enrolled":
             notifier.send(
@@ -228,7 +219,7 @@ def _notify_enrollment(student, course_offering, action: str) -> None:
                 variables={
                     "course_name": course_name,
                     "instructor_name": instructor_name,
-                    "course_url": "/learning",
+                    "course_url": f"/learning",
                 },
                 priority=NotificationPriority.NORMAL,
             )

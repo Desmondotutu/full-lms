@@ -11,12 +11,12 @@ Acceptance criteria (task design §3.2):
   (audit writer never throws).
 - Best-effort: dispatch_safe never raises.
 """
-
 import uuid
 
 import pytest
+from django.contrib.auth import get_user_model
 
-from workflow_engine.engine import dispatch, dispatch_safe
+from workflow_engine.engine import dispatch, dispatch_safe, evaluate_rule
 from workflow_engine.models import (
     WorkflowRule,
     WorkflowRuleExecution,
@@ -30,9 +30,7 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def user(django_user_model):
     return django_user_model.objects.create_user(
-        email="wf_engine@test.com",
-        password="x",
-        role="platform_admin",
+        email="wf_engine@test.com", password="x", role="platform_admin",
     )
 
 
@@ -50,16 +48,12 @@ def fire_on_grading(user):
         created_by=user,
     )
     rule = WorkflowRule.objects.create(
-        name="Rule: pass gate",
-        version=v,
-        enabled=True,
-        created_by=user,
+        name="Rule: pass gate", version=v, enabled=True, created_by=user,
     )
     return rule
 
 
 # ── Trigger matching ────────────────────────────────────────────────────────
-
 
 def test_rule_ignores_non_matching_events(fire_on_grading):
     result = dispatch("certificate.issued", {"score": 80})
@@ -78,7 +72,6 @@ def test_rule_fires_on_matching_event(fire_on_grading):
 
 # ── Condition evaluation ────────────────────────────────────────────────────
 
-
 def test_rule_not_fired_when_condition_fails(fire_on_grading):
     result = dispatch("grading.pass_fail_gate", {"score": 50})
     statuses = {r["status"] for r in result["rules"]}
@@ -92,28 +85,22 @@ def test_rule_not_fired_when_condition_fails(fire_on_grading):
 
 # ── Idempotency ─────────────────────────────────────────────────────────────
 
-
 def test_rule_fires_once_per_event(fire_on_grading):
     event_id = uuid.uuid4().hex
     first = dispatch(
-        "grading.pass_fail_gate",
-        {"score": 90},
-        event_id=event_id,
+        "grading.pass_fail_gate", {"score": 90}, event_id=event_id,
     )
     second = dispatch(
-        "grading.pass_fail_gate",
-        {"score": 90},
-        event_id=event_id,
+        "grading.pass_fail_gate", {"score": 90}, event_id=event_id,
     )
     assert first["rules"][0]["status"] == "fired"
     assert second["rules"][0]["status"] == "already_fired"
-    assert (
-        WorkflowRuleExecution.objects.filter(rule=fire_on_grading, event_id=event_id).count() == 1
-    )
+    assert WorkflowRuleExecution.objects.filter(
+        rule=fire_on_grading, event_id=event_id
+    ).count() == 1
 
 
 # ── Enabled/disabled ────────────────────────────────────────────────────────
-
 
 def test_disabled_rule_is_skipped(fire_on_grading):
     fire_on_grading.enabled = False
@@ -134,7 +121,6 @@ def test_reenabled_rule_fires_again(fire_on_grading):
 
 
 # ── Actions ─────────────────────────────────────────────────────────────────
-
 
 def test_log_action_runs(fire_on_grading):
     fire_on_grading.version.definition = {
@@ -164,7 +150,6 @@ def test_unknown_action_skipped_not_fatal(fire_on_grading):
 
 # ── dispatch_safe never raises ──────────────────────────────────────────────
 
-
 def test_dispatch_safe_never_raises(fire_on_grading):
     # Even with a malformed payload the safe wrapper swallows everything.
     result = dispatch_safe("grading.pass_fail_gate", {"score": "not-a-number"})
@@ -172,7 +157,6 @@ def test_dispatch_safe_never_raises(fire_on_grading):
 
 
 # ── Audit trail ─────────────────────────────────────────────────────────────
-
 
 def test_execution_is_append_only(fire_on_grading):
     dispatch("grading.pass_fail_gate", {"score": 88})

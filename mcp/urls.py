@@ -10,9 +10,6 @@ from .approvals_api import ApprovalDecisionView, ApprovalQueueView
 urlpatterns = [
     path("api/mcp/", rpc_endpoint, name="mcp-rpc"),
     path("api/mcp/approvals/", ApprovalQueueView.as_view(), name="mcp-approvals"),
-    path(
-        "api/mcp/approvals/<int:approval_id>/decide/",
-        ApprovalDecisionView.as_view(),
-        name="mcp-approval-decide",
-    ),
+    path("api/mcp/approvals/<int:approval_id>/decide/",
+         ApprovalDecisionView.as_view(), name="mcp-approval-decide"),
 ]

@@ -30,9 +30,9 @@ made deliberately in Sprint 21 rather than inherited from here.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
+from typing import Callable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ class ToolSpec:
     input_schema: dict
     run: Callable
     #: Permission the *user* must hold — the tool acts as them, never above them.
-    permission: str | None = None
+    permission: Optional[str] = None
     #: Whether the tool mutates state. Surfaced in tools/list so a client can
     #: put write tools behind a confirmation step.
     mutates: bool = False
@@ -70,7 +70,7 @@ def tool(
     title: str,
     description: str,
     input_schema: dict,
-    permission: str | None = None,
+    permission: Optional[str] = None,
     mutates: bool = False,
     spends: bool = False,
 ):
@@ -78,14 +78,9 @@ def tool(
 
     def wrap(fn):
         REGISTRY[name] = ToolSpec(
-            name=name,
-            title=title,
-            description=description,
-            input_schema=input_schema,
-            run=fn,
-            permission=permission,
-            mutates=mutates,
-            spends=spends,
+            name=name, title=title, description=description,
+            input_schema=input_schema, run=fn, permission=permission,
+            mutates=mutates, spends=spends,
         )
         return fn
 
@@ -115,7 +110,8 @@ def available_tools(user, *, tenant=None) -> list:
         if spec.permission is not None:
             perm = getattr(Permission, spec.permission, None)
             if perm is None:
-                logger.error("Tool %s names unknown permission %s", spec.name, spec.permission)
+                logger.error("Tool %s names unknown permission %s", spec.name,
+                             spec.permission)
                 continue
             try:
                 allowed = authorize(perm, AuthContext(user=user))
@@ -143,7 +139,7 @@ def describe(user, *, tenant=None) -> list:
     ]
 
 
-def call(name: str, *, user, arguments: dict | None = None, tenant=None) -> dict:
+def call(name: str, *, user, arguments: Optional[dict] = None, tenant=None) -> dict:
     """
     Invoke a tool as ``user``.
 
@@ -167,12 +163,16 @@ def call(name: str, *, user, arguments: dict | None = None, tenant=None) -> dict
     try:
         return spec.run(user=user, **arguments)
     except TypeError as exc:
-        raise ToolRefused(f"Bad arguments for {name}: {exc}", code="invalid_arguments") from exc
+        raise ToolRefused(f"Bad arguments for {name}: {exc}",
+                          code="invalid_arguments") from exc
 
 
 def _missing(schema: dict, arguments: dict) -> list:
-    required = schema.get("properties") or {}
-    return [key for key, spec in required.items() if spec.get("required") and key not in arguments]
+    required = (schema.get("properties") or {})
+    return [
+        key for key, spec in required.items()
+        if spec.get("required") and key not in arguments
+    ]
 
 
 class ToolRefused(Exception):
@@ -186,7 +186,6 @@ class ToolRefused(Exception):
 
 # ── Tools ───────────────────────────────────────────────────────────────────
 
-
 @tool(
     "get_my_schedule",
     title="Get my schedule",
@@ -199,15 +198,11 @@ class ToolRefused(Exception):
         "type": "object",
         "properties": {
             "days": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 60,
-                "required": True,
+                "type": "integer", "minimum": 1, "maximum": 60, "required": True,
                 "description": "How many days ahead to return.",
             },
             "sources": {
-                "type": "array",
-                "items": {"type": "string"},
+                "type": "array", "items": {"type": "string"},
                 "description": "Optional source filter, e.g. ['flight', 'live'].",
             },
         },
@@ -226,7 +221,8 @@ def _get_my_schedule(*, user, days: int = 7, sources=None, **_):
         "window": {"start": window.start, "end": window.end},
         "events": [e.as_dict() for e in result.events],
         "by_day": [
-            {"date": day, "events": [e.as_dict() for e in evs]} for day, evs in result.by_day()
+            {"date": day, "events": [e.as_dict() for e in evs]}
+            for day, evs in result.by_day()
         ],
         "sources_degraded": result.sources_degraded,
         "complete": result.complete,
@@ -264,6 +260,7 @@ def _ask_course_tutor(*, user, question: str, course_offering_id: int, **_):
     redaction and guardrails apply to an agent exactly as they do to the UI.
     """
     from academic.models.course import CourseOffering
+
     from ai.tutor import TutorRefused, ask
 
     offering = CourseOffering.objects.filter(pk=course_offering_id).first()
@@ -331,15 +328,12 @@ def _list_announcements(*, user, course_offering_id: int, limit: int = 10, **_):
         raise ToolRefused("No such course offering.", code="not_found", status=404)
     if not can_view_course_content(user, course_id):
         raise ToolRefused(
-            "You cannot view that course.",
-            code="not_a_member",
-            status=403,
+            "You cannot view that course.", code="not_a_member", status=403,
         )
 
     rows = (
         Announcement.objects.filter(
-            course_offering_id=course_offering_id,
-            is_published=True,
+            course_offering_id=course_offering_id, is_published=True,
         )
         .select_related("author")
         .order_by("-created_at")[:limit]
@@ -347,9 +341,7 @@ def _list_announcements(*, user, course_offering_id: int, limit: int = 10, **_):
     return {
         "announcements": [
             {
-                "id": a.pk,
-                "title": a.title,
-                "body": a.body,
+                "id": a.pk, "title": a.title, "body": a.body,
                 "author": a.author.get_full_name() if a.author_id else None,
                 "created_at": a.created_at,
             }
@@ -374,13 +366,15 @@ def _list_announcements(*, user, course_offering_id: int, limit: int = 10, **_):
         },
     },
 )
-def _search_conversations(*, user, query: str, course_offering_id=None, limit: int = 10, **_):
+def _search_conversations(*, user, query: str, course_offering_id=None,
+                          limit: int = 10, **_):
     """Search only conversations the caller can read (see :func:`visible_conversations`)."""
     from collaboration.conversations import visible_conversations
-    from collaboration.models import Post
+    from collaboration.models import Conversation, Post
 
     if len((query or "").strip()) < 2:
-        raise ToolRefused("Give at least two characters to search for.", code="invalid_arguments")
+        raise ToolRefused("Give at least two characters to search for.",
+                          code="invalid_arguments")
 
     qs = visible_conversations(user)
     if course_offering_id:
@@ -393,9 +387,9 @@ def _search_conversations(*, user, query: str, course_offering_id=None, limit: i
     # those ids only, so a match can never come from a conversation the caller
     # cannot read.
     posts = (
-        Post.objects.filter(
-            conversation_id__in=conversation_ids, is_deleted=False, body__icontains=query.strip()
-        )
+        Post.objects
+        .filter(conversation_id__in=conversation_ids, is_deleted=False,
+                body__icontains=query.strip())
         .select_related("author", "conversation")
         .order_by("-created_at")[:limit]
     )
@@ -432,10 +426,11 @@ def _search_conversations(*, user, query: str, course_offering_id=None, limit: i
     },
     mutates=True,
 )
-def _reply_to_conversation(*, user, conversation_id: int, body: str, parent_post_id=None, **_):
+def _reply_to_conversation(*, user, conversation_id: int, body: str,
+                           parent_post_id=None, **_):
     from django.core.exceptions import ValidationError
 
-    from collaboration.conversations import can_post, can_read, create_post
+    from collaboration.conversations import can_read, can_post, create_post
     from collaboration.models import Conversation, Post
 
     conversation = Conversation.objects.filter(pk=conversation_id).first()
@@ -445,20 +440,19 @@ def _reply_to_conversation(*, user, conversation_id: int, body: str, parent_post
         raise ToolRefused("You cannot read that conversation.", code="not_readable")
     if not can_post(user, conversation):
         raise ToolRefused(
-            "That conversation is closed for posting.",
-            code="closed",
+            "That conversation is closed for posting.", code="closed",
         )
 
     parent = None
     if parent_post_id:
         parent = Post.objects.filter(pk=parent_post_id).first()
         if parent is None or parent.conversation_id != conversation.pk:
-            raise ToolRefused(
-                "That parent post is not in this conversation.", code="invalid_arguments"
-            )
+            raise ToolRefused("That parent post is not in this conversation.",
+                              code="invalid_arguments")
 
     try:
-        post = create_post(conversation=conversation, author=user, body=body, parent=parent)
+        post = create_post(conversation=conversation, author=user, body=body,
+                           parent=parent)
     except ValidationError as exc:
         raise ToolRefused("; ".join(exc.messages), code="invalid_arguments") from exc
 

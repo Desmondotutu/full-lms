@@ -40,17 +40,18 @@ def group_for(assessment, user):
     from academic.models import Enrollment, GroupMembership
 
     set_id = assessment.group_set_id
-    enrollment = Enrollment.objects.filter(
-        student=user,
-        course_offering_id=assessment.course_offering_id,
-        status="active",
-    ).first()
+    enrollment = (
+        Enrollment.objects.filter(
+            student=user,
+            course_offering_id=assessment.course_offering_id,
+            status="active",
+        ).first()
+    )
     if enrollment is None:
         return None
 
     qs = GroupMembership.objects.filter(enrollment=enrollment).select_related(
-        "group",
-        "group__group_set",
+        "group", "group__group_set",
     )
     if set_id is not None:
         qs = qs.filter(group__group_set_id=set_id)
@@ -106,10 +107,8 @@ def shared_attempt(assessment, group):
         return None
     return (
         AssessmentAttempt.objects.filter(
-            assessment=assessment,
-            group=group,
-        )
-        .order_by("-attempt_number")
+            assessment=assessment, group=group,
+        ).order_by("-attempt_number")
         .first()
     )
 

@@ -6,13 +6,13 @@ Data-only rewrites (0020) do not touch field kwargs, so the previous
 migrations' recorded ``limit_choices_to``/``help_text`` still name the old
 slug. This brings the migration state back in step with the model.
 """
-
-import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
+import django.db.models.deletion
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
         ("academic", "0023_course_module_parent_nesting"),

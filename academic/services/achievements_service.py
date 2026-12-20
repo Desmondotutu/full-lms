@@ -27,11 +27,10 @@ content items, no published grade) and awards nothing — otherwise a course's
 first morning would hand out "0 % attendance" failures, and an empty course
 would award nothing at all rather than everything.
 """
-
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from typing import Iterable
 
 from django.db import transaction
 from django.utils import timezone
@@ -50,7 +49,6 @@ logger = logging.getLogger(__name__)
 
 # ── Measuring one criterion for one learner ─────────────────────────────────
 
-
 def _attendance_ratio(enrollment):
     from academic.services.attendance_service import attendance_summary
 
@@ -65,8 +63,7 @@ def _content_ratio(enrollment, total_items: int):
     if not total_items:
         return None
     completed = ContentProgress.objects.filter(
-        enrollment=enrollment,
-        completed_at__isnull=False,
+        enrollment=enrollment, completed_at__isnull=False,
     ).count()
     return round(completed / total_items, 4)
 
@@ -97,8 +94,7 @@ def measure(enrollment, achievement, *, total_items: int | None = None) -> dict:
     if criterion == Achievement.Criterion.ATTENDANCE_RATE:
         value = _attendance_ratio(enrollment)
         return {
-            "value": value,
-            "target": threshold,
+            "value": value, "target": threshold,
             "met": value is not None and value >= threshold,
             "figure": "attendance_ratio",
         }
@@ -106,8 +102,7 @@ def measure(enrollment, achievement, *, total_items: int | None = None) -> dict:
     if criterion == Achievement.Criterion.PERFECT_ATTENDANCE:
         value = _attendance_ratio(enrollment)
         return {
-            "value": value,
-            "target": 1.0,
+            "value": value, "target": 1.0,
             "met": value is not None and value >= 1.0,
             "figure": "attendance_ratio",
         }
@@ -120,8 +115,7 @@ def measure(enrollment, achievement, *, total_items: int | None = None) -> dict:
         value = _content_ratio(enrollment, items)
         target = threshold if criterion == Achievement.Criterion.CONTENT_COMPLETION else 1.0
         return {
-            "value": value,
-            "target": target,
+            "value": value, "target": target,
             "met": value is not None and value >= target,
             "figure": "content_completion_ratio",
         }
@@ -130,8 +124,7 @@ def measure(enrollment, achievement, *, total_items: int | None = None) -> dict:
         record = _latest_grade(enrollment)
         value = round(float(record.total_score) / 100, 4) if record else None
         return {
-            "value": value,
-            "target": threshold,
+            "value": value, "target": threshold,
             "met": value is not None and value >= threshold,
             "figure": "grade_ratio",
         }
@@ -140,10 +133,7 @@ def measure(enrollment, achievement, *, total_items: int | None = None) -> dict:
         record = _latest_grade(enrollment)
         met = bool(record and record.state == "published")
         return {
-            "value": met,
-            "target": True,
-            "met": met,
-            "figure": "grade_published",
+            "value": met, "target": True, "met": met, "figure": "grade_published",
         }
 
     # An unknown criterion is never met: silently granting it would be worse
@@ -160,7 +150,6 @@ def _items_for(enrollment) -> int:
 
 # ── Evaluating a whole offering ─────────────────────────────────────────────
 
-
 @transaction.atomic
 def evaluate_offering(offering, *, student_ids=None) -> dict:
     """
@@ -175,18 +164,11 @@ def evaluate_offering(offering, *, student_ids=None) -> dict:
     """
     achievements = list(Achievement.objects.filter(offering=offering, is_active=True))
     if not achievements:
-        return {
-            "checked": 0,
-            "achievements": 0,
-            "granted": 0,
-            "revoked": 0,
-            "restored": 0,
-            "changes": [],
-        }
+        return {"checked": 0, "achievements": 0, "granted": 0, "revoked": 0,
+                "restored": 0, "changes": []}
 
     enrollments = Enrollment.objects.filter(
-        course_offering=offering,
-        status="active",
+        course_offering=offering, status="active",
     ).select_related("student", "course_offering")
     if student_ids is not None:
         enrollments = enrollments.filter(student_id__in=list(student_ids))
@@ -202,8 +184,7 @@ def evaluate_offering(offering, *, student_ids=None) -> dict:
             checked += 1
             result = measure(enrollment, achievement, total_items=total_items)
             award = AchievementAward.objects.filter(
-                achievement=achievement,
-                student_id=enrollment.student_id,
+                achievement=achievement, student_id=enrollment.student_id,
             ).first()
 
             if result["met"]:
@@ -214,18 +195,14 @@ def evaluate_offering(offering, *, student_ids=None) -> dict:
                 }
                 if award is None:
                     AchievementAward.objects.create(
-                        achievement=achievement,
-                        student_id=enrollment.student_id,
+                        achievement=achievement, student_id=enrollment.student_id,
                         evidence=evidence,
                     )
                     granted += 1
-                    changes.append(
-                        {
-                            "student_id": enrollment.student_id,
-                            "achievement": achievement.code,
-                            "change": "granted",
-                        }
-                    )
+                    changes.append({
+                        "student_id": enrollment.student_id, "achievement": achievement.code,
+                        "change": "granted",
+                    })
                 elif award.revoked_at is not None and award.is_automatic:
                     # Re-earned: clear the revocation instead of writing a
                     # second row (the unique constraint is the same pair).
@@ -234,13 +211,10 @@ def evaluate_offering(offering, *, student_ids=None) -> dict:
                     award.evidence = evidence
                     award.save(update_fields=["revoked_at", "revoked_reason", "evidence"])
                     restored += 1
-                    changes.append(
-                        {
-                            "student_id": enrollment.student_id,
-                            "achievement": achievement.code,
-                            "change": "restored",
-                        }
-                    )
+                    changes.append({
+                        "student_id": enrollment.student_id, "achievement": achievement.code,
+                        "change": "restored",
+                    })
             else:
                 # Only an automatic award can be taken back, and only when the
                 # criterion is measurable at all — an unmeasured criterion
@@ -258,13 +232,10 @@ def evaluate_offering(offering, *, student_ids=None) -> dict:
                     )
                     award.save(update_fields=["revoked_at", "revoked_reason"])
                     revoked += 1
-                    changes.append(
-                        {
-                            "student_id": enrollment.student_id,
-                            "achievement": achievement.code,
-                            "change": "revoked",
-                        }
-                    )
+                    changes.append({
+                        "student_id": enrollment.student_id, "achievement": achievement.code,
+                        "change": "revoked",
+                    })
 
     return {
         "checked": checked,
@@ -279,10 +250,7 @@ def evaluate_offering(offering, *, student_ids=None) -> dict:
 
 # ── Reacting to the events that earn one ──────────────────────────────────
 
-
-def after_learning_event(
-    *, offering_id: int | None, student_ids: Iterable[int], reason: str
-) -> None:
+def after_learning_event(*, offering_id: int | None, student_ids: Iterable[int], reason: str) -> None:
     """Recompute achievements for the learners an event just touched.
 
     Called from the three places a criterion's evidence is written — grade
@@ -320,26 +288,19 @@ def after_learning_event(
         except Exception:  # noqa: BLE001 — an award must never break the write
             logger.exception(
                 "Achievement evaluation failed after %s (offering %s, learners %s)",
-                reason,
-                offering_id,
-                sorted(ids),
+                reason, offering_id, sorted(ids),
             )
             return
         if summary["granted"] or summary["restored"] or summary["revoked"]:
             logger.info(
                 "Achievements after %s (offering %s): granted=%s restored=%s revoked=%s",
-                reason,
-                offering_id,
-                summary["granted"],
-                summary["restored"],
-                summary["revoked"],
+                reason, offering_id, summary["granted"], summary["restored"], summary["revoked"],
             )
 
     transaction.on_commit(_run)
 
 
 # ── Reading ────────────────────────────────────────────────────────────────
-
 
 def catalogue(offering, *, include_inactive: bool = False) -> list[dict]:
     """
@@ -355,12 +316,14 @@ def catalogue(offering, *, include_inactive: bool = False) -> list[dict]:
 
     counts: dict[int, int] = {}
     for award in AchievementAward.objects.filter(
-        achievement__in=rows,
-        revoked_at__isnull=True,
+        achievement__in=rows, revoked_at__isnull=True,
     ).values("achievement_id"):
         counts[award["achievement_id"]] = counts.get(award["achievement_id"], 0) + 1
 
-    return [{**serialize_achievement(row), "award_count": counts.get(row.id, 0)} for row in rows]
+    return [
+        {**serialize_achievement(row), "award_count": counts.get(row.id, 0)}
+        for row in rows
+    ]
 
 
 def serialize_achievement(achievement) -> dict:
@@ -395,29 +358,26 @@ def awards_for(offering, *, student=None, include_revoked: bool = False) -> list
     out = []
     for award in rows:
         student_obj = award.student
-        out.append(
-            {
-                "id": award.id,
-                "achievement": award.achievement_id,
-                "achievement_code": award.achievement.code,
-                "achievement_name": award.achievement.name,
-                "icon": award.achievement.icon,
-                "points": award.achievement.points,
-                "student_id": award.student_id,
-                "student_name": student_obj.get_full_name() or student_obj.email,
-                "awarded_at": award.awarded_at,
-                "awarded_by": award.awarded_by_id,
-                "awarded_by_name": (
-                    (award.awarded_by.get_full_name() or award.awarded_by.email)
-                    if award.awarded_by_id
-                    else None
-                ),
-                "is_automatic": award.is_automatic,
-                "evidence": award.evidence,
-                "revoked_at": award.revoked_at,
-                "revoked_reason": award.revoked_reason,
-            }
-        )
+        out.append({
+            "id": award.id,
+            "achievement": award.achievement_id,
+            "achievement_code": award.achievement.code,
+            "achievement_name": award.achievement.name,
+            "icon": award.achievement.icon,
+            "points": award.achievement.points,
+            "student_id": award.student_id,
+            "student_name": student_obj.get_full_name() or student_obj.email,
+            "awarded_at": award.awarded_at,
+            "awarded_by": award.awarded_by_id,
+            "awarded_by_name": (
+                (award.awarded_by.get_full_name() or award.awarded_by.email)
+                if award.awarded_by_id else None
+            ),
+            "is_automatic": award.is_automatic,
+            "evidence": award.evidence,
+            "revoked_at": award.revoked_at,
+            "revoked_reason": award.revoked_reason,
+        })
     return out
 
 
@@ -444,17 +404,15 @@ def progress_for(enrollment) -> list[dict]:
     out = []
     for achievement in achievements:
         result = measure(enrollment, achievement, total_items=total_items)
-        out.append(
-            {
-                **serialize_achievement(achievement),
-                "held": achievement.id in held,
-                "awarded_at": held[achievement.id].awarded_at if achievement.id in held else None,
-                "progress": {
-                    "value": result["value"],
-                    "target": result["target"],
-                    "met": result["met"],
-                    "figure": result["figure"],
-                },
-            }
-        )
+        out.append({
+            **serialize_achievement(achievement),
+            "held": achievement.id in held,
+            "awarded_at": held[achievement.id].awarded_at if achievement.id in held else None,
+            "progress": {
+                "value": result["value"],
+                "target": result["target"],
+                "met": result["met"],
+                "figure": result["figure"],
+            },
+        })
     return out

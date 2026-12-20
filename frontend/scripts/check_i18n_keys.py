@@ -9,7 +9,6 @@ part of the gate instead.
 
 Usage:  python scripts/check_i18n_keys.py [--fix]
 """
-
 from __future__ import annotations
 
 import json
@@ -75,7 +74,8 @@ def main() -> int:
     if failures:
         print(f"\n{failures} locale(s) incomplete. Add the labels before shipping.")
         return 1
-    print(f"All {len(list(LOCALES.iterdir()))} locales cover {len(wanted)} referenced key(s).")
+    print(f"All {len(list(LOCALES.iterdir()))} locales cover "
+          f"{len(wanted)} referenced key(s).")
     return 0
 
 

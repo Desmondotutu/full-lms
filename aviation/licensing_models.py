@@ -37,30 +37,24 @@ class LicenceRecordBase(models.Model):
     """
 
     pilot = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="%(class)ss",
     )
     issued_on = models.DateField()
     expires_on = models.DateField(
-        null=True,
-        blank=True,
+        null=True, blank=True,
         help_text="Leave empty when the credential does not expire.",
     )
     authority = models.CharField(
-        max_length=30,
-        blank=True,
+        max_length=30, blank=True,
         help_text="Issuing authority, e.g. EASA, FAA, CAAC.",
     )
     reference = models.CharField(max_length=60, blank=True)
     notes = models.TextField(blank=True)
     revoked = models.BooleanField(default=False)
     recorded_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="%(class)ss_recorded",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="%(class)ss_recorded",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -111,7 +105,9 @@ class LicenceRecordBase(models.Model):
 
     def clean(self):
         if self.expires_on and self.expires_on < self.issued_on:
-            raise ValidationError("Expiry cannot precede the issue date.")
+            raise ValidationError(
+                "Expiry cannot precede the issue date."
+            )
 
 
 class PilotLicense(LicenceRecordBase):
@@ -128,15 +124,12 @@ class PilotLicense(LicenceRecordBase):
     ]
 
     pilot = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="pilot_licences",
     )
     licence_number = models.CharField(max_length=60)
     licence_type = models.CharField(
-        max_length=12,
-        choices=LICENCE_TYPE_CHOICES,
-        default="ppl",
+        max_length=12, choices=LICENCE_TYPE_CHOICES, default="ppl",
     )
     country_issued = models.CharField(max_length=2, blank=True)
 
@@ -145,8 +138,7 @@ class PilotLicense(LicenceRecordBase):
         db_table = "aviation_pilot_licence"
         constraints = [
             models.UniqueConstraint(
-                fields=["licence_number"],
-                name="uniq_licence_number",
+                fields=["licence_number"], name="uniq_licence_number",
             ),
         ]
 
@@ -166,19 +158,15 @@ class MedicalCertificate(LicenceRecordBase):
     ]
 
     pilot = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="medical_certificates",
     )
     certificate_number = models.CharField(max_length=60)
     medical_class = models.CharField(
-        max_length=8,
-        choices=MEDICAL_CLASS_CHOICES,
-        default="l2mc",
+        max_length=8, choices=MEDICAL_CLASS_CHOICES, default="l2mc",
     )
     restrictions = models.TextField(
-        blank=True,
-        help_text="Operational limitations on the certificate.",
+        blank=True, help_text="Operational limitations on the certificate.",
     )
 
     class Meta(LicenceRecordBase.Meta):
@@ -199,20 +187,18 @@ class TypeRating(LicenceRecordBase):
     """A type rating plus proficiency-check currency for one aircraft type."""
 
     pilot = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name="type_ratings",
     )
     aircraft_type = models.ForeignKey(
-        "aviation.AircraftType",
-        on_delete=models.PROTECT,
+        "aviation.AircraftType", on_delete=models.PROTECT,
         related_name="ratings",
     )
     rating_reference = models.CharField(max_length=60, blank=True)
     proficiency_check_due = models.DateField(
-        null=True,
-        blank=True,
-        help_text="Next proficiency check — currency lapses even when the rating itself has not.",
+        null=True, blank=True,
+        help_text="Next proficiency check — currency lapses even when the "
+                  "rating itself has not.",
     )
     check_reference = models.CharField(max_length=60, blank=True)
 
@@ -245,7 +231,9 @@ class TypeRating(LicenceRecordBase):
     def clean(self):
         super().clean()
         if self.proficiency_check_due and self.proficiency_check_due < self.issued_on:
-            raise ValidationError("A proficiency check cannot be due before the rating was issued.")
+            raise ValidationError(
+                "A proficiency check cannot be due before the rating was issued."
+            )
 
 
 class ComplianceRequirement(models.Model):
@@ -270,20 +258,15 @@ class ComplianceRequirement(models.Model):
     ]
 
     code = models.CharField(
-        max_length=30,
-        help_text="e.g. IS.A.2.1, ORO.FC.115.",
+        max_length=30, help_text="e.g. IS.A.2.1, ORO.FC.115.",
     )
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     authority = models.CharField(
-        max_length=10,
-        choices=AUTHORITY_CHOICES,
-        default="part_is",
+        max_length=10, choices=AUTHORITY_CHOICES, default="part_is",
     )
     category = models.CharField(
-        max_length=24,
-        choices=CATEGORY_CHOICES,
-        default="operations",
+        max_length=24, choices=CATEGORY_CHOICES, default="operations",
     )
     mandatory = models.BooleanField(default=True)
 
@@ -322,35 +305,25 @@ class RequirementEvidence(models.Model):
     ]
 
     requirement = models.ForeignKey(
-        ComplianceRequirement,
-        on_delete=models.CASCADE,
+        ComplianceRequirement, on_delete=models.CASCADE,
         related_name="evidence",
     )
     source_type = models.CharField(
-        max_length=16,
-        choices=SOURCE_TYPE_CHOICES,
-        default="document",
+        max_length=16, choices=SOURCE_TYPE_CHOICES, default="document",
     )
     source_id = models.CharField(
-        max_length=60,
-        blank=True,
+        max_length=60, blank=True,
         help_text="Reference to the underlying record (audit id, doc number).",
     )
     note = models.TextField(blank=True)
     verified_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="requirement_evidence_verified",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="requirement_evidence_verified",
     )
     verified_on = models.DateField(null=True, blank=True)
     recorded_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="requirement_evidence_recorded",
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="requirement_evidence_recorded",
     )
     created_at = models.DateTimeField(auto_now_add=True)
 

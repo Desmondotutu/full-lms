@@ -10,7 +10,6 @@ Two-way utility for grading in spreadsheet tools:
    caller reviews the diff and then commits selected cells via
    ``apply_gradebook_csv`` (or the existing bulk_scores endpoint).
 """
-
 from __future__ import annotations
 
 import csv
@@ -54,10 +53,13 @@ def export_gradebook_csv(*, offering: CourseOffering) -> str:
     components = list(
         AssessmentComponent.objects.filter(course_offering=offering).order_by("order")
     )
+    from accounts.models import CustomUser
     from academic.models import Enrollment
 
     students = (
-        Enrollment.objects.filter(course_offering=offering, status__in=("active", "completed"))
+        Enrollment.objects.filter(
+            course_offering=offering, status__in=("active", "completed")
+        )
         .select_related("student")
         .order_by("student__last_name", "student__first_name")
     )
@@ -69,7 +71,9 @@ def export_gradebook_csv(*, offering: CourseOffering) -> str:
 
     buf = io.StringIO()
     writer = csv.writer(buf)
-    header = IDENTITY_COLUMNS + [f"{c.name} (max {c.max_score}) [id={c.id}]" for c in components]
+    header = IDENTITY_COLUMNS + [
+        f"{c.name} (max {c.max_score}) [id={c.id}]" for c in components
+    ]
     writer.writerow(header)
 
     for enrollment in students:
@@ -98,9 +102,14 @@ def _parse_number(raw: str) -> str | None:
     return cleaned
 
 
-def diff_gradebook_csv(*, offering: CourseOffering, csv_text: str) -> CsvDiffResult:
+def diff_gradebook_csv(
+    *, offering: CourseOffering, csv_text: str
+) -> CsvDiffResult:
     """Diff an uploaded matrix against current scores without committing."""
-    components = {c.id: c for c in AssessmentComponent.objects.filter(course_offering=offering)}
+    components = {
+        c.id: c
+        for c in AssessmentComponent.objects.filter(course_offering=offering)
+    }
 
     entries = {
         (e.student_id, e.component_id): e
@@ -185,18 +194,22 @@ class CsvApplyResult:
     errors: list[str] = field(default_factory=list)
 
 
-def apply_gradebook_csv(*, offering: CourseOffering, cells: list[dict], actor) -> CsvApplyResult:
+def apply_gradebook_csv(
+    *, offering: CourseOffering, cells: list[dict], actor
+) -> CsvApplyResult:
     """Commit reviewed cells: [{student_id, component_id, earned_score}, ...].
 
     Validates each score against the component's max_score and writes via
     update_or_create with graded_by/graded_at, mirroring bulk_scores.
     """
     from decimal import Decimal, InvalidOperation
-
     from django.utils import timezone
 
     result = CsvApplyResult()
-    components = {c.id: c for c in AssessmentComponent.objects.filter(course_offering=offering)}
+    components = {
+        c.id: c
+        for c in AssessmentComponent.objects.filter(course_offering=offering)
+    }
 
     with transaction.atomic():
         for cell in cells:
@@ -206,18 +219,23 @@ def apply_gradebook_csv(*, offering: CourseOffering, cells: list[dict], actor) -
             component = components.get(cid)
             if component is None:
                 result.rejected += 1
-                result.errors.append(f"Component {cid} does not belong to this offering.")
+                result.errors.append(
+                    f"Component {cid} does not belong to this offering."
+                )
                 continue
             try:
                 earned = Decimal(str(raw))
             except (InvalidOperation, TypeError):
                 result.rejected += 1
-                result.errors.append(f"Score '{raw}' for student {sid} is not numeric.")
+                result.errors.append(
+                    f"Score '{raw}' for student {sid} is not numeric."
+                )
                 continue
             if earned < 0 or earned > component.max_score:
                 result.rejected += 1
                 result.errors.append(
-                    f"Score {earned} out of range (max {component.max_score}) for student {sid}."
+                    f"Score {earned} out of range (max {component.max_score}) "
+                    f"for student {sid}."
                 )
                 continue
 

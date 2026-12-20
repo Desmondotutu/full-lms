@@ -38,7 +38,6 @@ def _reset_in_process_api_state():
 
 # ── Per-test fixtures ───────────────────────────────────────────────────────
 
-
 @pytest.fixture(autouse=True)
 def clear_rate_limit_cache():
     """Clear DRF throttle counters between tests.
@@ -96,12 +95,10 @@ def frozen_rate_limit_clock(monkeypatch):
 def request_factory():
     """Standard Django RequestFactory for view-level tests."""
     from django.test import RequestFactory
-
     return RequestFactory()
 
 
 # ── Nightly pinned-clock mode ───────────────────────────────────────────────
-
 
 # DRF's throttles capture `timer = time.time` as a class attribute. A builtin
 # stored on a class does not bind when called (`self.timer()` -> `time.time()`),
@@ -139,8 +136,12 @@ def _nightly_clock_target():
         if not (0 <= hour < 24 and 0 <= minute < 60):
             raise ValueError
     except Exception:
-        raise RuntimeError(f"NIGHTLY_CLOCK must be HH:MM with 00-23:00-59, got {raw!r}")
-    return timezone.make_aware(dt.datetime.combine(timezone.localdate(), dt.time(hour, minute)))
+        raise RuntimeError(
+            f"NIGHTLY_CLOCK must be HH:MM with 00-23:00-59, got {raw!r}"
+        )
+    return timezone.make_aware(
+        dt.datetime.combine(timezone.localdate(), dt.time(hour, minute))
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -168,6 +169,8 @@ def pinned_clock():
         yield
         return
 
+    from freezegun import freeze_time
+
     # pyotp's `now()` reads naive `datetime.now()` and converts with
     # `time.mktime` — the *machine's* local timezone (UTC+1 here), which
     # disagrees with Django's TIME_ZONE (UTC) the moment the clock is frozen:
@@ -178,12 +181,11 @@ def pinned_clock():
     import datetime as dt
 
     import pyotp.totp as pyotp_totp
-    from freezegun import freeze_time
 
     _original_now = pyotp_totp.TOTP.now
 
     def _utc_now(self):
-        return self.generate_otp(self.timecode(dt.datetime.now(dt.UTC)))
+        return self.generate_otp(self.timecode(dt.datetime.now(dt.timezone.utc)))
 
     pyotp_totp.TOTP.now = _utc_now
     try:

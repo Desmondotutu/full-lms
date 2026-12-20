@@ -1,22 +1,20 @@
 """Course export / archive API (T-BB-12)."""
-
-import logging
-
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from academic.models import Course
+from core_platform.rbac import require_perm, Permission
 from academic.services.course_access import can_view_course_content
+from core_platform.audit import AuditLogger
+from academic.models import Course
 from academic.services.course_export_service import (
     export_course,
     export_course_zip,
 )
-from core_platform.audit import AuditLogger
-from core_platform.rbac import Permission, require_perm
 
+import logging
 logger = logging.getLogger(__name__)
 
 
@@ -35,10 +33,8 @@ class CourseExportView(APIView):
             )
         scope = request.query_params.get("scope", "content")
         if scope not in ("content", "archive"):
-            return Response(
-                {"detail": "scope must be 'content' or 'archive'."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({"detail": "scope must be 'content' or 'archive'."},
+                            status=status.HTTP_400_BAD_REQUEST)
         fmt = request.query_params.get("as", "json")
 
         try:
@@ -52,7 +48,8 @@ class CourseExportView(APIView):
                 payload = export_course(course, scope=scope)
                 resp = Response(payload)
         except ValueError as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"detail": str(exc)},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         try:
             AuditLogger().log(

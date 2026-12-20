@@ -65,7 +65,8 @@ def institution(db):
 def aircraft(db, institution):
     from aviation.models import AircraftType
 
-    return AircraftType.objects.create(institution=institution, code="C172", manufacturer="Cessna")
+    return AircraftType.objects.create(
+        institution=institution, code="C172", manufacturer="Cessna")
 
 
 @pytest.fixture
@@ -91,15 +92,11 @@ def _clean_sprint24(db):
         ExaminerResult,
     )
     from aviation.models import FlightLogEntry
+    from ai.models import FeatureFlag
 
     for model in (
-        Certificate,
-        ExaminerResult,
-        CertificateStageEvent,
-        CertificateRun,
-        CertificateSigningIdentity,
-        CertificateTemplate,
-        FlightLogEntry,
+        Certificate, ExaminerResult, CertificateStageEvent, CertificateRun,
+        CertificateSigningIdentity, CertificateTemplate, FlightLogEntry,
     ):
         model.objects.all().delete()
     # The flags the seed would recreate: leave them, the anchor tests read
@@ -111,7 +108,8 @@ def _clean_sprint24(db):
 
 class TestXmlAndPostExports:
     def test_xml_export_is_well_formed_and_complete(self, student):
-        response = _client(student).get(f"{EXPORT}/{student.id}/export/?authority=easa&as=xml")
+        response = _client(student).get(
+            f"{EXPORT}/{student.id}/export/?authority=easa&as=xml")
         assert response.status_code == 200, response.content
         assert response["Content-Type"] == "application/xml"
         assert "attachment" in response["Content-Disposition"]
@@ -147,46 +145,48 @@ class TestXmlAndPostExports:
         assert root.find("authority").text == "EASA & Partners <HQ>"
 
     def test_unknown_xml_format_is_still_a_400(self, student):
-        assert _client(student).get(f"{EXPORT}/{student.id}/export/?as=docx").status_code == 400
+        assert _client(student).get(
+            f"{EXPORT}/{student.id}/export/?as=docx").status_code == 400
 
     def test_post_form_returns_pdf(self, student):
         response = _client(student).post(
-            f"{EXPORT}/{student.id}/export/", {"authority": "easa", "as": "pdf"}, format="json"
-        )
+            f"{EXPORT}/{student.id}/export/",
+            {"authority": "easa", "as": "pdf"}, format="json")
         assert response.status_code == 200, response.content
         assert response.content.startswith(b"%PDF")
 
     def test_post_form_returns_json_and_is_audited(self, student):
         response = _client(student).post(
-            f"{EXPORT}/{student.id}/export/", {"authority": "easa"}, format="json"
-        )
+            f"{EXPORT}/{student.id}/export/",
+            {"authority": "easa"}, format="json")
         assert response.status_code == 200
         assert response.data["authority"]["code"] == "easa"
 
     def test_a_pilot_cannot_post_another_pilots_record(self, student):
         other = _user("s24pilot2", "student")
         response = _client(student).post(
-            f"{EXPORT}/{other.id}/export/", {"authority": "easa"}, format="json"
-        )
+            f"{EXPORT}/{other.id}/export/", {"authority": "easa"},
+            format="json")
         assert response.status_code == 403
 
     def test_regulatory_report_form_serves_an_auditor(self, auditor, student):
         response = _client(auditor).post(
-            REPORT, {"student_id": student.id, "authority": "faa", "format": "json"}, format="json"
-        )
+            REPORT, {"student_id": student.id, "authority": "faa",
+                     "format": "json"}, format="json")
         assert response.status_code == 200, response.content
         assert response.data["authority"]["code"] == "faa"
 
     def test_regulatory_report_requires_audit_export(self, student):
         """A student has no business pulling someone else's package."""
         other = _user("s24pilot3", "student")
-        response = _client(student).post(REPORT, {"student_id": other.id}, format="json")
+        response = _client(student).post(
+            REPORT, {"student_id": other.id}, format="json")
         assert response.status_code == 403
 
     def test_regulatory_report_xml_document(self, auditor, student):
         response = _client(auditor).post(
-            REPORT, {"student_id": student.id, "authority": "easa", "format": "xml"}, format="json"
-        )
+            REPORT, {"student_id": student.id, "authority": "easa",
+                     "format": "xml"}, format="json")
         assert response.status_code == 200
         assert response["Content-Type"] == "application/xml"
 
@@ -194,14 +194,15 @@ class TestXmlAndPostExports:
         missing = _client(auditor).post(REPORT, {}, format="json")
         assert missing.status_code == 400
         bad_authority = _client(auditor).post(
-            REPORT, {"student_id": student.id, "authority": "mars"}, format="json"
-        )
+            REPORT, {"student_id": student.id, "authority": "mars"},
+            format="json")
         assert bad_authority.status_code == 400
         bad_format = _client(auditor).post(
-            REPORT, {"student_id": student.id, "format": "csv"}, format="json"
-        )
+            REPORT, {"student_id": student.id, "format": "csv"},
+            format="json")
         assert bad_format.status_code == 400
-        unknown_student = _client(auditor).post(REPORT, {"student_id": 99999999}, format="json")
+        unknown_student = _client(auditor).post(
+            REPORT, {"student_id": 99999999}, format="json")
         assert unknown_student.status_code == 404
 
 
@@ -218,19 +219,13 @@ def _issue_certificate(institution, student):
     from aviation.certificate_models import Certificate, CertificateRun
 
     course = Course.objects.create(
-        institution=institution, code="S24-101", title="Anchoring Theory"
-    )
+        institution=institution, code="S24-101", title="Anchoring Theory")
     session = AcademicSession.objects.create(
-        institution=institution,
-        name="AY 2026-2027",
-        code="AYS24",
+        institution=institution, name="AY 2026-2027", code="AYS24",
         start_date=datetime.date(2026, 9, 1),
-        end_date=datetime.date(2027, 8, 31),
-    )
+        end_date=datetime.date(2027, 8, 31))
     term = Term.objects.create(
-        session=session,
-        name="Autumn 2026",
-        code="AS24",
+        session=session, name="Autumn 2026", code="AS24",
         start_date=datetime.date(2026, 9, 1),
         end_date=datetime.date(2026, 12, 18),
         registration_open=datetime.date(2026, 6, 1),
@@ -239,11 +234,12 @@ def _issue_certificate(institution, student):
         drop_deadline=datetime.date(2026, 10, 6),
         grade_submission_deadline=datetime.date(2026, 12, 22),
     )
-    offering = Offering.objects.create(course=course, term=term, section="01", status="complete")
+    offering = Offering.objects.create(
+        course=course, term=term, section="01", status="complete")
     enrollment = Enrollment.objects.create(
-        student=student, course_offering=offering, status="completed"
-    )
-    run = CertificateRun.objects.create(enrollment=enrollment, institution=institution)
+        student=student, course_offering=offering, status="completed")
+    run = CertificateRun.objects.create(
+        enrollment=enrollment, institution=institution)
     return Certificate.objects.create(
         run=run,
         certificate_number=f"S24-{uuid.uuid4().hex[:10].upper()}",
@@ -255,6 +251,7 @@ class TestCertificateAnchoring:
     def test_anchor_stamps_a_stable_hash(self, institution, student):
         from aviation.services.certificate_anchor import (
             anchor_certificate,
+            anchor_status,
             compute_anchor_hash,
         )
 
@@ -272,7 +269,8 @@ class TestCertificateAnchoring:
         # Anchoring twice computes the same hash — the payload is stable.
         assert compute_anchor_hash(certificate) == expected
 
-    def test_re_anchoring_is_refused_not_silently_updated(self, institution, student):
+    def test_re_anchoring_is_refused_not_silently_updated(
+            self, institution, student):
         from aviation.services.certificate_anchor import anchor_certificate
 
         certificate = _issue_certificate(institution, student)
@@ -287,7 +285,8 @@ class TestCertificateAnchoring:
         with pytest.raises(ValueError, match="Unknown anchor chain"):
             anchor_certificate(certificate, chain="bitcoin")
 
-    def test_prospective_chains_report_their_trust_root(self, institution, student):
+    def test_prospective_chains_report_their_trust_root(
+            self, institution, student):
         from aviation.services.certificate_anchor import anchor_certificate
 
         certificate = _issue_certificate(institution, student)
@@ -303,7 +302,8 @@ class TestCertificateAnchoring:
         anchor_certificate(certificate)
         with connection.cursor() as cursor:
             cursor.execute(
-                "SELECT COUNT(*) FROM audit_events WHERE action = 'certificate.anchored'"
+                "SELECT COUNT(*) FROM audit_events "
+                "WHERE action = 'certificate.anchored'"
             )
             assert cursor.fetchone()[0] >= 1
 
@@ -328,8 +328,7 @@ class TestCertificateAnchoring:
         certificate = _issue_certificate(institution, student)
         anchor_certificate(certificate)
         response = APIClient(SERVER_NAME=TEST_DOMAIN).get(
-            f"{VERIFY}/{certificate.verification_code}"
-        )
+            f"{VERIFY}/{certificate.verification_code}")
         assert response.status_code == 200
         assert response.data["anchor"]["anchored"] is True
 
@@ -355,20 +354,17 @@ class TestCertificateAnchoring:
 class TestOfflineFlightRecordSync:
     def test_a_batch_of_captures_lands(self, student, aircraft):
         response = _client(student).post(
-            SYNC, {"captures": [_capture(), _capture()]}, format="json"
-        )
+            SYNC, {"captures": [_capture(), _capture()]}, format="json")
         assert response.status_code == 200, response.content
         assert response.data["summary"] == {
-            "received": 2,
-            "accepted": 2,
-            "duplicates": 0,
-            "errors": 0,
-        }
+            "received": 2, "accepted": 2, "duplicates": 0, "errors": 0}
 
     def test_replay_is_idempotent_on_client_uuid(self, student, aircraft):
         capture = _capture()
-        first = _client(student).post(SYNC, {"captures": [capture]}, format="json")
-        replay = _client(student).post(SYNC, {"captures": [dict(capture)]}, format="json")
+        first = _client(student).post(
+            SYNC, {"captures": [capture]}, format="json")
+        replay = _client(student).post(
+            SYNC, {"captures": [dict(capture)]}, format="json")
         assert first.data["summary"]["accepted"] == 1
         assert replay.data["summary"]["accepted"] == 0
         assert replay.data["summary"]["duplicates"] == 1
@@ -377,17 +373,21 @@ class TestOfflineFlightRecordSync:
     def test_entries_are_marked_offline_source(self, student, aircraft):
         from aviation.models import FlightLogEntry
 
-        response = _client(student).post(SYNC, {"captures": [_capture()]}, format="json")
-        entry = FlightLogEntry.objects.get(pk=response.data["accepted"][0]["entry_id"])
+        response = _client(student).post(
+            SYNC, {"captures": [_capture()]}, format="json")
+        entry = FlightLogEntry.objects.get(
+            pk=response.data["accepted"][0]["entry_id"])
         assert entry.source == "offline"
         assert entry.student == student
         assert entry.duration_minutes == 65
 
-    def test_unknown_aircraft_is_an_error_not_a_drop(self, student, aircraft):
+    def test_unknown_aircraft_is_an_error_not_a_drop(
+            self, student, aircraft):
         """One bad capture must not poison the batch — and must be visible."""
         good = _capture()
         bad = _capture(aircraft_type="XX99")
-        response = _client(student).post(SYNC, {"captures": [good, bad]}, format="json")
+        response = _client(student).post(
+            SYNC, {"captures": [good, bad]}, format="json")
         assert response.data["summary"]["accepted"] == 1
         assert response.data["summary"]["errors"] == 1
         assert "Unknown aircraft type 'XX99'" in response.data["errors"][0]["reason"]
@@ -405,62 +405,63 @@ class TestOfflineFlightRecordSync:
     def test_missing_fields_are_listed_not_guessed(self, student, aircraft):
         capture = _capture()
         del capture["duration_minutes"]
-        response = _client(student).post(SYNC, {"captures": [capture]}, format="json")
+        response = _client(student).post(
+            SYNC, {"captures": [capture]}, format="json")
         assert response.data["summary"]["errors"] == 1
         assert "duration_minutes" in response.data["errors"][0]["reason"]
 
-    def test_duplicate_uuid_within_a_batch_is_a_duplicate(self, student, aircraft):
+    def test_duplicate_uuid_within_a_batch_is_a_duplicate(
+            self, student, aircraft):
         capture = _capture()
         response = _client(student).post(
-            SYNC, {"captures": [capture, dict(capture)]}, format="json"
-        )
+            SYNC, {"captures": [capture, dict(capture)]}, format="json")
         assert response.data["summary"]["accepted"] == 1
         assert response.data["summary"]["duplicates"] == 1
 
     def test_malformed_uuid_is_an_error(self, student, aircraft):
         response = _client(student).post(
-            SYNC, {"captures": [_capture(client_uuid="not-a-uuid")]}, format="json"
-        )
+            SYNC, {"captures": [_capture(client_uuid="not-a-uuid")]},
+            format="json")
         assert response.data["summary"]["errors"] == 1
         assert "not a UUID" in response.data["errors"][0]["reason"]
 
     def test_a_student_cannot_sync_into_another_log(self, student, aircraft):
         other = _user("s24pilot4", "student")
         response = _client(student).post(
-            SYNC, {"captures": [_capture(student_email=other.email)]}, format="json"
-        )
+            SYNC, {"captures": [_capture(student_email=other.email)]},
+            format="json")
         assert response.data["summary"]["errors"] == 1
         assert "schedule.manage" in response.data["errors"][0]["reason"]
 
-    def test_an_instructor_may_sync_for_a_named_student(self, student, aircraft):
+    def test_an_instructor_may_sync_for_a_named_student(
+            self, student, aircraft):
         instructor = _user("s24instr", "instructor")
         response = _client(instructor).post(
-            SYNC, {"captures": [_capture(student_email=student.email)]}, format="json"
-        )
+            SYNC, {"captures": [_capture(student_email=student.email)]},
+            format="json")
         assert response.data["summary"]["accepted"] == 1
         from aviation.models import FlightLogEntry
 
-        assert (
-            FlightLogEntry.objects.get(pk=response.data["accepted"][0]["entry_id"]).student
-            == student
-        )
+        assert FlightLogEntry.objects.get(
+            pk=response.data["accepted"][0]["entry_id"]).student == student
 
     def test_unknown_student_email_is_a_loud_error(self, student, aircraft):
         instructor = _user("s24instr2", "instructor")
         response = _client(instructor).post(
-            SYNC, {"captures": [_capture(student_email="ghost@nowhere.test")]}, format="json"
-        )
+            SYNC,
+            {"captures": [_capture(student_email="ghost@nowhere.test")]},
+            format="json")
         assert response.data["summary"]["errors"] == 1
         assert "No pilot account" in response.data["errors"][0]["reason"]
 
     def test_empty_body_is_a_400(self, student, aircraft):
         assert _client(student).post(SYNC, {}, format="json").status_code == 400
-        assert _client(student).post(SYNC, {"captures": []}, format="json").status_code == 400
+        assert _client(student).post(
+            SYNC, {"captures": []}, format="json").status_code == 400
 
     def test_anonymous_is_unauthorised(self, aircraft):
         assert APIClient(SERVER_NAME=TEST_DOMAIN).post(
-            SYNC, {"captures": []}, format="json"
-        ).status_code in (401, 403)
+            SYNC, {"captures": []}, format="json").status_code in (401, 403)
 
 
 # ── 4. Pilot flags ship dark ────────────────────────────────────────────────
@@ -470,11 +471,8 @@ class TestSprint24Flags:
     def test_the_three_flags_exist_and_are_dark(self):
         from ai.models import FeatureFlag
 
-        for key in (
-            "reports.regulatory_audit",
-            "certificates.anchoring",
-            "flightrecords.offline_sync",
-        ):
+        for key in ("reports.regulatory_audit", "certificates.anchoring",
+                    "flightrecords.offline_sync"):
             flag = FeatureFlag.objects.filter(key=key, scope="global").first()
             if flag is not None:  # present only after a seed run
                 assert flag.enabled is False, key

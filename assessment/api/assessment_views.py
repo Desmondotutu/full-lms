@@ -3,7 +3,6 @@ API views for TG-3.2: Assessment Delivery Engine.
 
 Assessment CRUD, sections, accommodations, attempts, autosave, and submission.
 """
-
 from uuid import uuid4
 
 from django.db import models, transaction
@@ -39,10 +38,8 @@ from core_platform.rbac import Permission, require_perm
 
 # ── Assessment ─────────────────────────────────────────────────────────────────
 
-
 class AssessmentViewSet(viewsets.ModelViewSet):
     """Full CRUD for assessments with publish/close lifecycle."""
-
     queryset = Assessment.objects.prefetch_related("sections", "sections__assigned_questions")
     serializer_class = AssessmentSerializer
 
@@ -88,29 +85,76 @@ class AssessmentViewSet(viewsets.ModelViewSet):
         are staff data even when the individual results are not.
         """
         from assessment.services.auto_grader import question_analysis
-
         return Response(question_analysis(self.get_object()))
 
-    @action(detail=True, methods=["get"])
+    @action(detail=True, methods=["get", "post"])
     def preview(self, request, pk=None):
-        """GET /api/assessments/{id}/preview/ — preview as a student would see it (no answers)."""
+        """GET preview shape; POST starts a flagged preview attempt."""
         assessment = self.get_object()
+        if request.method == "POST":
+            if request.user.role not in (
+                "instructor", "institution_admin", "platform_admin",
+            ):
+                return Response(
+                    {"error": "Only staff can start a preview attempt."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            from assessment.services.quiz_delivery_service import (
+                create_preview_attempt,
+            )
+            attempt = create_preview_attempt(assessment, request.user)
+            return Response(
+                AssessmentAttemptSerializer(attempt).data,
+                status=status.HTTP_201_CREATED,
+            )
         serializer = AssessmentSerializer(assessment, context={"request": request})
-        data = serializer.data
-        # Strip answer-related data from sections/questions
-        # Note: question_version is a FK ID in the section serializer,
-        # not a nested dict, so answer keys are never present.
-        # QA-GATE-3.1: The QuestionVersionSerializer role-aware get_answer_key
-        # already returns None for students.
-        return Response(data)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=["post"])
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def regrade(self, request, pk=None):
+        """POST /api/assessments/{id}/regrade/ — regrade all attempts."""
+        from assessment.models import AssessmentAttempt
+        from assessment.services.quiz_delivery_service import regrade_attempt
+        assessment = self.get_object()
+        attempts = AssessmentAttempt.objects.filter(
+            assessment=assessment, is_preview=False,
+        ).exclude(status="in_progress")
+        results = []
+        for attempt in attempts:
+            report = regrade_attempt(attempt)
+            attempt.refresh_from_db()
+            results.append({
+                "attempt": attempt.id,
+                "total_score": (
+                    str(attempt.total_score)
+                    if attempt.total_score is not None else None
+                ),
+                "percentage": (
+                    str(attempt.percentage)
+                    if attempt.percentage is not None else None
+                ),
+                "grading": report,
+            })
+        return Response({"attempts": len(results), "results": results})
+
+    @action(detail=True, methods=["get"], url_path=r"reports/(?P<kind>[a-z]+)")
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def reports(self, request, pk=None, kind=None):
+        """GET /api/assessments/{id}/reports/attempts|grades|responses|statistics/."""
+        from assessment.services.quiz_delivery_service import reports
+        if kind not in ("attempts", "grades", "responses", "statistics"):
+            return Response(
+                {"error": "Unknown report kind."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(reports(self.get_object(), kind))
 
 
 # ── Assessment Sections ───────────────────────────────────────────────────────
 
-
 class AssessmentSectionViewSet(viewsets.ModelViewSet):
     """CRUD for assessment sections."""
-
     queryset = AssessmentSection.objects.prefetch_related("assigned_questions")
     serializer_class = AssessmentSectionSerializer
 
@@ -167,7 +211,6 @@ class AssessmentSectionViewSet(viewsets.ModelViewSet):
 
 # ── Assessment Accommodations ─────────────────────────────────────────────────
 
-
 def _reject_if_invalid(instance):
     """Run the model's ``clean()`` and report failures as HTTP 400.
 
@@ -192,7 +235,6 @@ class AssessmentAccommodationViewSet(viewsets.ModelViewSet):
     serializer, so the invariant holds no matter which path writes the
     row.
     """
-
     queryset = AssessmentAccommodation.objects.select_related("student", "approved_by")
     serializer_class = AssessmentAccommodationSerializer
 
@@ -208,7 +250,8 @@ class AssessmentAccommodationViewSet(viewsets.ModelViewSet):
         # Wrapped in a transaction: ``clean()`` runs after the serializer
         # has filled the row, and a rejected accommodation must not be
         # left behind as a half-written grant.
-        instance = serializer.save(approved_by=self.request.user, approved_at=timezone.now())
+        instance = serializer.save(
+            approved_by=self.request.user, approved_at=timezone.now())
         _reject_if_invalid(instance)
 
     @transaction.atomic
@@ -219,14 +262,10 @@ class AssessmentAccommodationViewSet(viewsets.ModelViewSet):
 
 # ── Attempts ──────────────────────────────────────────────────────────────────
 
-
 class AssessmentAttemptViewSet(viewsets.ModelViewSet):
     """Attempt lifecycle: start, answer, autosave, submit."""
-
     queryset = AssessmentAttempt.objects.prefetch_related(
-        "answers",
-        "snapshot",
-        "receipt",
+        "answers", "snapshot", "receipt",
     ).select_related("assessment", "student")
     serializer_class = AssessmentAttemptSerializer
 
@@ -234,6 +273,8 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         if self.action == "list":
             return AssessmentAttemptListSerializer
         return AssessmentAttemptSerializer
+
+    STAFF_ROLES = ("instructor", "institution_admin", "platform_admin")
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -243,16 +284,49 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         # Students only see their own attempts — plus the group attempts
         # of the groups they belong to (Sprint 27, row #5): a shared
         # attempt is as much theirs as the one they started themselves.
-        if self.request.user.role == "student":
+        if self.request.user.role not in self.STAFF_ROLES:
             from assessment.services.group_attempt_service import (
                 member_group_ids,
             )
-
             qs = qs.filter(
+                is_preview=False,
+            ).filter(
                 models.Q(student=self.request.user)
                 | models.Q(group_id__in=member_group_ids(self.request.user))
             )
         return qs
+
+    def _deny_non_staff(self):
+        if self.request.user.role not in self.STAFF_ROLES:
+            return Response(
+                {"error": "Only staff can change attempts directly."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return None
+
+    def create(self, request, *args, **kwargs):
+        denied = self._deny_non_staff()
+        if denied:
+            return denied
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        denied = self._deny_non_staff()
+        if denied:
+            return denied
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        denied = self._deny_non_staff()
+        if denied:
+            return denied
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        denied = self._deny_non_staff()
+        if denied:
+            return denied
+        return super().destroy(request, *args, **kwargs)
 
     @action(detail=False, methods=["post"])
     def start(self, request):
@@ -270,8 +344,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
 
         assessment = get_object_or_404(
             Assessment.objects.prefetch_related(
-                "sections",
-                "sections__assigned_questions__question_version__answer_key",
+                "sections", "sections__assigned_questions__question_version__answer_key",
             ),
             id=assessment_id,
         )
@@ -290,23 +363,40 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
             group_for,
             shared_attempt,
         )
-
         group = group_for(assessment, request.user)
         if assessment.group_assignment and group is None:
             return Response(
-                {"error": "You are not in a group for this group assessment."},
+                {"error": "You are not in a group for this group "
+                          "assessment."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        # Access code gate (Blackboard parity row #29)
-        expected_code = (assessment.access_code or "").strip()
-        if expected_code:
-            provided = (request.data.get("access_code") or "").strip()
-            if provided != expected_code:
-                return Response(
-                    {"error": "Invalid or missing access code."},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+        from assessment.services import quiz_delivery_service
+        now = timezone.now()
+        settings = quiz_delivery_service.effective_settings(
+            assessment, request.user, now=now,
+        )
+        # Access code gate (Blackboard parity row #29), with override code.
+        expected_code = ((settings or {}).get("access_code") or "").strip()
+        provided_code = (request.data.get("access_code") or "").strip()
+        if expected_code and provided_code != expected_code:
+            return Response(
+                {"error": "Invalid or missing access code."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        access_reasons = quiz_delivery_service.check_access_rules(
+            assessment, request.user, provided_code=provided_code,
+            request=request, now=now,
+        )
+        # The code check above already passed; drop duplicate code reason.
+        access_reasons = [
+            r for r in access_reasons if "access code" not in r.lower()
+        ]
+        if access_reasons:
+            return Response(
+                {"error": access_reasons[0]},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         if group is not None:
             # One attempt per group: a member reopening start() gets the
@@ -324,8 +414,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
             # (assessment, student, attempt_number) uniqueness rule the
             # moment one member starts twice.
             existing = AssessmentAttempt.objects.filter(
-                assessment=assessment,
-                group=group,
+                assessment=assessment, group=group,
             ).count()
             if group_attempt_limit_reached(assessment, group, existing):
                 return Response(
@@ -335,23 +424,28 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         else:
             # Check attempt count (honours per-student exceptions, row #61)
             existing = AssessmentAttempt.objects.filter(
-                assessment=assessment,
-                student=request.user,
+                assessment=assessment, student=request.user,
             ).count()
             from assessment.services.exception_service import attempt_limit_reached
-
-            if attempt_limit_reached(assessment, request.user, existing):
+            override = settings.get("override")
+            override_max = override.max_attempts if override is not None else None
+            if override_max is not None:
+                limit_reached = bool(override_max) and existing >= override_max
+            else:
+                limit_reached = attempt_limit_reached(
+                    assessment, request.user, existing,
+                )
+            if limit_reached:
                 return Response(
                     {"error": "Maximum attempts reached."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-        # Calculate deadline with accommodations
-        base_minutes = assessment.time_limit_minutes
+        # Calculate deadline with overrides and accommodations
+        base_minutes = settings.get("time_limit_minutes")
         effective_minutes = base_minutes
         accs = AssessmentAccommodation.objects.filter(
-            assessment=assessment,
-            student=request.user,
+            assessment=assessment, student=request.user,
         )
         for acc in accs:
             effective_minutes = acc.effective_time_limit(effective_minutes)
@@ -365,6 +459,8 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         deadline = timezone.now() + timezone.timedelta(
             minutes=effective_minutes or 120,
         )
+        if settings.get("close_at") and deadline > settings["close_at"]:
+            deadline = settings["close_at"]
 
         with transaction.atomic():
             attempt = AssessmentAttempt.objects.create(
@@ -375,35 +471,41 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                 deadline_at=deadline,
             )
 
-            # Build snapshot data
-            snapshot_data = {
-                "title": assessment.title,
-                "sections": [],
-            }
-            for section in assessment.sections.all():
-                sec_data = {
-                    "title": section.title,
-                    "instructions": section.instructions,
-                    "page_breaks": section.page_breaks,
-                    "questions": [],
-                }
-                for sq in section.assigned_questions.all():
-                    qv = sq.question_version
-                    q_data = {
-                        "id": qv.id,
-                        "stem": qv.content.get("stem", ""),
-                        "options": qv.content.get("options", []),
-                        "question_type": qv.question.question_type,
-                        "points": str(sq.effective_points),
-                    }
-                    sec_data["questions"].append(q_data)
-                snapshot_data["sections"].append(sec_data)
-
+            # Build frozen snapshot data (configured slots / random sets or
+            # legacy section assignments).
+            seed = uuid4().hex
+            snapshot_data = quiz_delivery_service.build_snapshot_data(
+                assessment, seed=seed,
+            )
             AttemptSnapshot.objects.create(
                 attempt=attempt,
                 assessment_data=snapshot_data,
-                randomization_seed=uuid4().hex,
+                randomization_seed=seed,
             )
+            slot_rows = quiz_delivery_service.attach_engine(
+                attempt, assessment, snapshot_data, seed=seed, user=request.user,
+            )
+            if assessment.attempt_on_last and not group:
+                previous = AssessmentAttempt.objects.filter(
+                    assessment=assessment, student=request.user,
+                    is_preview=False,
+                ).exclude(pk=attempt.pk).exclude(status="in_progress").order_by(
+                    "-submitted_at", "-id",
+                ).first()
+                if previous is not None:
+                    by_version = {s.question_version_id: s for s in slot_rows}
+                    for old_answer in previous.answers.all():
+                        slot = by_version.get(old_answer.question_version_id)
+                        if slot is None:
+                            continue
+                        try:
+                            quiz_delivery_service.save_slot_answer(
+                                attempt, slot.slot_number,
+                                old_answer.answer_data or {},
+                                action="save", user=request.user,
+                            )
+                        except ValueError:
+                            continue
 
         return Response(
             AssessmentAttemptSerializer(attempt).data,
@@ -458,11 +560,14 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
 
         # Sprint 27 — score the objective part at submission. Manual
         # questions leave the attempt totals null until a marker posts
-        # (see auto_grader.grade_attempt); the report rides along so the
+                # (see auto_grader.grade_attempt); the report rides along so the
         # client can say "scored 8 of 10, 2 awaiting marking" honestly.
-        from assessment.services.auto_grader import grade_attempt
-
-        grading = grade_attempt(attempt)
+        if attempt.attempt_slots.exists():
+            from assessment.services.quiz_delivery_service import grade_attempt_engine
+            grading = grade_attempt_engine(attempt)
+        else:
+            from assessment.services.auto_grader import grade_attempt
+            grading = grade_attempt(attempt)
         attempt.refresh_from_db()
 
         payload = AssessmentAttemptSerializer(attempt).data
@@ -530,16 +635,15 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                 actor=request.user,
             )
         except PermissionError as exc:
-            return Response({"error": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+            return Response({"error": str(exc)},
+                            status=status.HTTP_403_FORBIDDEN)
 
-        return Response(
-            {
-                "group": attempt.group_id,
-                "component": component.id,
-                "score": str(attempt.total_score),
-                "members_graded": len(entries),
-            }
-        )
+        return Response({
+            "group": attempt.group_id,
+            "component": component.id,
+            "score": str(attempt.total_score),
+            "members_graded": len(entries),
+        })
 
     @action(detail=True, methods=["post"])
     @require_perm(Permission.ASSESSMENT_GRADE)
@@ -551,9 +655,18 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         immutable snapshot rather than stacking on top of them.
         """
         attempt = self.get_object()
-        from assessment.services.auto_grader import grade_attempt
-
-        grading = grade_attempt(attempt)
+        from assessment.services.quiz_delivery_service import is_staff_user
+        if not is_staff_user(request.user, attempt.assessment):
+            return Response(
+                {"error": "Only staff can regrade attempts."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if attempt.attempt_slots.exists():
+            from assessment.services.quiz_delivery_service import regrade_attempt
+            grading = regrade_attempt(attempt)
+        else:
+            from assessment.services.auto_grader import grade_attempt
+            grading = grade_attempt(attempt)
         attempt.refresh_from_db()
         payload = AssessmentAttemptSerializer(attempt).data
         payload["grading"] = grading
@@ -564,12 +677,10 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         """POST /api/attempts/{id}/record_activity/ — heartbeat to extend grace period."""
         attempt = self.get_object()
         attempt.record_activity()
-        return Response(
-            {
-                "last_activity_at": attempt.last_activity_at,
-                "remaining_seconds": attempt.remaining_seconds,
-            }
-        )
+        return Response({
+            "last_activity_at": attempt.last_activity_at,
+            "remaining_seconds": attempt.remaining_seconds,
+        })
 
     @action(detail=True, methods=["post"])
     def autosave(self, request, pk=None):
@@ -628,21 +739,198 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         )
 
         attempt.record_activity()
-        return Response(
-            {
-                "status": "saved",
-                "idempotency_key": key,
-                "answers_saved": saved_versions,
+        return Response({
+            "status": "saved",
+            "idempotency_key": key,
+            "answers_saved": saved_versions,
+        })
+
+    @action(detail=True, methods=["post"], url_path="check-overdue")
+    def check_overdue(self, request, pk=None):
+        """POST /api/attempts/{id}/check-overdue/ — apply overdue policy."""
+        from assessment.services.quiz_delivery_service import check_overdue
+        attempt = self.get_object()
+        result = check_overdue(attempt)
+        attempt.refresh_from_db()
+        payload = {"result": result}
+        payload.update(AssessmentAttemptSerializer(attempt).data)
+        return Response(payload)
+
+    @action(detail=True, methods=["get"])
+    def layout(self, request, pk=None):
+        """GET /api/attempts/{id}/layout/ — pages and slots without answers."""
+        from assessment.services.question_engine import render_question
+        attempt = self.get_object()
+        pages = {}
+        for slot in attempt.attempt_slots.select_related(
+            "question_version__question", "question_attempt",
+        ).order_by("page", "sort_order", "slot_number"):
+            rendered = render_question(slot.question_version)
+            qa = slot.question_attempt
+            page = pages.setdefault(slot.page, {"page": slot.page, "slots": []})
+            page["slots"].append({
+                "slot_number": slot.slot_number,
+                "page": slot.page,
+                "max_mark": str(slot.max_mark),
+                "question": rendered,
+                "state": qa.current_state if qa else "todo",
+                "fraction": (
+                    str(qa.final_fraction)
+                    if qa and qa.final_fraction is not None else None
+                ),
+            })
+        return Response({
+            "attempt": attempt.id,
+            "status": attempt.status,
+            "behaviour": attempt.assessment.question_behaviour,
+            "questions_per_page": attempt.assessment.questions_per_page,
+            "pages": [pages[k] for k in sorted(pages)],
+        })
+
+    @action(detail=True, methods=["post"], url_path=r"page/(?P<page>[0-9]+)/save")
+    def page_save(self, request, pk=None, page=None):
+        """POST /api/attempts/{id}/page/{n}/save/ — idempotent page save."""
+        attempt = self.get_object()
+        if attempt.status != "in_progress":
+            return Response(
+                {"error": "Attempt is not in progress."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        key = request.data.get("idempotency_key")
+        if not key:
+            return Response(
+                {"error": "idempotency_key is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        existing = AttemptAutosave.objects.filter(idempotency_key=key).first()
+        if existing is not None:
+            return Response({
+                "status": "already_saved", "idempotency_key": key,
+                "answers_saved": existing.answers_saved,
+            })
+        from assessment.services.quiz_delivery_service import save_slot_answer
+        page_number = int(page)
+        page_slots = list(attempt.attempt_slots.filter(
+            page=page_number,
+        ).order_by("slot_number"))
+        items = request.data.get("answers")
+        if items is None:
+            items = [{
+                "slot_number": request.data.get("slot_number"),
+                "answer_data": request.data.get("answer_data") or {},
+                "sequence_number": request.data.get("sequence_number"),
+            }]
+        saved_versions = {}
+        errors = []
+        for index, item in enumerate(items or []):
+            slot_number = item.get("slot_number")
+            if slot_number is None:
+                if index < len(page_slots):
+                    slot_number = page_slots[index].slot_number
+                else:
+                    continue
+            seq = item.get("sequence_number")
+            if seq is None:
+                seq = page_number * 10000 + index + 1
+            try:
+                step, answer = save_slot_answer(
+                    attempt, int(slot_number), item.get("answer_data") or {},
+                    action=item.get("action", "save"),
+                    sequence_number=int(seq), user=request.user,
+                )
+            except PermissionError as exc:
+                return Response(
+                    {"error": str(exc)}, status=status.HTTP_403_FORBIDDEN,
+                )
+            except (ValueError, ArithmeticError) as exc:
+                errors.append({"slot_number": slot_number, "error": str(exc)})
+                continue
+            saved_versions[str(slot_number)] = {
+                "step": step.sequence_number,
+                "state": step.state,
+                "response": step.response,
+                "answer_version": answer.save_version,
             }
+        if errors:
+            return Response(
+                {"error": "Some answers could not be saved.", "details": errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        AttemptAutosave.objects.create(
+            attempt=attempt, idempotency_key=key,
+            saved_state={"page": page_number},
+            answers_saved=saved_versions,
         )
+        return Response({
+            "status": "saved", "idempotency_key": key, "page": page_number,
+            "answers_saved": saved_versions,
+        })
+
+    @action(detail=True, methods=["get"])
+    def review(self, request, pk=None):
+        """GET /api/attempts/{id}/review/ — matrix-filtered review."""
+        from assessment.services.quiz_delivery_service import review_payload
+        attempt = self.get_object()
+        try:
+            payload = review_payload(attempt, request.user)
+        except PermissionError as exc:
+            return Response(
+                {"error": str(exc)}, status=status.HTTP_403_FORBIDDEN,
+            )
+        return Response(payload)
+
+    @action(detail=True, methods=["post"], url_path="manual-grade")
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def manual_grade(self, request, pk=None):
+        """POST /api/attempts/{id}/manual-grade/ — grade one slot."""
+        from assessment.services.quiz_delivery_service import (
+            is_staff_user,
+            manual_grade_slot,
+        )
+        attempt = self.get_object()
+        if not is_staff_user(request.user, attempt.assessment):
+            return Response(
+                {"error": "Only staff can grade attempts."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        slot_number = request.data.get("slot_number")
+        if slot_number is None:
+            return Response(
+                {"error": "slot_number is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            fraction = request.data.get("fraction")
+            step, grading = manual_grade_slot(
+                attempt, int(slot_number), fraction,
+                comment=request.data.get("comment", ""),
+                grader=request.user,
+                sequence_number=request.data.get("sequence_number"),
+            )
+        except PermissionError as exc:
+            return Response(
+                {"error": str(exc)}, status=status.HTTP_403_FORBIDDEN,
+            )
+        except (ValueError, ArithmeticError) as exc:
+            return Response(
+                {"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        attempt.refresh_from_db()
+        return Response({
+            "step": {
+                "sequence_number": step.sequence_number,
+                "state": step.state,
+                "fraction": str(step.fraction) if step.fraction is not None else None,
+            },
+            "grading": grading,
+            "attempt": AssessmentAttemptSerializer(attempt).data,
+        })
 
 
 # ── Attempt Answers ──────────────────────────────────────────────────────────
 
-
 class AttemptAnswerViewSet(viewsets.ModelViewSet):
     """Individual answer management within an attempt."""
-
     queryset = AttemptAnswer.objects.select_related("question_version")
     serializer_class = AttemptAnswerSerializer
 
@@ -659,9 +947,7 @@ class AttemptAnswerViewSet(viewsets.ModelViewSet):
 
 # ── Submission Receipts ──────────────────────────────────────────────────────
 
-
 class SubmissionReceiptViewSet(viewsets.ReadOnlyModelViewSet):
     """Read-only access to submission receipts."""
-
     queryset = SubmissionReceipt.objects.select_related("attempt")
     serializer_class = SubmissionReceiptSerializer

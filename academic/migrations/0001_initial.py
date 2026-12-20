@@ -7,6 +7,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     initial = True
 
     dependencies = [
@@ -28,7 +29,9 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "name",
-                    models.CharField(help_text="e.g. 'Standard 4.0 Scale'", max_length=100),
+                    models.CharField(
+                        help_text="e.g. 'Standard 4.0 Scale'", max_length=100
+                    ),
                 ),
                 (
                     "scale_type",
@@ -170,7 +173,9 @@ class Migration(migrations.Migration):
                 ("order", models.PositiveSmallIntegerField(default=0)),
                 (
                     "body",
-                    models.TextField(blank=True, help_text="HTML content for rich_text type"),
+                    models.TextField(
+                        blank=True, help_text="HTML content for rich_text type"
+                    ),
                 ),
                 (
                     "video_url",
@@ -250,7 +255,9 @@ class Migration(migrations.Migration):
                 ("waitlist_capacity", models.PositiveSmallIntegerField(default=0)),
                 (
                     "schedule_days",
-                    models.CharField(blank=True, help_text="e.g. 'MWF' or 'TuTh'", max_length=20),
+                    models.CharField(
+                        blank=True, help_text="e.g. 'MWF' or 'TuTh'", max_length=20
+                    ),
                 ),
                 ("schedule_start_time", models.TimeField(blank=True, null=True)),
                 ("schedule_end_time", models.TimeField(blank=True, null=True)),
@@ -295,7 +302,9 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "name",
-                    models.CharField(help_text="e.g. 'Final Exam', 'Homework 1'", max_length=255),
+                    models.CharField(
+                        help_text="e.g. 'Final Exam', 'Homework 1'", max_length=255
+                    ),
                 ),
                 ("description", models.TextField(blank=True)),
                 (
@@ -487,7 +496,9 @@ class Migration(migrations.Migration):
                 ("updated_at", models.DateTimeField(auto_now=True)),
                 (
                     "version",
-                    models.PositiveIntegerField(default=1, help_text="Optimistic lock version"),
+                    models.PositiveIntegerField(
+                        default=1, help_text="Optimistic lock version"
+                    ),
                 ),
                 (
                     "course_offering",
@@ -578,12 +589,16 @@ class Migration(migrations.Migration):
                 ("name", models.CharField(max_length=255)),
                 (
                     "short_name",
-                    models.CharField(help_text="Abbreviation, e.g. 'MIT'", max_length=50),
+                    models.CharField(
+                        help_text="Abbreviation, e.g. 'MIT'", max_length=50
+                    ),
                 ),
                 ("description", models.TextField(blank=True)),
                 (
                     "logo",
-                    models.ImageField(blank=True, null=True, upload_to="institution_logos/"),
+                    models.ImageField(
+                        blank=True, null=True, upload_to="institution_logos/"
+                    ),
                 ),
                 ("primary_color", models.CharField(default="#1a365d", max_length=7)),
                 ("email", models.EmailField(blank=True, max_length=254)),
@@ -657,7 +672,9 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "name",
-                    models.CharField(help_text="e.g. 'Academic Year 2026-2027'", max_length=100),
+                    models.CharField(
+                        help_text="e.g. 'Academic Year 2026-2027'", max_length=100
+                    ),
                 ),
                 ("code", models.CharField(help_text="e.g. 'AY2026-27'", max_length=20)),
                 ("start_date", models.DateField()),
@@ -758,7 +775,9 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "name",
-                    models.CharField(help_text="e.g. 'Fall Semester 2026'", max_length=100),
+                    models.CharField(
+                        help_text="e.g. 'Fall Semester 2026'", max_length=100
+                    ),
                 ),
                 ("code", models.CharField(help_text="e.g. 'FA2026'", max_length=20)),
                 (
@@ -790,7 +809,9 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "grade_submission_deadline",
-                    models.DateField(help_text="Instructors must submit grades by this date"),
+                    models.DateField(
+                        help_text="Instructors must submit grades by this date"
+                    ),
                 ),
                 ("is_active", models.BooleanField(default=True)),
                 ("created_at", models.DateTimeField(auto_now_add=True)),
@@ -1054,7 +1075,9 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "earned_score",
-                    models.DecimalField(blank=True, decimal_places=2, max_digits=7, null=True),
+                    models.DecimalField(
+                        blank=True, decimal_places=2, max_digits=7, null=True
+                    ),
                 ),
                 (
                     "status",

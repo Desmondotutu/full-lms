@@ -24,15 +24,21 @@ from __future__ import annotations
 import logging
 
 from django.core.exceptions import ValidationError
-from rest_framework import status
+from django.db.models import Q
+from rest_framework import status, viewsets
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from academic.models.integrations import SCORMPackage
+from standards import aicc as aicc_mod
 from standards import cmi, scorm_api, services, xapi
 from standards.models import (
+    AiccAttempt,
     ScormRuntime,
+    XapiActivity,
+    XapiActor,
     XapiStatement,
 )
 from standards.permissions import (
@@ -80,26 +86,24 @@ def _may_access_package(request, package) -> bool:
 
     offering_ids = set(
         Enrollment.objects.filter(
-            student=user,
-            status__in=("active", "completed"),
+            student=user, status__in=("active", "completed"),
         ).values_list("course_offering_id", flat=True)
     )
     teaching_ids = set(
         TeachingAssignment.objects.filter(
-            user=user,
-            role__in=["instructor", "ta", "assistant", "examiner"],
+            user=user, role__in=["instructor", "ta", "assistant", "examiner"],
         ).values_list("offering_id", flat=True)
     )
     if teaching_ids & offering_ids:
         return True
 
     return bool(
-        CourseOffering.objects.filter(course_id=package.course_id, id__in=offering_ids).exists()
+        CourseOffering.objects.filter(
+            course_id=package.course_id, id__in=offering_ids).exists()
     )
 
 
 # ── SCORM / cmi5 runtime ────────────────────────────────────────────────────
-
 
 class RuntimeView(APIView):
     """
@@ -115,22 +119,15 @@ class RuntimeView(APIView):
     required_flag = FLAG_SCORM
 
     #: The standard's eight API calls, by content-supplied name.
-    CALLS = (
-        "Initialize",
-        "Terminate",
-        "GetValue",
-        "SetValue",
-        "Commit",
-        "GetLastError",
-        "GetErrorString",
-        "GetDiagnostic",
-    )
+    CALLS = ("Initialize", "Terminate", "GetValue", "SetValue", "Commit",
+             "GetLastError", "GetErrorString", "GetDiagnostic")
 
     def post(self, request):
         call = (request.data.get("call") or "").strip()
         if call not in self.CALLS:
             return Response(
-                {"detail": f"{call!r} is not an API_1484_11 call.", "supported": list(self.CALLS)},
+                {"detail": f"{call!r} is not an API_1484_11 call.",
+                 "supported": list(self.CALLS)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         package = _package_or_404(request)
@@ -141,11 +138,10 @@ class RuntimeView(APIView):
 
         version = cmi.normalise_version(package.version)
         if version == cmi.CMI5 and not flag_enabled(
-            FLAG_CMI5,
-            user=request.user,
-            tenant=getattr(request, "tenant", None),
+            FLAG_CMI5, user=request.user, tenant=getattr(request, "tenant", None),
         ):
-            return Response({"detail": "cmi5 is not enabled."}, status=status.HTTP_403_FORBIDDEN)
+            return Response({"detail": "cmi5 is not enabled."},
+                            status=status.HTTP_403_FORBIDDEN)
 
         try:
             runtime, result = self._dispatch(request, call, package, version)
@@ -165,24 +161,24 @@ class RuntimeView(APIView):
         """
         student = request.user
         if call == "Initialize":
-            return scorm_api.open_runtime(package=package, student=student, version=version), "true"
+            return scorm_api.open_runtime(
+                package=package, student=student, version=version), "true"
 
         runtime = (
             ScormRuntime.objects.filter(package=package, student=student)
-            .order_by("-attempt_number")
-            .first()
+            .order_by("-attempt_number").first()
         )
         if runtime is None:
             raise ValidationError("Call Initialize first.")
 
         if call == "Terminate":
-            return scorm_api.terminate(runtime, request.data.get("value") or "suspend"), "true"
+            return scorm_api.terminate(
+                runtime, request.data.get("value") or "suspend"), "true"
         if call == "GetValue":
             return runtime, scorm_api.get_value(runtime, request.data.get("key") or "")
         if call == "SetValue":
             return runtime, scorm_api.set_value(
-                runtime, request.data.get("key") or "", request.data.get("value", "")
-            )
+                runtime, request.data.get("key") or "", request.data.get("value", ""))
         if call == "Commit":
             return services.commit_runtime(runtime), "true"
         if call == "GetLastError":
@@ -210,7 +206,8 @@ class RuntimeView(APIView):
         envelope = {
             "result": result,
             "last_error": runtime.last_error,
-            "error_string": scorm_api.ERROR_TEXT.get(runtime.last_error, scorm_api.ERROR_TEXT["0"]),
+            "error_string": scorm_api.ERROR_TEXT.get(
+                runtime.last_error, scorm_api.ERROR_TEXT["0"]),
         }
         if call == "GetLastError":
             envelope["result"] = "true" if runtime.last_error == "0" else "false"
@@ -235,18 +232,10 @@ class AiccRuntimeView(APIView):
 
     def post(self, request):
         call = (request.data.get("call") or "").strip()
-        if call not in (
-            "Initialize",
-            "Terminate",
-            "GetValue",
-            "SetValue",
-            "Commit",
-            "GetLastError",
-            "GetErrorString",
-        ):
-            return Response(
-                {"detail": f"{call!r} is not an AICC call."}, status=status.HTTP_400_BAD_REQUEST
-            )
+        if call not in ("Initialize", "Terminate", "GetValue", "SetValue",
+                        "Commit", "GetLastError", "GetErrorString"):
+            return Response({"detail": f"{call!r} is not an AICC call."},
+                            status=status.HTTP_400_BAD_REQUEST)
         package = _package_or_404(request)
         if package is None:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -257,14 +246,14 @@ class AiccRuntimeView(APIView):
         if call == "Initialize":
             return Response({"attempt": attempt.pk, "result": "true"})
         if call == "GetValue":
-            value = services.get_aicc_value(attempt=attempt, key=request.data.get("key") or "")
-            return Response({"result": "true", "value": value, "last_error": attempt.last_error})
+            value = services.get_aicc_value(
+                attempt=attempt, key=request.data.get("key") or "")
+            return Response({"result": "true", "value": value,
+                             "last_error": attempt.last_error})
         if call == "SetValue":
             outcome = services.set_aicc_value(
-                attempt=attempt,
-                key=request.data.get("key") or "",
-                value=request.data.get("value", ""),
-            )
+                attempt=attempt, key=request.data.get("key") or "",
+                value=request.data.get("value", ""))
             return Response({"result": outcome, "last_error": attempt.last_error})
         if call == "Commit":
             services.commit_aicc(attempt)
@@ -275,13 +264,11 @@ class AiccRuntimeView(APIView):
             return Response({"result": "true"})
         if call == "GetLastError":
             return Response({"result": attempt.last_error})
-        return Response(
-            {"result": scorm_api.ERROR_TEXT.get(attempt.last_error, scorm_api.ERROR_TEXT["0"])}
-        )
+        return Response({"result": scorm_api.ERROR_TEXT.get(
+            attempt.last_error, scorm_api.ERROR_TEXT["0"])})
 
 
 # ── xAPI LRS ────────────────────────────────────────────────────────────────
-
 
 def _xapi_authentication():
     """
@@ -336,10 +323,8 @@ class XapiStatementsView(APIView):
         # 2nd edition allows a single statement or a list.
         statements = body if isinstance(body, list) else [body]
         if len(statements) > 1000:
-            return Response(
-                {"detail": "Batch too large; send at most 1000."},
-                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            )
+            return Response({"detail": "Batch too large; send at most 1000."},
+                            status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
         try:
             outcome = xapi.store_statements(statements)
         except ValidationError as exc:
@@ -384,6 +369,5 @@ class StatementBuilderView(APIView):
         if flight is None:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         outcome = xapi.store_statements(
-            xapi.statements_for_flight(flight=flight, actor_user=request.user)
-        )
+            xapi.statements_for_flight(flight=flight, actor_user=request.user))
         return Response(outcome, status=status.HTTP_201_CREATED)

@@ -4,6 +4,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
+
     dependencies = [
         ("academic", "0028_goalset_goal_contentgoalalignment_and_more"),
     ]

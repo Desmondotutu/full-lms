@@ -45,26 +45,15 @@ class FlightLogSyncView(APIView):
         captures = body.get("captures")
         if not isinstance(captures, list) or not captures:
             return Response(
-                {
-                    "detail": "Send a non-empty 'captures' array.",
-                    "remediation": {
-                        "example": {
-                            "captures": [
-                                {
-                                    "client_uuid": "3f9d…",
-                                    "date": "2026-09-30",
-                                    "duration_minutes": 65,
-                                    "aircraft_type": "C172",
-                                    "kind": "flight",
-                                    "role": "dual",
-                                    "time_of_day": "day",
-                                    "conditions": "vfr",
-                                    "scenario": "Pattern work",
-                                }
-                            ]
-                        }
-                    },
-                },
+                {"detail": "Send a non-empty 'captures' array.",
+                 "remediation": {"example": {
+                     "captures": [{
+                         "client_uuid": "3f9d…", "date": "2026-09-30",
+                         "duration_minutes": 65, "aircraft_type": "C172",
+                         "kind": "flight", "role": "dual",
+                         "time_of_day": "day", "conditions": "vfr",
+                         "scenario": "Pattern work",
+                     }]}}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -75,98 +64,72 @@ class FlightLogSyncView(APIView):
         can_sync_others = (
             has_permission(request.user, Permission.SCHEDULE_MANAGE)
             or request.user.is_staff
-            or any(
-                role in {"instructor", "chief_flight_instructor"}
-                for role in effective_system_roles(request.user)
-            )
-        )
+            or any(role in {"instructor", "chief_flight_instructor"}
+                   for role in effective_system_roles(request.user)))
         accepted, duplicates, errors = [], [], []
         seen_uuids: set[str] = set()
 
         for index, capture in enumerate(captures):
             if not isinstance(capture, dict):
-                errors.append(
-                    {"index": index, "status": "error", "reason": "Capture must be an object."}
-                )
+                errors.append({"index": index, "status": "error",
+                               "reason": "Capture must be an object."})
                 continue
             missing = [f for f in REQUIRED_FIELDS if not capture.get(f)]
             if missing:
-                errors.append(
-                    {
-                        "index": index,
-                        "status": "error",
-                        "reason": "Missing field(s): " + ", ".join(missing) + ".",
-                    }
-                )
+                errors.append({"index": index, "status": "error",
+                               "reason": "Missing field(s): "
+                                         + ", ".join(missing) + "."})
                 continue
 
             raw_uuid = str(capture["client_uuid"])
             try:
                 capture_uuid = uuid.UUID(raw_uuid)
             except (ValueError, AttributeError):
-                errors.append(
-                    {
-                        "index": index,
-                        "client_uuid": raw_uuid,
-                        "status": "error",
-                        "reason": "client_uuid is not a UUID.",
-                    }
-                )
+                errors.append({"index": index, "client_uuid": raw_uuid,
+                               "status": "error",
+                               "reason": "client_uuid is not a UUID."})
                 continue
 
             if capture_uuid in seen_uuids:
-                duplicates.append(
-                    {
-                        "index": index,
-                        "client_uuid": raw_uuid,
-                        "reason": "Repeated within this batch.",
-                    }
-                )
+                duplicates.append({
+                    "index": index, "client_uuid": raw_uuid,
+                    "reason": "Repeated within this batch."})
                 continue
             seen_uuids.add(capture_uuid)
 
             target_student = request.user
             if capture.get("student_email"):
                 if not can_sync_others:
-                    errors.append(
-                        {
-                            "index": index,
-                            "client_uuid": raw_uuid,
-                            "status": "error",
-                            "reason": "Syncing for another pilot needs the "
-                            "instructor role or schedule.manage.",
-                        }
-                    )
+                    errors.append({
+                        "index": index, "client_uuid": raw_uuid,
+                        "status": "error",
+                        "reason": "Syncing for another pilot needs the "
+                                  "instructor role or schedule.manage."})
                     continue
                 from accounts.models import CustomUser
-
-                student = CustomUser.objects.filter(email=capture["student_email"]).first()
+                student = CustomUser.objects.filter(
+                    email=capture["student_email"]).first()
                 if student is None:
-                    errors.append(
-                        {
-                            "index": index,
-                            "client_uuid": raw_uuid,
-                            "status": "error",
-                            "reason": f"No pilot account for {capture['student_email']}.",
-                        }
-                    )
+                    errors.append({
+                        "index": index, "client_uuid": raw_uuid,
+                        "status": "error",
+                        "reason": f"No pilot account for "
+                                  f"{capture['student_email']}."})
                     continue
                 target_student = student
 
             from aviation.models import AircraftType, FlightLogEntry
 
-            aircraft = AircraftType.objects.filter(code=capture["aircraft_type"]).first()
+            aircraft = AircraftType.objects.filter(
+                code=capture["aircraft_type"]).first()
             if aircraft is None:
-                errors.append(
-                    {
-                        "index": index,
-                        "client_uuid": raw_uuid,
-                        "status": "error",
-                        "reason": f"Unknown aircraft type '{capture['aircraft_type']}'.",
-                        "remediation": "Create the type, or correct the code, "
-                        "then replay this capture.",
-                    }
-                )
+                errors.append({
+                    "index": index, "client_uuid": raw_uuid,
+                    "status": "error",
+                    "reason": f"Unknown aircraft type "
+                              f"'{capture['aircraft_type']}'.",
+                    "remediation": "Create the type, or correct the code, "
+                                   "then replay this capture."})
                 continue
 
             try:
@@ -174,14 +137,10 @@ class FlightLogSyncView(APIView):
                 if duration <= 0:
                     raise ValueError
             except (TypeError, ValueError):
-                errors.append(
-                    {
-                        "index": index,
-                        "client_uuid": raw_uuid,
-                        "status": "error",
-                        "reason": "duration_minutes must be a positive integer.",
-                    }
-                )
+                errors.append({
+                    "index": index, "client_uuid": raw_uuid,
+                    "status": "error",
+                    "reason": "duration_minutes must be a positive integer."})
                 continue
 
             entry, created = FlightLogEntry.objects.get_or_create(
@@ -200,16 +159,14 @@ class FlightLogSyncView(APIView):
                 },
             )
             if created:
-                accepted.append({"index": index, "client_uuid": raw_uuid, "entry_id": entry.pk})
+                accepted.append({"index": index,
+                                 "client_uuid": raw_uuid,
+                                 "entry_id": entry.pk})
             else:
-                duplicates.append(
-                    {
-                        "index": index,
-                        "client_uuid": raw_uuid,
-                        "entry_id": entry.pk,
-                        "reason": "Already synced — idempotent on client_uuid.",
-                    }
-                )
+                duplicates.append({
+                    "index": index, "client_uuid": raw_uuid,
+                    "entry_id": entry.pk,
+                    "reason": "Already synced — idempotent on client_uuid."})
 
         report = {
             "summary": {
@@ -233,10 +190,8 @@ class FlightLogSyncView(APIView):
                 target_id=None,
                 severity=AuditEventSeverity.WARNING,
                 request=request,
-                metadata={
-                    "received": report["summary"]["received"],
-                    "errors": report["summary"]["errors"],
-                    "reasons": [e["reason"] for e in errors][:10],
-                },
+                metadata={"received": report["summary"]["received"],
+                          "errors": report["summary"]["errors"],
+                          "reasons": [e["reason"] for e in errors][:10]},
             )
         return Response(report, status=status.HTTP_200_OK)

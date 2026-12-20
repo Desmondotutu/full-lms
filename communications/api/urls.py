@@ -1,9 +1,8 @@
-from django.urls import include, path
+from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-
+from communications.api.views import NotificationViewSet, TenantFileViewSet
 from communications.api import audit_views
 from communications.api.guidance_views import InAppGuidanceViewSet
-from communications.api.views import NotificationViewSet, TenantFileViewSet
 
 router = DefaultRouter()
 router.register(r"notifications", NotificationViewSet, basename="notification")

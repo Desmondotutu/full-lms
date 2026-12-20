@@ -19,15 +19,15 @@ request at all.
 
 from __future__ import annotations
 
-import hashlib
 import json
+import hashlib
 import logging
-import threading
 import time
+import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any
+from typing import Any, Optional
 
 import httpx
 
@@ -35,6 +35,7 @@ from .hardening import (
     SELF_HOSTED_PROVIDERS,
     DataPolicy,
     PreparedCall,
+    RegionRefusal,
     prepare_call,
 )
 from .provider_config import (
@@ -89,7 +90,6 @@ class CircuitBreaker:
 
 class CircuitBreakerOpen(Exception):
     """Raised when the circuit breaker is open and no calls should be made."""
-
     pass
 
 
@@ -99,12 +99,11 @@ class CircuitBreakerOpen(Exception):
 @dataclass
 class AIResponse:
     """Normalized response from any AI provider backend."""
-
-    score: float | None = None
+    score: Optional[float] = None
     per_criterion_scores: dict[str, float] = field(default_factory=dict)
     feedback_text: str = ""
     analysis_data: dict[str, Any] = field(default_factory=dict)
-    confidence_score: float | None = None
+    confidence_score: Optional[float] = None
     raw_response: str = ""
     request_id: str = ""
     input_tokens: int = 0
@@ -130,7 +129,7 @@ class AIProviderBackend(ABC):
         config: ProviderConfig,
         model_info: ModelInfo,
         *,
-        policy: DataPolicy | None = None,
+        policy: Optional[DataPolicy] = None,
         actor=None,
         feature: str = "",
         institution=None,
@@ -145,7 +144,7 @@ class AIProviderBackend(ABC):
             threshold=config.circuit_breaker_threshold,
             cooldown_seconds=config.circuit_breaker_cooldown,
         )
-        self._http_client: httpx.Client | None = None
+        self._http_client: Optional[httpx.Client] = None
 
     @property
     def provider_name(self) -> str:
@@ -203,11 +202,10 @@ class AIProviderBackend(ABC):
                 ", ".join(prepared.redaction.labels),
             )
         extras = prepared.extras or {}
-        kwargs["extra_body"] = {**(kwargs.get("extra_body") or {}), **(extras.get("body") or {})}
-        kwargs["extra_headers"] = {
-            **(kwargs.get("extra_headers") or {}),
-            **(extras.get("headers") or {}),
-        }
+        kwargs["extra_body"] = {**(kwargs.get("extra_body") or {}),
+                                **(extras.get("body") or {})}
+        kwargs["extra_headers"] = {**(kwargs.get("extra_headers") or {}),
+                                   **(extras.get("headers") or {})}
 
         if self._circuit_breaker.is_open:
             raise CircuitBreakerOpen(
@@ -215,7 +213,7 @@ class AIProviderBackend(ABC):
             )
 
         start_time = time.monotonic()
-        last_error: Exception | None = None
+        last_error: Optional[Exception] = None
 
         max_retries = self._config.max_retries
         if max_retries < 1:
@@ -233,7 +231,9 @@ class AIProviderBackend(ABC):
                 latency_ms = int((time.monotonic() - start_time) * 1000)
 
                 # Count tokens
-                input_tokens = self.count_tokens(prepared.prompt + "\n" + prepared.input_content)
+                input_tokens = self.count_tokens(
+                    prepared.prompt + "\n" + prepared.input_content
+                )
                 output_tokens = self.count_tokens(raw_response)
 
                 # Parse structured response
@@ -272,7 +272,7 @@ class AIProviderBackend(ABC):
                 self._circuit_breaker.record_failure()
 
                 if attempt < max_retries - 1:
-                    backoff = 2**attempt  # 1s, 2s, 4s
+                    backoff = 2 ** attempt  # 1s, 2s, 4s
                     logger.warning(
                         "AI call attempt %d/%d failed for %s/%s: %s. Retrying in %ds.",
                         attempt + 1,
@@ -335,8 +335,10 @@ class AIProviderBackend(ABC):
                 self_hosted=prepared.self_hosted,
                 zero_retention=prepared.zero_retention,
                 redactions=prepared.redaction.as_dict(),
-                prompt_hash=hashlib.sha256(prepared.prompt.encode("utf-8")).hexdigest(),
-                input_hash=hashlib.sha256(prepared.input_content.encode("utf-8")).hexdigest(),
+                prompt_hash=hashlib.sha256(
+                    prepared.prompt.encode("utf-8")).hexdigest(),
+                input_hash=hashlib.sha256(
+                    prepared.input_content.encode("utf-8")).hexdigest(),
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 latency_ms=latency_ms,
@@ -454,7 +456,9 @@ class OpenAIBackend(AIProviderBackend):
 
         if response.status_code != 200:
             error_detail = response.text[:1000]
-            raise RuntimeError(f"OpenAI API returned {response.status_code}: {error_detail}")
+            raise RuntimeError(
+                f"OpenAI API returned {response.status_code}: {error_detail}"
+            )
 
         data = response.json()
         request_id = data.get("id", "")
@@ -476,7 +480,6 @@ class OpenAIBackend(AIProviderBackend):
         """Count tokens using tiktoken (cl100k_base for modern OpenAI models)."""
         try:
             import tiktoken
-
             encoding = tiktoken.get_encoding("cl100k_base")
             return len(encoding.encode(text))
         except Exception:
@@ -527,7 +530,9 @@ class AnthropicBackend(AIProviderBackend):
 
         if response.status_code != 200:
             error_detail = response.text[:1000]
-            raise RuntimeError(f"Anthropic API returned {response.status_code}: {error_detail}")
+            raise RuntimeError(
+                f"Anthropic API returned {response.status_code}: {error_detail}"
+            )
 
         data = response.json()
         request_id = data.get("id", "")
@@ -593,25 +598,27 @@ class SelfHostedBackend(OpenAIBackend):
 class GeminiBackend(AIProviderBackend):
     """Google Gemini — generateContent wire format, key as query param."""
 
-    def _call_api(self, prompt: str, input_content: str, **kwargs) -> tuple[str, str]:
+    def _call_api(self, prompt: str, input_content: str,
+                  **kwargs) -> tuple[str, str]:
         client = self._get_client()
-        base = (self._config.base_url or "https://generativelanguage.googleapis.com/v1beta").rstrip(
-            "/"
-        )
+        base = (self._config.base_url
+                or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
         payload = {
-            "contents": [{"role": "user", "parts": [{"text": f"{prompt}\n\n{input_content}"}]}],
+            "contents": [
+                {"role": "user",
+                 "parts": [{"text": f"{prompt}\n\n{input_content}"}]}],
             "generationConfig": {
                 "temperature": kwargs.get("temperature", 0.3),
-                "maxOutputTokens": kwargs.get("max_tokens", self._model_info.max_tokens),
+                "maxOutputTokens": kwargs.get(
+                    "max_tokens", self._model_info.max_tokens),
             },
         }
         response = client.post(
             f"{base}/models/{self.model_id}:generateContent",
-            params={"key": self._config.api_key},
-            json=payload,
-        )
+            params={"key": self._config.api_key}, json=payload)
         if response.status_code != 200:
-            raise RuntimeError(f"Gemini returned {response.status_code}: {response.text[:500]}")
+            raise RuntimeError(
+                f"Gemini returned {response.status_code}: {response.text[:500]}")
         data = response.json()
         candidates = data.get("candidates") or []
         if not candidates:
@@ -627,7 +634,8 @@ class GeminiBackend(AIProviderBackend):
 class CohereBackend(AIProviderBackend):
     """Cohere v2 chat — role/content messages, no JSON mode guarantee."""
 
-    def _call_api(self, prompt: str, input_content: str, **kwargs) -> tuple[str, str]:
+    def _call_api(self, prompt: str, input_content: str,
+                  **kwargs) -> tuple[str, str]:
         client = self._get_client()
         base = (self._config.base_url or "https://api.cohere.com/v2").rstrip("/")
         payload = {
@@ -642,12 +650,14 @@ class CohereBackend(AIProviderBackend):
         response = client.post(
             f"{base}/chat",
             headers={"Authorization": f"Bearer {self._config.api_key}"},
-            json=payload,
-        )
+            json=payload)
         if response.status_code != 200:
-            raise RuntimeError(f"Cohere returned {response.status_code}: {response.text[:500]}")
+            raise RuntimeError(
+                f"Cohere returned {response.status_code}: {response.text[:500]}")
         data = response.json()
-        content = "".join(m.get("content", "") for m in data.get("message", {}).get("content", []))
+        content = "".join(
+            m.get("content", "")
+            for m in data.get("message", {}).get("content", []))
         return str(content), str(data.get("id", ""))
 
     def count_tokens(self, text: str) -> int:
@@ -661,7 +671,8 @@ class BedrockBackend(AIProviderBackend):
     credentials. Until live credentials are provisioned, this rides the
     OpenAI-compatible path with the configured base URL."""
 
-    def _call_api(self, prompt: str, input_content: str, **kwargs) -> tuple[str, str]:
+    def _call_api(self, prompt: str, input_content: str,
+                  **kwargs) -> tuple[str, str]:
         kwargs.setdefault("json_mode", False)  # Nova honours text prompts
         return OpenAIBackend._call_api(self, prompt, input_content, **kwargs)
 
@@ -677,11 +688,11 @@ def create_backend(
     provider: str,
     model_key: str,
     *,
-    policy: DataPolicy | None = None,
+    policy: Optional[DataPolicy] = None,
     actor=None,
     feature: str = "",
     institution=None,
-) -> AIProviderBackend | None:
+) -> Optional[AIProviderBackend]:
     """
     Create an AI backend instance for the given provider and model.
 
@@ -733,7 +744,9 @@ def create_backend(
         # azure_openai, mistral, meta_llama, custom_openai: the OpenAI
         # wire format against a different base URL. base_url is required.
         if not config.base_url:
-            logger.error("Provider '%s' is OpenAI-compatible and needs a base_url.", provider)
+            logger.error(
+                "Provider '%s' is OpenAI-compatible and needs a base_url.",
+                provider)
             return None
         return OpenAIBackend(config, model_info, **extra)
     else:
@@ -744,7 +757,7 @@ def create_backend(
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def _extract_json_from_text(text: str) -> dict | None:
+def _extract_json_from_text(text: str) -> Optional[dict]:
     """Extract a JSON object from text that may contain markdown fences."""
     import re
 

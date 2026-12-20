@@ -27,7 +27,6 @@ stays on the progress report, where it is a per-student record access.
 and no enrolments reports ``null`` rates and zero counts rather than 0 %, so
 the UI can say "nothing recorded yet" instead of "everybody is failing".
 """
-
 from __future__ import annotations
 
 from decimal import Decimal
@@ -79,7 +78,6 @@ def offering_analytics(offering: CourseOffering) -> dict:
 
 # ── Roster ──────────────────────────────────────────────────────────────────
 
-
 def _roster(offering) -> dict:
     counts = {
         row["status"]: row["count"]
@@ -101,7 +99,6 @@ def _roster(offering) -> dict:
 
 
 # ── Attendance ──────────────────────────────────────────────────────────────
-
 
 def _attendance(offering) -> dict:
     """
@@ -139,10 +136,10 @@ def _attendance(offering) -> dict:
 
 # ── Grades ──────────────────────────────────────────────────────────────────
 
-
 def _grades(offering) -> dict:
     components = list(
-        AssessmentComponent.objects.filter(course_offering=offering).order_by("order", "id")
+        AssessmentComponent.objects.filter(course_offering=offering)
+        .order_by("order", "id")
     )
     score_rows = {
         (row["component_id"], row["status"]): row
@@ -155,20 +152,19 @@ def _grades(offering) -> dict:
     for component in components:
         graded = score_rows.get((component.id, "graded"), {}).get("count", 0)
         missing = score_rows.get((component.id, "missing"), {}).get("count", 0)
-        earned = ScoreEntry.objects.filter(component=component, status="graded").aggregate(
-            average=Avg("earned_score")
-        )["average"]
-        by_component.append(
-            {
-                "id": component.id,
-                "name": component.name,
-                "weight": float(component.weight),
-                "max_score": float(component.max_score),
-                "graded": graded,
-                "missing": missing,
-                "average_percent": _percent(earned, component.max_score),
-            }
+        earned = (
+            ScoreEntry.objects.filter(component=component, status="graded")
+            .aggregate(average=Avg("earned_score"))["average"]
         )
+        by_component.append({
+            "id": component.id,
+            "name": component.name,
+            "weight": float(component.weight),
+            "max_score": float(component.max_score),
+            "graded": graded,
+            "missing": missing,
+            "average_percent": _percent(earned, component.max_score),
+        })
 
     records = GradeRecord.objects.filter(course_offering=offering)
     published = records.filter(state="published").count()
@@ -185,7 +181,9 @@ def _grades(offering) -> dict:
         distribution[letter] = distribution.get(letter, 0) + 1
         total += record.total_score
 
-    average_percent = round(float(total / len(latest)), 2) if latest else None
+    average_percent = (
+        round(float(total / len(latest)), 2) if latest else None
+    )
 
     return {
         "components": len(components),
@@ -195,14 +193,13 @@ def _grades(offering) -> dict:
         "published": published,
         "average_percent": average_percent,
         "letter_distribution": [
-            {"letter": letter, "count": count} for letter, count in sorted(distribution.items())
+            {"letter": letter, "count": count}
+            for letter, count in sorted(distribution.items())
         ],
-        "graded_entries": sum(
-            row.get("count", 0) for (cid, status), row in score_rows.items() if status == "graded"
-        ),
-        "missing_entries": sum(
-            row.get("count", 0) for (cid, status), row in score_rows.items() if status == "missing"
-        ),
+        "graded_entries": sum(row.get("count", 0) for (cid, status), row in score_rows.items()
+                              if status == "graded"),
+        "missing_entries": sum(row.get("count", 0) for (cid, status), row in score_rows.items()
+                               if status == "missing"),
     }
 
 
@@ -214,14 +211,13 @@ def _percent(earned, maximum) -> float | None:
 
 # ── Content ─────────────────────────────────────────────────────────────────
 
-
 def _content(offering) -> dict:
     items = list(
-        ContentItem.objects.filter(module__course_id=offering.course_id).values_list("id", "title")
+        ContentItem.objects.filter(module__course_id=offering.course_id)
+        .values_list("id", "title")
     )
     active_enrollments = Enrollment.objects.filter(
-        course_offering=offering,
-        status="active",
+        course_offering=offering, status="active",
     ).count()
 
     progress = (
@@ -249,8 +245,7 @@ def _content(offering) -> dict:
     # Lowest completion first: the item blocking the class is the interesting
     # one. Items nobody has touched are included — that is the extreme case.
     bottlenecks = sorted(
-        named,
-        key=lambda row: row["completion_rate"] if row["completion_rate"] is not None else 0.0,
+        named, key=lambda row: (row["completion_rate"] if row["completion_rate"] is not None else 0.0),
     )[:LOW_COMPLETION_LIMIT]
 
     return {
@@ -266,7 +261,6 @@ def _content(offering) -> dict:
 
 
 # ── Activity ────────────────────────────────────────────────────────────────
-
 
 def _activity(offering) -> dict:
     from academic.services.activity_service import course_activity
@@ -290,18 +284,18 @@ def _activity(offering) -> dict:
 # Advanced analytics (T-AN-01): scatter, submission summary, institution roll-up
 # ---------------------------------------------------------------------------
 
-
 def offering_scatter(offering) -> dict:
     """One point per student: overall-grade % vs content-completion %."""
-    from academic.models.content_delivery import ContentProgress
     from academic.models.enrollment import Enrollment
+    from academic.models.content_delivery import ContentProgress
     from academic.models.gradebook import GradeRecord
 
     students = Enrollment.objects.filter(
-        course_offering=offering,
-        status__in=["active", "completed"],
+        course_offering=offering, status__in=["active", "completed"],
     ).select_related("student")
-    content_item_count = ContentItem.objects.filter(module__course=offering.course).count()
+    content_item_count = ContentItem.objects.filter(
+        module__course=offering.course
+    ).count()
 
     points = []
     for enrollment in students:
@@ -310,20 +304,16 @@ def offering_scatter(offering) -> dict:
             enrollment=enrollment, completed_at__isnull=False
         ).count()
         completion = (progress_count / content_item_count) if content_item_count else None
-        grade = (
-            GradeRecord.objects.filter(student=s, course_offering=offering, state="published")
-            .order_by("-version")
-            .first()
-        )
+        grade = GradeRecord.objects.filter(
+            student=s, course_offering=offering, state="published"
+        ).order_by("-version").first()
         grade_pct = float(grade.total_score) if grade else None
-        points.append(
-            {
-                "student_id": s.id,
-                "student_name": f"{s.first_name} {s.last_name}".strip(),
-                "completion": round(completion, 4) if completion is not None else None,
-                "grade_pct": grade_pct,
-            }
-        )
+        points.append({
+            "student_id": s.id,
+            "student_name": f"{s.first_name} {s.last_name}".strip(),
+            "completion": round(completion, 4) if completion is not None else None,
+            "grade_pct": grade_pct,
+        })
     return {"offering_id": offering.id, "points": points}
 
 
@@ -333,24 +323,22 @@ def offering_submission_summary(offering) -> dict:
     summary = []
     for comp in components:
         entries = ScoreEntry.objects.filter(component=comp)
-        summary.append(
-            {
-                "component_id": comp.id,
-                "name": comp.name,
-                "graded": entries.filter(status="graded").count(),
-                "late": entries.filter(status="late").count(),
-                "pending": entries.filter(status="pending").count(),
-                "missing": entries.filter(status="missing").count(),
-                "excused": entries.filter(status__in=["excused", "exempt"]).count(),
-            }
-        )
+        summary.append({
+            "component_id": comp.id,
+            "name": comp.name,
+            "graded": entries.filter(status="graded").count(),
+            "late": entries.filter(status="late").count(),
+            "pending": entries.filter(status="pending").count(),
+            "missing": entries.filter(status="missing").count(),
+            "excused": entries.filter(status__in=["excused", "exempt"]).count(),
+        })
     return {"offering_id": offering.id, "components": summary}
 
 
 def institution_rollup(institution, *, limit=50) -> dict:
     """Institution-level roll-up: offerings with completion/grade aggregates."""
-    from academic.models.content_delivery import ContentProgress
     from academic.models.enrollment import Enrollment
+    from academic.models.content_delivery import ContentProgress
     from academic.models.gradebook import GradeRecord
 
     offerings = CourseOffering.objects.filter(course__institution=institution)[:limit]
@@ -360,7 +348,9 @@ def institution_rollup(institution, *, limit=50) -> dict:
             course_offering=offering, status__in=["active", "completed"]
         )
         total_students = students.count()
-        content_count = ContentItem.objects.filter(module__course=offering.course).count()
+        content_count = ContentItem.objects.filter(
+            module__course=offering.course
+        ).count()
         completed_rows = 0
         if content_count and total_students:
             for e in students:
@@ -372,16 +362,14 @@ def institution_rollup(institution, *, limit=50) -> dict:
         avg_grade = GradeRecord.objects.filter(
             course_offering=offering, state="published"
         ).aggregate(avg=Avg("total_score"))["avg"]
-        rows.append(
-            {
-                "offering_id": offering.id,
-                "course_code": offering.course.code,
-                "course_title": offering.course.title,
-                "section": offering.section,
-                "status": offering.status,
-                "total_students": total_students,
-                "completed_students": completed_rows,
-                "avg_grade": round(float(avg_grade), 2) if avg_grade is not None else None,
-            }
-        )
+        rows.append({
+            "offering_id": offering.id,
+            "course_code": offering.course.code,
+            "course_title": offering.course.title,
+            "section": offering.section,
+            "status": offering.status,
+            "total_students": total_students,
+            "completed_students": completed_rows,
+            "avg_grade": round(float(avg_grade), 2) if avg_grade is not None else None,
+        })
     return {"institution_id": institution.id, "offerings": rows}

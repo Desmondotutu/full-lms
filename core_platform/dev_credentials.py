@@ -9,7 +9,6 @@ that eventually disagrees with itself.
 
 These are development fixtures. Nothing here belongs in a deployed tenant.
 """
-
 from __future__ import annotations
 
 # Order matters: it is the order the banner and the seed summary print in.
@@ -48,4 +47,7 @@ def set_dev_password(user) -> None:
 def display_lines() -> list[str]:
     """The credentials as aligned lines, ready to print as-is."""
     width = max(len(email) for email in DEV_CREDENTIALS)
-    return [f"  {email.ljust(width)}  ({password})" for email, password in DEV_CREDENTIALS.items()]
+    return [
+        f"  {email.ljust(width)}  ({password})"
+        for email, password in DEV_CREDENTIALS.items()
+    ]

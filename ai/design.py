@@ -30,23 +30,20 @@ answerable, and it is checked here rather than left to a spreadsheet.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any
+from typing import Any, Iterable, Optional
 
 from . import ops
 from .drafts import create_draft
 
+
 # ── Controlled vocabularies ──────────────────────────────────────────────────
 
 BLOOM_LEVELS = [
-    "remember",
-    "understand",
-    "apply",
-    "analyse",
-    "evaluate",
-    "create",
+    "remember", "understand", "apply", "analyse",
+    "evaluate", "create",
 ]
 
 DIFFICULTIES = ["introductory", "intermediate", "advanced"]
@@ -63,15 +60,8 @@ class GenerationRefused(Exception):
     of Sprint 18.
     """
 
-    def __init__(
-        self,
-        detail: str,
-        *,
-        code: str = "invalid_generation",
-        remediation=None,
-        raw: str = "",
-        status: int = 409,
-    ):
+    def __init__(self, detail: str, *, code: str = "invalid_generation",
+                 remediation=None, raw: str = "", status: int = 409):
         super().__init__(detail)
         self.detail = detail
         self.code = code
@@ -95,25 +85,20 @@ _BLOOM_LIST = " | ".join(BLOOM_LEVELS)
 _KIND_LIST = " | ".join(QUESTION_KINDS)
 _DIFFICULTY_LIST = " | ".join(DIFFICULTIES)
 
-_COURSE_DESIGN_SCHEMA = (
-    """\
+_COURSE_DESIGN_SCHEMA = """\
 {
   "title": "string",
   "summary": "string",
   "outcomes": [
-    {"text": "string", "bloom": "one of """
-    + _BLOOM_LIST
-    + """ "}
+    {"text": "string", "bloom": "one of """ + _BLOOM_LIST + """ "}
   ],
   "modules": [
     {"title": "string", "week": 1, "summary": "string",
      "outcomes": ["an outcome text from the list above"]}
   ]
 }"""
-)
 
-_ASSESSMENT_SCHEMA = (
-    """\
+_ASSESSMENT_SCHEMA = """\
 {
   "rubric": {
     "criteria": [
@@ -121,22 +106,15 @@ _ASSESSMENT_SCHEMA = (
     ]
   },
   "questions": [
-    {"kind": "one of """
-    + _KIND_LIST
-    + """",
+    {"kind": "one of """ + _KIND_LIST + """",
       "prompt": "string",
-      "bloom": "one of """
-    + _BLOOM_LIST
-    + """",
-      "difficulty": "one of """
-    + _DIFFICULTY_LIST
-    + """",
+      "bloom": "one of """ + _BLOOM_LIST + """",
+      "difficulty": "one of """ + _DIFFICULTY_LIST + """",
       "outcome": "the exact text of one of the outcomes below",
       "mark_scheme": "string",
       "marks": 5}
   ]
 }"""
-)
 
 
 def course_design_prompt(*, brief: str, weeks: int) -> str:
@@ -144,34 +122,28 @@ def course_design_prompt(*, brief: str, weeks: int) -> str:
         "You are helping an instructor design a course. Read the brief and "
         "produce a course structure as JSON — nothing else, no prose outside "
         "the JSON.\n\n"
-        + _COURSE_DESIGN_SCHEMA
-        + "\n\n"
+        + _COURSE_DESIGN_SCHEMA + "\n\n"
         + f"Produce exactly {weeks} modules, one per teaching week. Every "
-        "module must reference outcomes drawn from the top-level list. Use "
-        "only the six Bloom levels listed.\n\nBRIEF\n" + brief.strip() + "\n"
+          "module must reference outcomes drawn from the top-level list. Use "
+          "only the six Bloom levels listed.\n\nBRIEF\n"
+        + brief.strip() + "\n"
     )
 
 
-def assessment_prompt(
-    *,
-    outcomes: Iterable[str],
-    count: int,
-    difficulty: str,
-    bloom_levels: Iterable[str],
-    kinds: Iterable[str] | None = None,
-) -> str:
+def assessment_prompt(*, outcomes: Iterable[str], count: int,
+                      difficulty: str, bloom_levels: Iterable[str],
+                      kinds: Optional[Iterable[str]] = None) -> str:
     levels = list(bloom_levels or BLOOM_LEVELS)
     prompt = (
         "You are helping an instructor write an assessment, aligned to stated "
         "learning outcomes. Produce JSON — nothing else, no prose outside the "
         "JSON.\n\n"
-        + _ASSESSMENT_SCHEMA
-        + "\n\n"
+        + _ASSESSMENT_SCHEMA + "\n\n"
         + f"Produce exactly {count} questions. Spread them across the Bloom "
-        "levels and difficulties given. Every question must name one of the "
-        "outcomes below.\n\n"
+          "levels and difficulties given. Every question must name one of the "
+          "outcomes below.\n\n"
         + f"Write only questions at '{difficulty}' difficulty, using only these "
-        f"Bloom levels: {', '.join(levels)}.\n"
+          f"Bloom levels: {', '.join(levels)}.\n"
     )
     if kinds:
         prompt += f"Use only these question kinds: {', '.join(kinds)}.\n"
@@ -179,7 +151,6 @@ def assessment_prompt(
 
 
 # ── Structured output ────────────────────────────────────────────────────────
-
 
 @dataclass
 class StructuredResult:
@@ -191,7 +162,7 @@ class StructuredResult:
     cost: Decimal = Decimal("0")
 
 
-def _extract_json(text: str) -> dict | None:
+def _extract_json(text: str) -> Optional[dict]:
     """
     Pull a JSON object out of a reply.
 
@@ -204,16 +175,9 @@ def _extract_json(text: str) -> dict | None:
     return _extract_json_from_text(text)
 
 
-def _structured(
-    *,
-    feature: str,
-    prompt: str,
-    actor,
-    course_offering=None,
-    model=None,
-    require_keys: Iterable[str] = (),
-    require_count: tuple[str, int] | None = None,
-) -> StructuredResult:
+def _structured(*, feature: str, prompt: str, actor, course_offering=None,
+                model=None, require_keys: Iterable[str] = (),
+                require_count: Optional[tuple[str, int]] = None) -> StructuredResult:
     """
     Generate, parse, validate. Refuse rather than return something unusable.
 
@@ -222,12 +186,8 @@ def _structured(
     that stops a model deciding a 12-week course is a 3-week course.
     """
     result = ops.generate(
-        feature=feature,
-        prompt=prompt,
-        input_content=prompt,
-        actor=actor,
-        course_offering=course_offering,
-        model=model,
+        feature=feature, prompt=prompt, input_content=prompt,
+        actor=actor, course_offering=course_offering, model=model,
     )
 
     data = _extract_json(result.text)
@@ -235,17 +195,16 @@ def _structured(
         raise GenerationRefused(
             "The model did not return a structured result. Nothing has been "
             "saved — the raw reply is attached so you can judge it.",
-            code="not_json",
-            raw=result.text,
+            code="not_json", raw=result.text,
             remediation={"action": "retry_or_choose_another_model"},
         )
 
     missing = [k for k in require_keys if k not in data]
     if missing:
         raise GenerationRefused(
-            f"The model's result is missing {', '.join(missing)}. Nothing has been saved.",
-            code="missing_keys",
-            raw=result.text,
+            f"The model's result is missing {', '.join(missing)}. Nothing has "
+            f"been saved.",
+            code="missing_keys", raw=result.text,
             remediation={"action": "retry_or_choose_another_model"},
         )
 
@@ -255,32 +214,29 @@ def _structured(
         if not isinstance(items, list) or len(items) != expected:
             actual = len(items) if isinstance(items, list) else "nothing"
             raise GenerationRefused(
-                f"Asked for {expected} {key}, the model returned {actual}. Nothing has been saved.",
-                code="wrong_count",
-                raw=result.text,
+                f"Asked for {expected} {key}, the model returned {actual}. "
+                f"Nothing has been saved.",
+                code="wrong_count", raw=result.text,
                 remediation={"action": "retry_or_choose_another_model"},
             )
 
     return StructuredResult(
-        data=data,
-        raw=result.text,
-        model_name=result.model_name,
-        provider=result.provider,
-        degraded=result.degraded,
-        cost=result.cost,
+        data=data, raw=result.text, model_name=result.model_name,
+        provider=result.provider, degraded=result.degraded, cost=result.cost,
     )
 
 
 # ── Validation ───────────────────────────────────────────────────────────────
 
-
-def _vocabulary_errors(items: list, *, field_name: str, allowed: Iterable[str]) -> list[str]:
+def _vocabulary_errors(items: list, *, field_name: str,
+                       allowed: Iterable[str]) -> list[str]:
     allowed = set(allowed)
     errors = []
     for index, item in enumerate(items, start=1):
         value = item.get(field_name) if isinstance(item, dict) else None
         if value not in allowed:
-            errors.append(f"item {index}: {field_name}={value!r} is not one of {sorted(allowed)}")
+            errors.append(f"item {index}: {field_name}={value!r} is not one of "
+                          f"{sorted(allowed)}")
     return errors
 
 
@@ -311,13 +267,13 @@ def validate_course_structure(data: dict, *, weeks: int) -> list[str]:
             continue
         for text in cited:
             if text not in known:
-                errors.append(
-                    f"module {index} cites an outcome that is not in the course list: {text!r}"
-                )
+                errors.append(f"module {index} cites an outcome that is not in "
+                              f"the course list: {text!r}")
     return errors
 
 
-def validate_assessment(data: dict, *, count: int, outcomes: list[str]) -> list[str]:
+def validate_assessment(data: dict, *, count: int,
+                        outcomes: list[str]) -> list[str]:
     """Question count, vocabulary, mark weights, and alignment to outcomes."""
     errors = []
 
@@ -338,10 +294,8 @@ def validate_assessment(data: dict, *, count: int, outcomes: list[str]) -> list[
             continue
         target = question.get("outcome")
         if target not in known:
-            errors.append(
-                f"question {index} is aligned to {target!r}, which is not "
-                f"one of the stated outcomes"
-            )
+            errors.append(f"question {index} is aligned to {target!r}, which is not "
+                          f"one of the stated outcomes")
 
     criteria = (data.get("rubric") or {}).get("criteria")
     if not isinstance(criteria, list) or not criteria:
@@ -355,7 +309,6 @@ def validate_assessment(data: dict, *, count: int, outcomes: list[str]) -> list[
 
 
 # ── Access ───────────────────────────────────────────────────────────────────
-
 
 def _may_design(actor, course_offering) -> bool:
     """
@@ -374,8 +327,7 @@ def _may_design(actor, course_offering) -> bool:
     if role in {"admin", "coordinator", "registrar"}:
         return True
     return TeachingAssignment.objects.filter(
-        user=actor,
-        offering=course_offering,
+        user=actor, offering=course_offering,
     ).exists()
 
 
@@ -383,17 +335,14 @@ def _require_designer(actor, course_offering) -> None:
     if not _may_design(actor, course_offering):
         raise GenerationRefused(
             "Only this course's staff may generate AI course material.",
-            code="not_a_designer",
-            status=403,
+            code="not_a_designer", status=403,
         )
 
 
 # ── I9: the AI design assistant ──────────────────────────────────────────────
 
-
-def design_course(
-    *, actor, course_offering, brief: str, weeks: int = 6, title: str = "", model=None
-) -> AIContentDraftRef:
+def design_course(*, actor, course_offering, brief: str, weeks: int = 6,
+                  title: str = "", model=None) -> "AIContentDraftRef":
     """
     Propose a course structure. Returns a draft, never applies it.
 
@@ -403,19 +352,16 @@ def design_course(
     """
     _require_designer(actor, course_offering)
     if not (brief or "").strip():
-        raise GenerationRefused("Describe the course you want designed.", code="brief_required")
+        raise GenerationRefused("Describe the course you want designed.",
+                                code="brief_required")
     if not 1 <= int(weeks) <= 20:
-        raise GenerationRefused(
-            "A course can be between 1 and 20 weeks.", code="weeks_out_of_range"
-        )
+        raise GenerationRefused("A course can be between 1 and 20 weeks.",
+                                code="weeks_out_of_range")
 
     prompt = course_design_prompt(brief=brief, weeks=int(weeks))
     result = _structured(
-        feature="course_design",
-        prompt=prompt,
-        actor=actor,
-        course_offering=course_offering,
-        model=model,
+        feature="course_design", prompt=prompt, actor=actor,
+        course_offering=course_offering, model=model,
         require_keys=("title", "outcomes", "modules"),
         require_count=("modules", int(weeks)),
     )
@@ -425,47 +371,30 @@ def design_course(
         raise GenerationRefused(
             "The proposed structure does not meet the course rules "
             f"({'; '.join(errors[:3])}). Nothing has been saved.",
-            code="invalid_structure",
-            raw=result.raw,
+            code="invalid_structure", raw=result.raw,
             remediation={"action": "revise_the_brief_and_retry"},
         )
 
     draft = create_draft(
-        kind="course_design",
-        actor=actor,
+        kind="course_design", actor=actor,
         title=title or result.data.get("title") or "Course design",
-        feature="course_design",
-        course_offering=course_offering,
+        feature="course_design", course_offering=course_offering,
         target={"target": "course_structure"},
-        body=result.data,
-        model=None,
-        provider=result.provider,
+        body=result.data, model=None, provider=result.provider,
         model_name=result.model_name,
     )
-    return AIContentDraftRef(
-        draft=draft,
-        model_name=result.model_name,
-        provider=result.provider,
-        degraded=result.degraded,
-        cost=result.cost,
-        raw=result.raw,
-    )
+    return AIContentDraftRef(draft=draft, model_name=result.model_name,
+                             provider=result.provider, degraded=result.degraded,
+                             cost=result.cost, raw=result.raw)
 
 
 # ── I10: the assessment generator ────────────────────────────────────────────
 
-
-def generate_assessment(
-    *,
-    actor,
-    course_offering,
-    outcomes: list[str],
-    count: int = 5,
-    difficulty: str = "intermediate",
-    bloom_levels: list[str] | None = None,
-    kinds: list[str] | None = None,
-    model=None,
-) -> AIContentDraftRef:
+def generate_assessment(*, actor, course_offering, outcomes: list[str],
+                        count: int = 5, difficulty: str = "intermediate",
+                        bloom_levels: Optional[list[str]] = None,
+                        kinds: Optional[list[str]] = None, model=None
+                        ) -> "AIContentDraftRef":
     """
     Propose questions and a rubric, aligned to the stated outcomes.
 
@@ -479,38 +408,30 @@ def generate_assessment(
     if not outcomes:
         raise GenerationRefused(
             "Name at least one learning outcome — a question aligned to nothing "
-            "is a question you cannot report on.",
-            code="no_outcomes",
+            "is a question you cannot report on.", code="no_outcomes",
         )
     if not 1 <= int(count) <= 50:
-        raise GenerationRefused("Ask for between 1 and 50 questions.", code="count_out_of_range")
+        raise GenerationRefused("Ask for between 1 and 50 questions.",
+                                code="count_out_of_range")
 
     bad_levels = [b for b in (bloom_levels or BLOOM_LEVELS) if b not in BLOOM_LEVELS]
     if bad_levels:
         raise GenerationRefused(
-            f"{', '.join(bad_levels)} is not a Bloom level.",
-            code="bad_bloom_level",
+            f"{', '.join(bad_levels)} is not a Bloom level.", code="bad_bloom_level",
         )
     if difficulty not in DIFFICULTIES:
         raise GenerationRefused(
-            f"'{difficulty}' is not a difficulty.",
-            code="bad_difficulty",
+            f"'{difficulty}' is not a difficulty.", code="bad_difficulty",
         )
 
     prompt = assessment_prompt(
-        outcomes=outcomes,
-        count=int(count),
-        difficulty=difficulty,
-        bloom_levels=bloom_levels,
-        kinds=kinds,
+        outcomes=outcomes, count=int(count), difficulty=difficulty,
+        bloom_levels=bloom_levels, kinds=kinds,
     )
 
     result = _structured(
-        feature="assessment_generation",
-        prompt=prompt,
-        actor=actor,
-        course_offering=course_offering,
-        model=model,
+        feature="assessment_generation", prompt=prompt, actor=actor,
+        course_offering=course_offering, model=model,
         require_keys=("questions", "rubric"),
         require_count=("questions", int(count)),
     )
@@ -520,35 +441,24 @@ def generate_assessment(
         raise GenerationRefused(
             "The proposed assessment does not meet the rules "
             f"({'; '.join(errors[:3])}). Nothing has been saved.",
-            code="invalid_assessment",
-            raw=result.raw,
+            code="invalid_assessment", raw=result.raw,
             remediation={"action": "revise_and_retry"},
         )
 
     draft = create_draft(
-        kind="assessment",
-        actor=actor,
+        kind="assessment", actor=actor,
         title=f"Assessment — {len(outcomes)} outcome(s)",
-        feature="assessment_generation",
-        course_offering=course_offering,
+        feature="assessment_generation", course_offering=course_offering,
         target={"target": "assessment"},
-        body=result.data,
-        model=None,
-        provider=result.provider,
+        body=result.data, model=None, provider=result.provider,
         model_name=result.model_name,
     )
-    return AIContentDraftRef(
-        draft=draft,
-        model_name=result.model_name,
-        provider=result.provider,
-        degraded=result.degraded,
-        cost=result.cost,
-        raw=result.raw,
-    )
+    return AIContentDraftRef(draft=draft, model_name=result.model_name,
+                             provider=result.provider, degraded=result.degraded,
+                             cost=result.cost, raw=result.raw)
 
 
 # ── Return value ─────────────────────────────────────────────────────────────
-
 
 @dataclass
 class AIContentDraftRef:
@@ -577,7 +487,6 @@ class AIContentDraftRef:
 
 
 # ── I11: the model selector ──────────────────────────────────────────────────
-
 
 @dataclass
 class ModelOption:
@@ -625,15 +534,11 @@ def available_models(*, feature: str, estimate_tokens: int = 2000) -> list[Model
             reason = "Recommended — primary route for this feature."
         else:
             reason = f"Fallback {index} — used when the primary is unavailable."
-        options.append(
-            ModelOption(
-                model=route.model,
-                recommended=(index == 0),
-                reason=reason,
-                priority=route.priority,
-                estimated_cost=estimate_cost_for(route.model, estimate_tokens),
-            )
-        )
+        options.append(ModelOption(
+            model=route.model, recommended=(index == 0), reason=reason,
+            priority=route.priority,
+            estimated_cost=estimate_cost_for(route.model, estimate_tokens),
+        ))
     return options
 
 

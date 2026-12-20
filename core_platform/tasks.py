@@ -9,8 +9,6 @@ them — proving RPO/RTO instead of assuming them.
 
 Beat schedule lives in flexicash/settings.py CELERY_BEAT_SCHEDULE.
 """
-
-import contextlib
 import logging
 import os
 import tempfile
@@ -31,14 +29,12 @@ def _run_drill(output_dir: str) -> dict:
     try:
         # 1. Real backup (pg_dump → gzip) into the scratch dir.
         call_command(
-            "backup_tenant",
-            schema,
+            "backup_tenant", schema,
             output_dir=output_dir,
             verbosity=0,
         )
         candidates = sorted(
-            f
-            for f in os.listdir(output_dir)
+            f for f in os.listdir(output_dir)
             if f.startswith(f"{schema}_") and f.endswith(".sql.gz")
         )
         if not candidates:
@@ -47,8 +43,7 @@ def _run_drill(output_dir: str) -> dict:
 
         # 2. Validate format + checksum without touching the database.
         call_command(
-            "restore_tenant",
-            backup_path,
+            "restore_tenant", backup_path,
             dry_run=True,
             force=True,
             verbosity=0,
@@ -60,8 +55,10 @@ def _run_drill(output_dir: str) -> dict:
         logger.error("Backup validation drill failed for %s: %s", schema, exc)
     finally:
         if backup_path and os.path.exists(backup_path):
-            with contextlib.suppress(OSError):
+            try:
                 os.remove(backup_path)
+            except OSError:
+                pass
     results.append(entry)
 
     failed = [r for r in results if not r["ok"]]

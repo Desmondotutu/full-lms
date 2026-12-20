@@ -4,58 +4,46 @@ DRF ViewSets for Academic models (TG-2.2, TG-2.3, TG-2.4, TG-2.5).
 All endpoints are deny-by-default — each action is decorated with the
 appropriate RBAC permission via @require_perm.
 """
-
-import logging
 from decimal import Decimal
+import logging
 
+from django.db import transaction
 from django.db.models import Exists, OuterRef, Prefetch, Q, Subquery
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import filters, status, viewsets
-from rest_framework.decorators import action
-from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
-from rest_framework.permissions import IsAuthenticated
-from rest_framework.response import Response
-from rest_framework.response import Response as DRFResponse
-from rest_framework.views import APIView
 
+from accounts.api.serializers import avatar_url_for
+from rest_framework import status, viewsets, filters
+from rest_framework.views import APIView
+from rest_framework.response import Response as DRFResponse
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.response import Response
+
+from academic.models import (
+    Course, CourseOffering, CourseModule, ContentItem, ContentBlock, CourseVersion,
+    CourseFavorite,
+    Enrollment, AddDropRequest,
+    AssessmentComponent, ScoreEntry, GradeRecord,
+    GradingScale, GradePoint,
+    Institution, Department, Program,
+    AcademicSession, Term,
+)
+from accounts.models.custom_user import CustomUser
+from academic.models.gradebook import GradeCalculator
+from academic.services.enrollment_service import EnrollmentService
+from academic.api.phase_f_views import OfferingFreezeMixin
 from academic.api.course_access_permissions import (
     IsCourseMember,
     require_course_perm,
     restrict_to_member_courses,
 )
-from academic.api.phase_f_views import OfferingFreezeMixin
-from academic.models import (
-    AcademicSession,
-    AddDropRequest,
-    AssessmentComponent,
-    ContentBlock,
-    ContentItem,
-    Course,
-    CourseFavorite,
-    CourseModule,
-    CourseOffering,
-    CourseVersion,
-    Department,
-    Enrollment,
-    GradePoint,
-    GradeRecord,
-    GradingScale,
-    Institution,
-    Program,
-    ScoreEntry,
-    Term,
-)
-from academic.models.gradebook import GradeCalculator
 from academic.services.course_access import can_create_courses, can_delete_courses
-from academic.services.enrollment_service import EnrollmentService
-from accounts.api.serializers import avatar_url_for
-from accounts.models.custom_user import CustomUser
 from core_platform.audit import AuditEventAction, AuditLogger
 from core_platform.ferpa_guard import (
-    guard_record_access,
-    guard_record_bulk_access,
+    guard_record_access, guard_record_bulk_access,
     guard_record_export,
 )
 from core_platform.rbac import (
@@ -68,21 +56,14 @@ from core_platform.rbac import (
 from core_platform.tenant_context import get_current_tenant_schema
 
 from .course_serializers import (
+    CourseSerializer, CourseListSerializer, CourseOfferingSerializer,
+    CourseModuleSerializer, ContentItemSerializer, CourseVersionSerializer,
     ContentBlockSerializer,
-    ContentItemSerializer,
-    CourseListSerializer,
-    CourseModuleSerializer,
-    CourseOfferingSerializer,
-    CourseSerializer,
-    CourseVersionSerializer,
 )
-from .enrollment_serializers import AddDropRequestSerializer, EnrollmentSerializer
+from .enrollment_serializers import EnrollmentSerializer, AddDropRequestSerializer
 from .gradebook_serializers import (
-    AssessmentComponentSerializer,
-    GradePointSerializer,
-    GradeRecordSerializer,
-    GradingScaleSerializer,
-    ScoreEntrySerializer,
+    AssessmentComponentSerializer, ScoreEntrySerializer,
+    GradeRecordSerializer, GradingScaleSerializer, GradePointSerializer,
 )
 
 logger = logging.getLogger(__name__)
@@ -101,20 +82,16 @@ def _guard_sensitive_read(request):
         student = CustomUser.objects.filter(id=student_id).first()
         if student is not None:
             return (
-                guard_record_access(request.user, student, request),
+                guard_record_access(
+                    request.user, student, request),
                 student,
             )
     return guard_record_bulk_access(request.user, request), None
 
 
 def _audit_sensitive_read(
-    *,
-    actor,
-    target_user,
-    record_type,
-    scope,
-    frequency,
-    **extra,
+    *, actor, target_user, record_type, scope,
+    frequency, **extra,
 ):
     """Record a FERPA-style access event for a sensitive
     student-data read (gradebook, transcript, progress).
@@ -129,7 +106,10 @@ def _audit_sensitive_read(
             actor=actor,
             action=AuditEventAction.USER_RECORD_ACCESSED,
             target_type="user",
-            target_id=(target_user.id if target_user is not None else actor.id),
+            target_id=(
+                target_user.id if target_user is not None
+                else actor.id
+            ),
             metadata={
                 "record_type": record_type,
                 "scope": scope,
@@ -140,15 +120,13 @@ def _audit_sensitive_read(
     except Exception:
         logger.debug(
             "sensitive-read audit failed for %s",
-            record_type,
-            exc_info=True,
+            record_type, exc_info=True,
         )
 
 
 # ---------------------------------------------------------------------------
 # Course Catalog ViewSets (TG-2.2)
 # ---------------------------------------------------------------------------
-
 
 class CourseViewSet(viewsets.ModelViewSet):
     """CRUD for Course objects. List uses compact serializer.
@@ -157,7 +135,6 @@ class CourseViewSet(viewsets.ModelViewSet):
     browse before they enroll — but the *content* endpoints (modules, items,
     announcements, gradebook) are membership-gated in their own viewsets.
     """
-
     queryset = Course.objects.all()
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ["code", "title", "description"]
@@ -181,7 +158,8 @@ class CourseViewSet(viewsets.ModelViewSet):
             qs = qs.prefetch_related(
                 Prefetch(
                     "offerings",
-                    queryset=CourseOffering.objects.select_related("term").order_by("-updated_at"),
+                    queryset=CourseOffering.objects.select_related("term")
+                    .order_by("-updated_at"),
                     to_attr="card_offerings",
                 )
             )
@@ -191,9 +169,8 @@ class CourseViewSet(viewsets.ModelViewSet):
         ctx = super().get_serializer_context()
         if getattr(self.request, "user", None) and self.request.user.is_authenticated:
             ctx["favorite_course_ids"] = set(
-                CourseFavorite.objects.filter(user=self.request.user).values_list(
-                    "course_id", flat=True
-                )
+                CourseFavorite.objects.filter(user=self.request.user)
+                .values_list("course_id", flat=True)
             )
         return ctx
 
@@ -206,8 +183,7 @@ class CourseViewSet(viewsets.ModelViewSet):
             CourseFavorite.objects.get_or_create(user=request.user, course_id=pk)
             return Response({"favorited": True})
         deleted, _ = CourseFavorite.objects.filter(
-            user=request.user,
-            course_id=pk,
+            user=request.user, course_id=pk,
         ).delete()
         return Response({"favorited": False, "removed": bool(deleted)})
 
@@ -218,9 +194,8 @@ class CourseViewSet(viewsets.ModelViewSet):
         (Blackboard parity row #12). Body: {"access_code": "…"} when the
         offering requires one.
         """
-        from django.core.exceptions import ValidationError as DjangoValidationError
-
         from academic.services.self_enrollment_service import self_enroll
+        from django.core.exceptions import ValidationError as DjangoValidationError
 
         offering = self.get_object()
         try:
@@ -231,8 +206,7 @@ class CourseViewSet(viewsets.ModelViewSet):
             )
         except DjangoValidationError as exc:
             return Response(
-                {"detail": exc.messages},
-                status=status.HTTP_400_BAD_REQUEST,
+                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
             )
         except PermissionError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
@@ -305,9 +279,7 @@ class CourseViewSet(viewsets.ModelViewSet):
         course = self.get_object()
         if not can_delete_courses(request.user):
             return self._not_catalogue_manager(
-                request,
-                "delete",
-                course.code,
+                request, "delete", course.code,
             )
         return super().destroy(request, *args, **kwargs)
 
@@ -341,9 +313,7 @@ class CourseViewSet(viewsets.ModelViewSet):
     def version_submit(self, request, pk=None, version_id=None):
         """POST /courses/{id}/version/{vid}/submit/ — submit version for review."""
         version_obj = get_object_or_404(
-            CourseVersion,
-            course_id=pk,
-            id=version_id,
+            CourseVersion, course_id=pk, id=version_id,
         )
         version_obj.transition("review", request.user, notes=request.data.get("notes", ""))
         serializer = CourseVersionSerializer(version_obj)
@@ -354,9 +324,7 @@ class CourseViewSet(viewsets.ModelViewSet):
     def version_publish(self, request, pk=None, version_id=None):
         """POST /courses/{id}/version/{vid}/publish/ — publish a reviewed version."""
         version_obj = get_object_or_404(
-            CourseVersion,
-            course_id=pk,
-            id=version_id,
+            CourseVersion, course_id=pk, id=version_id,
         )
         version_obj.transition("published", request.user)
         serializer = CourseVersionSerializer(version_obj)
@@ -367,9 +335,7 @@ class CourseViewSet(viewsets.ModelViewSet):
     def version_archive(self, request, pk=None, version_id=None):
         """POST /courses/{id}/version/{vid}/archive/ — archive a published version."""
         version_obj = get_object_or_404(
-            CourseVersion,
-            course_id=pk,
-            id=version_id,
+            CourseVersion, course_id=pk, id=version_id,
         )
         version_obj.transition("archived", request.user)
         serializer = CourseVersionSerializer(version_obj)
@@ -382,7 +348,6 @@ class CourseOfferingViewSet(OfferingFreezeMixin, viewsets.ModelViewSet):
     Offerings marked 'complete' are frozen: PUT/PATCH/DELETE respond
     409 until the offering is reopened (read-only archive state).
     """
-
     queryset = CourseOffering.objects.select_related("course", "term")
     serializer_class = CourseOfferingSerializer
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
@@ -404,8 +369,7 @@ class CourseOfferingViewSet(OfferingFreezeMixin, viewsets.ModelViewSet):
             qs = qs.annotate(
                 viewer_teaching_role=Subquery(
                     TeachingAssignment.objects.filter(
-                        offering=OuterRef("pk"),
-                        user=user,
+                        offering=OuterRef("pk"), user=user,
                     ).values("role")[:1]
                 ),
                 viewer_is_enrolled=Exists(
@@ -461,8 +425,8 @@ class CourseOfferingViewSet(OfferingFreezeMixin, viewsets.ModelViewSet):
         reliable replace/remove (same bar as the Phase-0 avatar fix).
         """
         from academic.api.course_serializers import (
-            CourseOfferingDisplaySettingsSerializer,
             CourseOfferingSerializer,
+            CourseOfferingDisplaySettingsSerializer,
         )
         from academic.services.content_delivery_service import is_course_staff
 
@@ -473,10 +437,7 @@ class CourseOfferingViewSet(OfferingFreezeMixin, viewsets.ModelViewSet):
             if staff:
                 return Response(data)
             allowed = {
-                "id",
-                "banner_image",
-                "banner_alt_text",
-                "banner_is_decorative",
+                "id", "banner_image", "banner_alt_text", "banner_is_decorative",
                 "roster_visible_to_students",
             }
             return Response({k: v for k, v in data.items() if k in allowed})
@@ -487,9 +448,7 @@ class CourseOfferingViewSet(OfferingFreezeMixin, viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
         serializer = CourseOfferingDisplaySettingsSerializer(
-            offering,
-            data=request.data,
-            partial=True,
+            offering, data=request.data, partial=True,
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()
@@ -502,9 +461,8 @@ class CourseOfferingViewSet(OfferingFreezeMixin, viewsets.ModelViewSet):
         (Blackboard parity row #12). Body: {"access_code": "…"} when the
         offering requires one.
         """
-        from django.core.exceptions import ValidationError as DjangoValidationError
-
         from academic.services.self_enrollment_service import self_enroll
+        from django.core.exceptions import ValidationError as DjangoValidationError
 
         offering = self.get_object()
         try:
@@ -515,8 +473,7 @@ class CourseOfferingViewSet(OfferingFreezeMixin, viewsets.ModelViewSet):
             )
         except DjangoValidationError as exc:
             return Response(
-                {"detail": exc.messages},
-                status=status.HTTP_400_BAD_REQUEST,
+                {"detail": exc.messages}, status=status.HTTP_400_BAD_REQUEST,
             )
         except PermissionError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
@@ -566,7 +523,6 @@ class CourseModuleViewSet(viewsets.ModelViewSet):
     not belong to, and the queryset scoping drops foreign rows from an
     unfiltered list.
     """
-
     queryset = CourseModule.objects.prefetch_related("content_items").all()
     serializer_class = CourseModuleSerializer
     permission_classes = [IsAuthenticated, IsCourseMember]
@@ -614,8 +570,8 @@ class CourseModuleViewSet(viewsets.ModelViewSet):
     @require_course_perm(Permission.COURSE_EDIT, Permission.CONTENT_BUILD)
     def convert(self, request, pk=None):
         """Convert between Folder and Learning Module (§2.4.1 CON-03/04)."""
+        from academic.models.course import CourseModule
         from academic.api.course_serializers import CourseModuleSerializer
-
         module = self.get_object()
         target = request.data.get("to")
         if target not in ("folder", "learning_module"):
@@ -628,7 +584,6 @@ class CourseModuleViewSet(viewsets.ModelViewSet):
         else:
             module.container_type = "learning_module"
             from django.conf import settings as _s
-
             if getattr(_s, "PROGRESS_TRACKING_DEFAULT", False):
                 module.progress_tracking_enabled = True
         module.save()
@@ -639,7 +594,6 @@ class CourseModuleViewSet(viewsets.ModelViewSet):
 # Student Experience Views (TG-2.5)
 # ---------------------------------------------------------------------------
 
-
 class StudentDashboardViewSet(viewsets.ViewSet):
     """Student-facing dashboard and reporting endpoints."""
 
@@ -648,7 +602,6 @@ class StudentDashboardViewSet(viewsets.ViewSet):
     def dashboard(self, request):
         """GET /api/student/dashboard/ — aggregated student dashboard."""
         from academic.services.student_service import StudentDashboardService
-
         data = StudentDashboardService.get_dashboard(request.user)
         return Response(data)
 
@@ -657,8 +610,8 @@ class StudentDashboardViewSet(viewsets.ViewSet):
     def transcript(self, request):
         """GET /api/student/transcript/ — generate PDF transcript."""
         from academic.services.student_service import TranscriptService
-
-        frequency = guard_record_access(request.user, request.user, request)
+        frequency = guard_record_access(
+            request.user, request.user, request)
         _audit_sensitive_read(
             actor=request.user,
             target_user=request.user,
@@ -677,7 +630,6 @@ class StudentDashboardViewSet(viewsets.ViewSet):
     def export_csv(self, request):
         """GET /api/student/export-csv/ — export grades as CSV."""
         from academic.services.student_service import TranscriptService
-
         # A grade CSV is a complete document export — the
         # strongest bulk-collection signal, so it draws on
         # the export budget (ferpa_guard).
@@ -695,7 +647,8 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                 },
             )
         except Exception:
-            logger.debug("grades CSV export audit failed", exc_info=True)
+            logger.debug(
+                "grades CSV export audit failed", exc_info=True)
         buffer = TranscriptService.generate_csv(request.user)
         filename = f"grades_{request.user.staff_id or request.user.id}.csv"
         response = HttpResponse(buffer.getvalue(), content_type="text/csv")
@@ -706,11 +659,12 @@ class StudentDashboardViewSet(viewsets.ViewSet):
     @action(detail=False, methods=["get"], url_path="transcript/(?P<student_id>[^/.]+)")
     def transcript_for(self, request, student_id=None):
         """GET /api/student/transcript/{student_id}/ — admin/instructor transcript view."""
-        from academic.services.student_service import TranscriptService
         from accounts.models.custom_user import CustomUser
+        from academic.services.student_service import TranscriptService
 
         student = get_object_or_404(CustomUser, id=student_id)
-        frequency = guard_record_access(request.user, student, request)
+        frequency = guard_record_access(
+            request.user, student, request)
         _audit_sensitive_read(
             actor=request.user,
             target_user=student,
@@ -742,7 +696,8 @@ class StudentDashboardViewSet(viewsets.ViewSet):
         from academic.services.content_delivery_service import visible_content_for_user
 
         enrollments = (
-            Enrollment.objects.filter(
+            Enrollment.objects
+            .filter(
                 student=request.user,
                 status="active",
             )
@@ -777,24 +732,21 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                 }
                 for mod in visible["modules"]
             ]
-            courses_data.append(
-                {
-                    "enrollment_id": enrollment.id,
-                    "course_id": course.id,
-                    "course_code": course.code,
-                    "course_title": course.title,
-                    "offering_id": offering.id,
-                    "section": offering.section,
-                    "instructor_name": (
-                        offering.instructor.get_full_name() if offering.instructor else None
-                    ),
-                    "schedule": f"{offering.schedule_days} {offering.schedule_start_time}-{offering.schedule_end_time}"
-                    if offering.schedule_days
-                    else "",
-                    "location": offering.location,
-                    "modules": modules_data,
-                }
-            )
+            courses_data.append({
+                "enrollment_id": enrollment.id,
+                "course_id": course.id,
+                "course_code": course.code,
+                "course_title": course.title,
+                "offering_id": offering.id,
+                "section": offering.section,
+                "instructor_name": (
+                    offering.instructor.get_full_name()
+                    if offering.instructor else None
+                ),
+                "schedule": f"{offering.schedule_days} {offering.schedule_start_time}-{offering.schedule_end_time}" if offering.schedule_days else "",
+                "location": offering.location,
+                "modules": modules_data,
+            })
 
         response_data = {"role": "student", "enrolled_courses": courses_data}
 
@@ -819,13 +771,11 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                     "section": offering.section if offering else "",
                     "instructor_name": (
                         offering.instructor.get_full_name()
-                        if offering and offering.instructor
-                        else None
+                        if offering and offering.instructor else None
                     ),
                     "schedule": (
                         f"{offering.schedule_days} {offering.schedule_start_time}-{offering.schedule_end_time}"
-                        if offering and offering.schedule_days
-                        else ""
+                        if offering and offering.schedule_days else ""
                     ),
                     "location": offering.location if offering else "",
                     "modules": _learner_view_for_preview(preview_course),
@@ -840,7 +790,6 @@ class ContentItemViewSet(viewsets.ModelViewSet):
     ``module__course``, which is also why ``select_related("module")`` was
     already there.
     """
-
     queryset = ContentItem.objects.select_related("module").all()
     serializer_class = ContentItemSerializer
     permission_classes = [IsAuthenticated, IsCourseMember]
@@ -851,9 +800,7 @@ class ContentItemViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = super().get_queryset()
         qs = restrict_to_member_courses(
-            qs,
-            self.request.user,
-            course_lookup="module__course",
+            qs, self.request.user, course_lookup="module__course",
         )
         module_id = self.request.query_params.get("module_id")
         if module_id:
@@ -900,7 +847,6 @@ class ContentItemViewSet(viewsets.ModelViewSet):
         if item.content_type == "activity":
             try:
                 from academic.services import chat_link_service
-
                 chat_link_service.ensure_item_channel(item, actor=self.request.user)
             except Exception:
                 logger.debug("item chat auto-link failed", exc_info=True)
@@ -908,7 +854,6 @@ class ContentItemViewSet(viewsets.ModelViewSet):
 
 class ContentBlockViewSet(viewsets.ModelViewSet):
     """CRUD for ContentBlock (block-based document editing within content items)."""
-
     queryset = ContentBlock.objects.all()
     serializer_class = ContentBlockSerializer
     permission_classes = [IsAuthenticated, IsCourseMember]
@@ -919,8 +864,7 @@ class ContentBlockViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = super().get_queryset()
         qs = restrict_to_member_courses(
-            qs,
-            self.request.user,
+            qs, self.request.user,
             course_lookup="content_item__module__course",
         )
         content_item_id = self.request.query_params.get("content_item_id")
@@ -949,13 +893,10 @@ class ContentBlockViewSet(viewsets.ModelViewSet):
 # Enrollment ViewSets (TG-2.3)
 # ---------------------------------------------------------------------------
 
-
 class EnrollmentViewSet(viewsets.ModelViewSet):
     """CRUD for Enrollment records."""
-
     queryset = Enrollment.objects.select_related(
-        "student",
-        "course_offering__course",
+        "student", "course_offering__course",
     ).all()
     serializer_class = EnrollmentSerializer
     filter_backends = [filters.OrderingFilter]
@@ -1023,10 +964,8 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
 
 class AddDropRequestViewSet(viewsets.ModelViewSet):
     """CRUD for Add/Drop requests submitted by students."""
-
     queryset = AddDropRequest.objects.select_related(
-        "student",
-        "course_offering__course",
+        "student", "course_offering__course",
     ).all()
     serializer_class = AddDropRequestSerializer
     filter_backends = [filters.OrderingFilter]
@@ -1105,10 +1044,8 @@ class AddDropRequestViewSet(viewsets.ModelViewSet):
 # Gradebook ViewSets (TG-2.4)
 # ---------------------------------------------------------------------------
 
-
 class AssessmentComponentViewSet(viewsets.ModelViewSet):
     """CRUD for AssessmentComponent (graded items within a course offering)."""
-
     queryset = AssessmentComponent.objects.select_related("course_offering__course").all()
     serializer_class = AssessmentComponentSerializer
     permission_classes = [IsAuthenticated, IsCourseMember]
@@ -1119,9 +1056,7 @@ class AssessmentComponentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = super().get_queryset()
         qs = restrict_to_member_courses(
-            qs,
-            self.request.user,
-            course_lookup="course_offering__course",
+            qs, self.request.user, course_lookup="course_offering__course",
         )
         offering_id = self.request.query_params.get("offering_id")
         if offering_id:
@@ -1141,32 +1076,28 @@ class AssessmentComponentViewSet(viewsets.ModelViewSet):
     # ASSESSMENT_CREATE grant. The payload names `course_offering`, which
     # resolves to the course.
     @require_course_perm(
-        Permission.ASSESSMENT_CREATE,
-        Permission.CONTENT_BUILD,
+        Permission.ASSESSMENT_CREATE, Permission.CONTENT_BUILD,
         Permission.COURSE_EDIT,
     )
     def create(self, request, *args, **kwargs):
         return super().create(request, *args, **kwargs)
 
     @require_course_perm(
-        Permission.ASSESSMENT_CREATE,
-        Permission.CONTENT_BUILD,
+        Permission.ASSESSMENT_CREATE, Permission.CONTENT_BUILD,
         Permission.COURSE_EDIT,
     )
     def update(self, request, *args, **kwargs):
         return super().update(request, *args, **kwargs)
 
     @require_course_perm(
-        Permission.ASSESSMENT_CREATE,
-        Permission.CONTENT_BUILD,
+        Permission.ASSESSMENT_CREATE, Permission.CONTENT_BUILD,
         Permission.COURSE_EDIT,
     )
     def partial_update(self, request, *args, **kwargs):
         return super().partial_update(request, *args, **kwargs)
 
     @require_course_perm(
-        Permission.ASSESSMENT_CREATE,
-        Permission.CONTENT_BUILD,
+        Permission.ASSESSMENT_CREATE, Permission.CONTENT_BUILD,
         Permission.COURSE_EDIT,
     )
     def destroy(self, request, *args, **kwargs):
@@ -1175,11 +1106,8 @@ class AssessmentComponentViewSet(viewsets.ModelViewSet):
 
 class ScoreEntryViewSet(viewsets.ModelViewSet):
     """CRUD for ScoreEntry (individual student scores on components)."""
-
     queryset = ScoreEntry.objects.select_related(
-        "student",
-        "component",
-        "component__course_offering",
+        "student", "component", "component__course_offering",
         "component__course_offering__course",
     ).all()
     serializer_class = ScoreEntrySerializer
@@ -1194,8 +1122,7 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = super().get_queryset()
         qs = restrict_to_member_courses(
-            qs,
-            self.request.user,
+            qs, self.request.user,
             course_lookup="component__course_offering__course",
         )
         component_id = self.request.query_params.get("component_id")
@@ -1227,7 +1154,8 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
     @require_perm(Permission.ASSESSMENT_VIEW)
     def retrieve(self, request, *args, **kwargs):
         entry = self.get_object()
-        frequency = guard_record_access(request.user, entry.student, request)
+        frequency = guard_record_access(
+            request.user, entry.student, request)
         response = super().retrieve(request, *args, **kwargs)
         _audit_sensitive_read(
             actor=request.user,
@@ -1249,17 +1177,149 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         return super().create(request, *args, **kwargs)
 
+    def perform_create(self, serializer):
+        from academic.services import gradebook_service
+        entry = serializer.save()
+        gradebook_service.log_grade_change(
+            entry, "created", actor=self.request.user,
+        )
+
+    def perform_update(self, serializer):
+        from academic.services import gradebook_service
+        entry = serializer.instance
+        old_score, old_status = entry.earned_score, entry.status
+        old_overridden = entry.is_overridden
+        updated = serializer.save()
+        action = (
+            "overridden" if updated.is_overridden and not old_overridden
+            else "updated"
+        )
+        gradebook_service.log_grade_change(
+            updated, action, actor=self.request.user,
+            reason=updated.override_reason,
+            old_score=old_score, old_status=old_status,
+        )
+
+    def perform_destroy(self, instance):
+        from academic.services import gradebook_service
+        gradebook_service.log_grade_change(
+            instance, "deleted", actor=self.request.user,
+        )
+        instance.delete()
+
+    def _locked_response(self, entry):
+        if entry.is_locked:
+            return Response(
+                {"detail": "This grade is locked."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return None
+
     @require_course_perm(Permission.ASSESSMENT_GRADE, Permission.GRADE_MARK)
     def update(self, request, *args, **kwargs):
+        blocked = self._locked_response(self.get_object())
+        if blocked:
+            return blocked
         return super().update(request, *args, **kwargs)
 
     @require_course_perm(Permission.ASSESSMENT_GRADE, Permission.GRADE_MARK)
     def partial_update(self, request, *args, **kwargs):
+        blocked = self._locked_response(self.get_object())
+        if blocked:
+            return blocked
         return super().partial_update(request, *args, **kwargs)
 
     @require_course_perm(Permission.ASSESSMENT_GRADE, Permission.GRADE_MARK)
     def destroy(self, request, *args, **kwargs):
+        blocked = self._locked_response(self.get_object())
+        if blocked:
+            return blocked
         return super().destroy(request, *args, **kwargs)
+
+    @action(detail=True, methods=["post"])
+    @require_course_perm(Permission.ASSESSMENT_GRADE, Permission.GRADE_MARK)
+    def override(self, request, pk=None):
+        """POST /score-entries/{id}/override/ — replace a grade with a reason."""
+        from academic.services import gradebook_service
+        entry = self.get_object()
+        blocked = self._locked_response(entry)
+        if blocked:
+            return blocked
+        raw = request.data.get("earned_score")
+        if raw is None:
+            return Response(
+                {"earned_score": "This field is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            new_score = Decimal(str(raw))
+        except Exception:
+            return Response(
+                {"earned_score": "Enter a valid number."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        max_score = Decimal(str(entry.component.max_score or 0))
+        if new_score < 0 or new_score > max_score:
+            return Response(
+                {"earned_score": f"Score must be between 0 and {max_score}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        old_score, old_status = entry.earned_score, entry.status
+        if not entry.is_overridden:
+            entry.raw_earned_score = entry.earned_score
+        entry.earned_score = new_score
+        entry.status = "graded"
+        entry.is_overridden = True
+        entry.override_reason = str(request.data.get("reason", ""))
+        entry.graded_by = request.user
+        entry.graded_at = timezone.now()
+        entry.save()
+        gradebook_service.log_grade_change(
+            entry, "overridden", actor=request.user,
+            reason=entry.override_reason,
+            old_score=old_score, old_status=old_status,
+        )
+        return Response(self.get_serializer(entry).data)
+
+    @action(detail=True, methods=["post"])
+    @require_course_perm(Permission.ASSESSMENT_GRADE, Permission.GRADE_MARK)
+    def exclude(self, request, pk=None):
+        """POST /score-entries/{id}/exclude/ — exclude or include a grade."""
+        from academic.services import gradebook_service
+        entry = self.get_object()
+        raw = request.data.get("excluded", True)
+        excluded = str(raw).lower() in ("true", "1", "yes") if not isinstance(raw, bool) else raw
+        if entry.is_locked and excluded != entry.is_excluded:
+            return self._locked_response(entry)
+        old_status = entry.status
+        entry.is_excluded = excluded
+        entry.save(update_fields=["is_excluded", "updated_at"])
+        gradebook_service.log_grade_change(
+            entry, "excluded" if excluded else "included",
+            actor=request.user,
+            reason=str(request.data.get("reason", "")),
+            old_score=entry.earned_score, old_status=old_status,
+        )
+        return Response(self.get_serializer(entry).data)
+
+    @action(detail=True, methods=["post"], url_path="lock")
+    @require_course_perm(Permission.ASSESSMENT_GRADE, Permission.GRADE_MARK)
+    def entry_lock(self, request, pk=None):
+        """POST /score-entries/{id}/lock/ — lock (default) or unlock a grade."""
+        from academic.services import gradebook_service
+        entry = self.get_object()
+        raw = request.data.get("locked", True)
+        locked = str(raw).lower() in ("true", "1", "yes") if not isinstance(raw, bool) else raw
+        if entry.is_locked != locked:
+            entry.is_locked = locked
+            entry.save(update_fields=["is_locked", "updated_at"])
+            gradebook_service.log_grade_change(
+                entry, "locked" if locked else "unlocked",
+                actor=request.user,
+                reason=str(request.data.get("reason", "")),
+                old_score=entry.earned_score, old_status=entry.status,
+            )
+        return Response(self.get_serializer(entry).data)
 
     @action(detail=True, methods=["post"])
     @require_course_perm(Permission.ASSESSMENT_GRADE, Permission.GRADE_MARK)
@@ -1293,8 +1353,7 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
             )
 
         from academic.services.course_access import (
-            course_access,
-            course_id_for_offering,
+            course_access, course_id_for_offering,
         )
 
         course_id = course_id_for_offering(int(offering_id))
@@ -1313,16 +1372,17 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
         else:
             # A learner reading their own row is a single-record access.
             frequency = guard_record_access(
-                request.user,
-                request.user,
-                request,
+                request.user, request.user, request,
             )
 
-        components = AssessmentComponent.objects.filter(course_offering_id=offering_id).order_by(
-            "order"
+        components = (
+            AssessmentComponent.objects
+            .filter(course_offering_id=offering_id)
+            .order_by("order")
         )
         students = (
-            CustomUser.objects.filter(enrollments__course_offering_id=offering_id, role="student")
+            CustomUser.objects
+            .filter(enrollments__course_offering_id=offering_id, role="student")
             .distinct()
             .order_by("last_name", "first_name")
         )
@@ -1355,14 +1415,14 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
                     "scores": [
                         {
                             "component_id": c.id,
-                            "score_id": scores.get((s.id, c.id)) and scores[(s.id, c.id)].id,
+                            "score_id": scores.get((s.id, c.id), None) and scores[(s.id, c.id)].id,
                             "earned_score": (
                                 str(scores[(s.id, c.id)].earned_score)
-                                if (s.id, c.id) in scores
-                                else None
+                                if (s.id, c.id) in scores else None
                             ),
                             "status": (
-                                scores[(s.id, c.id)].status if (s.id, c.id) in scores else "pending"
+                                scores[(s.id, c.id)].status
+                                if (s.id, c.id) in scores else "pending"
                             ),
                         }
                         for c in components
@@ -1389,6 +1449,7 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
     def csv_export(self, request):
         """GET /score-entries/csv_export/?offering_id=N — grading matrix CSV
         for offline spreadsheet editing (suggested-feature 4.1)."""
+        import csv as csv_mod
 
         from academic.services.gradebook_csv_service import export_gradebook_csv
 
@@ -1400,7 +1461,9 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
             )
         text = export_gradebook_csv(offering=offering)
         response = HttpResponse(text, content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = f'attachment; filename="gradebook-{offering.id}.csv"'
+        response["Content-Disposition"] = (
+            f'attachment; filename="gradebook-{offering.id}.csv"'
+        )
         return response
 
     @action(detail=False, methods=["post"])
@@ -1426,27 +1489,25 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         result = diff_gradebook_csv(offering=offering, csv_text=csv_text)
-        return Response(
-            {
-                "rows": result.rows,
-                "updates": result.updates,
-                "creates": result.creates,
-                "skipped": result.skipped,
-                "errors": result.errors,
-                "cells": [
-                    {
-                        "student_id": c.student_id,
-                        "student_name": c.student_name,
-                        "component_id": c.component_id,
-                        "component_name": c.component_name,
-                        "current_score": c.current_score,
-                        "new_score": c.new_score,
-                        "action": c.action,
-                    }
-                    for c in result.cells
-                ],
-            }
-        )
+        return Response({
+            "rows": result.rows,
+            "updates": result.updates,
+            "creates": result.creates,
+            "skipped": result.skipped,
+            "errors": result.errors,
+            "cells": [
+                {
+                    "student_id": c.student_id,
+                    "student_name": c.student_name,
+                    "component_id": c.component_id,
+                    "component_name": c.component_name,
+                    "current_score": c.current_score,
+                    "new_score": c.new_score,
+                    "action": c.action,
+                }
+                for c in result.cells
+            ],
+        })
 
     @action(detail=False, methods=["post"])
     @require_perm(Permission.ASSESSMENT_GRADE)
@@ -1470,13 +1531,11 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         result = apply_gradebook_csv(offering=offering, cells=cells, actor=request.user)
-        return Response(
-            {
-                "applied": result.applied,
-                "rejected": result.rejected,
-                "errors": result.errors,
-            }
-        )
+        return Response({
+            "applied": result.applied,
+            "rejected": result.rejected,
+            "errors": result.errors,
+        })
 
     @staticmethod
     def _offering_for_csv(request):
@@ -1500,9 +1559,7 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
              another grader holds it.
         """
         from academic.services.grade_lock_service import (
-            LOCK_TTL_SECONDS,
-            acquire_grade_lock,
-            current_lock_holder,
+            acquire_grade_lock, current_lock_holder, LOCK_TTL_SECONDS,
         )
 
         if request.method == "GET":
@@ -1518,13 +1575,11 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
                 )
             holder = current_lock_holder(offering_id=offering_id)
             me = f"user:{request.user.id}"
-            return Response(
-                {
-                    "locked": holder is not None,
-                    "lock_holder": holder,
-                    "mine": holder == me,
-                }
-            )
+            return Response({
+                "locked": holder is not None,
+                "lock_holder": holder,
+                "mine": holder == me,
+            })
 
         offering_id = request.data.get("offering_id")
         if not offering_id:
@@ -1541,7 +1596,8 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
                 "locked": False,
                 "lock_holder": other,
                 "detail": (
-                    f"{other} is editing grades for this offering. Try again when they are done."
+                    f"{other} is editing grades for this offering. "
+                    "Try again when they are done."
                 ),
             },
             status=status.HTTP_409_CONFLICT,
@@ -1576,8 +1632,7 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
         lock (registrar corrections).
         """
         from academic.services.grade_lock_service import (
-            acquire_grade_lock,
-            current_lock_holder,
+            GradebookLocked, acquire_grade_lock, current_lock_holder,
             release_grade_lock,
         )
 
@@ -1611,10 +1666,20 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
         try:
             created = 0
             updated = 0
+            from academic.services import gradebook_service
+            locked_skipped = 0
             for entry in entries:
                 sid = entry.get("student_id")
                 cid = entry.get("component_id")
                 earned = entry.get("earned_score")
+                existing = ScoreEntry.objects.filter(
+                    student_id=sid, component_id=cid,
+                ).first()
+                if existing is not None and existing.is_locked:
+                    locked_skipped += 1
+                    continue
+                old_score = existing.earned_score if existing else None
+                old_status = existing.status if existing else ""
                 score_obj, was_created = ScoreEntry.objects.update_or_create(
                     student_id=sid,
                     component_id=cid,
@@ -1625,6 +1690,11 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
                         "graded_at": timezone.now(),
                     },
                 )
+                gradebook_service.log_grade_change(
+                    score_obj, "created" if was_created else "updated",
+                    actor=request.user, reason="bulk score entry",
+                    old_score=old_score, old_status=old_status,
+                )
                 if was_created:
                     created += 1
                 else:
@@ -1633,21 +1703,21 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
             if not pre_held:
                 release_grade_lock(offering_id=offering_id, holder=holder)
 
-        return Response(
-            {
-                "detail": f"{created} scores created, {updated} updated.",
-                "created": created,
-                "updated": updated,
-            }
-        )
+        return Response({
+            "detail": (
+                f"{created} scores created, {updated} updated, "
+                f"{locked_skipped} locked skipped."
+            ),
+            "created": created,
+            "updated": updated,
+            "locked_skipped": locked_skipped,
+        })
 
 
 class GradeRecordViewSet(viewsets.ModelViewSet):
     """CRUD for GradeRecord with publish/correct workflow actions."""
-
     queryset = GradeRecord.objects.select_related(
-        "student",
-        "course_offering__course",
+        "student", "course_offering__course",
     ).all()
     serializer_class = GradeRecordSerializer
     filter_backends = [filters.OrderingFilter]
@@ -1686,7 +1756,8 @@ class GradeRecordViewSet(viewsets.ModelViewSet):
     @require_perm(Permission.GRADEBOOK_VIEW)
     def retrieve(self, request, *args, **kwargs):
         record = self.get_object()
-        frequency = guard_record_access(request.user, record.student, request)
+        frequency = guard_record_access(
+            request.user, record.student, request)
         response = super().retrieve(request, *args, **kwargs)
         _audit_sensitive_read(
             actor=request.user,
@@ -1781,7 +1852,6 @@ class GradeRecordViewSet(viewsets.ModelViewSet):
 
 class GradingScaleViewSet(viewsets.ModelViewSet):
     """CRUD for GradingScale with nested GradePoints."""
-
     queryset = GradingScale.objects.prefetch_related("grade_points").all()
     serializer_class = GradingScaleSerializer
     filter_backends = [filters.OrderingFilter]
@@ -1822,7 +1892,6 @@ class GradingScaleViewSet(viewsets.ModelViewSet):
 
 class GradePointViewSet(viewsets.ModelViewSet):
     """CRUD for GradePoint (individual letter grades within a GradingScale)."""
-
     queryset = GradePoint.objects.select_related("grading_scale").all()
     serializer_class = GradePointSerializer
     filter_backends = [filters.OrderingFilter]
@@ -1863,7 +1932,6 @@ class GradePointViewSet(viewsets.ModelViewSet):
 
 class CourseVersionViewSet(viewsets.ReadOnlyModelViewSet):
     """Read-only view for CourseVersion audit records."""
-
     queryset = CourseVersion.objects.select_related("course", "created_by").all()
     serializer_class = CourseVersionSerializer
     filter_backends = [filters.OrderingFilter]
@@ -1890,7 +1958,6 @@ class CourseVersionViewSet(viewsets.ReadOnlyModelViewSet):
 # Reference Data ViewSets (TG-2.1)
 # ---------------------------------------------------------------------------
 
-
 class InstitutionViewSet(viewsets.ModelViewSet):
     queryset = Institution.objects.all()
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
@@ -1900,7 +1967,6 @@ class InstitutionViewSet(viewsets.ModelViewSet):
 
     def get_serializer_class(self):
         from .reference_serializers import InstitutionSerializer
-
         return InstitutionSerializer
 
     @require_perm(Permission.COURSE_VIEW)
@@ -1937,7 +2003,6 @@ class DepartmentViewSet(viewsets.ModelViewSet):
 
     def get_serializer_class(self):
         from .reference_serializers import DepartmentSerializer
-
         return DepartmentSerializer
 
     def get_queryset(self):
@@ -1981,7 +2046,6 @@ class ProgramViewSet(viewsets.ModelViewSet):
 
     def get_serializer_class(self):
         from .reference_serializers import ProgramSerializer
-
         return ProgramSerializer
 
     def get_queryset(self):
@@ -2028,7 +2092,6 @@ class AcademicSessionViewSet(viewsets.ModelViewSet):
 
     def get_serializer_class(self):
         from .reference_serializers import AcademicSessionSerializer
-
         return AcademicSessionSerializer
 
     def get_queryset(self):
@@ -2072,7 +2135,6 @@ class TermViewSet(viewsets.ModelViewSet):
 
     def get_serializer_class(self):
         from .reference_serializers import TermSerializer
-
         return TermSerializer
 
     def get_queryset(self):
@@ -2106,7 +2168,6 @@ class TermViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         return super().destroy(request, *args, **kwargs)
 
-
 def _get_all_module_ids(course_id: int) -> set[int]:
     """Recursively collect all module IDs in a course, including nested modules.
 
@@ -2133,13 +2194,11 @@ def _get_all_module_ids(course_id: int) -> set[int]:
 
 class ContentSearchView(APIView):
     """Type-ahead title search across a course's full content tree (SRCH-01..04)."""
-
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        from academic.models.course import ContentItem, CourseModule
+        from academic.models.course import CourseModule, ContentItem
         from academic.services.course_access import course_access
-
         course_id = request.query_params.get("course_id")
         q = (request.query_params.get("q") or "").strip()
         if not course_id or not q:
@@ -2165,7 +2224,9 @@ class ContentSearchView(APIView):
         if module_id:
             qs = qs.filter(module_id=module_id)
         if search_body:
-            qs = qs.filter(Q(title__icontains=q) | Q(body__icontains=q))
+            qs = qs.filter(
+                Q(title__icontains=q) | Q(body__icontains=q)
+            )
         else:
             qs = qs.filter(title__icontains=q)
 
@@ -2184,20 +2245,16 @@ class ContentSearchView(APIView):
         ]
         return DRFResponse(results)
 
-
 class CourseMapView(APIView):
     """Course map: per-learner covered/remaining modules (§7)."""
-
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        from academic.models.course import Course
         from academic.services.course_map_service import (
-            instructor_course_map,
-            learner_course_map,
+            learner_course_map, instructor_course_map, admin_course_map,
         )
-        from core_platform.rbac import Permission, has_permission
-
+        from academic.models.course import Course
+        from core_platform.rbac import has_permission, Permission
         course_id = request.query_params.get("course_id")
         if not course_id:
             return DRFResponse({"detail": "course_id required"}, status=400)
@@ -2209,19 +2266,14 @@ class CourseMapView(APIView):
         # RBAC: learner sees own; instructor/admin can see others
         target_user = request.user
         if user_id and str(user_id) != str(request.user.id):
-            if not (
-                has_permission(request.user, Permission.COURSE_EDIT)
-                or has_permission(request.user, Permission.TENANT_MANAGE)
-            ):
+            if not (has_permission(request.user, Permission.COURSE_EDIT)
+                    or has_permission(request.user, Permission.TENANT_MANAGE)):
                 return DRFResponse({"detail": "forbidden"}, status=403)
             from accounts.models.custom_user import CustomUser
-
             target_user = CustomUser.objects.get(pk=user_id)
         # Admin/cohort view if requested
         view = request.query_params.get("view", "learner")
-        if view == "cohort" and (
-            has_permission(request.user, Permission.COURSE_EDIT)
-            or has_permission(request.user, Permission.TENANT_MANAGE)
-        ):
+        if view == "cohort" and (has_permission(request.user, Permission.COURSE_EDIT)
+                                 or has_permission(request.user, Permission.TENANT_MANAGE)):
             return DRFResponse(instructor_course_map(course.id))
         return DRFResponse(learner_course_map(course.id, target_user))

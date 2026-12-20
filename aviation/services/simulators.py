@@ -27,13 +27,10 @@ Refusals are data: :class:`SimulatorRefusal` carries ``code``, ``detail`` and
 the ``alternatives`` a coordinator can take, in the same shape as the Sprint 10
 scheduling refusal and the Sprint 14 assignment refusal.
 """
-
 from __future__ import annotations
-
-import contextlib
 import datetime
 import logging
-from typing import Any
+from typing import Any, Optional
 
 from django.db import transaction
 from django.utils import timezone
@@ -62,13 +59,8 @@ STATUS_RETIRED = "retired"
 class SimulatorRefusal(Exception):
     """A simulator operation cannot proceed, with the way out attached."""
 
-    def __init__(
-        self,
-        detail: str,
-        *,
-        code: str = "simulator_refused",
-        alternatives: list[dict] | None = None,
-    ):
+    def __init__(self, detail: str, *, code: str = "simulator_refused",
+                 alternatives: Optional[list[dict]] = None):
         self.code = code
         self.detail = detail
         self.alternatives = alternatives or []
@@ -83,14 +75,13 @@ class SimulatorRefusal(Exception):
 
 
 def _audit(action: str, target_type: str, target_id, actor, **metadata) -> None:
-    with contextlib.suppress(Exception):
+    try:
         AuditLogger().log(
-            actor=actor,
-            action=action,
-            target_type=target_type,
-            target_id=target_id,
-            metadata=metadata,
+            actor=actor, action=action, target_type=target_type,
+            target_id=target_id, metadata=metadata,
         )
+    except Exception:
+        pass
 
 
 def _name(user: Any) -> str:
@@ -110,7 +101,7 @@ def may_manage_fleet(user) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def unit_bookings(code: str, start, end, *, exclude_pk: int | None = None):
+def unit_bookings(code: str, start, end, *, exclude_pk: Optional[int] = None):
     """Holdings on one unit in a window (the code *is* the tail number)."""
     from aviation.models import ResourceBooking
 
@@ -148,7 +139,7 @@ def unit_booking_now(code: str, moment: datetime.datetime):
     )
 
 
-def unit_state(simulator: Any, at: datetime.datetime | None = None) -> dict:
+def unit_state(simulator: Any, at: Optional[datetime.datetime] = None) -> dict:
     """
     Where one unit stands right now.
 
@@ -164,7 +155,9 @@ def unit_state(simulator: Any, at: datetime.datetime | None = None) -> dict:
         return {
             "status": STATUS_RETIRED,
             "label": "Retired",
-            "detail": (simulator.notes[:120] or "This unit is out of the fleet."),
+            "detail": (
+                simulator.notes[:120] or "This unit is out of the fleet."
+            ),
             "until": None,
         }
 
@@ -174,7 +167,8 @@ def unit_state(simulator: Any, at: datetime.datetime | None = None) -> dict:
             "status": STATUS_MAINTENANCE,
             "label": "Maintenance",
             "detail": (
-                f"{maintenance.get_kind_display()} — {maintenance.reference or 'no reference'}"
+                f"{maintenance.get_kind_display()} — "
+                f"{maintenance.reference or 'no reference'}"
             ),
             "until": maintenance.next_due,
         }
@@ -192,10 +186,7 @@ def unit_state(simulator: Any, at: datetime.datetime | None = None) -> dict:
         }
 
     day_end = moment.replace(
-        hour=CLOSING_HOUR,
-        minute=0,
-        second=0,
-        microsecond=0,
+        hour=CLOSING_HOUR, minute=0, second=0, microsecond=0,
     )
     if day_end <= moment:
         day_end = day_end + datetime.timedelta(days=1)
@@ -219,13 +210,14 @@ def unit_state(simulator: Any, at: datetime.datetime | None = None) -> dict:
         # available unit has no such fact, so it names the hardware —
         # re-printing the qualification level and location that the
         # board row already carries just says the same thing twice.
-        "detail": " · ".join(part for part in (simulator.manufacturer, simulator.model) if part)
-        or "Free to book.",
+        "detail": " · ".join(
+            part for part in (simulator.manufacturer, simulator.model) if part
+        ) or "Free to book.",
         "until": None,
     }
 
 
-def unit_row(simulator: Any, at: datetime.datetime | None = None) -> dict:
+def unit_row(simulator: Any, at: Optional[datetime.datetime] = None) -> dict:
     """One board row: the registry fields plus the derived standing."""
     state = unit_state(simulator, at)
     return {
@@ -250,7 +242,8 @@ def unit_row(simulator: Any, at: datetime.datetime | None = None) -> dict:
     }
 
 
-def _next_booking(simulator: Any, at: datetime.datetime | None = None) -> dict | None:
+def _next_booking(simulator: Any,
+                  at: Optional[datetime.datetime] = None) -> Optional[dict]:
     """
     The next session on this unit, whenever it is.
 
@@ -280,7 +273,7 @@ def _next_booking(simulator: Any, at: datetime.datetime | None = None) -> dict |
     }
 
 
-def _next_due(simulator: Any) -> datetime.datetime | None:
+def _next_due(simulator: Any) -> Optional[datetime.datetime]:
     """The soonest upcoming maintenance date — the thing that gets missed."""
     record = (
         simulator.maintenance_records.filter(
@@ -293,7 +286,8 @@ def _next_due(simulator: Any) -> datetime.datetime | None:
     return record.scheduled_for if record else None
 
 
-def fleet(at: datetime.datetime | None = None, *, institution=None) -> dict:
+def fleet(at: Optional[datetime.datetime] = None, *,
+          institution=None) -> dict:
     """
     The usage dashboard: every unit, its live state, and the day's counts.
 
@@ -313,11 +307,8 @@ def fleet(at: datetime.datetime | None = None, *, institution=None) -> dict:
 
     rows = [unit_row(simulator, moment) for simulator in qs]
     order = {
-        STATUS_IN_USE: 0,
-        STATUS_MAINTENANCE: 1,
-        STATUS_RESERVED: 2,
-        STATUS_AVAILABLE: 3,
-        STATUS_RETIRED: 4,
+        STATUS_IN_USE: 0, STATUS_MAINTENANCE: 1, STATUS_RESERVED: 2,
+        STATUS_AVAILABLE: 3, STATUS_RETIRED: 4,
     }
     rows.sort(key=lambda row: (order.get(row["status"], 9), row["code"]))
 
@@ -337,8 +328,7 @@ def fleet(at: datetime.datetime | None = None, *, institution=None) -> dict:
         "today": {
             "sessions": len(todays),
             "booked_hours": round(
-                sum(b.duration_minutes for b in todays) / 60.0,
-                2,
+                sum(b.duration_minutes for b in todays) / 60.0, 2,
             ),
             "by_unit": _by_unit(todays),
         },
@@ -374,7 +364,9 @@ def _day_sessions(day: datetime.date):
 def _by_unit(bookings) -> dict:
     out: dict[str, int] = {}
     for booking in bookings:
-        out[booking.tail_number] = out.get(booking.tail_number, 0) + booking.duration_minutes
+        out[booking.tail_number] = (
+            out.get(booking.tail_number, 0) + booking.duration_minutes
+        )
     return {code: round(minutes / 60.0, 2) for code, minutes in sorted(out.items())}
 
 
@@ -399,9 +391,8 @@ def maintenance_conflict(simulator: Any, start, end):
     return None
 
 
-def free_units(
-    simulator: Any, start, end, *, exclude_pk: int | None = None, limit: int = 4
-) -> list[dict]:
+def free_units(simulator: Any, start, end, *,
+               exclude_pk: Optional[int] = None, limit: int = 4) -> list[dict]:
     """
     Other units of the same type that are free for this window.
 
@@ -425,32 +416,22 @@ def free_units(
             continue
         if unit_bookings(peer.code, start, end, exclude_pk=exclude_pk).exists():
             continue
-        out.append(
-            {
-                "id": peer.pk,
-                "code": peer.code,
-                "name": peer.name,
-                "location": peer.location,
-                "qualification_level": peer.qualification_level,
-            }
-        )
+        out.append({
+            "id": peer.pk,
+            "code": peer.code,
+            "name": peer.name,
+            "location": peer.location,
+            "qualification_level": peer.qualification_level,
+        })
         if len(out) >= limit:
             break
     return out
 
 
-def book_session(
-    *,
-    simulator: Any,
-    student: Any = None,
-    instructor: Any = None,
-    start: datetime.datetime,
-    end: datetime.datetime,
-    stage: Any = None,
-    purpose: str = "",
-    notes: str = "",
-    actor=None,
-) -> tuple[Any, list[dict]]:
+def book_session(*, simulator: Any, student: Any = None, instructor: Any = None,
+                 start: datetime.datetime, end: datetime.datetime,
+                 stage: Any = None, purpose: str = "", notes: str = "",
+                 actor=None) -> tuple[Any, list[dict]]:
     """
     Book a unit, running the Sprint 10 gates and refusing with alternatives.
 
@@ -478,14 +459,10 @@ def book_session(
 
     try:
         issues = validate_booking(
-            start=start,
-            end=end,
-            booking_type="simulator",
+            start=start, end=end, booking_type="simulator",
             aircraft_type=simulator.aircraft_type,
             tail_number=simulator.code,
-            student=student,
-            instructor=instructor,
-            stage=stage,
+            student=student, instructor=instructor, stage=stage,
         )
     except SchedulingRefusal as refusal:
         if refusal.code == "conflict":
@@ -507,22 +484,13 @@ def book_session(
         booking_type="simulator",
         aircraft_type=simulator.aircraft_type,
         tail_number=simulator.code,
-        student=student,
-        instructor=instructor,
-        stage=stage,
-        start_at=start,
-        end_at=end,
-        purpose=purpose,
-        notes=notes,
+        student=student, instructor=instructor, stage=stage,
+        start_at=start, end_at=end, purpose=purpose, notes=notes,
         created_by=actor,
     )
     _audit(
-        "aviation.simulator_booked",
-        "simulator",
-        simulator.pk,
-        actor,
-        booking=booking.pk,
-        start_at=start.isoformat(),
+        "aviation.simulator_booked", "simulator", simulator.pk, actor,
+        booking=booking.pk, start_at=start.isoformat(),
         student_id=getattr(student, "id", None),
         instructor_id=getattr(instructor, "id", None),
     )
@@ -541,16 +509,12 @@ def emit_session_scheduled(booking) -> None:
     try:
         from connectors.dispatch import emit
 
-        emit(
-            "session.scheduled",
-            {
-                "session_kind": "simulator",
-                "room_or_sim": booking.tail_number,
-                "starts_at": booking.start_at.isoformat(),
-                "ends_at": booking.end_at.isoformat(),
-            },
-            event_id=f"session-{booking.pk}",
-        )
+        emit("session.scheduled", {
+            "session_kind": "simulator",
+            "room_or_sim": booking.tail_number,
+            "starts_at": booking.start_at.isoformat(),
+            "ends_at": booking.end_at.isoformat(),
+        }, event_id=f"session-{booking.pk}")
     except Exception:  # noqa: BLE001 — outbound side effects never crash the write
         logger.exception("session.scheduled webhook emit failed")
 
@@ -566,18 +530,14 @@ def simulator_for_booking(booking: Any):
 
     if not booking.tail_number:
         return None
-    return Simulator.objects.filter(code__iexact=booking.tail_number).first()
+    return (
+        Simulator.objects.filter(code__iexact=booking.tail_number).first()
+    )
 
 
-def log_session(
-    *,
-    booking: Any,
-    actor,
-    duration_minutes: int | None = None,
-    scenario: str = "",
-    remarks: str = "",
-    role: str = "dual",
-) -> Any:
+def log_session(*, booking: Any, actor, duration_minutes: Optional[int] = None,
+                scenario: str = "", remarks: str = "",
+                role: str = "dual") -> Any:
     """
     Write the delivered session into the student's training record.
 
@@ -616,7 +576,8 @@ def log_session(
         )
     if booking.start_at > timezone.now():
         raise SimulatorRefusal(
-            "That session has not started yet; hours cannot be logged before they are flown.",
+            "That session has not started yet; hours cannot be logged before "
+            "they are flown.",
             code="not_started",
         )
 
@@ -667,9 +628,7 @@ def log_session(
             created_by=actor,
         )
         session = SimulatorSession.objects.create(
-            booking=booking,
-            simulator=simulator,
-            log_entry=entry,
+            booking=booking, simulator=simulator, log_entry=entry,
             logged_by=actor,
         )
         if booking.status == "scheduled":
@@ -677,13 +636,8 @@ def log_session(
             booking.save(update_fields=["status", "updated_at"])
 
     _audit(
-        "aviation.simulator_session_logged",
-        "simulator",
-        simulator.pk,
-        actor,
-        booking=booking.pk,
-        log_entry=entry.pk,
-        minutes=minutes,
+        "aviation.simulator_session_logged", "simulator", simulator.pk, actor,
+        booking=booking.pk, log_entry=entry.pk, minutes=minutes,
         student_id=booking.student_id,
     )
     return session
@@ -698,16 +652,16 @@ def cancel_session(booking: Any, *, reason: str = "", actor=None) -> Any:
         )
     if booking.status != "scheduled":
         raise SimulatorRefusal(
-            f"Booking #{booking.pk} is {booking.status}; only scheduled sessions can be cancelled.",
+            f"Booking #{booking.pk} is {booking.status}; only scheduled "
+            "sessions can be cancelled.",
             code="booking_not_scheduled",
         )
     booking.status = "cancelled"
     if reason:
         booking.notes = f"{booking.notes}\n---\nCancelled: {reason}".strip()
     booking.save(update_fields=["status", "notes", "updated_at"])
-    _audit(
-        "aviation.simulator_session_cancelled", "resource_booking", booking.pk, actor, reason=reason
-    )
+    _audit("aviation.simulator_session_cancelled", "resource_booking",
+           booking.pk, actor, reason=reason)
     return booking
 
 
@@ -716,7 +670,8 @@ def cancel_session(booking: Any, *, reason: str = "", actor=None) -> Any:
 # ---------------------------------------------------------------------------
 
 
-def unit_utilisation(simulator: Any, on_day: datetime.date | None = None) -> dict:
+def unit_utilisation(simulator: Any,
+                     on_day: Optional[datetime.date] = None) -> dict:
     """Booked hours against the open teaching day, for one unit."""
     day = on_day or timezone.localtime().date()
     minutes = sum(
@@ -733,11 +688,13 @@ def unit_utilisation(simulator: Any, on_day: datetime.date | None = None) -> dic
         "unit": simulator.code,
         "booked_hours": round(minutes / 60.0, 2),
         "open_hours": round(open_minutes / 60.0, 2),
-        "utilisation_percent": (round(minutes / open_minutes * 100, 1) if open_minutes else 0.0),
+        "utilisation_percent": (
+            round(minutes / open_minutes * 100, 1) if open_minutes else 0.0
+        ),
     }
 
 
-def fleet_utilisation(on_day: datetime.date | None = None) -> dict:
+def fleet_utilisation(on_day: Optional[datetime.date] = None) -> dict:
     """Fleet-wide utilisation for a day, plus the loggable-hours total."""
     from aviation.models import Simulator
 
@@ -751,7 +708,9 @@ def fleet_utilisation(on_day: datetime.date | None = None) -> dict:
         "units": rows,
         "booked_hours": round(booked, 2),
         "open_hours": round(capacity, 2),
-        "utilisation_percent": (round(booked / capacity * 100, 1) if capacity else 0.0),
+        "utilisation_percent": (
+            round(booked / capacity * 100, 1) if capacity else 0.0
+        ),
     }
 
 
@@ -781,7 +740,8 @@ def student_compliance(student: Any, authority: str = "easa") -> dict:
     facts = gather_facts(student)
     requirements = evaluate_requirements(facts, authority)
     hour_rules = [
-        rule for rule in requirements if rule.get("evidence", {}).get("simulator") is not None
+        rule for rule in requirements if rule.get("evidence", {}).get("simulator")
+        is not None
     ]
     return {
         "user_id": student.pk,

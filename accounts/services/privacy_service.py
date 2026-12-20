@@ -13,14 +13,15 @@ with a non-reversible placeholder. Identity data, profile, MFA devices,
 consents, and sessions are destroyed; the row itself is kept only if the
 schema demands it, and is otherwise deleted outright.
 """
-
 import json
 import logging
+import os
 import uuid
 from datetime import timedelta
 
 from django.conf import settings
 from django.core.files.base import ContentFile
+from django.core.files.storage import FileSystemStorage
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -30,77 +31,64 @@ logger = logging.getLogger(__name__)
 # Export (DSAR access)
 # ─────────────────────────────────────────────────────────────────────────────
 
-
 def build_subject_export(user) -> dict:
     """Assemble the full per-subject data document."""
+    from accounts.models.custom_user_profile import Profile
     from accounts.models.privacy import ConsentRecord
+    from academic.models.enrollment import Enrollment, AddDropRequest
+    from academic.models.gradebook import ScoreEntry, GradeRecord
 
     profile = getattr(user, "profile", None)
 
     enrollments = []
-    for e in user.enrollments.select_related("course_offering", "course_offering__course"):
-        enrollments.append(
-            {
-                "offering": f"{e.course_offering.course.code} — {e.course_offering.section}",
-                "term": getattr(e.course_offering.term, "name", ""),
-                "status": e.status,
-                "source": e.enrollment_source,
-                "enrolled_at": e.enrolled_at.isoformat(),
-            }
-        )
+    for e in user.enrollments.select_related(
+            "course_offering", "course_offering__course"):
+        enrollments.append({
+            "offering": f"{e.course_offering.course.code} — {e.course_offering.section}",
+            "term": getattr(e.course_offering.term, "name", ""),
+            "status": e.status,
+            "source": e.enrollment_source,
+            "enrolled_at": e.enrolled_at.isoformat(),
+        })
 
-    scores = [
-        {
-            "component": s.component.name,
-            "offering": f"{s.component.course_offering.course.code} — {s.component.course_offering.section}",
-            "earned_score": str(s.earned_score) if s.earned_score is not None else None,
-            "status": s.status,
-            "graded_at": s.graded_at.isoformat() if s.graded_at else None,
-        }
-        for s in user.score_entries.select_related(
-            "component", "component__course_offering", "component__course_offering__course"
-        )
-    ]
+    scores = [{
+        "component": s.component.name,
+        "offering": f"{s.component.course_offering.course.code} — {s.component.course_offering.section}",
+        "earned_score": str(s.earned_score) if s.earned_score is not None else None,
+        "status": s.status,
+        "graded_at": s.graded_at.isoformat() if s.graded_at else None,
+    } for s in user.score_entries.select_related(
+        "component", "component__course_offering", "component__course_offering__course")]
 
-    grades = [
-        {
-            "course": f"{g.course_offering.course.code} — {g.course_offering.section}",
-            "total_score": str(g.total_score),
-            "letter_grade": g.letter_grade,
-            "state": g.state,
-            "published_at": g.published_at.isoformat() if g.published_at else None,
-        }
-        for g in user.grade_records.select_related("course_offering", "course_offering__course")
-    ]
+    grades = [{
+        "course": f"{g.course_offering.course.code} — {g.course_offering.section}",
+        "total_score": str(g.total_score),
+        "letter_grade": g.letter_grade,
+        "state": g.state,
+        "published_at": g.published_at.isoformat() if g.published_at else None,
+    } for g in user.grade_records.select_related(
+        "course_offering", "course_offering__course")]
 
-    add_drops = [
-        {
-            "course": f"{r.course_offering.course.code} — {r.course_offering.section}",
-            "request_type": r.request_type,
-            "status": r.status,
-            "created_at": r.created_at.isoformat(),
-        }
-        for r in user.add_drop_requests.select_related("course_offering", "course_offering__course")
-    ]
+    add_drops = [{
+        "course": f"{r.course_offering.course.code} — {r.course_offering.section}",
+        "request_type": r.request_type,
+        "status": r.status,
+        "created_at": r.created_at.isoformat(),
+    } for r in user.add_drop_requests.select_related(
+        "course_offering", "course_offering__course")]
 
-    announcements = [
-        {
-            "title": a.title,
-            "is_published": a.is_published,
-            "created_at": a.created_at.isoformat(),
-        }
-        for a in user.announcements.all()
-    ]
+    announcements = [{
+        "title": a.title,
+        "is_published": a.is_published,
+        "created_at": a.created_at.isoformat(),
+    } for a in user.announcements.all()]
 
-    audit_events = [
-        {
-            "action": e.action,
-            "target_type": e.target_type,
-            "severity": e.severity,
-            "created_at": e.created_at.isoformat(),
-        }
-        for e in user.audit_events.all()[:500]
-    ]
+    audit_events = [{
+        "action": e.action,
+        "target_type": e.target_type,
+        "severity": e.severity,
+        "created_at": e.created_at.isoformat(),
+    } for e in user.audit_events.all()[:500]]
 
     return {
         "format": "aviatolms-dsar/1",
@@ -119,23 +107,16 @@ def build_subject_export(user) -> dict:
         },
         "profile": {
             "bio": profile.bio if profile else "",
-            "date_of_birth": profile.date_of_birth.isoformat()
-            if profile and profile.date_of_birth
-            else None,
+            "date_of_birth": profile.date_of_birth.isoformat() if profile and profile.date_of_birth else None,
             "address": profile.address if profile else "",
-        }
-        if profile
-        else {},
-        "consents": [
-            {
-                "purpose": c.purpose,
-                "granted": c.granted,
-                "granted_at": c.granted_at.isoformat() if c.granted_at else None,
-                "revoked_at": c.revoked_at.isoformat() if c.revoked_at else None,
-                "source": c.source,
-            }
-            for c in ConsentRecord.objects.filter(user=user)
-        ],
+        } if profile else {},
+        "consents": [{
+            "purpose": c.purpose,
+            "granted": c.granted,
+            "granted_at": c.granted_at.isoformat() if c.granted_at else None,
+            "revoked_at": c.revoked_at.isoformat() if c.revoked_at else None,
+            "source": c.source,
+        } for c in ConsentRecord.objects.filter(user=user)],
         "enrollments": enrollments,
         "assessment_scores": scores,
         "grade_records": grades,
@@ -156,7 +137,6 @@ def _export_storage():
     queue, and can be wiped afterwards.
     """
     from core_platform.export_store import student_export_storage
-
     return student_export_storage()
 
 
@@ -165,7 +145,8 @@ def export_subject_data(user) -> tuple[str, dict]:
     storage = _export_storage()
     document = build_subject_export(user)
     path = f"dsar-{user.id}-{uuid.uuid4().hex[:10]}.json"
-    storage.save(path, ContentFile(json.dumps(document, indent=2, default=str).encode("utf-8")))
+    storage.save(path, ContentFile(
+        json.dumps(document, indent=2, default=str).encode("utf-8")))
     summary = {
         "sections": 9,
         "enrollments": len(document["enrollments"]),
@@ -193,12 +174,11 @@ def anonymize_user(user) -> dict:
     Returns a summary of what was removed vs. retained. Idempotent: running
     twice on the same user is a no-op with a fresh placeholder email.
     """
-    from django_otp.plugins.otp_static.models import StaticDevice
-    from django_otp.plugins.otp_totp.models import TOTPDevice
-
-    from academic.models.enrollment import AddDropRequest, Enrollment, EnrollmentAudit
-    from academic.models.gradebook import GradeRecord, ScoreEntry
     from accounts.models.custom_user_profile import Profile
+    from django_otp.plugins.otp_totp.models import TOTPDevice
+    from django_otp.plugins.otp_static.models import StaticDevice
+    from academic.models.enrollment import Enrollment, EnrollmentAudit, AddDropRequest
+    from academic.models.gradebook import ScoreEntry, GradeRecord
 
     placeholder_email = ANON_EMAIL_TEMPLATE.format(uuid=uuid.uuid4().hex[:12])
     placeholder_staff = f"ERASED-{uuid.uuid4().hex[:8]}"
@@ -217,6 +197,7 @@ def anonymize_user(user) -> dict:
     summary["removed"].append("consent_records")
 
     # ── Academic records: retained, identifier replaced ──
+    from django.db import connection
 
     if Enrollment.objects.filter(student=user).exists():
         summary["retained"].append("enrollments")
@@ -237,7 +218,7 @@ def anonymize_user(user) -> dict:
     user.email = placeholder_email
     user.phone_number = None
     user.staff_id = placeholder_staff
-    user.is_active = False  # account can no longer sign in
+    user.is_active = False          # account can no longer sign in
     user.is_email_verified = False
     user.pin = None
     user.set_unusable_password()
@@ -263,6 +244,7 @@ def anonymize_inactive_users(dry_run: bool = True) -> dict:
     than DATA_RETENTION_YEARS and they have no activity in the window.
     Never touches users with pending privacy requests or platform admins.
     """
+    from django.conf import settings
 
     from accounts.models.custom_user import CustomUser
     from accounts.models.privacy import PrivacyRequest
@@ -271,39 +253,31 @@ def anonymize_inactive_users(dry_run: bool = True) -> dict:
         return {"enabled": False, "candidates": 0, "anonymized": 0}
 
     cutoff = timezone.now() - timedelta(
-        days=365 * int(getattr(settings, "DATA_RETENTION_YEARS", 7))
-    )
-    qs = (
-        CustomUser.objects.filter(
-            is_active=True,
-            # `observer` was folded into `guest`; include the retired slug so a
-            # not-yet-migrated row is still swept.
-            role__in=["student", "guest", "observer"],
-        )
-        .exclude(
-            email__endswith="@invalid.example",
-        )
-        .filter(
-            # The Union Rule means a dormant *primary* role no longer proves a
-            # dormant user: someone whose primary role is `student` may also
-            # hold `institution_admin` or `examiner`. Anonymizing them would destroy
-            # an active official's account, so any user carrying additional
-            # system roles is out of scope for an automatic sweep — a human
-            # decides those.
-            roles__isnull=True,
-            last_login__lt=cutoff,
-            date_joined__lt=cutoff,
-        )
+        days=365 * int(getattr(settings, "DATA_RETENTION_YEARS", 7)))
+    qs = CustomUser.objects.filter(
+        is_active=True,
+        # `observer` was folded into `guest`; include the retired slug so a
+        # not-yet-migrated row is still swept.
+        role__in=["student", "guest", "observer"],
+    ).exclude(
+        email__endswith="@invalid.example",
+    ).filter(
+        # The Union Rule means a dormant *primary* role no longer proves a
+        # dormant user: someone whose primary role is `student` may also
+        # hold `institution_admin` or `examiner`. Anonymizing them would destroy
+        # an active official's account, so any user carrying additional
+        # system roles is out of scope for an automatic sweep — a human
+        # decides those.
+        roles__isnull=True,
+        last_login__lt=cutoff,
+        date_joined__lt=cutoff,
     )
 
     candidate_ids = list(qs.values_list("id", flat=True))
     # Users with any pending privacy request are excluded from the sweep
-    pending = set(
-        PrivacyRequest.objects.filter(
-            user_id__in=candidate_ids,
-            status__in=["pending", "in_progress"],
-        ).values_list("user_id", flat=True)
-    )
+    pending = set(PrivacyRequest.objects.filter(
+        user_id__in=candidate_ids, status__in=["pending", "in_progress"],
+    ).values_list("user_id", flat=True))
     candidate_ids = [i for i in candidate_ids if i not in pending]
 
     result = {

@@ -28,10 +28,10 @@ Two rules this module follows because Sprint 16 paid for learning them:
 
 ``actor`` is the user, matching every other service in this codebase.
 """
-
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Optional
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -46,7 +46,7 @@ from core_platform.rbac import (
 )
 
 from . import adapters
-from .models import Lti_oidc_state, LtiDeployment
+from .models import LtiDeployment, Lti_oidc_state
 from .models_live import (
     LiveAttendance,
     LiveProvider,
@@ -58,16 +58,16 @@ from .models_live import (
 class LiveRefused(Exception):
     """Where the session is, is wrong. 409 — retry after the other side acts."""
 
-    def __init__(
-        self, detail: str, *, code: str = "workflow_conflict", remediation: dict | None = None
-    ):
+    def __init__(self, detail: str, *, code: str = "workflow_conflict",
+                 remediation: Optional[dict] = None):
         self.detail = detail
         self.code = code
         self.remediation = remediation
         super().__init__(detail)
 
     def as_dict(self) -> dict:
-        return {"code": self.code, "detail": self.detail, "remediation": self.remediation}
+        return {"code": self.code, "detail": self.detail,
+                "remediation": self.remediation}
 
 
 class LiveForbidden(Exception):
@@ -89,8 +89,7 @@ def _full_name(user) -> str:
 
 def _audit(event, *, actor, session=None, **metadata) -> None:
     AuditLogger().log(
-        actor=actor,
-        action=event,
+        actor=actor, action=event,
         target_type="live_session",
         target_id=str(session.pk) if session is not None else "—",
         metadata={"provider": session.provider.key if session else "—", **metadata},
@@ -100,7 +99,8 @@ def _audit(event, *, actor, session=None, **metadata) -> None:
 def _require(user, permission: Permission, detail: str) -> None:
     """A permission check that leaves a trace when it fails."""
     if not has_permission(user, permission):
-        _audit("live_session.refused", actor=user, permission=permission.value, detail=detail)
+        _audit("live_session.refused", actor=user,
+               permission=permission.value, detail=detail)
         raise LiveForbidden(detail)
 
 
@@ -119,17 +119,14 @@ def _may_host(user, offering_id) -> bool:
         return False
     if user.is_staff:
         return True
-    return has_course_permission(user, Permission.LIVE_SESSION_MANAGE, offering_id)
+    return has_course_permission(user, Permission.LIVE_SESSION_MANAGE,
+                                 offering_id)
 
 
 def _require_host(user, offering_id, detail: str) -> None:
     if not _may_host(user, offering_id):
-        _audit(
-            "live_session.refused",
-            actor=user,
-            permission=Permission.LIVE_SESSION_MANAGE.value,
-            detail=detail,
-        )
+        _audit("live_session.refused", actor=user,
+               permission=Permission.LIVE_SESSION_MANAGE.value, detail=detail)
         raise LiveForbidden(detail)
 
 
@@ -160,7 +157,6 @@ def _may_read_register(user, session: LiveSession) -> bool:
 # Providers
 # ---------------------------------------------------------------------------
 
-
 def providers(*, only_available: bool = False) -> list[dict]:
     """
     The provider registry, as the UI needs it.
@@ -174,17 +170,15 @@ def providers(*, only_available: bool = False) -> list[dict]:
     for provider in LiveProvider.objects.select_related("tool").all():
         if only_available and not provider.is_available:
             continue
-        out.append(
-            {
-                "id": provider.pk,
-                "key": provider.key,
-                "name": provider.name,
-                "is_available": provider.is_available,
-                "unavailable_reason": provider.unavailable_reason,
-                "requires_oauth": provider.requires_oauth,
-                "tool": provider.tool.name if provider.tool_id else None,
-            }
-        )
+        out.append({
+            "id": provider.pk,
+            "key": provider.key,
+            "name": provider.name,
+            "is_available": provider.is_available,
+            "unavailable_reason": provider.unavailable_reason,
+            "requires_oauth": provider.requires_oauth,
+            "tool": provider.tool.name if provider.tool_id else None,
+        })
     return out
 
 
@@ -192,13 +186,11 @@ def register_provider(*, key: str, name: str, tool=None) -> LiveProvider:
     """Create or update a provider row. Used by the seed and by admin setup."""
     if key not in adapters.registered_keys():
         raise LiveRefused(
-            f"'{key}' has no adapter registered.",
-            code="adapter_missing",
+            f"'{key}' has no adapter registered.", code="adapter_missing",
             remediation={"action": "register_adapter"},
         )
     provider, _ = LiveProvider.objects.update_or_create(
-        key=key,
-        defaults={"name": name, "tool": tool},
+        key=key, defaults={"name": name, "tool": tool},
     )
     return provider
 
@@ -207,34 +199,23 @@ def register_provider(*, key: str, name: str, tool=None) -> LiveProvider:
 # Scheduling
 # ---------------------------------------------------------------------------
 
-
-def schedule(
-    *,
-    actor,
-    offering,
-    provider_key: str,
-    title: str,
-    starts_at,
-    duration_minutes: int,
-    agenda: str = "",
-    student_recording_access: bool = False,
-) -> LiveSession:
+def schedule(*, actor, offering, provider_key: str, title: str,
+             starts_at, duration_minutes: int, agenda: str = "",
+             student_recording_access: bool = False) -> LiveSession:
     """
     Create a live session and everything that has to exist with it.
 
     Validation *and* the provider call both happen before the transaction
     opens, so a refusal or a provider outage leaves nothing behind to clean up.
     """
-    _require_host(
-        actor, offering.pk, "Only this course's instructor or host may schedule a live class."
-    )
+    _require_host(actor, offering.pk,
+                  "Only this course's instructor or host may schedule a live class.")
 
     provider = LiveProvider.objects.select_related("tool").filter(key=provider_key).first()
     if provider is None:
         raise LiveRefused(
             f"'{provider_key}' is not a registered provider.",
-            code="unknown_provider",
-            remediation={"action": "register_provider"},
+            code="unknown_provider", remediation={"action": "register_provider"},
         )
     if not provider.is_available:
         raise LiveRefused(
@@ -245,9 +226,11 @@ def schedule(
     if not str(title).strip():
         raise LiveRefused("A live class needs a title.", code="title_required")
     if duration_minutes <= 0:
-        raise LiveRefused("A live class must be longer than zero minutes.", code="duration_invalid")
+        raise LiveRefused("A live class must be longer than zero minutes.",
+                          code="duration_invalid")
     if starts_at < timezone.now() - timedelta(minutes=1):
-        raise LiveRefused("A live class cannot start in the past.", code="starts_in_past")
+        raise LiveRefused("A live class cannot start in the past.",
+                          code="starts_in_past")
     if LiveSession.objects.filter(
         course_offering=offering,
         status__in=[LiveSession.STATUS_SCHEDULED, LiveSession.STATUS_LIVE],
@@ -256,19 +239,15 @@ def schedule(
     ).exists():
         raise LiveRefused(
             "That overlaps another live class already scheduled for this course.",
-            code="time_conflict",
-            remediation={"action": "pick_another_time"},
+            code="time_conflict", remediation={"action": "pick_another_time"},
         )
 
     ends_at = starts_at + timedelta(minutes=duration_minutes)
     session = LiveSession(
-        course_offering=offering,
-        provider=provider,
+        course_offering=offering, provider=provider,
         deployment=_deployment_for(offering, provider),
-        title=str(title).strip(),
-        agenda=agenda or "",
-        starts_at=starts_at,
-        ends_at=ends_at,
+        title=str(title).strip(), agenda=agenda or "",
+        starts_at=starts_at, ends_at=ends_at,
         student_recording_access=student_recording_access,
         created_by=actor,
     )
@@ -283,12 +262,12 @@ def schedule(
     try:
         handle = adapters.get_adapter(provider).create_meeting(session)
     except adapters.NotAuthorised as exc:
-        raise LiveRefused(exc.detail, code=exc.code, remediation=exc.remediation) from exc
+        raise LiveRefused(exc.detail, code=exc.code,
+                          remediation=exc.remediation) from exc
     except adapters.ProviderError as exc:
         raise LiveRefused(
             f"{provider.name} could not create the room: {exc.detail}",
-            code=exc.code,
-            remediation=exc.remediation,
+            code=exc.code, remediation=exc.remediation,
         ) from exc
 
     with transaction.atomic():
@@ -299,13 +278,8 @@ def schedule(
         session.calendar_event = _post_to_calendar(session, actor)
         session.save(update_fields=["attendance_meeting", "calendar_event"])
 
-    _audit(
-        "live_session.scheduled",
-        actor=actor,
-        session=session,
-        title=session.title,
-        starts_at=session.starts_at.isoformat(),
-    )
+    _audit("live_session.scheduled", actor=actor, session=session,
+           title=session.title, starts_at=session.starts_at.isoformat())
     return session
 
 
@@ -314,8 +288,7 @@ def _deployment_for(offering, provider: LiveProvider):
     if not provider.tool_id:
         return None
     return LtiDeployment.objects.filter(
-        course_offering=offering,
-        tool=provider.tool,
+        course_offering=offering, tool=provider.tool,
     ).first()
 
 
@@ -349,8 +322,9 @@ def _post_to_calendar(session: LiveSession, actor):
         course_offering=session.course_offering,
         tenant_wide=False,
         title=session.title,
-        description=(session.agenda or "")
-        + (f"\n\nJoin: {session.join_url}" if session.join_url else ""),
+        description=(session.agenda or "") + (
+            f"\n\nJoin: {session.join_url}" if session.join_url else ""
+        ),
         event_type="class_session",
         start_datetime=session.starts_at,
         end_datetime=session.ends_at,
@@ -363,18 +337,15 @@ def cancel(*, actor, session: LiveSession, reason: str = "") -> LiveSession:
     if session.status == LiveSession.STATUS_CANCELLED:
         raise LiveRefused("That class is already cancelled.", code="already_cancelled")
     if session.status == LiveSession.STATUS_ENDED:
-        raise LiveRefused("That class has already ended; nothing to cancel.", code="already_ended")
+        raise LiveRefused("That class has already ended; nothing to cancel.",
+                          code="already_ended")
     if session.status == LiveSession.STATUS_LIVE:
         raise LiveRefused(
             "That class is running. End it instead of cancelling it.",
-            code="already_live",
-            remediation={"action": "end_session"},
+            code="already_live", remediation={"action": "end_session"},
         )
-    _require_host(
-        actor,
-        session.course_offering_id,
-        "Only this course's instructor or host may cancel a live class.",
-    )
+    _require_host(actor, session.course_offering_id,
+                  "Only this course's instructor or host may cancel a live class.")
 
     with transaction.atomic():
         session.status = LiveSession.STATUS_CANCELLED
@@ -385,7 +356,8 @@ def cancel(*, actor, session: LiveSession, reason: str = "") -> LiveSession:
     if session.external_id:
         try:
             adapters.get_adapter(session.provider).close_meeting(
-                adapters.MeetingHandle(external_id=session.external_id, join_url=session.join_url)
+                adapters.MeetingHandle(external_id=session.external_id,
+                                       join_url=session.join_url)
             )
         except adapters.ProviderError:
             # The class is cancelled locally either way, and telling the
@@ -403,11 +375,8 @@ def end_session(*, actor, session: LiveSession) -> LiveSession:
             f"A {session.get_status_display().lower()} class cannot be ended.",
             code=f"already_{session.status}",
         )
-    _require_host(
-        actor,
-        session.course_offering_id,
-        "Only this course's instructor or host may end a live class.",
-    )
+    _require_host(actor, session.course_offering_id,
+                  "Only this course's instructor or host may end a live class.")
 
     now = timezone.now()
     with transaction.atomic():
@@ -422,7 +391,6 @@ def end_session(*, actor, session: LiveSession) -> LiveSession:
 # ---------------------------------------------------------------------------
 # Joining
 # ---------------------------------------------------------------------------
-
 
 def can_join(actor, session: LiveSession) -> tuple[bool, str]:
     """
@@ -444,13 +412,9 @@ def can_join(actor, session: LiveSession) -> tuple[bool, str]:
         return True, ""
     if user.is_staff or _may_host(user, offering.pk):
         return True, ""
-    if (
-        offering.enrollments.filter(
-            student=user,
-            status__in=["active", "completed"],
-        ).first()
-        is None
-    ):
+    if offering.enrollments.filter(
+        student=user, status__in=["active", "completed"],
+    ).first() is None:
         return False, "You are not enrolled in this course."
     return True, ""
 
@@ -470,9 +434,11 @@ def join(*, actor, session: LiveSession) -> dict:
         _audit("live_session.join_refused", actor=actor, session=session, detail=why)
         raise LiveForbidden(why, code="cannot_join")
 
-    handle = adapters.MeetingHandle(external_id=session.external_id, join_url=session.join_url)
+    handle = adapters.MeetingHandle(external_id=session.external_id,
+                                   join_url=session.join_url)
     room_url = adapters.get_adapter(session.provider).join_url(handle, actor)
-    _audit("live_session.joined", actor=actor, session=session, via="lti_passthrough")
+    _audit("live_session.joined", actor=actor, session=session,
+           via="lti_passthrough")
     return {
         "room_url": room_url,
         "launch_url": _build_login_initiation(actor, session),
@@ -499,9 +465,8 @@ def _build_login_initiation(user, session: LiveSession) -> str:
     tool = deployment.tool
     state = Lti_oidc_state.new_token()
     nonce = Lti_oidc_state.new_token(24)
-    Lti_oidc_state.objects.create(
-        state=state, nonce=nonce, tool=tool, user=user, deployment=deployment
-    )
+    Lti_oidc_state.objects.create(state=state, nonce=nonce, tool=tool,
+                                  user=user, deployment=deployment)
     params = {
         "scope": "openid",
         "response_type": "id_token",
@@ -517,7 +482,7 @@ def _build_login_initiation(user, session: LiveSession) -> str:
     return tool.oidc_initiation_url + "?" + urllib.parse.urlencode(params)
 
 
-def record_launch_attendance(launch_record) -> LiveAttendance | None:
+def record_launch_attendance(launch_record) -> Optional[LiveAttendance]:
     """
     Turn an LTI launch into attendance.
 
@@ -533,24 +498,16 @@ def record_launch_attendance(launch_record) -> LiveAttendance | None:
     if launch_record is None or launch_record.course_offering_id is None:
         return None
     deployment = LtiDeployment.objects.filter(
-        course_offering=launch_record.course_offering,
-        tool=launch_record.tool,
+        course_offering=launch_record.course_offering, tool=launch_record.tool,
     ).first()
     if deployment is None:
         return None
-    session = (
-        LiveSession.objects.select_related(
-            "course_offering",
-            "provider",
-            "deployment",
-        )
-        .filter(
-            deployment=deployment,
-            status__in=[LiveSession.STATUS_SCHEDULED, LiveSession.STATUS_LIVE],
-        )
-        .order_by("starts_at")
-        .first()
-    )
+    session = LiveSession.objects.select_related(
+        "course_offering", "provider", "deployment",
+    ).filter(
+        deployment=deployment,
+        status__in=[LiveSession.STATUS_SCHEDULED, LiveSession.STATUS_LIVE],
+    ).order_by("starts_at").first()
     if session is None:
         return None
 
@@ -559,21 +516,16 @@ def record_launch_attendance(launch_record) -> LiveAttendance | None:
         return None
 
     roles = [str(role) for role in (launch_record.lti_roles or [])]
-    is_host = (
-        any(
-            role.endswith(
-                ("#Instructor", "#Administrator", "#ContentDeveloper", "#TeachingAssistant")
-            )
-            for role in roles
-        )
-        or user == session.course_offering.instructor
-    )
+    is_host = any(
+        role.endswith(("#Instructor", "#Administrator", "#ContentDeveloper",
+                       "#TeachingAssistant"))
+        for role in roles
+    ) or user == session.course_offering.instructor
 
     enrollment = None
     if not is_host:
         enrollment = session.course_offering.enrollments.filter(
-            student=user,
-            status__in=["active", "completed"],
+            student=user, status__in=["active", "completed"],
         ).first()
         if enrollment is None:
             # A launch we can see but cannot place. Refusing here is the
@@ -583,14 +535,10 @@ def record_launch_attendance(launch_record) -> LiveAttendance | None:
 
     now = timezone.now()
     row, created = LiveAttendance.objects.get_or_create(
-        session=session,
-        user=user,
+        session=session, user=user,
         defaults={
-            "enrollment": enrollment,
-            "launch": launch_record,
-            "is_host": is_host,
-            "first_joined_at": now,
-            "last_joined_at": now,
+            "enrollment": enrollment, "launch": launch_record,
+            "is_host": is_host, "first_joined_at": now, "last_joined_at": now,
         },
     )
     if not created:
@@ -616,12 +564,10 @@ def _mark_the_register(row: LiveAttendance) -> None:
     meeting = session.attendance_meeting
     if meeting is None or row.enrollment_id is None:
         return
-    status = (
-        "late" if row.first_joined_at > session.starts_at + timedelta(minutes=10) else "present"
-    )
+    status = ("late" if row.first_joined_at
+              > session.starts_at + timedelta(minutes=10) else "present")
     AttendanceRecord.objects.update_or_create(
-        meeting=meeting,
-        enrollment_id=row.enrollment_id,
+        meeting=meeting, enrollment_id=row.enrollment_id,
         defaults={"status": status, "reason": "Joined the live class"},
     )
 
@@ -629,7 +575,6 @@ def _mark_the_register(row: LiveAttendance) -> None:
 # ---------------------------------------------------------------------------
 # Attendance
 # ---------------------------------------------------------------------------
-
 
 def attendance(*, actor, session: LiveSession) -> dict:
     """The register for one session, including who never showed."""
@@ -653,20 +598,17 @@ def attendance(*, actor, session: LiveSession) -> dict:
         "session": session.pk,
         "starts_at": session.starts_at.isoformat(),
         "ends_at": session.ends_at.isoformat(),
-        "attended": [
-            {
-                "user": row.user_id,
-                "student": _full_name(row.user),
-                "enrollment": row.enrollment_id,
-                "is_host": row.is_host,
-                "join_count": row.join_count,
-                "minutes_attended": row.minutes_attended,
-                "first_joined_at": row.first_joined_at.isoformat(),
-                "last_joined_at": row.last_joined_at.isoformat(),
-                "from_launch": row.launch_id is not None,
-            }
-            for row in rows
-        ],
+        "attended": [{
+            "user": row.user_id,
+            "student": _full_name(row.user),
+            "enrollment": row.enrollment_id,
+            "is_host": row.is_host,
+            "join_count": row.join_count,
+            "minutes_attended": row.minutes_attended,
+            "first_joined_at": row.first_joined_at.isoformat(),
+            "last_joined_at": row.last_joined_at.isoformat(),
+            "from_launch": row.launch_id is not None,
+        } for row in rows],
         "absent": absent,
         "counts": {"attended": len(attended), "absent": len(absent)},
     }
@@ -676,26 +618,15 @@ def attendance(*, actor, session: LiveSession) -> dict:
 # Recordings
 # ---------------------------------------------------------------------------
 
-
-def add_recording(
-    *,
-    actor,
-    session: LiveSession,
-    title: str = "",
-    provider_recording_id: str = "",
-    file=None,
-    duration_seconds: int = 0,
-    available_at=None,
-    state: str = LiveRecording.READY,
-) -> LiveRecording:
+def add_recording(*, actor, session: LiveSession, title: str = "",
+                  provider_recording_id: str = "", file=None,
+                  duration_seconds: int = 0, available_at=None,
+                  state: str = LiveRecording.READY) -> LiveRecording:
     """Attach a recording to a session — fetched from the provider or uploaded."""
     if session.status == LiveSession.STATUS_CANCELLED:
         raise LiveRefused("That class was cancelled.", code="cancelled")
-    _require_host(
-        actor,
-        session.course_offering_id,
-        "Only this course's instructor or host may attach a recording.",
-    )
+    _require_host(actor, session.course_offering_id,
+                  "Only this course's instructor or host may attach a recording.")
 
     recording = LiveRecording.objects.create(
         session=session,
@@ -709,13 +640,8 @@ def add_recording(
         available_at=available_at or timezone.now(),
         uploaded_by=actor,
     )
-    _audit(
-        "live_session.recording_added",
-        actor=actor,
-        session=session,
-        recording=recording.pk,
-        state=state,
-    )
+    _audit("live_session.recording_added", actor=actor, session=session,
+           recording=recording.pk, state=state)
     return recording
 
 
@@ -733,19 +659,16 @@ def can_play(actor, recording: LiveRecording) -> tuple[bool, str]:
     session = recording.session
     if not recording.is_playable:
         return False, "This recording is not ready to play yet."
-    if (
-        user.is_staff
-        or user == session.course_offering.instructor
-        or _may_host(user, session.course_offering_id)
-    ):
+    if (user.is_staff
+            or user == session.course_offering.instructor
+            or _may_host(user, session.course_offering_id)):
         return True, ""
     if session.status != LiveSession.STATUS_ENDED:
         return False, "The recording is not available until the class has ended."
     if not session.student_recording_access:
         return False, "The instructor has not released this recording to students."
     if not session.course_offering.enrollments.filter(
-        student=user,
-        status__in=["active", "completed"],
+        student=user, status__in=["active", "completed"],
     ).exists():
         return False, "You are not enrolled in this course."
     return True, ""
@@ -764,31 +687,28 @@ def recordings(*, actor, session: LiveSession) -> list[dict]:
     for recording in LiveRecording.objects.filter(session=session):
         if not can_play(actor, recording)[0]:
             continue
-        out.append(
-            {
-                "id": recording.pk,
-                "title": recording.title,
-                "duration_seconds": recording.duration_seconds,
-                "size_bytes": recording.size_bytes,
-                "mime_type": recording.mime_type,
-                "state": recording.state,
-                "is_playable": recording.is_playable,
-                "available_at": (
-                    recording.available_at.isoformat() if recording.available_at else None
-                ),
-                "can_play": True,
-                "download_url": (
-                    f"/api/live-sessions/{session.pk}/recordings/{recording.pk}/download/"
-                ),
-            }
-        )
+        out.append({
+            "id": recording.pk,
+            "title": recording.title,
+            "duration_seconds": recording.duration_seconds,
+            "size_bytes": recording.size_bytes,
+            "mime_type": recording.mime_type,
+            "state": recording.state,
+            "is_playable": recording.is_playable,
+            "available_at": (recording.available_at.isoformat()
+                             if recording.available_at else None),
+            "can_play": True,
+            "download_url": (
+                f"/api/live-sessions/{session.pk}/recordings/"
+                f"{recording.pk}/download/"
+            ),
+        })
     return out
 
 
 # ---------------------------------------------------------------------------
 # Serialisation
 # ---------------------------------------------------------------------------
-
 
 def session_view(session: LiveSession) -> dict:
     """What a page needs to draw one session."""

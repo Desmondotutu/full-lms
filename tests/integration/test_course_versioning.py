@@ -8,23 +8,18 @@ Covers:
 - Version numbering and ordering
 - Actor tracking (created_by, reviewed_by)
 """
-
 import pytest
-from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.contrib.auth import get_user_model
 
 from academic.models import (
-    Course,
-    CourseVersion,
-    Department,
-    Institution,
+    Institution, Department, Course, CourseVersion,
 )
 
 User = get_user_model()
 
 
 # ── Fixtures ────────────────────────────────────────────────────────────────
-
 
 @pytest.fixture
 def institution(db):
@@ -39,34 +34,25 @@ def department(db, institution):
 @pytest.fixture
 def course(db, institution, department):
     return Course.objects.create(
-        institution=institution,
-        department=department,
-        code="CS101",
-        title="Introduction to Computer Science",
-        credits=3,
-        level="undergraduate",
+        institution=institution, department=department,
+        code="CS101", title="Introduction to Computer Science",
+        credits=3, level="undergraduate",
     )
 
 
 @pytest.fixture
 def author(db):
     return User.objects.create(
-        email="instructor@test.com",
-        first_name="Prof",
-        last_name="Author",
-        role="instructor",
-        is_active=True,
+        email="instructor@test.com", first_name="Prof", last_name="Author",
+        role="instructor", is_active=True,
     )
 
 
 @pytest.fixture
 def reviewer(db):
     return User.objects.create(
-        email="reviewer@test.com",
-        first_name="Review",
-        last_name="er",
-        role="institution_admin",
-        is_active=True,
+        email="reviewer@test.com", first_name="Review", last_name="er",
+        role="institution_admin", is_active=True,
     )
 
 
@@ -88,7 +74,6 @@ def version_draft(db, course, author):
 
 
 # ── State Machine Tests ────────────────────────────────────────────────────
-
 
 class TestStateMachineTransitions:
     """CourseVersion state machine: valid and invalid transitions."""
@@ -170,61 +155,42 @@ class TestInvalidTransitions:
 
 # ── Versioning Tests ───────────────────────────────────────────────────────
 
-
 class TestVersioning:
     """Course version numbering and ordering."""
 
     def test_multiple_versions_per_course(self, course, author):
         """A course can have multiple versions."""
-        CourseVersion.objects.create(
-            course=course,
-            version_number=1,
-            state="draft",
-            created_by=author,
-            snapshot={"version": 1},
+        v1 = CourseVersion.objects.create(
+            course=course, version_number=1, state="draft",
+            created_by=author, snapshot={"version": 1},
         )
-        CourseVersion.objects.create(
-            course=course,
-            version_number=2,
-            state="draft",
-            created_by=author,
-            snapshot={"version": 2},
+        v2 = CourseVersion.objects.create(
+            course=course, version_number=2, state="draft",
+            created_by=author, snapshot={"version": 2},
         )
         assert CourseVersion.objects.filter(course=course).count() == 2
 
     def test_unique_version_number_per_course(self, course, author):
         """Version numbers must be unique per course."""
         CourseVersion.objects.create(
-            course=course,
-            version_number=1,
-            state="draft",
-            created_by=author,
-            snapshot={},
+            course=course, version_number=1, state="draft",
+            created_by=author, snapshot={},
         )
         with pytest.raises(Exception):  # IntegrityError
             CourseVersion.objects.create(
-                course=course,
-                version_number=1,
-                state="draft",
-                created_by=author,
-                snapshot={},
+                course=course, version_number=1, state="draft",
+                created_by=author, snapshot={},
             )
 
     def test_versions_ordered_descending(self, course, author):
         """Versions are ordered newest-first by default."""
         CourseVersion.objects.create(
-            course=course,
-            version_number=2,
-            state="draft",
-            created_by=author,
-            snapshot={},
+            course=course, version_number=2, state="draft",
+            created_by=author, snapshot={},
         )
         CourseVersion.objects.create(
-            course=course,
-            version_number=1,
-            state="archived",
-            created_by=author,
-            snapshot={},
+            course=course, version_number=1, state="archived",
+            created_by=author, snapshot={},
         )
         versions = CourseVersion.objects.filter(course=course)
         assert versions[0].version_number == 2
@@ -243,7 +209,6 @@ class TestVersioning:
 
 # ── Snapshot Tests ──────────────────────────────────────────────────────────
 
-
 class TestSnapshots:
     """Course snapshot data stored at version creation."""
 
@@ -259,11 +224,8 @@ class TestSnapshots:
             "learning_objectives": "Understand basic programming",
         }
         version = CourseVersion.objects.create(
-            course=course,
-            version_number=1,
-            state="draft",
-            created_by=author,
-            snapshot=snapshot_data,
+            course=course, version_number=1, state="draft",
+            created_by=author, snapshot=snapshot_data,
         )
         assert version.snapshot == snapshot_data
         assert version.snapshot["modules"][0]["title"] == "Week 1: Variables"
@@ -271,9 +233,7 @@ class TestSnapshots:
     def test_snapshot_defaults_to_empty_dict(self, course, author):
         """If no snapshot provided, defaults to empty dict."""
         version = CourseVersion.objects.create(
-            course=course,
-            version_number=1,
-            state="draft",
+            course=course, version_number=1, state="draft",
             created_by=author,
         )
         assert version.snapshot == {}

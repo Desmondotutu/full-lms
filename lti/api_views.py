@@ -9,26 +9,30 @@ Flow (core launch):
    id_token to the tool's launch/deep-linking URL (form_post via
    auto-submitting HTML form).
 """
-
 import json
 import logging
 import urllib.parse
 
 import jwt
+
 from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
+
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from core_platform.audit import AuditEventAction, AuditEventSeverity, AuditLogger
-from core_platform.rbac import Permission as Perm
-from core_platform.rbac import has_permission
+from core_platform.audit import AuditLogger, AuditEventSeverity, AuditEventAction
+from core_platform.rbac import has_permission, Permission as Perm
 
+from .models import (LtiDeployment, LtiTool, LtiLaunchRecord, Lti_oidc_state,
+                     LtiResourceLink)
 from . import services
-from .models import Lti_oidc_state, LtiDeployment, LtiLaunchRecord, LtiResourceLink, LtiTool
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +42,6 @@ AuditEventAction.LTI_GRADE_SENT = "lti.grade_received"
 
 
 # ── Platform endpoints (no auth: they speak JWT/CLI credentials) ────────────
-
 
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
@@ -57,22 +60,16 @@ def login_initiation_view(request):
     client_id = request.GET.get("client_id") or request.POST.get("client_id") or ""
 
     if not (iss and login_hint and target_link_uri):
-        return JsonResponse(
-            {
-                "error": "invalid_request",
-                "error_description": "iss, login_hint and target_link_uri are required.",
-            },
-            status=400,
-        )
+        return JsonResponse({"error": "invalid_request",
+                             "error_description": "iss, login_hint and target_link_uri are required."},
+                            status=400)
 
     # login_hint carries our user id for this integration path
     from accounts.models.custom_user import CustomUser
-
     user = CustomUser.objects.filter(id=login_hint).first()
     if user is None or not user.is_active:
-        return JsonResponse(
-            {"error": "access_denied", "error_description": "Unknown launch user."}, status=403
-        )
+        return JsonResponse({"error": "access_denied",
+                             "error_description": "Unknown launch user."}, status=403)
 
     deployment = None
     deployment_hint = request.GET.get("lti_deployment_id") or request.POST.get("lti_deployment_id")
@@ -80,42 +77,28 @@ def login_initiation_view(request):
         deployment = LtiDeployment.objects.filter(deployment_id=deployment_hint).first()
     if deployment is None:
         # Fall back: find any active deployment whose tool accepts this target
-        deployment = (
-            LtiDeployment.objects.filter(
-                tool__is_active=True,
-                tool__launch_url__startswith=target_link_uri.split("?")[0],
-            )
-            .select_related("tool")
-            .first()
-        )
+        deployment = LtiDeployment.objects.filter(
+            tool__is_active=True,
+            tool__launch_url__startswith=target_link_uri.split("?")[0],
+        ).select_related("tool").first()
     if deployment is None:
-        return JsonResponse(
-            {
-                "error": "access_denied",
-                "error_description": "No active deployment for this target.",
-            },
-            status=404,
-        )
+        return JsonResponse({"error": "access_denied",
+                             "error_description": "No active deployment for this target."},
+                            status=404)
 
     tool = deployment.tool
     if not tool.is_active:
-        return JsonResponse(
-            {"error": "access_denied", "error_description": "Tool is disabled."}, status=403
-        )
+        return JsonResponse({"error": "access_denied",
+                             "error_description": "Tool is disabled."}, status=403)
     if client_id and client_id != tool.client_id:
-        return JsonResponse(
-            {
-                "error": "invalid_request",
-                "error_description": "client_id does not match the deployment's tool.",
-            },
-            status=400,
-        )
+        return JsonResponse({"error": "invalid_request",
+                             "error_description": "client_id does not match the deployment's tool."},
+                            status=400)
 
     state = Lti_oidc_state.new_token()
     nonce = Lti_oidc_state.new_token(24)
-    Lti_oidc_state.objects.create(
-        state=state, nonce=nonce, tool=tool, user=user, deployment=deployment
-    )
+    Lti_oidc_state.objects.create(state=state, nonce=nonce, tool=tool,
+                                  user=user, deployment=deployment)
 
     params = {
         "scope": "openid",
@@ -130,12 +113,10 @@ def login_initiation_view(request):
     }
     initiation = tool.oidc_initiation_url + "?" + urllib.parse.urlencode(params)
 
-    wants_html = "text/html" in (request.headers.get("Accept") or "") or request.GET.get(
-        "browser"
-    ) in ("1", "true")
+    wants_html = ("text/html" in (request.headers.get("Accept") or "")
+                  or request.GET.get("browser") in ("1", "true"))
     if wants_html and request.method == "GET":
         from django.shortcuts import redirect
-
         return redirect(initiation)
     return JsonResponse({"redirect_url": initiation})
 
@@ -156,43 +137,30 @@ def launch_view(request):
         except json.JSONDecodeError:
             return JsonResponse({"error": "invalid_request"}, status=400)
         state_value = payload.get("state") or ""
-    oidc_state = (
-        Lti_oidc_state.objects.select_related(
-            "tool", "user", "deployment", "deployment__course_offering__course"
-        )
-        .filter(state=state_value)
-        .first()
-    )
+    oidc_state = Lti_oidc_state.objects.select_related(
+        "tool", "user", "deployment", "deployment__course_offering__course").filter(
+        state=state_value).first()
     if oidc_state is None or oidc_state.is_expired():
-        return JsonResponse(
-            {
-                "error": "invalid_state",
-                "detail": "Launch session expired. Restart from the course.",
-            },
-            status=400,
-        )
+        return JsonResponse({"error": "invalid_state",
+                             "detail": "Launch session expired. Restart from the course."},
+                            status=400)
     # Single-use
     oidc_state.delete()
 
     user = oidc_state.user
     if not user.is_active:
-        return JsonResponse({"error": "access_denied", "detail": "Account inactive."}, status=403)
+        return JsonResponse({"error": "access_denied", "detail": "Account inactive."},
+                            status=403)
 
     resource_link_id = uuid4_hex()
     claims = services.build_launch_claims(
-        request,
-        user=user,
-        deployment=oidc_state.deployment,
-        nonce=oidc_state.nonce,
-        resource_link_id=resource_link_id,
-        deep_linking=oidc_state.deep_linking,
-    )
+        request, user=user, deployment=oidc_state.deployment, nonce=oidc_state.nonce,
+        resource_link_id=resource_link_id, deep_linking=oidc_state.deep_linking)
 
     id_token, kid = services.sign_platform_id_token(claims)
 
     launch_record = LtiLaunchRecord.objects.create(
-        tool=oidc_state.tool,
-        user=user,
+        tool=oidc_state.tool, user=user,
         course_offering=oidc_state.deployment.course_offering,
         lti_roles=services.lti_role_for(user),
         context_label=claims["https://purl.imsglobal.org/spec/lti/claim/context"]["label"],
@@ -207,44 +175,35 @@ def launch_view(request):
 
         record_launch_attendance(launch_record)
     except Exception:  # pragma: no cover - attendance must never block a launch
-        logger.exception("live attendance capture failed for launch %s", launch_record.pk)
+        logger.exception("live attendance capture failed for launch %s",
+                         launch_record.pk)
     AuditLogger().log(
-        actor=user,
-        action=AuditEventAction.LTI_LAUNCHED,
-        target_type="lti_tool",
-        target_id=oidc_state.tool.id,
-        severity=AuditEventSeverity.INFO,
-        request=request,
-        metadata={
-            "tool": oidc_state.tool.name,
-            "deep_linking": oidc_state.deep_linking,
-            "roles": services.lti_role_for(user),
-        },
+        actor=user, action=AuditEventAction.LTI_LAUNCHED,
+        target_type="lti_tool", target_id=oidc_state.tool.id,
+        severity=AuditEventSeverity.INFO, request=request,
+        metadata={"tool": oidc_state.tool.name,
+                  "deep_linking": oidc_state.deep_linking,
+                  "roles": services.lti_role_for(user)},
     )
 
-    target_uri = (
-        oidc_state.tool.deep_linking_url if oidc_state.deep_linking else oidc_state.tool.launch_url
-    )
-    form_html = _auto_submit_form(
-        target_uri,
-        {
-            "id_token": id_token,
-            "state": state_value,
-        },
-    )
+    target_uri = (oidc_state.tool.deep_linking_url
+                  if oidc_state.deep_linking else oidc_state.tool.launch_url)
+    form_html = _auto_submit_form(target_uri, {
+        "id_token": id_token,
+        "state": state_value,
+    })
     return HttpResponse(form_html, content_type="text/html")
 
 
 def uuid4_hex() -> str:
     import uuid
-
     return uuid.uuid4().hex
 
 
 def _auto_submit_form(target_uri: str, fields: dict) -> str:
     inputs = "".join(
-        f'<input type="hidden" name="{_esc(k)}" value="{_esc(v)}" />' for k, v in fields.items()
-    )
+        f'<input type="hidden" name="{_esc(k)}" value="{_esc(v)}" />'
+        for k, v in fields.items())
     return f"""<!doctype html>
 <html><body onload="document.forms[0].submit()">
 <noscript><button type="submit" form="lti-form">Continue to tool</button></noscript>
@@ -254,7 +213,6 @@ def _auto_submit_form(target_uri: str, fields: dict) -> str:
 
 def _esc(value: str) -> str:
     from html import escape
-
     return escape(str(value), quote=True)
 
 
@@ -274,31 +232,21 @@ def oidc_state_view(request):
     authorization redirect (the SPA opens it in a new window/iframe).
     """
     payload = request.data or {}
-    deployment = (
-        LtiDeployment.objects.select_related("tool")
-        .filter(deployment_id=payload.get("deployment_id") or "")
-        .first()
-    )
+    deployment = LtiDeployment.objects.select_related("tool").filter(
+        deployment_id=payload.get("deployment_id") or "").first()
     if deployment is None or not deployment.tool.is_active:
         return Response({"detail": "Deployment not found."}, status=status.HTTP_404_NOT_FOUND)
 
-    deep_linking = (
-        bool(payload.get("deep_linking"))
-        and bool(deployment.tool.deep_linking_url)
-        and _user_can_deep_link(request.user)
-    )
+    deep_linking = bool(payload.get("deep_linking")) and bool(
+        deployment.tool.deep_linking_url) and _user_can_deep_link(request.user)
 
     state = Lti_oidc_state.new_token()
     nonce = Lti_oidc_state.new_token(24)
-    Lti_oidc_state.objects.create(
-        state=state,
-        nonce=nonce,
-        tool=deployment.tool,
-        user=request.user,
-        deployment=deployment,
-        deep_linking=deep_linking,
-    )
-    return Response({"state": state, "tool": deployment.tool.name, "deep_linking": deep_linking})
+    Lti_oidc_state.objects.create(state=state, nonce=nonce, tool=deployment.tool,
+                                  user=request.user, deployment=deployment,
+                                  deep_linking=deep_linking)
+    return Response({"state": state, "tool": deployment.tool.name,
+                     "deep_linking": deep_linking})
 
 
 def _user_can_deep_link(user) -> bool:
@@ -306,7 +254,6 @@ def _user_can_deep_link(user) -> bool:
 
 
 # ── Deep Linking return ──────────────────────────────────────────────────────
-
 
 @csrf_exempt
 @require_http_methods(["POST"])
@@ -316,9 +263,8 @@ def deep_linking_return_view(request, deployment_id: str):
     Accepts application/x-www-form-urlencoded id_token (spec) or JSON for
     testability. Validates the tool's signature and stores returned content.
     """
-    deployment = (
-        LtiDeployment.objects.select_related("tool").filter(deployment_id=deployment_id).first()
-    )
+    deployment = LtiDeployment.objects.select_related("tool").filter(
+        deployment_id=deployment_id).first()
     if deployment is None:
         return JsonResponse({"error": "not_found"}, status=404)
     tool = deployment.tool
@@ -333,34 +279,28 @@ def deep_linking_return_view(request, deployment_id: str):
         oidc_state = Lti_oidc_state.objects.filter(state=payload.get("state") or "").first()
     else:
         from urllib.parse import parse_qs
-
         form = parse_qs(request.body.decode("utf-8", "replace"))
         id_token = (form.get("id_token") or [""])[0]
         state_value = (form.get("state") or [""])[0]
         oidc_state = Lti_oidc_state.objects.filter(state=state_value).first()
 
     if not id_token:
-        return JsonResponse(
-            {"error": "invalid_request", "detail": "id_token required."}, status=400
-        )
+        return JsonResponse({"error": "invalid_request", "detail": "id_token required."}, status=400)
     # Per the LTI spec the tool signs a FRESH message for the return, so the
     # launch state may already be consumed. When a live state row is present
     # we additionally bind deployment + nonce; otherwise the trust anchors
     # are the tool's signature, its registered client_id, and the
     # unguessable per-deployment return URL.
     if oidc_state is not None and oidc_state.deployment_id != deployment.id:
-        return JsonResponse(
-            {"error": "invalid_state", "detail": "State belongs to a different deployment."},
-            status=400,
-        )
+        return JsonResponse({"error": "invalid_state",
+                             "detail": "State belongs to a different deployment."}, status=400)
 
     try:
         claims = services.validate_tool_message(tool, id_token)
     except Exception as exc:
         logger.warning("Deep Linking token rejected: %s", exc)
-        return JsonResponse(
-            {"error": "invalid_token", "detail": "Content message validation failed."}, status=400
-        )
+        return JsonResponse({"error": "invalid_token",
+                             "detail": "Content message validation failed."}, status=400)
 
     if oidc_state is not None and not oidc_state.is_expired():
         if claims.get("nonce") != oidc_state.nonce:
@@ -369,12 +309,8 @@ def deep_linking_return_view(request, deployment_id: str):
     dl_claim = "https://purl.imsglobal.org/spec/lti-dl/claim/content_items"
     items = claims.get(dl_claim) or []
     if claims.get("https://purl.imsglobal.org/spec/lti-dl/claim/msg_type") not in (
-        "LtiDeepLinkingResponse",
-        None,
-    ):
-        return JsonResponse(
-            {"error": "invalid_request", "detail": "Wrong message type."}, status=400
-        )
+            "LtiDeepLinkingResponse", None):
+        return JsonResponse({"error": "invalid_request", "detail": "Wrong message type."}, status=400)
 
     created = []
     for item in items[:50]:
@@ -390,11 +326,11 @@ def deep_linking_return_view(request, deployment_id: str):
 
     if oidc_state is not None:
         oidc_state.delete()  # consume when still live
-    return JsonResponse({"detail": f"Stored {len(created)} content item(s).", "items": created})
+    return JsonResponse({"detail": f"Stored {len(created)} content item(s).",
+                         "items": created})
 
 
 # ── OAuth2 token endpoint (client_credentials + private_key_jwt) ────────────
-
 
 @csrf_exempt
 @require_http_methods(["POST"])
@@ -405,6 +341,7 @@ def token_view(request):
     urn:ietf:params:oauth:client-assertion-type:jwt-bearer, client_assertion,
     scope (space separated).
     """
+    from urllib.parse import parse_qs
 
     if "json" in (request.content_type or ""):
         try:
@@ -426,18 +363,18 @@ def token_view(request):
         return _token_error("invalid_request", "client_assertion required")
 
     unverified = jwt.decode(assertion, options={"verify_signature": False})
-    tool = LtiTool.objects.filter(client_id=unverified.get("iss") or "", is_active=True).first()
+    tool = LtiTool.objects.filter(client_id=unverified.get("iss") or "",
+                                  is_active=True).first()
     if tool is None:
         return _token_error("invalid_client")
 
     # Validate the tool's client assertion: signed by the tool, aud = our
     # token endpoint, exp valid.
     try:
+        from django.conf import settings as dj_settings
         key = services.get_tool_public_key(tool)
         jwt.decode(
-            assertion,
-            key,
-            algorithms=["RS256", "RS384", "RS512"],
+            assertion, key, algorithms=["RS256", "RS384", "RS512"],
             audience=request.build_absolute_uri("/api/lti/token/"),
             options={"require": ["exp", "iat", "iss", "sub", "aud", "jti"]},
             leeway=30,
@@ -452,14 +389,12 @@ def token_view(request):
     except ValueError:
         return _token_error("invalid_scope")
 
-    return JsonResponse(
-        {
-            "access_token": access_token,
-            "token_type": "Bearer",
-            "expires_in": 3600,
-            "scope": " ".join(requested),
-        }
-    )
+    return JsonResponse({
+        "access_token": access_token,
+        "token_type": "Bearer",
+        "expires_in": 3600,
+        "scope": " ".join(requested),
+    })
 
 
 def _token_error(code: str, description: str = ""):
@@ -474,9 +409,8 @@ def _require_service_auth(request, needed_scope_prefix: str):
     auth = request.headers.get("Authorization", "")
     token = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else ""
     if not token:
-        return None, JsonResponse(
-            {"error": "invalid_request", "error_description": "Bearer token required."}, status=401
-        )
+        return None, JsonResponse({"error": "invalid_request",
+                                   "error_description": "Bearer token required."}, status=401)
     scopes = services.service_token_scopes(token)
     if scopes is None:
         return None, JsonResponse({"error": "invalid_token"}, status=401)
@@ -496,39 +430,30 @@ def ags_lineitems_view(request, deployment_id: str):
     tool, error = _require_service_auth(request, "https://purl.imsglobal.org/spec/lti-ags")
     if error:
         return error
-    deployment = (
-        LtiDeployment.objects.filter(deployment_id=deployment_id, tool=tool)
-        .select_related("course_offering")
-        .first()
-    )
+    deployment = LtiDeployment.objects.filter(
+        deployment_id=deployment_id, tool=tool).select_related("course_offering").first()
     if deployment is None:
         return JsonResponse({"error": "not_found"}, status=404)
 
     from .models import LtiLineItem  # local import to keep model import order tidy
-
     if request.method == "GET":
         items = LtiLineItem.objects.filter(deployment=deployment)
-        base = request.build_absolute_uri(f"/api/lti/ags/lineitems/{deployment_id}/")
-        return JsonResponse(
-            {
-                "lineItems": [
-                    {
-                        "id": f"{base}{li.id}/",
-                        "scoreMaximum": float(li.score_maximum),
-                        "label": li.label,
-                        "resourceId": li.resource_id,
-                        "resourceLinkId": li.resource_link_id,
-                        "tag": li.tag,
-                    }
-                    for li in items
-                ]
-            }
-        )
+        base = request.build_absolute_uri(
+            f"/api/lti/ags/lineitems/{deployment_id}/")
+        return JsonResponse({
+            "lineItems": [{
+                "id": f"{base}{li.id}/",
+                "scoreMaximum": float(li.score_maximum),
+                "label": li.label,
+                "resourceId": li.resource_id,
+                "resourceLinkId": li.resource_link_id,
+                "tag": li.tag,
+            } for li in items]
+        })
 
     # POST create — requires the write scope
     scopes = services.service_token_scopes(
-        request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-    )
+        request.headers.get("Authorization", "").removeprefix("Bearer ").strip())
     if "https://purl.imsglobal.org/spec/lti-ags/scope/lineitem" not in scopes:
         return JsonResponse({"error": "insufficient_scope"}, status=403)
     try:
@@ -544,17 +469,14 @@ def ags_lineitems_view(request, deployment_id: str):
         tag=str(body.get("tag", ""))[:255],
     )
     base = request.build_absolute_uri(f"/api/lti/ags/lineitems/{deployment_id}/")
-    return JsonResponse(
-        {
-            "id": f"{base}{li.id}/",
-            "scoreMaximum": float(li.score_maximum),
-            "label": li.label,
-            "resourceId": li.resource_id,
-            "resourceLinkId": li.resource_link_id,
-            "tag": li.tag,
-        },
-        status=201,
-    )
+    return JsonResponse({
+        "id": f"{base}{li.id}/",
+        "scoreMaximum": float(li.score_maximum),
+        "label": li.label,
+        "resourceId": li.resource_id,
+        "resourceLinkId": li.resource_link_id,
+        "tag": li.tag,
+    }, status=201)
 
 
 @csrf_exempt
@@ -565,8 +487,7 @@ def ags_scores_view(request, deployment_id: str, lineitem_id: int):
     if error:
         return error
     scopes = services.service_token_scopes(
-        request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-    )
+        request.headers.get("Authorization", "").removeprefix("Bearer ").strip())
     if "https://purl.imsglobal.org/spec/lti-ags/scope/score" not in scopes:
         return JsonResponse({"error": "insufficient_scope"}, status=403)
 
@@ -580,63 +501,49 @@ def ags_scores_view(request, deployment_id: str, lineitem_id: int):
         return JsonResponse({"error": "invalid_request"}, status=400)
 
     from accounts.models.custom_user import CustomUser
-
     user = CustomUser.objects.filter(id=body.get("userId") or "").first()
     if user is None:
         return JsonResponse({"error": "invalid_request", "detail": "Unknown userId."}, status=400)
 
-    from academic.models.gradebook import ScoreEntry
-
+    from academic.models.gradebook import ScoreEntry, AssessmentComponent
     component = lineitem.assessment_component
     if component is None:
-        return JsonResponse(
-            {
-                "error": "invalid_request",
-                "detail": "Lineitem is not linked to a gradebook component.",
-            },
-            status=400,
-        )
-    enrollment = user.enrollments.filter(course_offering=component.course_offering).first()
+        return JsonResponse({"error": "invalid_request",
+                             "detail": "Lineitem is not linked to a gradebook component."},
+                            status=400)
+    from django.db.models import Q
+    enrollment = user.enrollments.filter(
+        course_offering=component.course_offering).first()
     if enrollment is None:
-        return JsonResponse(
-            {"error": "invalid_request", "detail": "User is not enrolled in this offering."},
-            status=400,
-        )
+        return JsonResponse({"error": "invalid_request",
+                             "detail": "User is not enrolled in this offering."}, status=400)
 
     score_value = body.get("scoreGiven")
     entry, created = ScoreEntry.objects.get_or_create(
-        student=user,
-        component=component,
-        defaults={
-            "earned_score": score_value,
-            "status": "graded" if score_value is not None else "pending",
-        },
-    )
+        student=user, component=component,
+        defaults={"earned_score": score_value,
+                  "status": "graded" if score_value is not None else "pending"})
     if not created:
         entry.earned_score = score_value
         entry.status = "graded" if score_value is not None else "pending"
         entry.save(update_fields=["earned_score", "status"])
 
     AuditLogger().log(
-        actor=user,
-        action=AuditEventAction.LTI_GRADE_SENT,
-        target_type="score_entry",
-        target_id=entry.id,
-        severity=AuditEventSeverity.INFO,
-        request=request,
-        metadata={"tool": tool.name, "score": score_value, "component": component.name},
+        actor=user, action=AuditEventAction.LTI_GRADE_SENT,
+        target_type="score_entry", target_id=entry.id,
+        severity=AuditEventSeverity.INFO, request=request,
+        metadata={"tool": tool.name, "score": score_value,
+                  "component": component.name},
     )
     return JsonResponse({"detail": "Score recorded."}, status=201)
 
 
 def LtiLineItem_view_filter(deployment_id: str, lineitem_id: int, tool):
     from .models import LtiLineItem
-
-    return (
-        LtiLineItem.objects.select_related("assessment_component", "deployment")
-        .filter(id=lineitem_id, deployment__deployment_id=deployment_id, deployment__tool=tool)
-        .first()
-    )
+    return LtiLineItem.objects.select_related(
+        "assessment_component", "deployment").filter(
+        id=lineitem_id, deployment__deployment_id=deployment_id,
+        deployment__tool=tool).first()
 
 
 @csrf_exempt
@@ -646,54 +553,34 @@ def nrps_membership_view(request, deployment_id: str):
     tool, error = _require_service_auth(request, "https://purl.imsglobal.org/spec/lti-nrps")
     if error:
         return error
-    deployment = (
-        LtiDeployment.objects.filter(deployment_id=deployment_id, tool=tool)
-        .select_related("course_offering")
-        .first()
-    )
+    deployment = LtiDeployment.objects.filter(
+        deployment_id=deployment_id, tool=tool).select_related("course_offering").first()
     if deployment is None:
         return JsonResponse({"error": "not_found"}, status=404)
 
     offering = deployment.course_offering
-    enrollments = (
-        offering.enrollments.select_related("student").all()
-        if hasattr(offering, "enrollments")
-        else []
-    )
-    members = [
-        {
-            "status": "Active" if e.status == "active" else "Inactive",
-            "role": services.lti_role_for(e.student),
-            "name": e.student.get_full_name(),
-            "user_id": str(e.student.id),
-            "email": e.student.email,
-        }
-        for e in enrollments
-    ]
+    enrollments = offering.enrollments.select_related("student").all() \
+        if hasattr(offering, "enrollments") else []
+    members = [{
+        "status": "Active" if e.status == "active" else "Inactive",
+        "role": services.lti_role_for(e.student),
+        "name": e.student.get_full_name(),
+        "user_id": str(e.student.id),
+        "email": e.student.email,
+    } for e in enrollments]
 
-    return JsonResponse(
-        {
-            "id": request.build_absolute_uri(f"/api/lti/nrps/membership/{deployment_id}/"),
-            "context": {"id": str(offering.id)},
-            "members": members,
-        }
-    )
+    return JsonResponse({
+        "id": request.build_absolute_uri(f"/api/lti/nrps/membership/{deployment_id}/"),
+        "context": {"id": str(offering.id)},
+        "members": members,
+    })
 
 
 # ── Tool admin CRUD (authenticated SPA) ──────────────────────────────────────
 
-TOOL_FIELDS = {
-    "name",
-    "client_id",
-    "oidc_initiation_url",
-    "launch_url",
-    "jwks_url",
-    "public_key",
-    "deep_linking_url",
-    "allow_ags",
-    "allow_nrps",
-    "is_active",
-}
+TOOL_FIELDS = {"name", "client_id", "oidc_initiation_url", "launch_url",
+               "jwks_url", "public_key", "deep_linking_url",
+               "allow_ags", "allow_nrps", "is_active"}
 
 
 def _tool_payload(tool: LtiTool) -> dict:
@@ -716,32 +603,25 @@ def _tool_payload(tool: LtiTool) -> dict:
 @permission_classes([IsAuthenticated])
 def tools_collection_view(request):
     if not has_permission(request.user, Perm.TENANT_MANAGE_USERS):
-        return Response(
-            {"detail": "You do not have permission to manage LTI tools."},
-            status=status.HTTP_403_FORBIDDEN,
-        )
+        return Response({"detail": "You do not have permission to manage LTI tools."},
+                        status=status.HTTP_403_FORBIDDEN)
     if request.method == "GET":
         return Response([_tool_payload(t) for t in LtiTool.objects.all()])
 
     data = request.data or {}
     if not (data.get("name") and data.get("launch_url")):
-        return Response(
-            {"detail": "name and launch_url are required."}, status=status.HTTP_400_BAD_REQUEST
-        )
+        return Response({"detail": "name and launch_url are required."},
+                        status=status.HTTP_400_BAD_REQUEST)
     tool = LtiTool()
     for field in TOOL_FIELDS:
         if field in data:
             setattr(tool, field, data[field])
     tool.save()
     AuditLogger().log(
-        actor=request.user,
-        action=AuditEventAction.LTI_TOOL_CONFIGURED,
-        target_type="lti_tool",
-        target_id=tool.id,
-        severity=AuditEventSeverity.INFO,
-        request=request,
-        metadata={"name": tool.name},
-    )
+        actor=request.user, action=AuditEventAction.LTI_TOOL_CONFIGURED,
+        target_type="lti_tool", target_id=tool.id,
+        severity=AuditEventSeverity.INFO, request=request,
+        metadata={"name": tool.name})
     return Response(_tool_payload(tool), status=status.HTTP_201_CREATED)
 
 
@@ -749,10 +629,8 @@ def tools_collection_view(request):
 @permission_classes([IsAuthenticated])
 def tool_detail_view(request, tool_id: int):
     if not has_permission(request.user, Perm.TENANT_MANAGE_USERS):
-        return Response(
-            {"detail": "You do not have permission to manage LTI tools."},
-            status=status.HTTP_403_FORBIDDEN,
-        )
+        return Response({"detail": "You do not have permission to manage LTI tools."},
+                        status=status.HTTP_403_FORBIDDEN)
     tool = LtiTool.objects.filter(id=tool_id).first()
     if tool is None:
         return Response({"detail": "Tool not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -767,14 +645,10 @@ def tool_detail_view(request, tool_id: int):
             setattr(tool, field, data[field])
     tool.save()
     AuditLogger().log(
-        actor=request.user,
-        action=AuditEventAction.LTI_TOOL_CONFIGURED,
-        target_type="lti_tool",
-        target_id=tool.id,
-        severity=AuditEventSeverity.INFO,
-        request=request,
-        metadata={"name": tool.name},
-    )
+        actor=request.user, action=AuditEventAction.LTI_TOOL_CONFIGURED,
+        target_type="lti_tool", target_id=tool.id,
+        severity=AuditEventSeverity.INFO, request=request,
+        metadata={"name": tool.name})
     return Response(_tool_payload(tool))
 
 
@@ -786,22 +660,16 @@ def deployments_list_view(request):
     qs = LtiDeployment.objects.select_related("tool", "course_offering")
     if offering_id:
         qs = qs.filter(course_offering_id=offering_id)
-    return Response(
-        [
-            {
-                "id": d.id,
-                "deployment_id": d.deployment_id,
-                "tool_id": d.tool_id,
-                "tool_name": d.tool.name,
-                "launch_url": d.tool.launch_url,
-                "deep_linking": bool(d.tool.deep_linking_url) and d.tool.is_active,
-                "tool_active": d.tool.is_active,
-                "course_offering": d.course_offering_id,
-            }
-            for d in qs
-            if d.tool.is_active
-        ]
-    )
+    return Response([{
+        "id": d.id,
+        "deployment_id": d.deployment_id,
+        "tool_id": d.tool_id,
+        "tool_name": d.tool.name,
+        "launch_url": d.tool.launch_url,
+        "deep_linking": bool(d.tool.deep_linking_url) and d.tool.is_active,
+        "tool_active": d.tool.is_active,
+        "course_offering": d.course_offering_id,
+    } for d in qs if d.tool.is_active])
 
 
 @api_view(["POST"])
@@ -809,34 +677,26 @@ def deployments_list_view(request):
 def deployments_create_view(request):
     """POST /api/lti/deployments/ {tool_id, course_offering} — place a tool."""
     if not has_permission(request.user, Perm.TENANT_MANAGE_USERS):
-        return Response(
-            {"detail": "You do not have permission to manage LTI tools."},
-            status=status.HTTP_403_FORBIDDEN,
-        )
+        return Response({"detail": "You do not have permission to manage LTI tools."},
+                        status=status.HTTP_403_FORBIDDEN)
     data = request.data or {}
     tool = LtiTool.objects.filter(id=data.get("tool_id") or 0).first()
     offering = Lti_offering_lookup(data.get("course_offering") or 0)
     if tool is None or offering is None:
-        return Response(
-            {"detail": "tool_id and course_offering must reference existing rows."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+        return Response({"detail": "tool_id and course_offering must reference existing rows."},
+                        status=status.HTTP_400_BAD_REQUEST)
     deployment, created = LtiDeployment.objects.get_or_create(
-        tool=tool, course_offering=offering, defaults={"created_by": request.user}
-    )
-    return Response(
-        {
-            "id": deployment.id,
-            "deployment_id": deployment.deployment_id,
-            "tool": tool.name,
-            "course_offering": offering.id,
-            "created": created,
-        },
-        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
-    )
+        tool=tool, course_offering=offering,
+        defaults={"created_by": request.user})
+    return Response({
+        "id": deployment.id,
+        "deployment_id": deployment.deployment_id,
+        "tool": tool.name,
+        "course_offering": offering.id,
+        "created": created,
+    }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
 def Lti_offering_lookup(offering_id: int):
     from academic.models.course import CourseOffering
-
     return CourseOffering.objects.filter(id=offering_id).first()

@@ -20,12 +20,12 @@ Adding Microsoft Teams is one class and one :class:`~lti.models_live.LiveProvide
 row. Nothing in the session engine, the views or the UI knows which vendor it
 is talking to.
 """
-
 from __future__ import annotations
 
 import hashlib
 import re
 from dataclasses import dataclass, field
+from typing import Optional
 from urllib.parse import quote
 
 
@@ -42,9 +42,8 @@ class MeetingHandle:
 class ProviderError(Exception):
     """The provider refused. 502 — it is upstream's problem, not the caller's."""
 
-    def __init__(
-        self, detail: str, *, code: str = "provider_error", remediation: dict | None = None
-    ):
+    def __init__(self, detail: str, *, code: str = "provider_error",
+                 remediation: Optional[dict] = None):
         self.detail = detail
         self.code = code
         self.remediation = remediation
@@ -55,9 +54,8 @@ class NotAuthorised(ProviderError):
     """The tenant has not authorised this provider's account yet."""
 
     def __init__(self, detail: str):
-        super().__init__(
-            detail, code="provider_not_authorised", remediation={"action": "authorise_provider"}
-        )
+        super().__init__(detail, code="provider_not_authorised",
+                         remediation={"action": "authorise_provider"})
 
 
 class Transport:
@@ -77,7 +75,7 @@ class Transport:
         token = hashlib.sha256(
             f"{adapter_key}:{session.course_offering_id}:{session.starts_at.isoformat()}".encode()
         ).hexdigest()[:16]
-        re.sub(r"[^a-z0-9]+", "-", (session.title or "session").lower()).strip("-")[:40]
+        slug = re.sub(r"[^a-z0-9]+", "-", (session.title or "session").lower()).strip("-")[:40]
         return MeetingHandle(
             external_id=f"{adapter_key}-{token}",
             join_url=f"{self.base_url}/{adapter_key}/j/{token}",
@@ -106,7 +104,7 @@ class LiveAdapter:
     name = ""
     requires_oauth = True
 
-    def __init__(self, transport: Transport | None = None):
+    def __init__(self, transport: Optional[Transport] = None):
         self.transport = transport or Transport()
 
     # ── the four questions ────────────────────────────────────────────────
@@ -175,10 +173,10 @@ _REGISTRY: dict[str, type[LiveAdapter]] = {
     MicrosoftTeamsAdapter.key: MicrosoftTeamsAdapter,
 }
 
-_override: Transport | None = None
+_override: Optional[Transport] = None
 
 
-def set_transport(transport: Transport | None) -> None:
+def set_transport(transport: Optional[Transport]) -> None:
     """Install the transport every adapter uses (tests, or a real backend)."""
     global _override
     _override = transport

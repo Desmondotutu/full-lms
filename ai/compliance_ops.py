@@ -51,7 +51,6 @@ COMPLIANCE_KIND = "compliance_check"
 
 # ── Refusals ─────────────────────────────────────────────────────────────────
 
-
 class ComplianceAIRefused(Exception):
     """
     A refusal with an HTTP meaning attached — the same body shape the flight
@@ -63,7 +62,8 @@ class ComplianceAIRefused(Exception):
     or unrouted.
     """
 
-    def __init__(self, detail: str, *, code: str = "refused", status: int = 409, remediation=None):
+    def __init__(self, detail: str, *, code: str = "refused", status: int = 409,
+                 remediation=None):
         super().__init__(detail)
         self.detail = detail
         self.code = code
@@ -72,7 +72,6 @@ class ComplianceAIRefused(Exception):
 
 
 # ── Authorisation ────────────────────────────────────────────────────────────
-
 
 def _authorise(actor, student) -> None:
     """The one read rule, borrowed whole from the training-record service.
@@ -84,14 +83,14 @@ def _authorise(actor, student) -> None:
     from aviation.services.training_record import can_view_record
 
     if actor is None or not getattr(actor, "is_authenticated", False):
-        raise ComplianceAIRefused("You must be signed in.", code="anonymous", status=403)
+        raise ComplianceAIRefused("You must be signed in.", code="anonymous",
+                                  status=403)
     if not can_view_record(actor, student):
         raise ComplianceAIRefused(
             "You may only draft AI compliance documents from your own "
             "training record, or from a student's if you are their "
             "training staff.",
-            code="not_permitted",
-            status=403,
+            code="not_permitted", status=403,
         )
 
 
@@ -104,9 +103,8 @@ def _resolve_student(actor, student_id) -> object:
     try:
         return CustomUser.objects.get(pk=int(student_id))
     except (CustomUser.DoesNotExist, ValueError, TypeError):
-        raise ComplianceAIRefused(
-            "That student does not exist.", code="no_student", status=404
-        ) from None
+        raise ComplianceAIRefused("That student does not exist.",
+                                  code="no_student", status=404) from None
 
 
 # ── Grounding material ───────────────────────────────────────────────────────
@@ -116,15 +114,8 @@ def _resolve_student(actor, student_id) -> object:
 #: happily report every requirement unmet, but that summary is made of
 #: absence, and the model would be paid to pad it.
 _GROUNDING_FACTS = (
-    "hours_total",
-    "licences",
-    "medicals",
-    "ratings",
-    "checks",
-    "endorsements",
-    "certificates",
-    "waivers",
-    "stages_completed",
+    "hours_total", "licences", "medicals", "ratings", "checks",
+    "endorsements", "certificates", "waivers", "stages_completed",
 )
 
 
@@ -143,8 +134,7 @@ def _material_for_compliance(student, authority: str) -> tuple[str, dict]:
     generating prose around it invites the model to invent one.
     """
     from aviation.services.regulatory import (
-        audit_package,
-        gather_facts,
+        AUTHORITIES, audit_package, gather_facts,
     )
 
     facts = gather_facts(student)
@@ -176,13 +166,10 @@ def _material_for_compliance(student, authority: str) -> tuple[str, dict]:
         f"{summary['competency_assessments']}; waivers "
         f"{summary['waivers']}; currency blockers "
         f"{summary['currency_blockers'] or 'none'}",
-        "SYLLABUS ATTRIBUTION: "
-        + (
-            f"{summary['syllabus']['code']} — "
-            f"{summary['syllabus']['title']} (source: {facts.syllabus_source})"
-            if summary["syllabus"]
-            else f"none (source: {facts.syllabus_source})"
-        ),
+        f"SYLLABUS ATTRIBUTION: "
+        + (f"{summary['syllabus']['code']} — "
+           f"{summary['syllabus']['title']} (source: {facts.syllabus_source})"
+           if summary["syllabus"] else f"none (source: {facts.syllabus_source})"),
         f"READINESS: {readiness['met']} of {readiness['total']} requirements "
         f"met ({readiness['percent']}%)"
         + (" — all requirements met" if readiness["complete"] else ""),
@@ -190,45 +177,33 @@ def _material_for_compliance(student, authority: str) -> tuple[str, dict]:
     ]
     for r in package["requirements"]:
         state = "MET" if r["met"] else "NOT MET"
-        lines.append(
-            f"- [{state}] {r['label']} ({r['reference']})"
-            + (f" — {r['evidence']}" if r["evidence"] else "")
-        )
+        lines.append(f"- [{state}] {r['label']} ({r['reference']})"
+                     + (f" — {r['evidence']}" if r["evidence"] else ""))
 
     record = package["record"]
     if record["licences"]:
-        lines.append(
-            "LICENCES ON FILE: "
-            + "; ".join(f"{l['type']} {l['number']} ({l['state']})" for l in record["licences"])
-        )
+        lines.append("LICENCES ON FILE: " + "; ".join(
+            f"{l['type']} {l['number']} ({l['state']})"
+            for l in record["licences"]))
     if record["medicals"]:
-        lines.append(
-            "MEDICALS ON FILE: "
-            + "; ".join(
-                f"class {m['class']} {m['number']} ({m['state']})" for m in record["medicals"]
-            )
-        )
+        lines.append("MEDICALS ON FILE: " + "; ".join(
+            f"class {m['class']} {m['number']} ({m['state']})"
+            for m in record["medicals"]))
     if record["training_checks"]:
-        lines.append(
-            "TRAINING CHECKS: "
-            + "; ".join(
-                f"{c['type']} {c['date']} → {c['result']}" for c in record["training_checks"]
-            )
-        )
+        lines.append("TRAINING CHECKS: " + "; ".join(
+            f"{c['type']} {c['date']} → {c['result']}"
+            for c in record["training_checks"]))
     if record["type_ratings"]:
-        lines.append(
-            "TYPE RATINGS: "
-            + "; ".join(f"{r['aircraft']} proficiency {r['state']}" for r in record["type_ratings"])
-        )
+        lines.append("TYPE RATINGS: " + "; ".join(
+            f"{r['aircraft']} proficiency {r['state']}"
+            for r in record["type_ratings"]))
     if record["endorsements"]:
-        lines.append(
-            "ENDORSEMENTS: "
-            + "; ".join(f"{e['type']} signed by {e['instructor']}" for e in record["endorsements"])
-        )
+        lines.append("ENDORSEMENTS: " + "; ".join(
+            f"{e['type']} signed by {e['instructor']}"
+            for e in record["endorsements"]))
     if package["gaps"]:
-        lines.append(
-            "OPEN GAPS: " + "; ".join(f"{g['label']} ({g['reference']})" for g in package["gaps"])
-        )
+        lines.append("OPEN GAPS: " + "; ".join(
+            f"{g['label']} ({g['reference']})" for g in package["gaps"]))
     if facts.blockers:
         lines.append("BLOCKERS: " + "; ".join(facts.blockers))
     return "\n".join(lines), readiness
@@ -255,10 +230,8 @@ def _compliance_prompt(material: str) -> str:
 
 # ── Generation ───────────────────────────────────────────────────────────────
 
-
-def generate_compliance_check(
-    *, actor, student_id, authority: str = "easa", model=None
-) -> drafts.AIContentDraft:
+def generate_compliance_check(*, actor, student_id, authority: str = "easa",
+                              model=None) -> drafts.AIContentDraft:
     """
     Draft a regulatory compliance check for one pilot against one authority.
 
@@ -273,11 +246,10 @@ def generate_compliance_check(
         raise ComplianceAIRefused(
             f"Unknown authority '{authority}'. Known authorities: "
             f"{', '.join(sorted(AUTHORITIES))}.",
-            code="unknown_authority",
-            status=400,
+            code="unknown_authority", status=400,
             remediation={
                 "hint": "Pick one of the registered authorities "
-                "(GET the compliance authorities list).",
+                        "(GET the compliance authorities list).",
             },
         )
 
@@ -286,30 +258,16 @@ def generate_compliance_check(
 
     material, readiness = _material_for_compliance(student, authority)
     return _generate_and_store(
-        actor=actor,
-        student=student,
-        feature=COMPLIANCE_FEATURE,
-        kind=COMPLIANCE_KIND,
-        title_prefix="Compliance check",
-        authority=authority,
-        material=material,
-        prompt=_compliance_prompt(material),
-        model=model,
+        actor=actor, student=student, feature=COMPLIANCE_FEATURE,
+        kind=COMPLIANCE_KIND, title_prefix="Compliance check",
+        authority=authority, material=material,
+        prompt=_compliance_prompt(material), model=model,
     )
 
 
-def _generate_and_store(
-    *,
-    actor,
-    student,
-    feature: str,
-    kind: str,
-    title_prefix: str,
-    authority: str,
-    material: str,
-    prompt: str,
-    model=None,
-) -> drafts.AIContentDraft:
+def _generate_and_store(*, actor, student, feature: str, kind: str,
+                        title_prefix: str, authority: str, material: str,
+                        prompt: str, model=None) -> drafts.AIContentDraft:
     """
     The shared last mile, in the Sprint 30 order: redact, spend, store,
     audit.
@@ -330,23 +288,18 @@ def _generate_and_store(
             prompt=prompt,
             input_content=redaction.text,
             context={"actor": actor, "feature": feature},
-            actor=actor,
-            model=model,
+            actor=actor, model=model,
         )
     except ops.AIRefused as exc:
         # Budget exhaustion and a dead route chain are different facts, and
         # the caller needs to know which one it is (raise a limit vs. wait).
         if exc.code == "budget_exceeded":
             raise ComplianceAIRefused(
-                exc.detail,
-                code="budget_exceeded",
-                status=409,
+                exc.detail, code="budget_exceeded", status=409,
                 remediation=exc.remediation,
             ) from None
         raise ComplianceAIRefused(
-            exc.detail,
-            code=exc.code,
-            status=503,
+            exc.detail, code=exc.code, status=503,
             remediation=exc.remediation,
         ) from None
 
@@ -354,8 +307,7 @@ def _generate_and_store(
 
     with transaction.atomic():
         draft = drafts.create_draft(
-            kind=kind,
-            feature=feature,
+            kind=kind, feature=feature,
             title=f"{title_prefix} ({authority.upper()}) — {student.pk}",
             body={
                 "text": result.text,
@@ -364,29 +316,21 @@ def _generate_and_store(
                 "degraded": result.degraded,
                 "redactions": redaction.total,
             },
-            actor=actor,
-            target=target,
-            model=result.model,
-            provider=result.provider,
-            model_name=result.model_name,
+            actor=actor, target=target, model=result.model,
+            provider=result.provider, model_name=result.model_name,
         )
         _audit(
-            f"ai.{kind}.generated",
-            draft.pk,
-            actor,
-            student_id=student.pk,
-            feature=feature,
-            authority=authority,
-            degraded=result.degraded,
-            redactions=redaction.total,
+            f"ai.{kind}.generated", draft.pk, actor,
+            student_id=student.pk, feature=feature, authority=authority,
+            degraded=result.degraded, redactions=redaction.total,
         )
     return draft
 
 
 # ── Reads ────────────────────────────────────────────────────────────────────
 
-
-def visible_documents(*, actor, student_id, kind: str = COMPLIANCE_KIND) -> list:
+def visible_documents(*, actor, student_id,
+                      kind: str = COMPLIANCE_KIND) -> list:
     """
     The published compliance checks for one pilot, filtered to who may read.
 
@@ -399,9 +343,9 @@ def visible_documents(*, actor, student_id, kind: str = COMPLIANCE_KIND) -> list
     _authorise(actor, student)
 
     return list(
-        AIContentDraft.objects.filter(
-            kind=kind, status="published", latest=True, target__student_id=student.pk
-        )
+        AIContentDraft.objects
+        .filter(kind=kind, status="published", latest=True,
+                target__student_id=student.pk)
         .select_related("requested_by", "approved_by")
         .order_by("-published_at")
     )
@@ -414,11 +358,8 @@ def _audit(action: str, target_id, actor, **metadata) -> None:
         from core_platform.audit import AuditLogger
 
         AuditLogger().log(
-            actor=actor,
-            action=action,
-            target_type="ai_compliance_document",
-            target_id=target_id,
-            metadata=metadata,
+            actor=actor, action=action, target_type="ai_compliance_document",
+            target_id=target_id, metadata=metadata,
         )
     except Exception:
         pass

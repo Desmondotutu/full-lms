@@ -7,14 +7,13 @@ Design:
 - Delivery status is tracked per notification.
 - Template variables are validated at render time to prevent silent failures.
 """
-
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from enum import StrEnum
-from typing import Any
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -23,23 +22,22 @@ logger = logging.getLogger(__name__)
 # Channel types
 # ---------------------------------------------------------------------------
 
-
-class NotificationChannel(StrEnum):
+class NotificationChannel(str, Enum):
     EMAIL = "email"
     IN_APP = "in_app"
-    PUSH = "push"  # Stub — push notification infrastructure deferred
-    SMS = "sms"  # Stub — uses existing SMSService
+    PUSH = "push"      # Stub — push notification infrastructure deferred
+    SMS = "sms"         # Stub — uses existing SMSService
 
 
-class NotificationStatus(StrEnum):
+class NotificationStatus(str, Enum):
     PENDING = "pending"
     SENT = "sent"
     DELIVERED = "delivered"
     FAILED = "failed"
-    READ = "read"  # In-app only
+    READ = "read"       # In-app only
 
 
-class NotificationPriority(StrEnum):
+class NotificationPriority(str, Enum):
     LOW = "low"
     NORMAL = "normal"
     HIGH = "high"
@@ -50,23 +48,22 @@ class NotificationPriority(StrEnum):
 # Template management
 # ---------------------------------------------------------------------------
 
-
 @dataclass
 class NotificationTemplate:
     """Definition of a notification template."""
 
-    template_key: str  # e.g., 'welcome_email', 'grade_posted'
-    name: str  # Human-readable name
+    template_key: str                    # e.g., 'welcome_email', 'grade_posted'
+    name: str                            # Human-readable name
     description: str
     channels: list[NotificationChannel]
-    default_subject: str = ""  # Email subject (with Django template variables)
-    default_body_html: str = ""  # HTML body template
-    default_body_text: str = ""  # Plain text fallback
+    default_subject: str = ""            # Email subject (with Django template variables)
+    default_body_html: str = ""          # HTML body template
+    default_body_text: str = ""          # Plain text fallback
     required_variables: list[str] = field(default_factory=list)
     version: int = 1
     is_active: bool = True
-    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
-    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 # Built-in notification templates
@@ -83,8 +80,8 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         <p><a href="{{ login_url }}">Click here to get started</a>.</p>
         """,
         default_body_text="Welcome, {{ user_first_name }}! "
-        "You've been added to {{ tenant_name }} as a {{ user_role }}. "
-        "Visit {{ login_url }} to get started.",
+                          "You've been added to {{ tenant_name }} as a {{ user_role }}. "
+                          "Visit {{ login_url }} to get started.",
         required_variables=["tenant_name", "user_first_name", "user_role", "login_url"],
     ),
     "password_reset": NotificationTemplate(
@@ -100,7 +97,7 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         <p>If you didn't request this, ignore this email.</p>
         """,
         default_body_text="Reset your password: {{ reset_url }}. "
-        "This link expires in {{ expiry_hours }} hours.",
+                          "This link expires in {{ expiry_hours }} hours.",
         required_variables=["reset_url", "expiry_hours"],
     ),
     "grade_posted": NotificationTemplate(
@@ -115,8 +112,21 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         <p><a href="{{ gradebook_url }}">View your grade</a></p>
         """,
         default_body_text="A new grade has been posted for {{ assessment_name }} "
-        "in {{ course_name }}. View: {{ gradebook_url }}",
+                          "in {{ course_name }}. View: {{ gradebook_url }}",
         required_variables=["course_name", "assessment_name", "gradebook_url"],
+    ),
+    "course_completed": NotificationTemplate(
+        template_key="course_completed",
+        name="Course Completed",
+        description="Sent when a student meets all course completion criteria.",
+        channels=[NotificationChannel.IN_APP],
+        default_subject="Course completed: {{ course_name }}",
+        default_body_html="""
+        <p>You have completed <strong>{{ course_name }}</strong>.</p>
+        <p><a href="{{ course_url }}">View course</a></p>
+        """,
+        default_body_text="You completed {{ course_name }}. View: {{ course_url }}",
+        required_variables=["course_name", "course_url"],
     ),
     "enrollment_confirmation": NotificationTemplate(
         template_key="enrollment_confirmation",
@@ -131,7 +141,7 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         <p><a href="{{ course_url }}">Go to course</a></p>
         """,
         default_body_text="You are now enrolled in {{ course_name }} "
-        "with {{ instructor_name }}. Visit: {{ course_url }}",
+                          "with {{ instructor_name }}. Visit: {{ course_url }}",
         required_variables=["course_name", "instructor_name", "course_url"],
     ),
     "file_scanned": NotificationTemplate(
@@ -161,13 +171,10 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         Audit {{ audit_reference }} · due {{ due_on }}</p>
         """,
         default_body_text="Corrective action assigned: {{ action_title }} "
-        "(finding {{ finding_code }} — {{ finding_title }}), "
-        "due {{ due_on }}.",
+                          "(finding {{ finding_code }} — {{ finding_title }}), "
+                          "due {{ due_on }}.",
         required_variables=[
-            "action_title",
-            "finding_code",
-            "finding_title",
-            "due_on",
+            "action_title", "finding_code", "finding_title", "due_on",
             "audit_reference",
         ],
     ),
@@ -182,7 +189,7 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         (finding {{ finding_code }}, owner {{ owner }}). It is awaiting verification.</p>
         """,
         default_body_text="Evidence submitted for {{ action_title }} "
-        "(finding {{ finding_code }}, owner {{ owner }}).",
+                          "(finding {{ finding_code }}, owner {{ owner }}).",
         required_variables=["action_title", "finding_code", "owner"],
     ),
     "corrective_action_closed": NotificationTemplate(
@@ -196,14 +203,14 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         has been verified and closed.</p>
         """,
         default_body_text="{{ action_title }} (finding {{ finding_code }}) "
-        "has been verified and closed.",
+                          "has been verified and closed.",
         required_variables=["action_title", "finding_code"],
     ),
     "licence_expiry_alert": NotificationTemplate(
         template_key="licence_expiry_alert",
         name="Licence / Medical Expiry Alert",
         description="Sent to the pilot, their instructors and the "
-        "coordinators when a credential expires or is about to.",
+                    "coordinators when a credential expires or is about to.",
         channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
         default_subject="{{ pilot_name }}: {{ item_label }} {{ days_left }}",
         default_body_html="""
@@ -212,22 +219,19 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         <p><a href="{{ currency_url }}">Review currency</a></p>
         """,
         default_body_text="{{ pilot_name }}: {{ item_label }} {{ days_left }}, "
-        "expiring {{ expires_on }}. Review: {{ currency_url }}",
+                          "expiring {{ expires_on }}. Review: {{ currency_url }}",
         required_variables=[
-            "pilot_name",
-            "item_label",
-            "item_kind",
-            "expires_on",
-            "days_left",
-            "currency_url",
+            "pilot_name", "item_label", "item_kind", "expires_on",
+            "days_left", "currency_url",
         ],
     ),
+
     # -- Phase 3 Sprint 13: classroom bookings ---------------------------
     "classroom_booking_changed": NotificationTemplate(
         template_key="classroom_booking_changed",
         name="Room Booking Confirmed or Moved",
         description="Sent to the instructor and the coordinator when a "
-        "classroom session is booked or its time changes.",
+                    "classroom session is booked or its time changes.",
         channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
         default_subject="Room booked: {{ title }} — {{ when }}",
         default_body_html="""
@@ -238,14 +242,14 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         <p>Booked by {{ actor }}.</p>
         """,
         default_body_text="Room booked: {{ title }} on {{ when }} in "
-        "{{ classroom }}. Booked by {{ actor }}.",
+                          "{{ classroom }}. Booked by {{ actor }}.",
         required_variables=["title", "classroom", "when", "actor"],
     ),
     "classroom_booking_cancelled": NotificationTemplate(
         template_key="classroom_booking_cancelled",
         name="Room Booking Cancelled",
         description="Sent to the instructor and the coordinator when a "
-        "classroom session is cancelled and the room released.",
+                    "classroom session is cancelled and the room released.",
         channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
         default_subject="Cancelled: {{ title }} — {{ when }}",
         default_body_html="""
@@ -255,15 +259,16 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         <p>Cancelled by {{ actor }}.</p>
         """,
         default_body_text="Cancelled: {{ title }} on {{ when }} in "
-        "{{ classroom }}. Cancelled by {{ actor }}.",
+                          "{{ classroom }}. Cancelled by {{ actor }}.",
         required_variables=["title", "classroom", "when", "actor"],
     ),
+
     # -- Phase 3 Sprint 14: instructor absence ---------------------------
     "instructor_absence_recorded": NotificationTemplate(
         template_key="instructor_absence_recorded",
         name="Absence Recorded or Approved",
         description="Sent to the instructor when time off is recorded for "
-        "them or a coordinator approves their request.",
+                    "them or a coordinator approves their request.",
         channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
         default_subject="{{ category }} recorded: {{ when }}",
         default_body_html="""
@@ -272,14 +277,16 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         <p>Recorded by {{ actor }}.</p>
         """,
         default_body_text="Your {{ category }} is {{ status|lower }}: "
-        "{{ when }} to {{ until }}. Recorded by {{ actor }}.",
+                          "{{ when }} to {{ until }}. Recorded by {{ actor }}.",
         required_variables=["category", "when", "until", "status", "actor"],
     ),
+
     # -- Phase 4 Sprint 27: certificate lifecycle to the holder ----------
     "certificate_issued": NotificationTemplate(
         template_key="certificate_issued",
         name="Certificate Issued / Released",
-        description="Sent to the holder when their certificate lands on their dashboard.",
+        description="Sent to the holder when their certificate lands on "
+                    "their dashboard.",
         channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
         default_subject="Your certificate is ready: {{ certificate_number }}",
         default_body_html="""
@@ -288,16 +295,16 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         <p><a href="{{ verify_url }}">Verify or share it</a></p>
         """,
         default_body_text="Your certificate {{ certificate_number }} for "
-        "{{ course }} has been issued. Verify: "
-        "{{ verify_url }}",
+                          "{{ course }} has been issued. Verify: "
+                          "{{ verify_url }}",
         required_variables=["certificate_number", "course", "verify_url"],
     ),
     "certificate_revoked": NotificationTemplate(
         template_key="certificate_revoked",
         name="Certificate Revoked",
         description="Sent to the holder when a released certificate is "
-        "withdrawn — with the reason, because the holder is "
-        "the person most affected.",
+                    "withdrawn — with the reason, because the holder is "
+                    "the person most affected.",
         channels=[NotificationChannel.IN_APP, NotificationChannel.EMAIL],
         default_subject="Certificate revoked: {{ certificate_number }}",
         default_body_html="""
@@ -306,7 +313,7 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
         <p>Reason: {{ reason }}</p>
         """,
         default_body_text="Your certificate {{ certificate_number }} has "
-        "been revoked. Reason: {{ reason }}",
+                          "been revoked. Reason: {{ reason }}",
         required_variables=["certificate_number", "reason"],
     ),
 }
@@ -315,7 +322,6 @@ BUILTIN_TEMPLATES: dict[str, NotificationTemplate] = {
 # ---------------------------------------------------------------------------
 # Template resolver
 # ---------------------------------------------------------------------------
-
 
 class TemplateResolver:
     """
@@ -328,7 +334,7 @@ class TemplateResolver:
     def __init__(self):
         self._templates: dict[str, NotificationTemplate] = dict(BUILTIN_TEMPLATES)
 
-    def get_template(self, template_key: str) -> NotificationTemplate | None:
+    def get_template(self, template_key: str) -> Optional[NotificationTemplate]:
         """Get a notification template by key."""
         return self._templates.get(template_key)
 
@@ -357,7 +363,9 @@ class TemplateResolver:
         # Validate required variables
         missing = set(template.required_variables) - set(variables.keys())
         if missing:
-            raise ValueError(f"Template '{template_key}' missing required variables: {missing}")
+            raise ValueError(
+                f"Template '{template_key}' missing required variables: {missing}"
+            )
 
         # Simple {{ variable }} substitution (no Django template engine needed for Phase 1)
         subject = _simple_render(template.default_subject, variables)
@@ -379,7 +387,6 @@ def _simple_render(template_str: str, variables: dict) -> str:
 # Notification service
 # ---------------------------------------------------------------------------
 
-
 class NotificationService:
     """
     Main notification service.
@@ -394,14 +401,14 @@ class NotificationService:
         )
     """
 
-    def __init__(self, template_resolver: TemplateResolver | None = None):
+    def __init__(self, template_resolver: Optional[TemplateResolver] = None):
         self._templates = template_resolver or TemplateResolver()
 
     def send(
         self,
         *,
         template_key: str,
-        recipient: Any,  # CustomUser
+        recipient: Any,           # CustomUser
         channels: list[NotificationChannel],
         variables: dict,
         priority: NotificationPriority = NotificationPriority.NORMAL,
@@ -437,10 +444,7 @@ class NotificationService:
             except Exception as exc:
                 logger.error(
                     "Notification delivery failed: template=%s channel=%s recipient=%s error=%s",
-                    template_key,
-                    channel.value,
-                    recipient.email,
-                    exc,
+                    template_key, channel.value, recipient.email, exc,
                 )
                 results[channel.value] = NotificationStatus.FAILED
 
@@ -449,7 +453,6 @@ class NotificationService:
     def _send_email(self, recipient: Any, subject: str, body: str) -> None:
         """Send via EmailService."""
         from communications.services.email_service import EmailService
-
         service = EmailService()
         service.send_welcome_email(
             email=recipient.email,
@@ -470,14 +473,19 @@ class NotificationService:
         # Map template keys to notification types
         type_map = {
             "grade_posted": InAppNotification.NotificationType.GRADE_POSTED,
+            "course_completed": InAppNotification.NotificationType.GENERAL,
             "enrollment_confirmation": InAppNotification.NotificationType.ENROLLMENT,
             "file_scanned": InAppNotification.NotificationType.FILE_SCANNED,
             "welcome": InAppNotification.NotificationType.SYSTEM,
             # Sprint 27: aviation regulatory routing.
-            "licence_expiry_alert": (InAppNotification.NotificationType.CURRENCY_EXPIRY),
-            "certificate_issued": (InAppNotification.NotificationType.CERTIFICATE_STATUS),
-            "certificate_revoked": (InAppNotification.NotificationType.CERTIFICATE_STATUS),
-            "regulatory_deadline": (InAppNotification.NotificationType.REGULATORY_DEADLINE),
+            "licence_expiry_alert": (
+                InAppNotification.NotificationType.CURRENCY_EXPIRY),
+            "certificate_issued": (
+                InAppNotification.NotificationType.CERTIFICATE_STATUS),
+            "certificate_revoked": (
+                InAppNotification.NotificationType.CERTIFICATE_STATUS),
+            "regulatory_deadline": (
+                InAppNotification.NotificationType.REGULATORY_DEADLINE),
         }
 
         InAppNotification.objects.create(
@@ -492,15 +500,12 @@ class NotificationService:
 
         logger.info(
             "IN-APP NOTIFICATION | to=%s subject='%s' priority=%s",
-            recipient.email,
-            subject,
-            priority.value,
+            recipient.email, subject, priority.value,
         )
 
     def _send_sms(self, recipient: Any, body: str) -> None:
         """Send via SMSService. Stub if SMS_API_URL not configured."""
         from communications.services.sms_service import SMSService
-
         service = SMSService()
         service.send_sms(phone_number=recipient.phone_number, message=body)
 

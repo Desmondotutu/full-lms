@@ -10,7 +10,6 @@ in ``validate()`` — the platform rule that has held since Sprint 10:
 * a physical room needs seats, and no room may claim more than 500;
 * ``expected_attendance`` must fit the room.
 """
-
 from __future__ import annotations
 
 from django.utils import timezone
@@ -45,22 +44,10 @@ class ClassroomSerializer(serializers.ModelSerializer):
     class Meta:
         model = Classroom
         fields = [
-            "id",
-            "institution",
-            "code",
-            "name",
-            "room_type",
-            "location",
-            "capacity",
-            "equipment",
-            "accessibility_features",
-            "is_active",
-            "is_virtual",
-            "notes",
-            "booking_count",
-            "upcoming_count",
-            "created_at",
-            "updated_at",
+            "id", "institution", "code", "name", "room_type", "location",
+            "capacity", "equipment", "accessibility_features", "is_active",
+            "is_virtual", "notes", "booking_count", "upcoming_count",
+            "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -92,8 +79,7 @@ class ClassroomBookingSerializer(serializers.ModelSerializer):
     duration_minutes = serializers.IntegerField(read_only=True)
     is_active = serializers.BooleanField(read_only=True)
     session_type_display = serializers.CharField(
-        source="get_session_type_display",
-        read_only=True,
+        source="get_session_type_display", read_only=True,
     )
     # Who is actually attached to the session. Sprint 13 shipped only the
     # single ``instructor`` field, so a coordinator staffing a room had to
@@ -104,40 +90,17 @@ class ClassroomBookingSerializer(serializers.ModelSerializer):
     class Meta:
         model = ClassroomBooking
         fields = [
-            "id",
-            "classroom",
-            "classroom_code",
-            "classroom_name",
-            "title",
-            "session_type",
-            "session_type_display",
-            "start_at",
-            "end_at",
-            "course_offering",
-            "instructor",
-            "instructor_name",
-            "expected_attendance",
-            "meeting_url",
-            "status",
-            "notes",
-            "duration_minutes",
-            "is_active",
-            "created_by",
-            "created_at",
-            "updated_at",
-            "cancelled_at",
-            "cancelled_by",
-            "cancellation_reason",
+            "id", "classroom", "classroom_code", "classroom_name", "title",
+            "session_type", "session_type_display", "start_at", "end_at",
+            "course_offering", "instructor", "instructor_name",
+            "expected_attendance", "meeting_url", "status", "notes",
+            "duration_minutes", "is_active", "created_by", "created_at",
+            "updated_at", "cancelled_at", "cancelled_by", "cancellation_reason",
             "assignments",
         ]
         read_only_fields = [
-            "id",
-            "created_by",
-            "created_at",
-            "updated_at",
-            "cancelled_at",
-            "cancelled_by",
-            "cancellation_reason",
+            "id", "created_by", "created_at", "updated_at", "cancelled_at",
+            "cancelled_by", "cancellation_reason",
         ]
 
     def get_instructor_name(self, obj) -> str:
@@ -151,7 +114,9 @@ class ClassroomBookingSerializer(serializers.ModelSerializer):
         if not start_at or not end_at:
             return attrs
         if end_at <= start_at:
-            raise serializers.ValidationError({"end_at": "A booking must end after it starts."})
+            raise serializers.ValidationError(
+                {"end_at": "A booking must end after it starts."}
+            )
         hours = (end_at - start_at).total_seconds() / 3600
         if hours > MAX_BOOKING_HOURS:
             raise serializers.ValidationError(
@@ -174,7 +139,8 @@ class ClassroomBookingSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {
                     "expected_attendance": (
-                        f"{classroom.code} seats {classroom.capacity}; {expected} expected."
+                        f"{classroom.code} seats {classroom.capacity}; "
+                        f"{expected} expected."
                     )
                 }
             )
@@ -236,8 +202,7 @@ class BookingCreateSerializer(serializers.Serializer):
     start_at = serializers.DateTimeField()
     end_at = serializers.DateTimeField()
     session_type = serializers.ChoiceField(
-        choices=ClassroomBooking.SESSION_TYPE_CHOICES,
-        default="lecture",
+        choices=ClassroomBooking.SESSION_TYPE_CHOICES, default="lecture",
     )
     course_offering_id = serializers.IntegerField(required=False, allow_null=True)
     instructor_id = serializers.IntegerField(required=False, allow_null=True)
@@ -247,9 +212,13 @@ class BookingCreateSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         if attrs["end_at"] <= attrs["start_at"]:
-            raise serializers.ValidationError({"end_at": "A booking must end after it starts."})
+            raise serializers.ValidationError(
+                {"end_at": "A booking must end after it starts."}
+            )
         if attrs["start_at"] < timezone.now():
-            raise serializers.ValidationError({"start_at": "A room cannot be booked in the past."})
+            raise serializers.ValidationError(
+                {"start_at": "A room cannot be booked in the past."}
+            )
         hours = (attrs["end_at"] - attrs["start_at"]).total_seconds() / 3600
         if hours > MAX_BOOKING_HOURS:
             raise serializers.ValidationError(

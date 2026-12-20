@@ -4,9 +4,10 @@ Derived data only: a per-learner, per-module covered/remaining view computed
 from ContentProgress (started/completed) and, where a module's completion
 depends on a graded item, the gradebook. Never hand-entered.
 """
+from django.conf import settings
 
+from academic.models.course import Course, CourseModule, ContentItem
 from academic.models.content_delivery import ContentProgress
-from academic.models.course import ContentItem, Course, CourseModule
 from academic.models.enrollment import Enrollment
 
 # D5 covered-rule options (configurable, not hard-coded).
@@ -54,27 +55,22 @@ def learner_course_map(course_id, user):
         status = _covered_rule(items, progress_by_item)
         if status == "covered":
             covered += 1
-        module_rows.append(
-            {
-                "id": m.id,
-                "title": m.title,
-                "order": m.order,
-                "container_type": getattr(m, "container_type", "learning_module"),
-                "status": status,
-                "items": [
-                    {
-                        "id": ci.id,
-                        "title": ci.title,
-                        "status": (
-                            progress_by_item.get(ci.id).status
-                            if progress_by_item.get(ci.id)
-                            else "not_started"
-                        ),
-                    }
-                    for ci in items
-                ],
-            }
-        )
+        module_rows.append({
+            "id": m.id,
+            "title": m.title,
+            "order": m.order,
+            "container_type": getattr(m, "container_type", "learning_module"),
+            "status": status,
+            "items": [
+                {
+                    "id": ci.id,
+                    "title": ci.title,
+                    "status": (progress_by_item.get(ci.id).status
+                               if progress_by_item.get(ci.id) else "not_started"),
+                }
+                for ci in items
+            ],
+        })
 
     next_remaining = None
     for mr in module_rows:
@@ -106,27 +102,16 @@ def instructor_course_map(course_id):
     per_module_covered = {}
     for lr in learners:
         for mr in lr["map"]["modules"]:
-            per_module_covered.setdefault(
-                mr["id"], {"title": mr["title"], "covered": 0, "total": 0}
-            )
+            per_module_covered.setdefault(mr["id"], {"title": mr["title"], "covered": 0, "total": 0})
             per_module_covered[mr["id"]]["total"] += 1
             if mr["status"] == "covered":
                 per_module_covered[mr["id"]]["covered"] += 1
     cohort = [
-        {
-            "module_id": mid,
-            "title": v["title"],
-            "covered_count": v["covered"],
-            "total_count": v["total"],
-        }
+        {"module_id": mid, "title": v["title"],
+         "covered_count": v["covered"], "total_count": v["total"]}
         for mid, v in per_module_covered.items()
     ]
-    return {
-        "course_id": course.id,
-        "learners": learners,
-        "cohort": cohort,
-        "total_modules": total_modules,
-    }
+    return {"course_id": course.id, "learners": learners, "cohort": cohort, "total_modules": total_modules}
 
 
 def admin_course_map(course_id):
@@ -136,7 +121,6 @@ def admin_course_map(course_id):
 # ---------------------------------------------------------------------------
 # CourseMapService — configurable covered-rule engine (UTOP §7.2)
 # ---------------------------------------------------------------------------
-
 
 class CourseMapService:
     """Configurable covered/remaining engine for course maps.
@@ -169,8 +153,7 @@ class CourseMapService:
             for ci in m.content_items.all()
         }
         return [
-            c
-            for c in AssessmentComponent.objects.filter(course_offering=offering)
+            c for c in AssessmentComponent.objects.filter(course_offering=offering)
             if c.name in item_titles
         ]
 
@@ -208,9 +191,7 @@ class CourseMapService:
         graded_remaining = []
         for comp in module_graded:
             entry = ScoreEntry.objects.filter(
-                student=student,
-                component=comp,
-                status="graded",
+                student=student, component=comp, status="graded",
             ).first()
             if self.covered_rule == D5_OPTION_A:
                 if entry is None:
@@ -236,9 +217,7 @@ class CourseMapService:
 
     def for_student(self, course, student):
         enrollment = Enrollment.objects.filter(
-            student=student,
-            course_offering__course=course,
-            status="active",
+            student=student, course_offering__course=course, status="active",
         ).first()
         if enrollment is None:
             return {
@@ -258,7 +237,8 @@ class CourseMapService:
             }
 
         progress_by_item = {
-            p.content_item_id: p for p in ContentProgress.objects.filter(enrollment=enrollment)
+            p.content_item_id: p
+            for p in ContentProgress.objects.filter(enrollment=enrollment)
         }
         offering = enrollment.course_offering
         graded_components = self._graded_components(course, offering)
@@ -269,24 +249,17 @@ class CourseMapService:
         for m in modules:
             items = list(m.content_items.all().order_by("order", "id"))
             status, rw = self._module_status(
-                m,
-                items,
-                progress_by_item,
-                student,
-                offering,
-                graded_components,
+                m, items, progress_by_item, student, offering, graded_components,
             )
             if status == "covered":
                 covered += 1
             else:
                 remaining += 1
-            module_rows.append(
-                {
-                    "title": m.title,
-                    "status": status,
-                    "remaining_work": rw,
-                }
-            )
+            module_rows.append({
+                "title": m.title,
+                "status": status,
+                "remaining_work": rw,
+            })
 
         return {
             "course_id": course.id,
@@ -297,19 +270,16 @@ class CourseMapService:
 
     def for_instructor(self, course, instructor):
         enrollments = Enrollment.objects.filter(
-            course_offering__course=course,
-            status="active",
+            course_offering__course=course, status="active",
         ).select_related("student")
         learners = []
         for enr in enrollments:
             m = self.for_student(course, enr.student)
-            learners.append(
-                {
-                    "student_id": enr.student_id,
-                    "email": enr.student.email,
-                    "map": m,
-                }
-            )
+            learners.append({
+                "student_id": enr.student_id,
+                "email": enr.student.email,
+                "map": m,
+            })
         return {
             "course_id": course.id,
             "learners": learners,
@@ -319,8 +289,7 @@ class CourseMapService:
 
     def for_course_cohort(self, course):
         enrollments = Enrollment.objects.filter(
-            course_offering__course=course,
-            status="active",
+            course_offering__course=course, status="active",
         ).select_related("student")
         learner_maps = [self.for_student(course, enr.student) for enr in enrollments]
         modules_list = list(CourseModule.objects.filter(course=course).order_by("order", "id"))
@@ -332,17 +301,13 @@ class CourseMapService:
                 mod_row = next((x for x in lm["modules"] if x["title"] == m.title), None)
                 if mod_row and mod_row["status"] == "covered":
                     covered_count += 1
-            cohort_modules.append(
-                {
-                    "title": m.title,
-                    "covered_count": covered_count,
-                    "remaining_count": total_learners - covered_count,
-                    "total": total_learners,
-                    "covered_proportion": (covered_count / total_learners)
-                    if total_learners
-                    else 0.0,
-                }
-            )
+            cohort_modules.append({
+                "title": m.title,
+                "covered_count": covered_count,
+                "remaining_count": total_learners - covered_count,
+                "total": total_learners,
+                "covered_proportion": (covered_count / total_learners) if total_learners else 0.0,
+            })
         return {
             "course_id": course.id,
             "modules": cohort_modules,
@@ -352,7 +317,6 @@ class CourseMapService:
     def _learner_view_for_preview(self, course):
         """Preview helper used by CourseMapView.preview_map."""
         from academic.api.content_delivery_views import _learner_view_for_preview as _lv
-
         return _lv(course)
 
     def admin_dashboard_map(self, covered_rule=None):
@@ -363,8 +327,7 @@ class CourseMapService:
         result = []
         for course in courses:
             enrollments = Enrollment.objects.filter(
-                course_offering__course=course,
-                status="active",
+                course_offering__course=course, status="active",
             ).select_related("student", "course_offering")
             # distinct students
             seen_students = set()
@@ -377,23 +340,18 @@ class CourseMapService:
                 total = m["summary"]["total"]
                 covered = m["summary"]["covered"]
                 rate = (covered / total) if total else 0.0
-                students.append(
-                    {
-                        "student_id": enr.student_id,
-                        "email": enr.student.email,
-                        "first_name": enr.student.first_name,
-                        "last_name": enr.student.last_name,
-                        "modules_covered": covered,
-                        "modules_total": total,
-                        "completion_rate": rate,
-                        "status": "completed"
-                        if (total and covered == total)
-                        else ("in_progress" if covered > 0 else "not_started"),
-                    }
-                )
+                students.append({
+                    "student_id": enr.student_id,
+                    "email": enr.student.email,
+                    "first_name": enr.student.first_name,
+                    "last_name": enr.student.last_name,
+                    "modules_covered": covered,
+                    "modules_total": total,
+                    "completion_rate": rate,
+                    "status": "completed" if (total and covered == total) else ("in_progress" if covered > 0 else "not_started"),
+                })
             # instructors
             from academic.models.teaching import TeachingAssignment
-
             instructor_ids = set()
             instructors = []
             # primary instructors from offerings
@@ -401,18 +359,16 @@ class CourseMapService:
                 if offering.instructor_id:
                     instructor_ids.add(offering.instructor_id)
             for ta in TeachingAssignment.objects.filter(
-                offering__course=course,
-                role__in=["instructor", "course_builder"],
+                offering__course=course, role__in=["instructor", "course_builder"],
             ):
                 instructor_ids.add(ta.user_id)
             for iid in instructor_ids:
                 from accounts.models.custom_user import CustomUser
-
                 user = CustomUser.objects.filter(pk=iid).first()
                 if not user:
                     continue
                 # avg completion rate across this instructor's students
-                [s for s in students]  # all students in course for simplicity
+                instr_students = [s for s in students]  # all students in course for simplicity
                 # filter students enrolled in offerings taught by this instructor
                 taught_offerings = set(
                     Enrollment.objects.filter(
@@ -421,44 +377,32 @@ class CourseMapService:
                         status="active",
                     ).values_list("student_id", flat=True)
                 )
-                relevant = (
-                    [s for s in students if s["student_id"] in taught_offerings]
-                    if taught_offerings
-                    else students
-                )
+                relevant = [s for s in students if s["student_id"] in taught_offerings] if taught_offerings else students
                 if not relevant:
                     relevant = students
-                avg_rate = (
-                    (sum(s["completion_rate"] for s in relevant) / len(relevant))
-                    if relevant
-                    else 0.0
-                )
-                instructors.append(
-                    {
-                        "instructor_id": iid,
-                        "email": user.email,
-                        "first_name": user.first_name,
-                        "last_name": user.last_name,
-                        "student_count": len(relevant),
-                        "avg_completion_rate": avg_rate,
-                    }
-                )
+                avg_rate = (sum(s["completion_rate"] for s in relevant) / len(relevant)) if relevant else 0.0
+                instructors.append({
+                    "instructor_id": iid,
+                    "email": user.email,
+                    "first_name": user.first_name,
+                    "last_name": user.last_name,
+                    "student_count": len(relevant),
+                    "avg_completion_rate": avg_rate,
+                })
             total_modules = CourseModule.objects.filter(course=course).count()
             overall_rate = (
-                (sum(s["completion_rate"] for s in students) / len(students)) if students else 0.0
-            )
-            result.append(
-                {
-                    "course_id": course.id,
-                    "code": course.code,
-                    "title": course.title,
-                    "is_active": course.is_active,
-                    "total_modules": total_modules,
-                    "total_students": len(students),
-                    "total_instructors": len(instructors),
-                    "overall_completion_rate": overall_rate,
-                    "students": students,
-                    "instructors": instructors,
-                }
-            )
+                sum(s["completion_rate"] for s in students) / len(students)
+            ) if students else 0.0
+            result.append({
+                "course_id": course.id,
+                "code": course.code,
+                "title": course.title,
+                "is_active": course.is_active,
+                "total_modules": total_modules,
+                "total_students": len(students),
+                "total_instructors": len(instructors),
+                "overall_completion_rate": overall_rate,
+                "students": students,
+                "instructors": instructors,
+            })
         return {"courses": result, "covered_rule": rule}

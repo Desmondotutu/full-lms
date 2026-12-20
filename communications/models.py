@@ -1,5 +1,5 @@
-from django.conf import settings
 from django.db import models
+from django.conf import settings
 
 
 class InAppGuidance(models.Model):
@@ -216,9 +216,7 @@ class AuditEvent(models.Model):
         max_length=100,
         help_text="AuditEventAction value (e.g. 'course.created', 'auth.login_success').",
     )
-    target_type = models.CharField(
-        max_length=100, help_text="Resource type: course, user, enrollment, etc."
-    )
+    target_type = models.CharField(max_length=100, help_text="Resource type: course, user, enrollment, etc.")
     target_id = models.CharField(max_length=255, help_text="Resource identifier (stringified).")
     severity = models.CharField(max_length=20, choices=Severity.choices, default=Severity.INFO)
 

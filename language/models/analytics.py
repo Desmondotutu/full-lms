@@ -5,15 +5,20 @@ Language performance dashboards, trend reports, instructor analytics,
 and cross-skill comparison data. All aggregation is server-side with
 configurable caching to avoid expensive real-time queries.
 """
-
 from __future__ import annotations
 
+from collections import defaultdict
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Optional
+
 from django.db import models
-from django.db.models import Avg, Max
+from django.db.models import Avg, Count, F, Max, Min, Q, StdDev, Window
+from django.db.models.functions import TruncWeek, TruncMonth
 from django.utils import timezone
 
-# ── Performance Snapshot (cached aggregate) ─────────────────────────────────
 
+# ── Performance Snapshot (cached aggregate) ─────────────────────────────────
 
 class PerformanceSnapshot(models.Model):
     """
@@ -26,14 +31,10 @@ class PerformanceSnapshot(models.Model):
     """
 
     student = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.CASCADE,
-        related_name="perf_snapshots",
+        "accounts.CustomUser", on_delete=models.CASCADE, related_name="perf_snapshots",
     )
     language_test = models.ForeignKey(
-        "language.LanguageTest",
-        on_delete=models.CASCADE,
-        related_name="perf_snapshots",
+        "language.LanguageTest", on_delete=models.CASCADE, related_name="perf_snapshots",
     )
     snapshot_date = models.DateField(default=timezone.now)
 
@@ -45,9 +46,7 @@ class PerformanceSnapshot(models.Model):
     skill_scores = models.JSONField(default=dict, blank=True)
 
     # Progress
-    cefr_change = models.CharField(
-        max_length=10, blank=True, help_text="e.g., 'A2→B1' or 'no change'"
-    )
+    cefr_change = models.CharField(max_length=10, blank=True, help_text="e.g., 'A2→B1' or 'no change'")
     score_change_pct = models.DecimalField(max_digits=6, decimal_places=2, null=True)
 
     # Attempt metadata
@@ -94,13 +93,11 @@ class PerformanceSnapshot(models.Model):
             score_change = latest.total_percentage - first.total_percentage
 
         # Time stats
-        total_time = int(
-            sum(
-                (a.completed_at - a.started_at).total_seconds() / 60
-                for a in attempts
-                if a.completed_at and a.started_at
-            )
-        )
+        total_time = int(sum(
+            (a.completed_at - a.started_at).total_seconds() / 60
+            for a in attempts
+            if a.completed_at and a.started_at
+        ))
 
         agg = attempts.aggregate(
             avg=Avg("total_percentage"),
@@ -108,9 +105,7 @@ class PerformanceSnapshot(models.Model):
         )
 
         obj, _ = cls.objects.update_or_create(
-            student=student,
-            language_test=language_test,
-            snapshot_date=today,
+            student=student, language_test=language_test, snapshot_date=today,
             defaults={
                 "overall_cefr": latest.cefr_level,
                 "overall_score_pct": latest.total_percentage,
@@ -128,7 +123,6 @@ class PerformanceSnapshot(models.Model):
 
 # ── Cohort Performance ──────────────────────────────────────────────────────
 
-
 class CohortPerformance(models.Model):
     """
     Aggregated performance metrics for a cohort (course offering + term).
@@ -138,16 +132,11 @@ class CohortPerformance(models.Model):
     """
 
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
-        related_name="cohort_perf",
+        "academic.CourseOffering", on_delete=models.CASCADE, related_name="cohort_perf",
     )
     language_test = models.ForeignKey(
-        "language.LanguageTest",
-        on_delete=models.CASCADE,
-        related_name="cohort_perf",
-        null=True,
-        blank=True,
+        "language.LanguageTest", on_delete=models.CASCADE, related_name="cohort_perf",
+        null=True, blank=True,
     )
     snapshot_date = models.DateField(default=timezone.now)
 
@@ -182,7 +171,6 @@ class CohortPerformance(models.Model):
 
 # ── Instructor Analytics ─────────────────────────────────────────────────────
 
-
 class InstructorAnalytics(models.Model):
     """
     Instructor-specific analytics: class performance, struggling students,
@@ -190,13 +178,10 @@ class InstructorAnalytics(models.Model):
     """
 
     instructor = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.CASCADE,
-        related_name="instructor_analytics",
+        "accounts.CustomUser", on_delete=models.CASCADE, related_name="instructor_analytics",
     )
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
+        "academic.CourseOffering", on_delete=models.CASCADE,
         related_name="instructor_analytics",
     )
     snapshot_date = models.DateField(default=timezone.now)
@@ -209,9 +194,7 @@ class InstructorAnalytics(models.Model):
     assessments_created = models.PositiveIntegerField(default=0)
     average_completion_rate_pct = models.DecimalField(max_digits=5, decimal_places=2, null=True)
     average_turnaround_hours = models.DecimalField(
-        max_digits=6,
-        decimal_places=1,
-        null=True,
+        max_digits=6, decimal_places=1, null=True,
         help_text="Average time from submission to grading.",
     )
 
@@ -231,7 +214,6 @@ class InstructorAnalytics(models.Model):
 
 # ── Item Analysis ──────────────────────────────────────────────────────────
 
-
 class ItemAnalysis(models.Model):
     """
     Assessment item-level analysis: difficulty, discrimination index,
@@ -241,13 +223,11 @@ class ItemAnalysis(models.Model):
     """
 
     question_version = models.ForeignKey(
-        "assessment.QuestionVersion",
-        on_delete=models.CASCADE,
+        "assessment.QuestionVersion", on_delete=models.CASCADE,
         related_name="item_analyses",
     )
     assessment = models.ForeignKey(
-        "assessment.Assessment",
-        on_delete=models.CASCADE,
+        "assessment.Assessment", on_delete=models.CASCADE,
         related_name="item_analyses",
     )
     snapshot_date = models.DateField(default=timezone.now)
@@ -283,7 +263,6 @@ class ItemAnalysis(models.Model):
 
 # ── Analytics Query Helpers ─────────────────────────────────────────────────
 
-
 class AnalyticsQuerySet:
     """Mix of static methods for building dashboard data without full ORM snapshots."""
 
@@ -292,15 +271,9 @@ class AnalyticsQuerySet:
         """Build radar chart data: per-skill scores for a student."""
         from language.models import LanguageTestAttempt
 
-        attempt = (
-            LanguageTestAttempt.objects.filter(
-                student=student,
-                language_test=language_test,
-                status="completed",
-            )
-            .order_by("-completed_at")
-            .first()
-        )
+        attempt = LanguageTestAttempt.objects.filter(
+            student=student, language_test=language_test, status="completed",
+        ).order_by("-completed_at").first()
 
         if not attempt or not attempt.skill_scores:
             return {"labels": [], "datasets": []}
@@ -325,45 +298,33 @@ class AnalyticsQuerySet:
         from language.models import LanguageTestAttempt
 
         attempts = LanguageTestAttempt.objects.filter(
-            student=student,
-            language_test=language_test,
-            status="completed",
+            student=student, language_test=language_test, status="completed",
         ).order_by("completed_at")
 
         cefr_rank = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
 
         timeline = []
         for a in attempts:
-            timeline.append(
-                {
-                    "date": a.completed_at.isoformat() if a.completed_at else None,
-                    "score_pct": float(a.total_percentage) if a.total_percentage else 0,
-                    "cefr": a.cefr_level,
-                    "cefr_numeric": cefr_rank.get(a.cefr_level, 0),
-                }
-            )
+            timeline.append({
+                "date": a.completed_at.isoformat() if a.completed_at else None,
+                "score_pct": float(a.total_percentage) if a.total_percentage else 0,
+                "cefr": a.cefr_level,
+                "cefr_numeric": cefr_rank.get(a.cefr_level, 0),
+            })
         return timeline
 
     @staticmethod
     def cohort_comparison(cohort_a_offering_id, cohort_b_offering_id, language_test_id):
         """Compare two cohorts on the same language test."""
-        snapshots_a = (
-            CohortPerformance.objects.filter(
-                course_offering_id=cohort_a_offering_id,
-                language_test_id=language_test_id,
-            )
-            .order_by("-snapshot_date")
-            .first()
-        )
+        snapshots_a = CohortPerformance.objects.filter(
+            course_offering_id=cohort_a_offering_id,
+            language_test_id=language_test_id,
+        ).order_by("-snapshot_date").first()
 
-        snapshots_b = (
-            CohortPerformance.objects.filter(
-                course_offering_id=cohort_b_offering_id,
-                language_test_id=language_test_id,
-            )
-            .order_by("-snapshot_date")
-            .first()
-        )
+        snapshots_b = CohortPerformance.objects.filter(
+            course_offering_id=cohort_b_offering_id,
+            language_test_id=language_test_id,
+        ).order_by("-snapshot_date").first()
 
         return {
             "cohort_a": {
@@ -383,15 +344,11 @@ class AnalyticsQuerySet:
         """Identify students below the score threshold — early warning indicators."""
         from language.models import LanguageTestAttempt
 
-        attempts = (
-            LanguageTestAttempt.objects.filter(
-                language_test__course_offering=course_offering,
-                status="completed",
-                total_percentage__lt=threshold_pct,
-            )
-            .select_related("student", "language_test")
-            .order_by("total_percentage")
-        )
+        attempts = LanguageTestAttempt.objects.filter(
+            language_test__course_offering=course_offering,
+            status="completed",
+            total_percentage__lt=threshold_pct,
+        ).select_related("student", "language_test").order_by("total_percentage")
 
         return [
             {

@@ -4,14 +4,14 @@ TG-3.3: Scoring, Marking, and Appeals
 Objective scoring engine (deterministic, golden-tested), manual marking queues
 with rubrics, moderation workflow, and appeals.
 """
-
 from django.db import models
+from django.core.exceptions import ValidationError
 from django.utils import timezone
+
 
 # ---------------------------------------------------------------------------
 # Objective Answer Key
 # ---------------------------------------------------------------------------
-
 
 class ObjectiveAnswerKey(models.Model):
     """
@@ -22,9 +22,7 @@ class ObjectiveAnswerKey(models.Model):
     """
 
     question_version = models.OneToOneField(
-        "QuestionVersion",
-        on_delete=models.CASCADE,
-        related_name="answer_key",
+        "QuestionVersion", on_delete=models.CASCADE, related_name="answer_key",
     )
 
     # The correct answer — structure mirrors AttemptAnswer.answer_data
@@ -32,10 +30,9 @@ class ObjectiveAnswerKey(models.Model):
 
     # Partial credit rules
     partial_credit_rules = models.JSONField(
-        default=dict,
-        blank=True,
+        default=dict, blank=True,
         help_text="Rules for partial credit allocation, e.g., "
-        "{'multi_select': 'proportional'} or {'multi_select': 'all_or_nothing'}.",
+                  "{'multi_select': 'proportional'} or {'multi_select': 'all_or_nothing'}.",
     )
 
     # Explanation (shown after assessment close)
@@ -52,7 +49,6 @@ class ObjectiveAnswerKey(models.Model):
 # Rubric
 # ---------------------------------------------------------------------------
 
-
 class Rubric(models.Model):
     """
     A scoring rubric for manual marking (essays, open-ended questions).
@@ -65,17 +61,11 @@ class Rubric(models.Model):
 
     # Can be shared across assessments or specific to one
     assessment = models.ForeignKey(
-        "Assessment",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "Assessment", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="rubrics",
     )
     question_version = models.ForeignKey(
-        "QuestionVersion",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "QuestionVersion", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="rubrics",
     )
 
@@ -83,10 +73,7 @@ class Rubric(models.Model):
 
     is_active = models.BooleanField(default=True)
     created_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="rubrics_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -102,17 +89,13 @@ class RubricCriterion(models.Model):
     """
 
     rubric = models.ForeignKey(
-        Rubric,
-        on_delete=models.CASCADE,
-        related_name="criteria",
+        Rubric, on_delete=models.CASCADE, related_name="criteria",
     )
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True)
     max_score = models.DecimalField(max_digits=7, decimal_places=2, default=0)
     weight = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        default=1,
+        max_digits=5, decimal_places=2, default=1,
         help_text="Relative weight of this criterion.",
     )
     sort_order = models.PositiveSmallIntegerField(default=0)
@@ -120,8 +103,7 @@ class RubricCriterion(models.Model):
     # Level descriptors (stored as JSON for flexibility)
     # e.g., [{"level": 4, "label": "Excellent", "range": "9-10", "description": "..."}]
     levels = models.JSONField(
-        default=list,
-        blank=True,
+        default=list, blank=True,
         help_text="Performance level descriptors for this criterion.",
     )
 
@@ -136,7 +118,6 @@ class RubricCriterion(models.Model):
 # Manual Marking
 # ---------------------------------------------------------------------------
 
-
 class ManualMarking(models.Model):
     """
     A manual grade assigned by an instructor/marker for a single answer.
@@ -145,15 +126,10 @@ class ManualMarking(models.Model):
     """
 
     attempt_answer = models.ForeignKey(
-        "AttemptAnswer",
-        on_delete=models.CASCADE,
-        related_name="manual_markings",
+        "AttemptAnswer", on_delete=models.CASCADE, related_name="manual_markings",
     )
     marker = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="manual_markings_done",
     )
 
@@ -163,23 +139,20 @@ class ManualMarking(models.Model):
 
     # Rubric-based scoring (criterion → score)
     rubric_scores = models.JSONField(
-        default=dict,
-        blank=True,
+        default=dict, blank=True,
         help_text="Mapping of criterion_id → score.",
     )
 
     # Marker notes and inline comments
     general_comment = models.TextField(blank=True)
     inline_comments = models.JSONField(
-        default=dict,
-        blank=True,
+        default=dict, blank=True,
         help_text="Position-based comments on the answer text.",
     )
 
     # Blind marking
     is_blind = models.BooleanField(
-        default=False,
-        help_text="Marker cannot see student identity.",
+        default=False, help_text="Marker cannot see student identity.",
     )
 
     # Double-marking
@@ -190,9 +163,7 @@ class ManualMarking(models.Model):
     # If primary and secondary marks differ beyond threshold, flag for moderation
     discrepancy_flagged = models.BooleanField(default=False)
     discrepancy_threshold_pct = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        default=15,
+        max_digits=5, decimal_places=2, default=15,
         help_text="Percentage difference that triggers discrepancy review.",
     )
 
@@ -210,7 +181,6 @@ class ManualMarking(models.Model):
 # Manual Marking Queue
 # ---------------------------------------------------------------------------
 
-
 class ManualMarkingQueue(models.Model):
     """
     A queue of answers awaiting manual marking, organized by assessment section.
@@ -224,22 +194,14 @@ class ManualMarkingQueue(models.Model):
     ]
 
     assessment = models.ForeignKey(
-        "Assessment",
-        on_delete=models.CASCADE,
-        related_name="marking_queues",
+        "Assessment", on_delete=models.CASCADE, related_name="marking_queues",
     )
     section = models.ForeignKey(
-        "AssessmentSection",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
+        "AssessmentSection", on_delete=models.CASCADE, null=True, blank=True,
         related_name="marking_queues",
     )
     marker = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="marking_queues_assigned",
     )
 
@@ -261,7 +223,6 @@ class ManualMarkingQueue(models.Model):
 # Moderation Action
 # ---------------------------------------------------------------------------
 
-
 class ModerationAction(models.Model):
     """
     A moderation action on a manual marking — approve, return for re-mark,
@@ -278,14 +239,10 @@ class ModerationAction(models.Model):
     ]
 
     manual_marking = models.ForeignKey(
-        ManualMarking,
-        on_delete=models.CASCADE,
-        related_name="moderation_actions",
+        ManualMarking, on_delete=models.CASCADE, related_name="moderation_actions",
     )
     moderator = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True,
         related_name="moderation_actions_taken",
     )
     action = models.CharField(max_length=20, choices=ACTION_CHOICES)
@@ -308,7 +265,6 @@ class ModerationAction(models.Model):
 # Grade Appeal
 # ---------------------------------------------------------------------------
 
-
 class GradeAppeal(models.Model):
     """
     A student's appeal of a grade with full lifecycle tracking.
@@ -325,31 +281,22 @@ class GradeAppeal(models.Model):
     ]
 
     attempt = models.ForeignKey(
-        "AssessmentAttempt",
-        on_delete=models.CASCADE,
-        related_name="appeals",
+        "AssessmentAttempt", on_delete=models.CASCADE, related_name="appeals",
     )
     student = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.CASCADE,
-        related_name="grade_appeals",
+        "accounts.CustomUser", on_delete=models.CASCADE, related_name="grade_appeals",
     )
     reason = models.TextField(help_text="Student's reason for the appeal.")
     # Specific question(s) being appealed
     appealed_answers = models.ManyToManyField(
-        "AttemptAnswer",
-        blank=True,
-        related_name="appeals",
+        "AttemptAnswer", blank=True, related_name="appeals",
     )
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
 
     # Reviewer
     reviewed_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="appeals_reviewed",
     )
     review_notes = models.TextField(blank=True)

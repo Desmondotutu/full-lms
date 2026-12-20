@@ -11,7 +11,6 @@ Blueprint acceptance criteria under test:
 3. The dashboard aggregates per-competency progress; the report exports
    with grading scale and progression status.
 """
-
 import uuid
 
 import pytest
@@ -85,8 +84,7 @@ def c172(db, institution):
     from aviation.models import AircraftType
 
     return AircraftType.objects.create(
-        institution=institution,
-        code="C172",
+        institution=institution, code="C172",
     )
 
 
@@ -96,18 +94,17 @@ def _log_entry(db, student, c172, minutes=60):
     from aviation.models import FlightLogEntry
 
     return FlightLogEntry.objects.create(
-        student=student,
-        aircraft_type=c172,
-        kind="flight",
-        date=tz.localdate(),
-        duration_minutes=minutes,
+        student=student, aircraft_type=c172, kind="flight",
+        date=tz.localdate(), duration_minutes=minutes,
     )
 
 
 def _ob(framework, code="APP.1a"):
     from aviation.models import ObservableBehaviour
 
-    return ObservableBehaviour.objects.get(competency__framework=framework, code=code)
+    return ObservableBehaviour.objects.get(
+        competency__framework=framework, code=code
+    )
 
 
 def _level(db, institution, value=4):
@@ -125,12 +122,11 @@ def _level(db, institution, value=4):
 
 class TestFrameworkImport:
     def test_import_seeds_reference_framework(self, coordinator, institution):
-        from aviation.models import ObservableBehaviour
+        from aviation.models import Competency, ObservableBehaviour
 
         r = _client(coordinator).post(
             f"{API}/competency-frameworks/import_easa_100ksa/",
-            {"institution": institution.id},
-            format="json",
+            {"institution": institution.id}, format="json",
         )
         assert r.status_code == 201, r.content
         assert r.data["code"] == "EASA-100KSA"
@@ -138,9 +134,9 @@ class TestFrameworkImport:
         assert r.data["is_active"] is True
         # The reference content really is there: 10 competencies, OBs under them.
         assert len(r.data["competencies"]) == 10
-        assert (
-            ObservableBehaviour.objects.filter(competency__framework_id=r.data["id"]).count() >= 20
-        )
+        assert ObservableBehaviour.objects.filter(
+            competency__framework_id=r.data["id"]
+        ).count() >= 20
         codes = {c["code"] for c in r.data["competencies"]}
         assert {"APP", "COM", "WLM", "SAW", "PSD"} <= codes
 
@@ -149,26 +145,21 @@ class TestFrameworkImport:
 
         r = _client(coordinator).post(
             f"{API}/competency-frameworks/import_easa_100ksa/",
-            {"institution": institution.id},
-            format="json",
+            {"institution": institution.id}, format="json",
         )
         assert r.status_code == 201, r.content
         assert r.data["version"] == framework.version + 1
         framework.refresh_from_db()
         assert framework.is_active is False
         # Still exactly one active version per code.
-        assert (
-            CompetencyFramework.objects.filter(
-                institution=institution, code="EASA-100KSA", is_active=True
-            ).count()
-            == 1
-        )
+        assert CompetencyFramework.objects.filter(
+            institution=institution, code="EASA-100KSA", is_active=True
+        ).count() == 1
 
     def test_student_cannot_import(self, student, institution):
         r = _client(student).post(
             f"{API}/competency-frameworks/import_easa_100ksa/",
-            {"institution": institution.id},
-            format="json",
+            {"institution": institution.id}, format="json",
         )
         assert r.status_code == 403, r.content
 
@@ -179,7 +170,9 @@ class TestFrameworkImport:
 
 
 class TestAssessmentGrading:
-    def test_instructor_grades_ob_against_log_entry(self, instructor, student, framework, c172):
+    def test_instructor_grades_ob_against_log_entry(
+        self, instructor, student, framework, c172
+    ):
         entry = _log_entry(None, student, c172)
         r = _client(instructor).post(
             f"{API}/competency-assessments/",
@@ -223,18 +216,16 @@ class TestAssessmentGrading:
         assert r.status_code == 400
         assert "anchored" in str(r.content)
 
-    def test_level_from_foreign_scale_rejected(self, instructor, student, framework, institution):
+    def test_level_from_foreign_scale_rejected(
+        self, instructor, student, framework, institution
+    ):
         from aviation.models import CompetencyScale, CompetencyScaleLevel
 
         foreign_scale = CompetencyScale.objects.create(
-            institution=institution,
-            code="OTHER",
-            title="Other scale",
+            institution=institution, code="OTHER", title="Other scale",
         )
         foreign_level = CompetencyScaleLevel.objects.create(
-            scale=foreign_scale,
-            value=3,
-            label="OK",
+            scale=foreign_scale, value=3, label="OK",
         )
         r = _client(instructor).post(
             f"{API}/competency-assessments/",
@@ -305,7 +296,9 @@ class TestProgressAndReport:
         assert by_code["COM"]["average_level"] == 2.0
         assert by_code["COM"]["meets_standard"] is False
 
-    def test_progress_denied_for_other_student(self, other_student, student, framework):
+    def test_progress_denied_for_other_student(
+        self, other_student, student, framework
+    ):
         r = _client(other_student).get(
             f"{API}/competency-frameworks/{framework.id}/progress/?student={student.id}"
         )
@@ -326,7 +319,9 @@ class TestProgressAndReport:
         assert body["progression_status"]["framework_average"] == 3.0
         assert body["progression_status"]["meets_standard"] is True
 
-    def test_ungraded_behaviours_are_null_not_zero(self, coordinator, student, framework):
+    def test_ungraded_behaviours_are_null_not_zero(
+        self, coordinator, student, framework
+    ):
         r = _client(coordinator).get(
             f"{API}/competency-frameworks/{framework.id}/progress/?student={student.id}"
         )

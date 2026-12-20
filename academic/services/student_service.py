@@ -4,19 +4,19 @@ TG-2.5: Student Experience Service.
 Aggregated dashboard data, PDF transcript generation, CSV grade export,
 and student-facing API endpoints.
 """
-
 from __future__ import annotations
 
 import csv
 import io
 from decimal import Decimal
+from typing import Optional
 
+from django.db.models import Q, Sum, Count
 from django.utils import timezone
 
 from academic.models import (
-    Enrollment,
-    GradeRecord,
-    Term,
+    Enrollment, GradeRecord, CourseOffering,
+    AssessmentComponent, ScoreEntry, Term, AcademicSession,
 )
 
 
@@ -28,17 +28,11 @@ class StudentDashboardService:
         """Return the student's dashboard summary."""
         now = timezone.now()
 
-        active_enrollments = (
-            Enrollment.objects.filter(
-                student=student,
-                status="active",
-            )
-            .select_related(
-                "course_offering__course",
-                "course_offering__term",
-            )
-            .order_by("course_offering__term__start_date")
-        )
+        active_enrollments = Enrollment.objects.filter(
+            student=student, status="active",
+        ).select_related(
+            "course_offering__course", "course_offering__term",
+        ).order_by("course_offering__term__start_date")
 
         # Current term
         current_term = (
@@ -54,8 +48,7 @@ class StudentDashboardService:
 
         # Grades summary
         published_grades = GradeRecord.objects.filter(
-            student=student,
-            state__in=["published", "corrected"],
+            student=student, state__in=["published", "corrected"],
         ).select_related("course_offering__course")
 
         # GPA calculation (simplified — uses a 4.0 scale if letter grades map)
@@ -113,25 +106,18 @@ class TranscriptService:
         """Generate a PDF transcript for a student."""
         from weasyprint import HTML
 
-        enrollments = (
-            Enrollment.objects.filter(
-                student=student,
-            )
-            .select_related(
-                "course_offering__course",
-                "course_offering__term",
-            )
-            .order_by("course_offering__term__start_date")
-        )
+        enrollments = Enrollment.objects.filter(
+            student=student,
+        ).select_related(
+            "course_offering__course", "course_offering__term",
+        ).order_by("course_offering__term__start_date")
 
         grade_records = {
             g.course_offering_id: g
             for g in GradeRecord.objects.filter(
                 student=student,
                 state__in=["published", "corrected"],
-            )
-            .select_related("course_offering__course")
-            .order_by("-version")
+            ).select_related("course_offering__course").order_by("-version")
         }
 
         # Deduplicate: highest version per course_offering
@@ -160,42 +146,28 @@ class TranscriptService:
         buffer = io.StringIO()
         writer = csv.writer(buffer)
 
-        grade_records = (
-            GradeRecord.objects.filter(
-                student=student,
-                state__in=["published", "corrected"],
-            )
-            .select_related(
-                "course_offering__course",
-                "course_offering__term",
-            )
-            .order_by("-published_at")
-        )
+        grade_records = GradeRecord.objects.filter(
+            student=student,
+            state__in=["published", "corrected"],
+        ).select_related(
+            "course_offering__course", "course_offering__term",
+        ).order_by("-published_at")
 
-        writer.writerow(
-            [
-                "Course Code",
-                "Course Title",
-                "Term",
-                "Score (%)",
-                "Letter Grade",
-                "State",
-                "Published At",
-            ]
-        )
+        writer.writerow([
+            "Course Code", "Course Title", "Term", "Score (%)",
+            "Letter Grade", "State", "Published At",
+        ])
 
         for g in grade_records:
-            writer.writerow(
-                [
-                    g.course_offering.course.code,
-                    g.course_offering.course.title,
-                    g.course_offering.term.name,
-                    str(g.total_score),
-                    g.letter_grade,
-                    g.state,
-                    str(g.published_at) if g.published_at else "",
-                ]
-            )
+            writer.writerow([
+                g.course_offering.course.code,
+                g.course_offering.course.title,
+                g.course_offering.term.name,
+                str(g.total_score),
+                g.letter_grade,
+                g.state,
+                str(g.published_at) if g.published_at else "",
+            ])
 
         return buffer
 
@@ -204,21 +176,13 @@ class TranscriptService:
 # Helpers
 # ---------------------------------------------------------------------------
 
-
-def _calculate_gpa(grades) -> str | None:
+def _calculate_gpa(grades) -> Optional[str]:
     """Calculate GPA from published GradeRecords. Returns 'N/A' if none."""
     letter_to_gp = {
-        "A": Decimal("4.00"),
-        "A-": Decimal("3.67"),
-        "B+": Decimal("3.33"),
-        "B": Decimal("3.00"),
-        "B-": Decimal("2.67"),
-        "C+": Decimal("2.33"),
-        "C": Decimal("2.00"),
-        "C-": Decimal("1.67"),
-        "D+": Decimal("1.33"),
-        "D": Decimal("1.00"),
-        "F": Decimal("0.00"),
+        "A": Decimal("4.00"), "A-": Decimal("3.67"),
+        "B+": Decimal("3.33"), "B": Decimal("3.00"), "B-": Decimal("2.67"),
+        "C+": Decimal("2.33"), "C": Decimal("2.00"), "C-": Decimal("1.67"),
+        "D+": Decimal("1.33"), "D": Decimal("1.00"), "F": Decimal("0.00"),
     }
     total_gp = Decimal("0")
     count = 0
@@ -241,43 +205,32 @@ def _get_upcoming_deadlines(enrollments) -> list[dict]:
         term = offering.term
         now = timezone.now().date()
         if term.drop_deadline and term.drop_deadline >= now:
-            deadlines.append(
-                {
-                    "type": "drop_deadline",
-                    "course_code": offering.course.code,
-                    "date": str(term.drop_deadline),
-                    "label": f"Drop deadline for {offering.course.code}",
-                }
-            )
+            deadlines.append({
+                "type": "drop_deadline",
+                "course_code": offering.course.code,
+                "date": str(term.drop_deadline),
+                "label": f"Drop deadline for {offering.course.code}",
+            })
         if term.add_deadline and term.add_deadline >= now:
-            deadlines.append(
-                {
-                    "type": "add_deadline",
-                    "course_code": offering.course.code,
-                    "date": str(term.add_deadline),
-                    "label": f"Add deadline for {offering.course.code}",
-                }
-            )
+            deadlines.append({
+                "type": "add_deadline",
+                "course_code": offering.course.code,
+                "date": str(term.add_deadline),
+                "label": f"Add deadline for {offering.course.code}",
+            })
         if term.grade_submission_deadline and term.grade_submission_deadline >= now:
-            deadlines.append(
-                {
-                    "type": "grade_submission",
-                    "course_code": offering.course.code,
-                    "date": str(term.grade_submission_deadline),
-                    "label": f"Grade submission deadline for {offering.course.code}",
-                }
-            )
+            deadlines.append({
+                "type": "grade_submission",
+                "course_code": offering.course.code,
+                "date": str(term.grade_submission_deadline),
+                "label": f"Grade submission deadline for {offering.course.code}",
+            })
     deadlines.sort(key=lambda d: d["date"])
     return deadlines
 
 
 def _render_transcript_html(
-    *,
-    student,
-    enrollments,
-    grades,
-    gpa,
-    institution=None,
+    *, student, enrollments, grades, gpa, institution=None,
 ) -> str:
     """Render the transcript as HTML for WeasyPrint."""
     inst_name = institution.name if institution else "AviatoLMS"
@@ -316,11 +269,11 @@ def _render_transcript_html(
             Official Transcript<br>
             Student: {student.get_full_name()}<br>
             Email: {student.email}<br>
-            Generated: {timezone.now().strftime("%B %d, %Y")}
+            Generated: {timezone.now().strftime('%B %d, %Y')}
         </div>
 
         <div class="summary">
-            <strong>GPA:</strong> {gpa or "N/A"} &nbsp;&nbsp;
+            <strong>GPA:</strong> {gpa or 'N/A'} &nbsp;&nbsp;
             <strong>Courses Completed:</strong> {len(grades)}
         </div>
 

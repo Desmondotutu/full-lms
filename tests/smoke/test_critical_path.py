@@ -5,11 +5,11 @@ Runs against the real local stack: Postgres localhost:5433 + Redis localhost:637
 All tests use the single public schema — there are no tenant schemas in the
 single-app switch.
 """
-
 import uuid
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.db import connection
 from rest_framework.test import APIClient
 
@@ -41,11 +41,8 @@ class TestUserLifecycle:
         # `registrar`/`observer` retired into `transcript_officer`/`guest`
         # (docs/role_extract_for_reference.txt Part VII).
         roles = [
-            "institution_admin",
-            "instructor",
-            "student",
-            "transcript_officer",
-            "guest",
+            "institution_admin", "instructor", "student",
+            "transcript_officer", "guest",
         ]
         users = {}
         for role in roles:
@@ -67,12 +64,8 @@ class TestUserLifecycle:
         """Session login cycle: CSRF → login → /me → logout."""
         email = _unique_email("api_login")
         User.objects.create_user(
-            email=email,
-            password=SMOKE_PASSWORD,
-            first_name="API",
-            last_name="Login",
-            role="student",
-            is_active=True,
+            email=email, password=SMOKE_PASSWORD,
+            first_name="API", last_name="Login", role="student", is_active=True,
         )
 
         client = APIClient(SERVER_NAME=TEST_DOMAIN)
@@ -98,19 +91,13 @@ class TestUserLifecycle:
         """PATCH /api/auth/me/update/ changes first_name."""
         email = _unique_email("profile")
         User.objects.create_user(
-            email=email,
-            password=SMOKE_PASSWORD,
-            first_name="Original",
-            last_name="Name",
-            role="student",
-            is_active=True,
+            email=email, password=SMOKE_PASSWORD,
+            first_name="Original", last_name="Name", role="student", is_active=True,
         )
         client = APIClient(SERVER_NAME=TEST_DOMAIN)
         client.get("/api/auth/csrf/")
         login_resp = client.post(
-            "/api/auth/login/",
-            {"email": email, "password": SMOKE_PASSWORD},
-            format="json",
+            "/api/auth/login/", {"email": email, "password": SMOKE_PASSWORD}, format="json",
         )
         assert login_resp.status_code == 200, f"Login failed: {login_resp.status_code}"
 
@@ -129,17 +116,12 @@ class TestAcademicData:
 
     def test_create_institution_session_term_program_course_offering(self):
         from academic.models import (
-            AcademicSession,
-            Course,
-            CourseOffering,
-            Institution,
-            Program,
-            Term,
+            AcademicSession, Course, CourseOffering,
+            Institution, Program, Term,
         )
 
         inst = Institution.objects.create(
-            name="Smoke University",
-            short_name="SMU",
+            name="Smoke University", short_name="SMU",
         )
         assert inst.id is not None
 
@@ -194,20 +176,12 @@ class TestAcademicData:
     def test_instructor_and_student_users_create(self):
         """Instructor and student users can be created and have correct roles."""
         instructor = User.objects.create_user(
-            email=_unique_email("instr"),
-            password=SMOKE_PASSWORD,
-            first_name="Instructor",
-            last_name="Smoke",
-            role="instructor",
-            is_active=True,
+            email=_unique_email("instr"), password=SMOKE_PASSWORD,
+            first_name="Instructor", last_name="Smoke", role="instructor", is_active=True,
         )
         student = User.objects.create_user(
-            email=_unique_email("stud"),
-            password=SMOKE_PASSWORD,
-            first_name="Student",
-            last_name="Smoke",
-            role="student",
-            is_active=True,
+            email=_unique_email("stud"), password=SMOKE_PASSWORD,
+            first_name="Student", last_name="Smoke", role="student", is_active=True,
         )
         assert instructor.role == "instructor"
         assert student.role == "student"
@@ -225,19 +199,13 @@ class TestAPIAuthFlow:
         """Student logs in and accesses courses, srs decks — all return 200."""
         email = _unique_email("api_protected")
         User.objects.create_user(
-            email=email,
-            password=SMOKE_PASSWORD,
-            first_name="Protected",
-            last_name="Test",
-            role="student",
-            is_active=True,
+            email=email, password=SMOKE_PASSWORD,
+            first_name="Protected", last_name="Test", role="student", is_active=True,
         )
         client = APIClient(SERVER_NAME=TEST_DOMAIN)
         client.get("/api/auth/csrf/")
         login_resp = client.post(
-            "/api/auth/login/",
-            {"email": email, "password": SMOKE_PASSWORD},
-            format="json",
+            "/api/auth/login/", {"email": email, "password": SMOKE_PASSWORD}, format="json",
         )
         assert login_resp.status_code == 200, f"Login failed: {login_resp.status_code}"
 
@@ -280,7 +248,6 @@ class TestHealthChecks:
     def test_redis_connectivity(self):
         """Celery ping — workers may not be running locally; skip if none."""
         from flexicash.celery import app as celery_app
-
         result = celery_app.control.ping(timeout=5)
         if not result:
             pytest.skip("No Celery workers running locally")

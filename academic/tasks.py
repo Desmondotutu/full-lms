@@ -8,7 +8,6 @@ enforced by OfferingFreezeMixin (academic/api/phase_f_views.py).
 
 Beat schedule lives in flexicash/settings.py CELERY_BEAT_SCHEDULE.
 """
-
 import logging
 
 from celery import shared_task
@@ -32,7 +31,7 @@ def freeze_offerings_for_ended_terms(*, grace_days: int = DEFAULT_GRACE_DAYS, no
 
     from django.utils import timezone
 
-    from academic.models import CourseOffering
+    from academic.models import CourseOffering, Term
 
     now = now or timezone.now()
     cutoff = (now - timedelta(days=grace_days)).date()
@@ -51,11 +50,8 @@ def freeze_offerings_for_ended_terms(*, grace_days: int = DEFAULT_GRACE_DAYS, no
         frozen_ids.append(offering.id)
         logger.info(
             "Auto-froze offering %s (%s %s, term %s ended %s)",
-            offering.id,
-            offering.course.code,
-            offering.section,
-            offering.term.code,
-            offering.term.end_date,
+            offering.id, offering.course.code, offering.section,
+            offering.term.code, offering.term.end_date,
         )
 
     return {

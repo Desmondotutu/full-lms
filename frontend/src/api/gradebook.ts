@@ -62,6 +62,50 @@ export const gradePointsApi = {
   },
 };
 
+// ── Gradebook report (Phase 4 report API) ────────────────────────
+export interface GradebookReportNode {
+  kind: 'item' | 'category';
+  id: number;
+  name: string;
+  percentage: number | null;
+  children?: GradebookReportNode[];
+}
+
+export interface GradebookReport {
+  offering: number;
+  student: number;
+  aggregation: string;
+  total: number;
+  letter_grade: string | null;
+  grade_point: string | null;
+  grading_scale_name: string | null;
+  breakdown: GradebookReportNode[];
+}
+
+export interface GradebookReportRow {
+  student: number;
+  student_name: string;
+  total: number;
+  letter_grade: string | null;
+  grade_point: string | null;
+  grading_scale_name: string | null;
+}
+
+export interface GradebookReportRoster {
+  offering: number;
+  aggregation: string;
+  students: GradebookReportRow[];
+}
+
+export const gradebookReportApi = {
+  report(offeringId: number, studentId?: number) {
+    return apiClient.get<GradebookReport | GradebookReportRoster>(
+      `/offerings/${offeringId}/gradebook/report/`,
+      { params: studentId !== undefined ? { student_id: studentId } : undefined },
+    );
+  },
+};
+
 // ── Scoring Grid & Bulk ──────────────────────────────────────────
 
 export interface ScoringGridEntry {

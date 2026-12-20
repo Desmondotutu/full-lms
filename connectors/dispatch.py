@@ -29,7 +29,6 @@ the engine keeps using the local fake so nothing in this repo starts
 calling out during development or CI.
 """
 
-import contextlib
 import hashlib
 import hmac
 import json
@@ -38,12 +37,12 @@ import uuid
 from datetime import timedelta
 
 import httpx
+
 from django.utils import timezone
 
 from .models import OutboundWebhookDelivery, WebhookSubscription
 
 logger = logging.getLogger(__name__)
-
 
 class _LiveTransportContext:
     """A context manager that enables the live HTTP transport for one test.
@@ -137,9 +136,7 @@ def _local_transport(url: str, body: bytes, signature: str) -> dict:
 
 def _http_transport(
     subscription: WebhookSubscription,
-    url: str,
-    body: bytes,
-    signature: str,
+    url: str, body: bytes, signature: str,
     *,
     timeout: float = 15.0,
 ) -> dict:
@@ -176,8 +173,10 @@ def _http_transport(
         return {"status_code": status_code, "error": error}
     finally:
         if client is not None:
-            with contextlib.suppress(Exception):
+            try:
                 client.close()
+            except Exception:
+                pass
 
 
 def _transport(subscription: WebhookSubscription):
@@ -195,18 +194,20 @@ def _transport(subscription: WebhookSubscription):
     # (set_transport_context) is an even tighter override that only trusts
     # one httpx server at a time — used by the live-HTTP tests below.
     if _should_use_live_transport(subscription):
-        return lambda url, body, signature: _http_transport(subscription, url, body, signature)
+        return lambda url, body, signature: _http_transport(
+            subscription, url, body, signature)
     if subscription.live_transport:
-        return lambda url, body, signature: _http_transport(subscription, url, body, signature)
+        return lambda url, body, signature: _http_transport(
+            subscription, url, body, signature)
     return _local_transport
 
 
 # ── signing ─────────────────────────────────────────────────────────────────
 
-
 def sign_payload(secret_key: str, body: bytes) -> str:
     """HMAC-SHA256 of the exact body bytes we send."""
-    return hmac.new(secret_key.encode("utf-8"), body, hashlib.sha256).hexdigest()
+    return hmac.new(secret_key.encode("utf-8"), body,
+                    hashlib.sha256).hexdigest()
 
 
 def build_body(event_key: str, event_id: str, payload: dict) -> bytes:
@@ -221,7 +222,6 @@ def build_body(event_key: str, event_id: str, payload: dict) -> bytes:
 
 
 # ── delivery ────────────────────────────────────────────────────────────────
-
 
 def _attempt(delivery: OutboundWebhookDelivery) -> None:
     """Deliver once, recording the outcome and scheduling retry/dead-letter."""
@@ -246,38 +246,27 @@ def _attempt(delivery: OutboundWebhookDelivery) -> None:
         delivery.status = OutboundWebhookDelivery.Status.DELIVERED
         delivery.next_attempt_at = None
         delivery.delivered_at = timezone.now()
-        logger.info("webhook delivered %s → %s (200)", delivery.event_key, subscription.url)
+        logger.info("webhook delivered %s → %s (200)",
+                    delivery.event_key, subscription.url)
     else:
         backoff = BACKOFF_BASE_SECONDS * (2 ** (delivery.attempt - 1))
         if delivery.attempt >= (delivery.max_attempts or MAX_ATTEMPTS):
             delivery.status = OutboundWebhookDelivery.Status.DEAD_LETTER
             delivery.next_attempt_at = None
-            logger.warning(
-                "webhook dead-lettered %s → %s after %s attempts: %s",
-                delivery.event_key,
-                subscription.url,
-                delivery.attempt,
-                delivery.last_error or status_code,
-            )
+            logger.warning("webhook dead-lettered %s → %s after %s attempts: %s",
+                           delivery.event_key, subscription.url,
+                           delivery.attempt, delivery.last_error or status_code)
         else:
             delivery.status = OutboundWebhookDelivery.Status.FAILED
-            delivery.next_attempt_at = timezone.now() + timedelta(seconds=backoff)
-    delivery.save(
-        update_fields=[
-            "attempt",
-            "last_attempt_at",
-            "request_signature",
-            "last_status_code",
-            "last_error",
-            "status",
-            "next_attempt_at",
-            "delivered_at",
-        ]
-    )
+            delivery.next_attempt_at = timezone.now() + timedelta(
+                seconds=backoff)
+    delivery.save(update_fields=[
+        "attempt", "last_attempt_at", "request_signature", "last_status_code",
+        "last_error", "status", "next_attempt_at", "delivered_at",
+    ])
 
 
 # ── public API ──────────────────────────────────────────────────────────────
-
 
 def emit(event_key: str, payload: dict, *, event_id: str | None = None) -> dict:
     """Publish an event to every active subscription.
@@ -288,26 +277,22 @@ def emit(event_key: str, payload: dict, *, event_id: str | None = None) -> dict:
     """
     event_id = event_id or uuid.uuid4().hex
     deliveries = []
-    for subscription in WebhookSubscription.objects.filter(event_key=event_key, is_active=True):
+    for subscription in WebhookSubscription.objects.filter(
+            event_key=event_key, is_active=True):
         delivery, created = OutboundWebhookDelivery.objects.get_or_create(
-            subscription=subscription,
-            event_id=event_id,
-            defaults={"event_key": event_key, "payload": payload},
-        )
+            subscription=subscription, event_id=event_id,
+            defaults={"event_key": event_key, "payload": payload})
         if created:
             _attempt(delivery)
-        deliveries.append(
-            {
-                "id": delivery.pk,
-                "status": delivery.status,
-                "created": created,
-            }
-        )
+        deliveries.append({
+            "id": delivery.pk,
+            "status": delivery.status,
+            "created": created,
+        })
     # Workflow engine (T-WF-02/03): best-effort, secondary, never load-bearing.
     # A rule evaluation failure must not affect the webhook deliveries above.
     try:
         from workflow_engine.engine import dispatch_safe as _wf_dispatch
-
         _wf_dispatch(event_key, payload, event_id=event_id)
     except Exception:
         logger.debug("workflow dispatch skipped for %s", event_key, exc_info=True)
@@ -327,8 +312,8 @@ def retry_due_deliveries(*, chunk: int = 200) -> dict:
     ``replay_delivery``.
     """
     due = OutboundWebhookDelivery.objects.filter(
-        status=OutboundWebhookDelivery.Status.FAILED, next_attempt_at__lte=timezone.now()
-    )[:chunk]
+        status=OutboundWebhookDelivery.Status.FAILED,
+        next_attempt_at__lte=timezone.now())[:chunk]
     attempted = 0
     for delivery in due:
         _attempt(delivery)
@@ -338,16 +323,14 @@ def retry_due_deliveries(*, chunk: int = 200) -> dict:
 
 def replay_delivery(delivery_id: int) -> dict:
     """Manually re-drive one delivery (dead-letter rescue or retry)."""
-    delivery = OutboundWebhookDelivery.objects.select_related("subscription").get(pk=delivery_id)
+    delivery = OutboundWebhookDelivery.objects.select_related(
+        "subscription").get(pk=delivery_id)
     delivery.status = OutboundWebhookDelivery.Status.PENDING
     delivery.attempt = 0
     delivery.next_attempt_at = None
     delivery.save(update_fields=["status", "attempt", "next_attempt_at"])
     _attempt(delivery)
-    return {
-        "id": delivery.pk,
-        "event_key": delivery.event_key,
-        "status": delivery.status,
-        "last_status_code": delivery.last_status_code,
-        "last_error": delivery.last_error,
-    }
+    return {"id": delivery.pk, "event_key": delivery.event_key,
+            "status": delivery.status,
+            "last_status_code": delivery.last_status_code,
+            "last_error": delivery.last_error}

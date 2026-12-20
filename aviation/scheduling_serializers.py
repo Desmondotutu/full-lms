@@ -26,35 +26,15 @@ class ResourceBookingSerializer(serializers.ModelSerializer):
     class Meta:
         model = ResourceBooking
         fields = [
-            "id",
-            "institution",
-            "booking_type",
-            "aircraft_type",
-            "tail_number",
-            "student",
-            "instructor",
-            "stage",
-            "start_at",
-            "end_at",
-            "purpose",
-            "status",
-            "notes",
-            "created_by",
-            "created_at",
-            "updated_at",
-            "student_email",
-            "instructor_email",
-            "aircraft_type_code",
-            "student_name",
-            "instructor_name",
-            "duration_minutes",
+            "id", "institution", "booking_type", "aircraft_type",
+            "tail_number", "student", "instructor", "stage",
+            "start_at", "end_at", "purpose", "status", "notes",
+            "created_by", "created_at", "updated_at",
+            "student_email", "instructor_email", "aircraft_type_code",
+            "student_name", "instructor_name", "duration_minutes",
         ]
         read_only_fields = [
-            "id",
-            "institution",
-            "created_by",
-            "created_at",
-            "updated_at",
+            "id", "institution", "created_by", "created_at", "updated_at",
         ]
 
     @staticmethod
@@ -89,17 +69,8 @@ class ResourceBookingSerializer(serializers.ModelSerializer):
         # (self.instance and booking are the same object).
         original_status = self.instance.status if self.instance else None
         booking = self.instance or ResourceBooking()
-        for f in (
-            "booking_type",
-            "aircraft_type",
-            "tail_number",
-            "student",
-            "instructor",
-            "stage",
-            "start_at",
-            "end_at",
-            "status",
-        ):
+        for f in ("booking_type", "aircraft_type", "tail_number", "student",
+                  "instructor", "stage", "start_at", "end_at", "status"):
             if f in attrs:
                 setattr(booking, f, attrs[f])
             elif self.instance is not None:
@@ -115,7 +86,10 @@ class ResourceBookingSerializer(serializers.ModelSerializer):
         # itself then re-runs the scheduling gates in the view, so a slot
         # taken in the meantime is still refused.
         if original_status in ("cancelled", "completed"):
-            reopening = set(attrs.keys()) == {"status"} and attrs.get("status") == "scheduled"
+            reopening = (
+                set(attrs.keys()) == {"status"}
+                and attrs.get("status") == "scheduled"
+            )
             if not reopening:
                 raise serializers.ValidationError(
                     f"This booking is {original_status}; only a "
@@ -128,35 +102,18 @@ class DutyTimePolicySerializer(serializers.ModelSerializer):
     class Meta:
         model = DutyTimePolicy
         fields = [
-            "id",
-            "institution",
-            "name",
-            "authority",
-            "max_flight_hours_day",
-            "max_flight_hours_week",
-            "max_consecutive_days",
-            "warn_at_percent",
-            "hard_block",
-            "is_active",
-            "created_by",
-            "created_at",
-            "updated_at",
+            "id", "institution", "name", "authority",
+            "max_flight_hours_day", "max_flight_hours_week",
+            "max_consecutive_days", "warn_at_percent", "hard_block",
+            "is_active", "created_by", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_by", "created_at", "updated_at"]
 
     def validate(self, attrs):
         policy = self.instance or DutyTimePolicy()
-        for f in (
-            "institution",
-            "name",
-            "authority",
-            "max_flight_hours_day",
-            "max_flight_hours_week",
-            "max_consecutive_days",
-            "warn_at_percent",
-            "hard_block",
-            "is_active",
-        ):
+        for f in ("institution", "name", "authority", "max_flight_hours_day",
+                  "max_flight_hours_week", "max_consecutive_days",
+                  "warn_at_percent", "hard_block", "is_active"):
             if f in attrs:
                 setattr(policy, f, attrs[f])
             elif self.instance is not None:

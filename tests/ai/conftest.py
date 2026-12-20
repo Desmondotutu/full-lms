@@ -34,8 +34,8 @@ def clean_ai_operations():
         AIBudgetAlert,
         AIContentDraft,
         AIDraftEvent,
-        AIFeatureRoute,
         AIIncident,
+        AIFeatureRoute,
         TutorConversation,
         TutorMessage,
     )

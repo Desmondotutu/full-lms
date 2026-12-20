@@ -1,12 +1,7 @@
 from django.contrib import admin
-
 from .models import (
-    AIEvaluationResult,
-    AIFeatureFlag,
-    AIModel,
-    AIUsageLog,
-    ModelCard,
-    PromptTemplate,
+    AIModel, PromptTemplate, AIEvaluationResult,
+    AIFeatureFlag, AIUsageLog, ModelCard,
 )
 
 

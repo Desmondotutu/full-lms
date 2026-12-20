@@ -8,9 +8,8 @@ start/end/all_day/rrule). Feeds are token-authenticated: the URL
 /api/calendar-feed.ics?token=<CalendarFeedToken.token> works from any
 external calendar client without a session cookie.
 """
-
 import secrets
-from datetime import UTC, timedelta
+from datetime import timedelta, timezone as dt_timezone
 from urllib.parse import quote
 
 from django.utils import timezone
@@ -34,7 +33,7 @@ def _ics_dt(dt) -> str:
     """UTC basic-format timestamp (RFC 5545 DATE-TIME)."""
     if timezone.is_naive(dt):
         dt = timezone.make_aware(dt)
-    return timezone.localtime(dt, UTC).strftime("%Y%m%dT%H%M%SZ")
+    return timezone.localtime(dt, dt_timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
 def build_ics(events: list, calendar_name: str = "AviatoLMS Calendar") -> str:
@@ -66,7 +65,9 @@ def build_ics(events: list, calendar_name: str = "AviatoLMS Calendar") -> str:
             lines.append(f"DTEND:{_ics_dt(end)}")
         lines.append(f"SUMMARY:{_ics_escape(str(ev.get('summary', '')))}")
         if ev.get("description"):
-            lines.append(f"DESCRIPTION:{_ics_escape(str(ev['description']))}")
+            lines.append(
+                f"DESCRIPTION:{_ics_escape(str(ev['description']))}"
+            )
         rrule = ev.get("rrule")
         if rrule:
             lines.append(f"RRULE:{_ics_escape(str(rrule))}")

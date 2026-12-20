@@ -22,13 +22,16 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
+from xml.sax.saxutils import escape as xml_escape
 
 from django.http import HttpResponse
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -54,7 +57,6 @@ DEFAULT_WINDOW_DAYS = 7
 
 
 # ── Shared helpers ──────────────────────────────────────────────────────────
-
 
 def _params(request) -> dict:
     """
@@ -93,9 +95,7 @@ def _window_from_request(params, *, now=None):
         raise _BadWindow("to", raw_to or "", detail="'to' must be after 'from'.")
     if end - start > timedelta(days=MAX_WINDOW_DAYS):
         raise _BadWindow(
-            "to",
-            raw_to or "",
-            detail=f"Window may not exceed {MAX_WINDOW_DAYS} days.",
+            "to", raw_to or "", detail=f"Window may not exceed {MAX_WINDOW_DAYS} days.",
         )
     return Window(start=start, end=end)
 
@@ -169,7 +169,6 @@ def _feed_calendar_name(user) -> str:
 
 # ── JSON API ────────────────────────────────────────────────────────────────
 
-
 class UnifiedCalendarView(APIView):
     """
     ``GET /api/collaboration/calendar/unified/``
@@ -191,11 +190,8 @@ class UnifiedCalendarView(APIView):
             )
 
         sources = _requested_sources(request.query_params)
-        include_cancelled = request.query_params.get("include_cancelled", "true").lower() not in (
-            "0",
-            "false",
-            "no",
-        )
+        include_cancelled = request.query_params.get(
+            "include_cancelled", "true").lower() not in ("0", "false", "no")
 
         result = build_calendar(
             user=request.user,
@@ -228,20 +224,18 @@ class CalendarSourceListView(APIView):
         from collaboration.calendar_aggregate import active_sources
 
         enabled = active_sources(request.user)
-        return Response(
-            {
-                "sources": [
-                    {
-                        "key": key,
-                        "label": REGISTRY[key].label,
-                        "default_color": REGISTRY[key].default_color,
-                        "enabled": key in enabled,
-                        "color": enabled.get(key, REGISTRY[key].default_color),
-                    }
-                    for key in source_keys()
-                ],
-            }
-        )
+        return Response({
+            "sources": [
+                {
+                    "key": key,
+                    "label": REGISTRY[key].label,
+                    "default_color": REGISTRY[key].default_color,
+                    "enabled": key in enabled,
+                    "color": enabled.get(key, REGISTRY[key].default_color),
+                }
+                for key in source_keys()
+            ],
+        })
 
 
 class CalendarSubscriptionViewSet(viewsets.ModelViewSet):
@@ -266,7 +260,6 @@ class CalendarSubscriptionViewSet(viewsets.ModelViewSet):
 
 # ── iCalendar feed ──────────────────────────────────────────────────────────
 
-
 class UnifiedICSFeedView(View):
     """
     ``GET /api/collaboration/calendar/unified.ics``
@@ -280,9 +273,7 @@ class UnifiedICSFeedView(View):
 
         if not flag_enabled(FLAG_CALENDAR):
             return HttpResponse(
-                "Feature not enabled.",
-                status=403,
-                content_type="text/plain",
+                "Feature not enabled.", status=403, content_type="text/plain",
             )
 
         user = _resolve_calendar_user(request)
@@ -301,8 +292,7 @@ class UnifiedICSFeedView(View):
 
         result = build_calendar(user=user, window=window, max_events=1000)
         body = build_unified_ics(
-            result.events,
-            calendar_name=_feed_calendar_name(user),
+            result.events, calendar_name=_feed_calendar_name(user),
         )
         etag = etag_for(body)
         if request.META.get("HTTP_IF_NONE_MATCH") == etag:
@@ -310,12 +300,13 @@ class UnifiedICSFeedView(View):
 
         response = HttpResponse(body, content_type=ICS_CONTENT_TYPE)
         response["ETag"] = etag
-        response["Content-Disposition"] = 'attachment; filename="aviatolms-schedule.ics"'
+        response["Content-Disposition"] = (
+            'attachment; filename="aviatolms-schedule.ics"'
+        )
         return response
 
 
 # ── CalDAV ──────────────────────────────────────────────────────────────────
-
 
 @method_decorator(csrf_exempt, name="dispatch")
 class CalDAVCollectionView(View):
@@ -352,9 +343,7 @@ class CalDAVCollectionView(View):
 
         if not flag_enabled(FLAG_CALENDAR):
             return HttpResponse(
-                "Feature not enabled.",
-                status=403,
-                content_type="text/plain",
+                "Feature not enabled.", status=403, content_type="text/plain",
             )
         return super().dispatch(request, *args, **kwargs)
 
@@ -368,9 +357,7 @@ class CalDAVCollectionView(View):
         user = _resolve_calendar_user(request)
         if user is None:
             response = HttpResponse(
-                "Authentication required.",
-                status=401,
-                content_type="text/plain",
+                "Authentication required.", status=401, content_type="text/plain",
             )
             response["WWW-Authenticate"] = 'Basic realm="AviatoLMS calendar"'
             return None, response
@@ -413,8 +400,7 @@ class CalDAVCollectionView(View):
             xml = caldav.collection_response(url, etag_for(body), _feed_calendar_name(user))
         else:
             xml = caldav.members_response(
-                url,
-                events,
+                url, events,
                 get_etag=lambda ev: etag_for(build_single_event_ics(ev)),
                 get_body=lambda ev: build_single_event_ics(ev),
                 depth=depth,
@@ -436,8 +422,7 @@ class CalDAVCollectionView(View):
         url = self._collection_url(request)
         events = self._members(request, user)
         xml = caldav.members_response(
-            url,
-            events,
+            url, events,
             get_etag=lambda ev: etag_for(build_single_event_ics(ev)),
             get_body=lambda ev: build_single_event_ics(ev),
             depth="1",
@@ -475,9 +460,7 @@ class CalDAVObjectView(View):
     def _find(self, request, user, leaf):
         window = default_window(days_back=30, days_forward=335)
         events = build_calendar(
-            user=user,
-            window=window,
-            max_events=2000,
+            user=user, window=window, max_events=2000,
         ).events
         for ev in events:
             if caldav.href_for(ev.uid) == leaf:
@@ -492,8 +475,7 @@ class CalDAVObjectView(View):
         if event is None:
             return HttpResponse(
                 caldav.not_found_multistatus(request.build_absolute_uri()),
-                status=404,
-                content_type=caldav.MULTISTATUS_CONTENT_TYPE,
+                status=404, content_type=caldav.MULTISTATUS_CONTENT_TYPE,
             )
         body = build_single_event_ics(event)
         etag = etag_for(body)
@@ -511,8 +493,7 @@ class CalDAVObjectView(View):
         url = request.build_absolute_uri(request.path)
         if event is None:
             return HttpResponse(
-                caldav.not_found_multistatus(url),
-                status=404,
+                caldav.not_found_multistatus(url), status=404,
                 content_type=caldav.MULTISTATUS_CONTENT_TYPE,
             )
         body = build_single_event_ics(event)

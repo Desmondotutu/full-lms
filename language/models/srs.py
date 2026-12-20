@@ -11,17 +11,20 @@ Design decisions:
   can happen centrally and the algorithm parameters are auditable.
 - Mastery curves are computed from ReviewLog data, not estimated.
 """
-
 from __future__ import annotations
 
-from datetime import timedelta
+import json
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Optional
 
+from django.conf import settings
 from django.db import models
-from django.db.models import Avg
+from django.db.models import Avg, Count, F, Q
 from django.utils import timezone
 
-# ── SM-2 Algorithm (pure function for testability) ──────────────────────────
 
+# ── SM-2 Algorithm (pure function for testability) ──────────────────────────
 
 def sm2_next_interval(
     quality: int,
@@ -84,42 +87,12 @@ def simulate_srs(
         }
     """
     if quality_sequence is None:
-        quality_sequence = [
-            4,
-            5,
-            5,
-            3,
-            5,
-            4,
-            5,
-            5,
-            4,
-            3,
-            5,
-            4,
-            5,
-            5,
-            4,
-            5,
-            4,
-            5,
-            5,
-            4,
-            5,
-            5,
-            3,
-            4,
-            5,
-            5,
-            4,
-            5,
-            4,
-            5,
-        ]
+        quality_sequence = [4, 5, 5, 3, 5, 4, 5, 5, 4, 3,
+                            5, 4, 5, 5, 4, 5, 4, 5, 5, 4,
+                            5, 5, 3, 4, 5, 5, 4, 5, 4, 5]
 
-    items = [
-        {"interval": 0, "ease": 2.5, "repetitions": 0, "due_day": 0} for _ in range(item_count)
-    ]
+    items = [{"interval": 0, "ease": 2.5, "repetitions": 0, "due_day": 0}
+             for _ in range(item_count)]
     curve: list[dict] = []
     total_reviews = 0
 
@@ -130,10 +103,8 @@ def simulate_srs(
         for idx in due_today:
             q = quality_sequence[total_reviews % len(quality_sequence)]
             interval, ease, reps = sm2_next_interval(
-                q,
-                items[idx]["repetitions"],
-                items[idx]["ease"],
-                items[idx]["interval"],
+                q, items[idx]["repetitions"],
+                items[idx]["ease"], items[idx]["interval"],
             )
             items[idx]["interval"] = interval
             items[idx]["ease"] = ease
@@ -154,7 +125,6 @@ def simulate_srs(
 
 
 # ── Models ──────────────────────────────────────────────────────────────────
-
 
 class Deck(models.Model):
     """
@@ -178,18 +148,12 @@ class Deck(models.Model):
 
     # Optional association with a course or language test
     course_offering = models.ForeignKey(
-        "academic.CourseOffering",
-        on_delete=models.CASCADE,
-        null=True,
-        blank=True,
-        related_name="srs_decks",
+        "academic.CourseOffering", on_delete=models.CASCADE,
+        null=True, blank=True, related_name="srs_decks",
     )
     language_test = models.ForeignKey(
-        "language.LanguageTest",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="srs_decks",
+        "language.LanguageTest", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="srs_decks",
     )
 
     # CEFR target level for auto-generated content
@@ -198,11 +162,8 @@ class Deck(models.Model):
     is_active = models.BooleanField(default=True)
 
     created_by = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="srs_decks_created",
+        "accounts.CustomUser", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="srs_decks_created",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -250,12 +211,7 @@ class CardItem(models.Model):
         ordering = ["deck", "sort_order"]
 
     def __str__(self):
-        front = (
-            self.content.get("front")
-            or self.content.get("prompt")
-            or self.content.get("text")
-            or self.content.get("question", f"Item #{self.pk}")
-        )
+        front = self.content.get("front") or self.content.get("prompt") or self.content.get("text") or self.content.get("question", f"Item #{self.pk}")
         return f"{str(front)[:60]} ({self.get_item_type_display()})"
 
 
@@ -265,9 +221,7 @@ class PracticeSession(models.Model):
     """
 
     student = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.CASCADE,
-        related_name="srs_sessions",
+        "accounts.CustomUser", on_delete=models.CASCADE, related_name="srs_sessions",
     )
     deck = models.ForeignKey(Deck, on_delete=models.CASCADE, related_name="sessions")
     started_at = models.DateTimeField(default=timezone.now)
@@ -293,14 +247,10 @@ class CardProgress(models.Model):
     """
 
     student = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.CASCADE,
-        related_name="srs_progress",
+        "accounts.CustomUser", on_delete=models.CASCADE, related_name="srs_progress",
     )
     card = models.ForeignKey(
-        CardItem,
-        on_delete=models.CASCADE,
-        related_name="progress_entries",
+        CardItem, on_delete=models.CASCADE, related_name="progress_entries",
     )
     ease_factor = models.FloatField(default=2.5)
     interval = models.PositiveIntegerField(default=0)
@@ -324,10 +274,7 @@ class CardProgress(models.Model):
     def review(self, quality: int):
         """Apply SM-2 after reviewing this card."""
         new_interval, new_ease, new_reps = sm2_next_interval(
-            quality,
-            self.repetitions,
-            self.ease_factor,
-            self.interval,
+            quality, self.repetitions, self.ease_factor, self.interval,
         )
         self.interval = new_interval
         self.ease_factor = new_ease
@@ -353,19 +300,13 @@ class ReviewLog(models.Model):
     """
 
     session = models.ForeignKey(
-        PracticeSession,
-        on_delete=models.CASCADE,
-        related_name="reviews",
+        PracticeSession, on_delete=models.CASCADE, related_name="reviews",
     )
     card = models.ForeignKey(
-        CardItem,
-        on_delete=models.CASCADE,
-        related_name="reviews",
+        CardItem, on_delete=models.CASCADE, related_name="reviews",
     )
     student = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.CASCADE,
-        related_name="srs_reviews",
+        "accounts.CustomUser", on_delete=models.CASCADE, related_name="srs_reviews",
     )
     quality = models.PositiveSmallIntegerField()
     response_time_ms = models.PositiveIntegerField(null=True, blank=True)
@@ -391,14 +332,10 @@ class MasteryCurve(models.Model):
     """
 
     student = models.ForeignKey(
-        "accounts.CustomUser",
-        on_delete=models.CASCADE,
-        related_name="mastery_curves",
+        "accounts.CustomUser", on_delete=models.CASCADE, related_name="mastery_curves",
     )
     deck = models.ForeignKey(
-        Deck,
-        on_delete=models.CASCADE,
-        related_name="mastery_curves",
+        Deck, on_delete=models.CASCADE, related_name="mastery_curves",
     )
     snapshot_date = models.DateField(default=timezone.now)
     items_seen = models.PositiveIntegerField(default=0)
@@ -425,8 +362,7 @@ class MasteryCurve(models.Model):
         due = progress.filter(next_review_at__lte=timezone.now()).count()
         avg_ease = progress.aggregate(Avg("ease_factor"))["ease_factor__avg"]
         avg_q = ReviewLog.objects.filter(
-            student=student,
-            card__deck=deck,
+            student=student, card__deck=deck,
         ).aggregate(Avg("quality"))["quality__avg"]
 
         # Streak: consecutive days with at least one session
@@ -434,8 +370,7 @@ class MasteryCurve(models.Model):
         check_date = today
         while True:
             has_session = PracticeSession.objects.filter(
-                student=student,
-                deck=deck,
+                student=student, deck=deck,
                 started_at__date=check_date,
             ).exists()
             if has_session:
@@ -445,9 +380,7 @@ class MasteryCurve(models.Model):
                 break
 
         obj, _ = cls.objects.update_or_create(
-            student=student,
-            deck=deck,
-            snapshot_date=today,
+            student=student, deck=deck, snapshot_date=today,
             defaults={
                 "items_seen": seen,
                 "items_mastered": mastered,

@@ -13,33 +13,25 @@ Regression guard: the payload was previously only verified by executing the
 view directly; any drift between the backend and the TypeScript interface now
 fails here.
 """
-
 import uuid
 from datetime import date
 
 import pytest
 from rest_framework.test import APIClient
 
-from academic.models import (
-    AcademicSession,
-    Course,
-    CourseOffering,
-    Enrollment,
-    Institution,
-    Term,
-)
 from accounts.models.custom_user import CustomUser
+from academic.models import (
+    AcademicSession, Course, CourseOffering, Enrollment,
+    Institution, Term,
+)
 
 TEST_DOMAIN = "test.localhost"
 TEST_PASSWORD = "TestPass123!"
 DASHBOARD_URL = "/api/dashboard/summary/"
 
 EXPECTED_COUNTS = {
-    "total_users",
-    "total_courses",
-    "total_offerings",
-    "total_enrollments",
-    "active_enrollments",
+    "total_users", "total_courses", "total_offerings",
+    "total_enrollments", "active_enrollments",
 }
 EXPECTED_RECENT_USER_KEYS = {"id", "email", "role", "is_active"}
 
@@ -68,53 +60,35 @@ def world(db):
     """One course, one offering, an instructor, a platform admin and two students."""
     inst = Institution.objects.create(name="Dashboard Inst", short_name="DI")
     session = AcademicSession.objects.create(
-        institution=inst,
-        name="2026",
-        start_date=date(2026, 1, 1),
-        end_date=date(2026, 12, 31),
+        institution=inst, name="2026",
+        start_date=date(2026, 1, 1), end_date=date(2026, 12, 31),
         is_current=True,
     )
     term = Term.objects.create(
-        session=session,
-        name="Fall 2026",
-        code="FA26",
-        start_date=date(2026, 9, 1),
-        end_date=date(2026, 12, 20),
-        registration_open=date(2026, 8, 1),
-        registration_close=date(2026, 9, 15),
-        add_deadline=date(2026, 9, 10),
-        drop_deadline=date(2026, 9, 20),
+        session=session, name="Fall 2026", code="FA26",
+        start_date=date(2026, 9, 1), end_date=date(2026, 12, 20),
+        registration_open=date(2026, 8, 1), registration_close=date(2026, 9, 15),
+        add_deadline=date(2026, 9, 10), drop_deadline=date(2026, 9, 20),
         grade_submission_deadline=date(2026, 12, 20),
     )
     instructor = _user("instr", "instructor")
     course = Course.objects.create(
-        code="DB101",
-        title="Dashboard 101",
-        institution=inst,
-        credits=3,
+        code="DB101", title="Dashboard 101", institution=inst, credits=3,
     )
     offering = CourseOffering.objects.create(
-        course=course,
-        term=term,
-        section="01",
-        instructor=instructor,
-        status="open",
-        capacity=30,
+        course=course, term=term, section="01",
+        instructor=instructor, status="open", capacity=30,
     )
     platform = _user("pa", "platform_admin")
     s1 = _user("stud", "student")
     s2 = _user("stud", "student")
     Enrollment.objects.create(
-        student=s1,
-        course_offering=offering,
-        status="active",
+        student=s1, course_offering=offering, status="active",
         enrollment_source="test",
     )
     # Dropped enrollment: counts in total_enrollments but not active_enrollments.
     Enrollment.objects.create(
-        student=s2,
-        course_offering=offering,
-        status="dropped",
+        student=s2, course_offering=offering, status="dropped",
         enrollment_source="test",
     )
     return {
@@ -129,7 +103,9 @@ def world(db):
 class TestPlatformDashboardPayload:
     def test_contract_matches_frontend_interface(self, world):
         resp = _client(world["platform"]).get(DASHBOARD_URL)
-        assert resp.status_code == 200, f"/api/dashboard/summary/ returned {resp.status_code}"
+        assert resp.status_code == 200, (
+            f"/api/dashboard/summary/ returned {resp.status_code}"
+        )
         payload = resp.data
 
         assert payload["role"] == "platform_admin"

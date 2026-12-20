@@ -85,7 +85,9 @@ def copy_course(
     course = target_course or source_offering.course
     section = section or source_offering.section
 
-    if CourseOffering.objects.filter(course=course, term=target_term, section=section).exists():
+    if CourseOffering.objects.filter(
+        course=course, term=target_term, section=section
+    ).exists():
         raise DjangoValidationError(
             f"{course.code} section {section} already exists in "
             f"{target_term.code}. Choose a different section."
@@ -96,8 +98,7 @@ def copy_course(
         shift_days
         if shift_days is not None
         else compute_date_shift(
-            source_term=source_offering.term,
-            target_term=target_term,
+            source_term=source_offering.term, target_term=target_term,
         )
     )
     if not shift_dates:
@@ -106,7 +107,6 @@ def copy_course(
     def _shift(value):
         """Shift a date/datetime by offset_days; None passes through."""
         from datetime import timedelta
-
         from django.utils import timezone as dj_tz
 
         if value is None or offset_days == 0:
@@ -124,7 +124,8 @@ def copy_course(
             section=section,
             instructor=(
                 actor
-                if actor is not None and actor.role in ("instructor", "institution_admin")
+                if actor is not None
+                and actor.role in ("instructor", "institution_admin")
                 else source_offering.instructor
             ),
             status="draft",
@@ -150,9 +151,9 @@ def copy_course(
             # copied before its parent, and "unlimited nesting" means the
             # copy cannot assume parents sort before children by ``order``.
             old_to_new = {}
-            for module in CourseModule.objects.filter(course=source_offering.course).order_by(
-                "order"
-            ):
+            for module in CourseModule.objects.filter(
+                course=source_offering.course
+            ).order_by("order"):
                 new_module = CourseModule.objects.create(
                     course=target_course,
                     title=module.title,
@@ -196,9 +197,9 @@ def copy_course(
                 )
 
         # Assessment components belong to the offering, not the course.
-        for comp in AssessmentComponent.objects.filter(course_offering=source_offering).order_by(
-            "order"
-        ):
+        for comp in AssessmentComponent.objects.filter(
+            course_offering=source_offering
+        ).order_by("order"):
             AssessmentComponent.objects.create(
                 course_offering=new_offering,
                 name=comp.name,
