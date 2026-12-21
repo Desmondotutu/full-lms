@@ -647,6 +647,7 @@ class CoursePageView(APIView):
                     "assessment_id": activity.assessment_id,
                     "assignment_id": activity.assignment_id,
                     "lesson_id": activity.lesson_id,
+                    "choice_id": activity.choice_id,
                     "page_id": activity.page_id,
                     "label_id": activity.label_id,
                     "folder_id": activity.folder_id,
@@ -664,6 +665,10 @@ class CoursePageView(APIView):
                     )
                 if activity.lesson_id:
                     row["lesson_status"] = activity.lesson.status
+                if activity.choice_id:
+                    row["choice_status"] = (
+                        "published" if activity.choice.is_published else "draft"
+                    )
                 activity_rows.append(row)
             sections_out.append({
                 "id": section.id,

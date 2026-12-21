@@ -29,7 +29,7 @@ class ActivitySerializer(serializers.ModelSerializer):
         model = Activity
         fields = [
             "id", "course", "section", "activity_type", "title",
-            "content_item", "assessment", "assignment", "lesson",
+            "content_item", "assessment", "assignment", "lesson", "choice",
             "page", "label", "folder", "book", "subsection_section",
             "order", "indent",
             "is_visible", "visible_on_course_page", "idnumber",
@@ -65,7 +65,11 @@ class ActivitySerializer(serializers.ModelSerializer):
         if course is None and lesson is not None:
             course = lesson.offering.course
             attrs["course"] = course
-        targets = [content_item, assessment, assignment, lesson]
+        choice = attrs.get("choice", getattr(self.instance, "choice", None))
+        if course is None and choice is not None:
+            course = choice.offering.course
+            attrs["course"] = course
+        targets = [content_item, assessment, assignment, lesson, choice]
         for field in ("page", "label", "folder", "book"):
             target = attrs.get(field, getattr(self.instance, field, None))
             targets.append(target)

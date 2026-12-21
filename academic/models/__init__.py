@@ -112,6 +112,9 @@ from .activity_types import (
     AssignmentGrade,
     AssignmentSubmission,
     AssignmentSubmissionMember,
+    Choice,
+    ChoiceAnswer,
+    ChoiceOption,
     Lesson,
     LessonAnswer,
     LessonAttempt,
@@ -141,4 +144,6 @@ __all__ += [
     "AssignmentGrade", "AssignmentExtension", "AssignmentFile",
     "Lesson", "LessonPage", "LessonAnswer", "LessonAttempt", "LessonTimer",
     "LessonAttemptAnswer", "LessonGrade", "LessonOverride",
+    # Phase 5 activities
+    "Choice", "ChoiceOption", "ChoiceAnswer",
 ]

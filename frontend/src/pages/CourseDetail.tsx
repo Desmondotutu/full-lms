@@ -47,6 +47,7 @@ import { QuestionBanksPanel } from '@/components/QuestionBanksPanel';
 import { CourseGoalsTab } from '@/components/CourseGoalsTab';
 import { CourseCalendarTab } from '@/components/CourseCalendarTab';
 import { CourseDiscussionsTab } from '@/components/CourseDiscussionsTab';
+import { ChoiceTab } from '@/components/ChoiceTab';
 import { CourseAnalyticsTab } from '@/components/CourseAnalyticsTab';
 import { CourseAchievementsTab } from '@/components/CourseAchievementsTab';
 import { Gradebook } from '@/pages/Gradebook';
@@ -79,6 +80,7 @@ type CourseTab =
   | 'calendar'
   | 'announcements'
   | 'discussions'
+  | 'choices'
   | 'gradebook'
   | 'messages'
   | 'analytics'
@@ -98,6 +100,7 @@ const BASE_TABS: CourseTab[] = [
   'calendar',
   'announcements',
   'discussions',
+  'choices',
   'gradebook',
   'messages',
   'groups',
@@ -108,6 +111,7 @@ const INSTRUCTOR_TABS: CourseTab[] = [
   'calendar',
   'announcements',
   'discussions',
+  'choices',
   'gradebook',
   'messages',
   'analytics',
@@ -552,6 +556,14 @@ export function CourseDetail() {
                   offerings={offerings}
                   canPost={!!user}
                   canModerate={canEdit}
+                />
+              )}
+              {tab === 'choices' && (
+                <ChoiceTab
+                  courseId={courseId}
+                  offeringIds={(offerings ?? []).map((o) => o.id)}
+                  offerings={offerings}
+                  canManage={canEdit}
                 />
               )}
               {tab === 'gradebook' && (

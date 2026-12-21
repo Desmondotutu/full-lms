@@ -6,6 +6,7 @@ from academic.models import (
     Activity,
     Assignment,
     AvailabilityNode,
+    Choice,
     ContentItem,
     CourseBook,
     CourseFolder,
@@ -32,6 +33,12 @@ def assignment_placement(sender, instance, **kwargs):
 def lesson_placement(sender, instance, **kwargs):
     from academic.services.course_delivery_service import ensure_activity_for_lesson
     ensure_activity_for_lesson(instance)
+
+
+@receiver(post_save, sender=Choice)
+def choice_placement(sender, instance, **kwargs):
+    from academic.services.course_delivery_service import ensure_activity_for_choice
+    ensure_activity_for_choice(instance)
 
 
 def _register_content_resource(sender, activity_type):

@@ -621,3 +621,134 @@ class LessonOverride(models.Model):
 
     def __str__(self):
         return f"Lesson override for {self.user_id} on {self.lesson_id}"
+
+
+# ---------------------------------------------------------------------------
+# Choice (Moodle mod/choice: single-question poll)
+# ---------------------------------------------------------------------------
+
+class Choice(models.Model):
+    RESULTS_VISIBILITY_CHOICES = [
+        ("never", "Never"),
+        ("after_submit", "After students answer"),
+        ("after_close", "After the choice closes"),
+        ("always", "Always"),
+    ]
+
+    offering = models.ForeignKey(
+        "academic.CourseOffering", on_delete=models.CASCADE,
+        related_name="choices",
+    )
+    title = models.CharField(max_length=255)
+    intro = models.TextField(blank=True)
+    is_published = models.BooleanField(default=True)
+
+    allow_multiple = models.BooleanField(default=False)
+    allow_update = models.BooleanField(default=False)
+    limit_answers = models.BooleanField(default=False)
+    include_inactive = models.BooleanField(default=False)
+    results_visibility = models.CharField(
+        max_length=20, choices=RESULTS_VISIBILITY_CHOICES,
+        default="after_submit",
+    )
+    time_open = models.DateTimeField(null=True, blank=True)
+    time_close = models.DateTimeField(null=True, blank=True)
+    completion_submit = models.BooleanField(default=False)
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="choices_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["offering", "is_published"]),
+        ]
+
+    def __str__(self):
+        return self.title
+
+    def clean(self):
+        errors = {}
+        if self.time_open and self.time_close and self.time_close < self.time_open:
+            errors["time_close"] = "Close time cannot be before open time."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class ChoiceOption(models.Model):
+    choice = models.ForeignKey(
+        Choice, on_delete=models.CASCADE, related_name="options",
+    )
+    text = models.TextField()
+    max_answers = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text="Maximum answers for this option when answer limits are on. Blank = unlimited.",
+    )
+    sort_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["choice", "sort_order", "id"]
+
+    def __str__(self):
+        return f"{self.choice_id}: {self.text[:40]}"
+
+    def clean(self):
+        errors = {}
+        if not (self.text or "").strip():
+            errors["text"] = "Option text is required."
+        if self.max_answers is not None and self.max_answers < 1:
+            errors["max_answers"] = "Max answers must be at least 1."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class ChoiceAnswer(models.Model):
+    choice = models.ForeignKey(
+        Choice, on_delete=models.CASCADE, related_name="answers",
+    )
+    option = models.ForeignKey(
+        ChoiceOption, on_delete=models.CASCADE, related_name="answers",
+    )
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="choice_answers",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["choice", "student", "option"]
+        unique_together = [("choice", "option", "student")]
+        indexes = [
+            models.Index(fields=["choice", "student"]),
+            models.Index(fields=["option", "student"]),
+        ]
+
+    def __str__(self):
+        return f"{self.student_id} -> option {self.option_id} ({self.choice_id})"
+
+    def clean(self):
+        if (self.option_id and self.choice_id
+                and self.option.choice_id != self.choice_id):
+            raise ValidationError(
+                {"option": "The option must belong to the same choice."}
+            )
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)

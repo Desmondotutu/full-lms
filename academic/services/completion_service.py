@@ -387,6 +387,16 @@ def sync_assignment_submission(submission):
     ]
 
 
+def sync_choice_submission(choice, student):
+    """Mark activity and course completion when a choice is submitted."""
+    activity = Activity.objects.filter(choice=choice).first()
+    if activity is None:
+        return None
+    return _record_and_recompute(
+        activity, choice.offering, student, "complete", "choice_submission",
+    )
+
+
 def sync_lesson_completed(lesson, student, passed):
     """Mark activity and course completion when a lesson attempt finishes."""
     activity = Activity.objects.filter(lesson=lesson).first()
