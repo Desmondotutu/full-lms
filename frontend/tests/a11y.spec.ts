@@ -54,7 +54,7 @@ test('login page has no serious or critical axe violations', async ({ page }) =>
   await page.waitForLoadState('networkidle');
   // Wait for auth to resolve and the sign-in form to render, so axe audits the
   // real page instead of the loading state.
-  await page.getByRole('button', { name: /sign in/i }).waitFor({ state: 'visible', timeout: 10_000 });
+  await page.getByRole('button', { name: 'Sign in', exact: true }).waitFor({ state: 'visible', timeout: 10_000 });
   expect(await audit(page, 'anonymous', 'login'), 'login violations').toEqual([]);
 });
 

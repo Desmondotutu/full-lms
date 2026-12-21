@@ -104,8 +104,6 @@ class TranscriptService:
     @staticmethod
     def generate_pdf(student, institution=None) -> bytes:
         """Generate a PDF transcript for a student."""
-        from weasyprint import HTML
-
         enrollments = Enrollment.objects.filter(
             student=student,
         ).select_related(
@@ -130,15 +128,13 @@ class TranscriptService:
 
         gpa = _calculate_gpa(grades)
 
-        html = _render_transcript_html(
+        return _render_transcript_pdf(
             student=student,
             enrollments=enrollments,
             grades=grades,
             gpa=gpa,
             institution=institution,
         )
-
-        return HTML(string=html).write_pdf()
 
     @staticmethod
     def generate_csv(student) -> io.StringIO:
@@ -175,6 +171,57 @@ class TranscriptService:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+def _render_transcript_pdf(
+    *, student, enrollments, grades, gpa, institution=None,
+) -> bytes:
+    """Render the transcript as a PDF using reportlab (pure Python)."""
+    from html import escape
+
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import (
+        Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+    )
+    inst_name = institution.name if institution else "AviatoLMS"
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=letter,
+        leftMargin=36, rightMargin=36, topMargin=36, bottomMargin=36,
+    )
+    styles = getSampleStyleSheet()
+    story = []
+    story.append(Paragraph(escape(str(inst_name)), styles["Title"]))
+    story.append(Paragraph("Official Transcript", styles["Heading2"]))
+    story.append(Paragraph(f"Student: {escape(str(student.get_full_name()))}", styles["Normal"]))
+    story.append(Paragraph(f"Email: {escape(str(student.email))}", styles["Normal"]))
+    story.append(Paragraph(f"GPA: {gpa or 'N/A'}", styles["Normal"]))
+    story.append(Paragraph(f"Courses Completed: {len(grades)}", styles["Normal"]))
+    story.append(Spacer(1, 12))
+
+    data = [["Code", "Title", "Term", "Credits", "Score", "Grade"]]
+    for g in grades:
+        data.append([
+            str(g.course_offering.course.code),
+            str(g.course_offering.course.title),
+            str(g.course_offering.term.name),
+            str(g.course_offering.course.credits),
+            f"{g.total_score}%",
+            str(g.letter_grade),
+        ])
+    table = Table(data, repeatRows=1)
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    story.append(table)
+    doc.build(story)
+    return buffer.getvalue()
+
 
 def _calculate_gpa(grades) -> Optional[str]:
     """Calculate GPA from published GradeRecords. Returns 'N/A' if none."""
@@ -227,67 +274,3 @@ def _get_upcoming_deadlines(enrollments) -> list[dict]:
             })
     deadlines.sort(key=lambda d: d["date"])
     return deadlines
-
-
-def _render_transcript_html(
-    *, student, enrollments, grades, gpa, institution=None,
-) -> str:
-    """Render the transcript as HTML for WeasyPrint."""
-    inst_name = institution.name if institution else "AviatoLMS"
-
-    rows = ""
-    for g in grades:
-        rows += f"""
-        <tr>
-            <td>{g.course_offering.course.code}</td>
-            <td>{g.course_offering.course.title}</td>
-            <td>{g.course_offering.term.name}</td>
-            <td>{g.course_offering.course.credits}</td>
-            <td>{g.total_score}%</td>
-            <td><strong>{g.letter_grade}</strong></td>
-        </tr>"""
-
-    return f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <meta charset="utf-8">
-        <style>
-            @page {{ size: A4; margin: 2cm; }}
-            body {{ font-family: system-ui, sans-serif; font-size: 11pt; color: #1a1a1a; }}
-            h1 {{ font-size: 18pt; margin-bottom: 4pt; }}
-            .subtitle {{ color: #666; font-size: 10pt; margin-bottom: 20pt; }}
-            table {{ width: 100%; border-collapse: collapse; margin-top: 16pt; }}
-            th, td {{ padding: 8pt 10pt; text-align: left; border-bottom: 1px solid #e5e5e5; }}
-            th {{ background: #f5f5f5; font-size: 9pt; text-transform: uppercase; color: #666; }}
-            .summary {{ margin-top: 20pt; padding: 12pt; background: #f9fafb; border-radius: 4pt; }}
-        </style>
-    </head>
-    <body>
-        <h1>{inst_name}</h1>
-        <div class="subtitle">
-            Official Transcript<br>
-            Student: {student.get_full_name()}<br>
-            Email: {student.email}<br>
-            Generated: {timezone.now().strftime('%B %d, %Y')}
-        </div>
-
-        <div class="summary">
-            <strong>GPA:</strong> {gpa or 'N/A'} &nbsp;&nbsp;
-            <strong>Courses Completed:</strong> {len(grades)}
-        </div>
-
-        <table>
-            <thead>
-                <tr>
-                    <th>Code</th><th>Title</th><th>Term</th><th>Credits</th>
-                    <th>Score</th><th>Grade</th>
-                </tr>
-            </thead>
-            <tbody>
-                {rows}
-            </tbody>
-        </table>
-    </body>
-    </html>
-    """

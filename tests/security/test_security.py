@@ -305,7 +305,7 @@ class TestSecurityHeaders:
         response = django_tenant_client.get("/api/auth/csrf/")
         corp = response.get("Cross-Origin-Resource-Policy")
         assert corp is not None, "Cross-Origin-Resource-Policy header missing"
-        assert corp == "same-origin"
+        assert corp == "same-site"
 
     def test_correlation_id(self, tenant_api_client):
         """X-Correlation-ID header is present on every response."""

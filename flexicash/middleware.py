@@ -39,7 +39,7 @@ class SecurityHeadersMiddleware:
       - Content-Security-Policy (configurable; report-only mode supported)
       - Permissions-Policy (restrict browser features)
       - Cross-Origin-Opener-Policy: same-origin
-      - Cross-Origin-Resource-Policy: same-origin
+      - Cross-Origin-Resource-Policy: same-site
       - X-Content-Type-Options: nosniff (reinforced beyond SecurityMiddleware)
     """
 
@@ -78,7 +78,7 @@ class SecurityHeadersMiddleware:
             "fullscreen=(self), clipboard-read=(self), clipboard-write=(self)"
         )
         response["Cross-Origin-Opener-Policy"] = "same-origin"
-        response["Cross-Origin-Resource-Policy"] = "same-origin"
+        response["Cross-Origin-Resource-Policy"] = "same-site"
         response["Referrer-Policy"] = getattr(settings, "SECURE_REFERRER_POLICY", "strict-origin-when-cross-origin")
         return response
 
