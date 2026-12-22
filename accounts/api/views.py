@@ -95,10 +95,14 @@ def language_update_view(request):
 def platform_info_view(request):
     """GET /api/platform-info/ — public branding info for the SPA.
 
-    The app is single-deployment, so branding comes from deployment settings
-    rather than anything per-organisation.
+    The app is single-deployment, so branding is one admin-editable row
+    (P3 H6, core_platform.PlatformBranding) seeded from the deployment
+    env values, which remain the per-field fallback.
     """
-    logo_url = settings.THEME_LOGO_URL or None
+    from accounts.api.platform_admin_views import branding_payload
+    from core_platform.models import PlatformBranding
+
+    branding = branding_payload(request, PlatformBranding.current())
 
     # Public SSO availability so the SPA can render the sign-in button
     # without leaking any configuration details.
@@ -106,9 +110,12 @@ def platform_info_view(request):
     sso = SsoConfig.objects.filter(enabled=True).first()
 
     return Response({
-        "organization_name": settings.PLATFORM_NAME,
-        "logo_url": logo_url,
-        "brand_color": settings.BRAND_COLOR or "#000000",
+        "organization_name": branding["platform_name"],
+        "platform_name": branding["platform_name"],
+        "logo_url": branding["logo_url"],
+        "brand_color": branding["brand_color"],
+        "login_heading": branding["login_heading"],
+        "login_text": branding["login_text"],
         "features": {
             "allow_instructor_course_creation": settings.INSTRUCTOR_COURSE_CREATION_ENABLED,
             "sso_enabled": bool(sso),

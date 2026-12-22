@@ -4,9 +4,19 @@ TG-2.2: Course Catalog models
 Course master records, prerequisites, course offerings per term,
 instructor assignment, and course builder (modules/content).
 """
+import re
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models
+
+#: A course theme colour is exactly ``#RRGGBB`` (P3 H6b). Shared by the
+#: model field and the API serializer so the two cannot drift.
+THEME_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+theme_color_validator = RegexValidator(
+    THEME_COLOR_RE, message="Theme colour must be a hex colour like #003366.",
+)
 
 
 class Course(models.Model):
@@ -183,6 +193,26 @@ class CourseOffering(models.Model):
     roster_visible_to_students = models.BooleanField(
         default=True,
         help_text="Whether enrolled learners can view the course roster (Instructor spec §4).",
+    )
+
+    # Course theme (P3 H6b, Blackboard course themes). Lives on the
+    # OFFERING, beside banner_image/course_image and the rest of Display
+    # Settings: the banner a learner sees is a property of the section they
+    # enrolled in, so two sections/terms of one course may be themed
+    # differently and the Display Settings panel stays offering-scoped.
+    theme_color = models.CharField(
+        max_length=7, blank=True, default="",
+        validators=[theme_color_validator],
+        help_text="Per-course theme colour as #RRGGBB. Blank = platform brand colour.",
+    )
+    BANNER_STYLE_CHOICES = [
+        ("gradient", "Theme gradient (banner image when set)"),
+        ("solid", "Solid theme colour"),
+        ("image", "Banner image only"),
+    ]
+    banner_style = models.CharField(
+        max_length=20, choices=BANNER_STYLE_CHOICES, default="gradient",
+        help_text="How the course header/banner area is painted.",
     )
 
     # Self-enrollment with access code (Blackboard parity row #12)

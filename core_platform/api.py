@@ -517,14 +517,23 @@ def rate_limit(limit_key: str = "default"):
     """
     def decorator(view_func: Callable) -> Callable:
         @wraps(view_func)
-        def wrapper(request, *args, **kwargs):
+        def wrapper(*args, **kwargs):
+            # Works on function views (request, ...) and DRF viewset
+            # actions (viewset, request, ...): the request is whichever
+            # leading argument looks like one. (BulkImportViewSet actions
+            # previously crashed here outside DEBUG.)
+            request = next(
+                (a for a in args[:2]
+                 if hasattr(a, "path") and hasattr(a, "user")),
+                args[0],
+            )
             allowed, retry_after = check_rate_limit(request, limit_key)
             if not allowed:
                 return too_many_requests(
                     retry_after=retry_after,
                     detail=f"Rate limit exceeded for '{limit_key}'. Retry after {retry_after}s.",
                 )
-            return view_func(request, *args, **kwargs)
+            return view_func(*args, **kwargs)
         return wrapper
     return decorator
 

@@ -3,8 +3,21 @@
 One deployment, one schema: admin surfaces, ops endpoints, the full API,
 and the SPA fallback live together here (merged from the former
 public_urls.py / tenant_urls.py split).
+
+API versioning (P3 item 3 / ADR-012): the API patterns are defined once
+in ``api_urlpatterns`` (relative to the API root) and mounted twice —
+
+* ``/api/v1/`` — canonical. Namespaced as ``api-v1`` so
+  ``reverse("api-v1:api-login")`` resolves to the versioned path.
+* ``/api/`` — deprecated alias, kept for existing clients (absolute
+  ``/api/...`` links in the SPA, LTI/SAML callbacks, calendar feeds).
+  Unnamespaced, so every pre-existing ``reverse("api-login")`` etc.
+  keeps resolving exactly as before, to the alias mount.
+
+The OpenAPI schema publishes the ``/api/v1/`` paths only (see
+``flexicash.api_versioning.exclude_deprecated_api_alias``).
 """
-from django.urls import path, include, re_path
+from django.urls import URLPattern, path, include, re_path
 from django.conf import settings
 from django.conf.urls.static import static
 from django.http import HttpResponse, JsonResponse
@@ -27,21 +40,50 @@ from academic.api.phase_f_views import (
     SCORMRuntimeViewSet,
 )
 from assessment.api.page_break_views import section_pages
-from aviation.certificate_views import public_verify
+from connectors.urls import urlpatterns as connectors_urlpatterns
 from core_platform.metrics import metrics_view
+from mcp.urls import urlpatterns as mcp_urlpatterns
 from core_platform.plugins import plugin_registry_view
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
 
+# P3 item 8: prefixes are relative to the API root. These used to carry an
+# ``api/`` prefix and were mounted at both ``''`` and ``api/``, which made
+# every route answer at both ``/api/...`` and the double-prefixed
+# ``/api/api/...``. The clean paths are the only ones now (plus their
+# ``/api/v1/...`` equivalents via the versioned mount below).
 phase_e_router = DefaultRouter()
-phase_e_router.register(r'api/scorm-packages', SCORMPackageViewSet, basename='scorm-package')
-phase_e_router.register(r'api/originality', OriginalityViewSet, basename='originality')
-phase_e_router.register(r'api/scorm-runtime', SCORMRuntimeViewSet, basename='scorm-runtime')
-phase_e_router.register(r'api/item-chat', ItemChatLinkViewSet, basename='item-chat')
+phase_e_router.register(r'scorm-packages', SCORMPackageViewSet, basename='scorm-package')
+phase_e_router.register(r'originality', OriginalityViewSet, basename='originality')
+phase_e_router.register(r'scorm-runtime', SCORMRuntimeViewSet, basename='scorm-runtime')
+phase_e_router.register(r'item-chat', ItemChatLinkViewSet, basename='item-chat')
 phase_e_router.register(
-    r'api/notification-preferences', NotificationPreferenceViewSet,
+    r'notification-preferences', NotificationPreferenceViewSet,
     basename='notification-preference',
 )
+
+
+def _relative_to_api_root(urlpatterns):
+    """Rebase patterns that declare an absolute ``api/`` prefix.
+
+    ``mcp.urls`` and ``connectors.urls`` spell their routes out in full
+    (``api/mcp/``, ``api/connectors/...``) and were mounted at ``''``.
+    To serve them from both API mounts without editing those modules,
+    strip the leading ``api/`` so they become relative to the API root
+    like every other pattern here. Patterns without the prefix (or
+    resolvers) pass through unchanged.
+    """
+    rebased = []
+    for pattern in urlpatterns:
+        route = str(pattern.pattern) if isinstance(pattern, URLPattern) else ""
+        if route.startswith("api/"):
+            rebased.append(path(
+                route[len("api/"):], pattern.callback,
+                kwargs=pattern.default_args, name=pattern.name,
+            ))
+        else:
+            rebased.append(pattern)
+    return rebased
 
 
 def health_check_view(request):
@@ -77,6 +119,44 @@ def liveness_view(request):
     return JsonResponse({"status": "ok"})
 
 
+# ── API (relative to the API root; mounted at /api/v1/ and /api/ below) ──
+api_urlpatterns = [
+    # Plugin registry (ADR-004): state + navigation for the frontend
+    path("plugins/", plugin_registry_view, name="plugin-registry"),
+
+    path('', include('academic.api.urls')),
+    path('', include('assessment.api.urls')),
+    # Phase 2 Sprint 7: training programs. Also carries the public QR
+    # certificate verification route (certificates/verify/<code>) — it was
+    # duplicated here verbatim; the aviation copy is the one kept.
+    path('', include('aviation.urls')),
+    path('', include('language.api.urls')),
+    path('', include('accounts.api.urls')),
+    path('', include('communications.api.urls')),
+    path('', include('ai.urls')),  # Sprint 1: AI provider registry + feature flags
+    path('operations/', include('operations.urls')),
+    path('hospitality/', include('hospitality.urls')),  # Phase 6 hospitality plugin
+    path('inventory/', include('inventory.urls')),      # Phase 7 inventory plugin
+    path('collaboration/', include('collaboration.urls')),
+    path('workflows/', include('workflow_engine.urls')),  # T-WF-06: workflow authoring API
+    path('standards/', include('standards.urls')),
+    # Phase 4 Sprint 21/22: MCP server & connector framework. Their
+    # URLconfs declare absolute api/ prefixes; rebased to the API root.
+    path('', include(_relative_to_api_root(mcp_urlpatterns))),
+    path('', include(_relative_to_api_root(connectors_urlpatterns))),
+    path('lti/', include('lti.lti_urls')),
+    path('calendar-feed.ics', CalendarFeedICS.as_view(), name='calendar-feed-ics'),
+    path('calendar-feed-token/', CalendarFeedTokenView.as_view(), name='calendar-feed-token'),
+    path('activity-stream/', ActivityStreamView.as_view(), name='activity-stream'),
+    path('receipts/<int:receipt_id>/pdf/', ReceiptPdfView.as_view(), name='receipt-pdf'),
+    path('assessment-sections/<int:section_id>/pages/', section_pages, name='section-pages'),
+    path('', include(phase_e_router.urls)),
+    path('schema/', SpectacularAPIView.as_view(), name='api-schema'),
+    # Swagger UI always reads the canonical (v1) schema, whichever mount
+    # the docs page itself was reached through.
+    path('docs/', SpectacularSwaggerView.as_view(url_name='api-v1:api-schema'), name='api-docs'),
+]
+
 urlpatterns = [
     # ── Admin surfaces ────────────────────────────────────────────────
     path("super-admin/", super_admin_site.urls),
@@ -90,38 +170,12 @@ urlpatterns = [
     path("metrics/", metrics_view, name="prometheus-metrics"),
     path("sw.js", service_worker_view, name="service-worker"),
 
-    # ── Plugin registry (ADR-004): state + navigation for the frontend ─
-    path("api/plugins/", plugin_registry_view, name="plugin-registry"),
-
-    # ── API ───────────────────────────────────────────────────────────
-    path('api/', include('academic.api.urls')),
-    path('api/', include('assessment.api.urls')),
-    path('api/', include('aviation.urls')),  # Phase 2 Sprint 7: training programs
-    # Phase 3 Sprint 16: public QR verification — AllowAny, no session; returns
-    # only holder/course/issuer/status.
-    path('api/certificates/verify/<str:code>', public_verify, name='certificate-verify'),
-    path('api/', include('language.api.urls')),
-    path('api/', include('accounts.api.urls')),
-    path('api/', include('communications.api.urls')),
-    path('api/', include('ai.urls')),  # Sprint 1: AI provider registry + feature flags
-    path('api/operations/', include('operations.urls')),
-    path('api/hospitality/', include('hospitality.urls')),  # Phase 6 hospitality plugin
-    path('api/inventory/', include('inventory.urls')),      # Phase 7 inventory plugin
-    path('api/collaboration/', include('collaboration.urls')),
-    path('api/workflows/', include('workflow_engine.urls')),  # T-WF-06: workflow authoring API
-    path('api/standards/', include('standards.urls')),
-    path('', include('mcp.urls')),  # Phase 4 Sprint 21: MCP server & agent exposure
-    path('', include('connectors.urls')),  # Phase 4 Sprint 22: connector framework
-    path('api/lti/', include('lti.lti_urls')),
-    path('api/calendar-feed.ics', CalendarFeedICS.as_view(), name='calendar-feed-ics'),
-    path('api/calendar-feed-token/', CalendarFeedTokenView.as_view(), name='calendar-feed-token'),
-    path('api/activity-stream/', ActivityStreamView.as_view(), name='activity-stream'),
-    path('api/receipts/<int:receipt_id>/pdf/', ReceiptPdfView.as_view(), name='receipt-pdf'),
-    path('api/assessment-sections/<int:section_id>/pages/', section_pages, name='section-pages'),
-    path('', include(phase_e_router.urls)),
-    path('api/', include(phase_e_router.urls)),
-    path('api/schema/', SpectacularAPIView.as_view(), name='api-schema'),
-    path('api/docs/', SpectacularSwaggerView.as_view(url_name='api-schema'), name='api-docs'),
+    # ── API: canonical versioned mount + deprecated alias ─────────────
+    # Same pattern list, two mounts. The alias keeps the historical
+    # unnamespaced names; the canonical mount is namespaced ``api-v1``
+    # so reverse() never has to guess which mount a name belongs to.
+    path('api/v1/', include((api_urlpatterns, 'api'), namespace='api-v1')),
+    path('api/', include(api_urlpatterns)),
 
     # ── Landing (Django-rendered marketing pages) ─────────────────────
     path("", include("home.urls", namespace="landing")),

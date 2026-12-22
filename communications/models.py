@@ -122,9 +122,16 @@ class InAppNotification(models.Model):
 class TenantFile(models.Model):
     """Track uploaded files in the database for audit, search, and cleanup.
 
-    Every file uploaded through FileService creates a TenantFile record.
-    Provides visibility into what files exist per tenant, who uploaded them,
-    and how much storage is being consumed.
+    Provides visibility into what files exist, who uploaded them, and how
+    much storage is being consumed.
+
+    Name kept deliberately in the single-tenant cleanup (P3 item 9): this
+    is a real table (``tenant_files``, migration 0002) behind a public
+    read API (``GET /api/v1/files/``, ``TenantFileViewSet``), so renaming
+    or removing it is a migration + API break, not a remnant sweep. The
+    ``tenant_logo`` upload purpose likewise stays — it is a stored choice
+    value. (Note: no upload path currently creates these records; the
+    old docstring's FileService does not exist.)
     """
 
     class UploadPurpose(models.TextChoices):

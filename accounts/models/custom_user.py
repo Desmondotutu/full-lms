@@ -88,8 +88,18 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
         ('chief_flight_instructor', 'Chief Flight Instructor'),
         ('examiner', 'Examiner'),
         ('instructor', 'Instructor'),
-        # Tier 5 — learning
-        ('student', 'Student'),
+        # TOE accountable posts (P3 D1) — seeded by migration 0022 /
+        # `seed_toe_roles`; permissions in core_platform.rbac.
+        ('accountable_manager', 'Accountable Manager'),
+        ('head_of_training', 'Head of Training'),
+        ('quality_manager', 'Quality Manager'),
+        ('examination_manager', 'Examination Manager'),
+        ('chief_instructor', 'Chief Instructor'),
+        ('assessor', 'Assessor'),
+        ('invigilator', 'Invigilator'),
+        ('auditor', 'Auditor'),
+        # Tier 5 — learning (the TOE "Learner"; slug stays `student`)
+        ('student', 'Learner (Student)'),
         # Floor — read-only (also the observer replacement)
         ('guest', 'Guest'),
     )

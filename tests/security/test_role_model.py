@@ -444,14 +444,34 @@ def _apply_rename(slug, name, rename):
     return new_slug, new_name
 
 
-def _effective_catalogue(migration, rename_migration):
-    """0014's ROLE_CATALOGUE after 0020's rename — what a fresh DB actually
-    ends up with after replaying both data migrations in order."""
+@pytest.fixture(scope="module")
+def toe_migration():
+    import importlib
+
+    # 0022 seeds the TOE posts (P3 D1) on top of 0014 + 0020.
+    return importlib.import_module(
+        "accounts.migrations.0022_alter_customuser_role"
+    )
+
+
+def _effective_catalogue(migration, rename_migration, toe_migration=None):
+    """0014's ROLE_CATALOGUE after 0020's rename and 0022's TOE seed —
+    what a fresh DB actually ends up with after replaying the data
+    migrations in order. 0022 upserts by slug, so its entries replace
+    same-slug rows (instructor/examiner/student) rather than duplicating.
+    """
     ren = rename_migration.ROLE_CATALOGUE_RENAME
-    return [
-        (*_apply_rename(slug, name, ren), scope)
-        for slug, name, scope in migration.ROLE_CATALOGUE
-    ]
+    catalogue = {
+        slug: (slug, name, scope)
+        for slug, name, scope in (
+            (*_apply_rename(slug, name, ren), scope)
+            for slug, name, scope in migration.ROLE_CATALOGUE
+        )
+    }
+    if toe_migration is not None:
+        for slug, name, _description in toe_migration.TOE_ROLE_CATALOGUE:
+            catalogue[slug] = (slug, name, "system")
+    return list(catalogue.values())
 
 
 def _effective_retired(migration, rename_migration):
@@ -476,9 +496,9 @@ class TestMigrationLiterals:
     def test_retired_literals_match(self, migration, rename_migration):
         assert _effective_retired(migration, rename_migration) == RETIRED_ROLE_MAP
 
-    def test_seeded_system_roles_match_live_roles(self, migration, rename_migration):
+    def test_seeded_system_roles_match_live_roles(self, migration, rename_migration, toe_migration):
         seeded_system = {
-            slug for slug, _name, scope in _effective_catalogue(migration, rename_migration)
+            slug for slug, _name, scope in _effective_catalogue(migration, rename_migration, toe_migration)
             if scope == "system"
         }
         assert seeded_system == set(ROLE_PERMISSIONS), (
@@ -488,9 +508,9 @@ class TestMigrationLiterals:
             f"but not seeded is missing from the admin UI."
         )
 
-    def test_seeded_course_roles_match_course_map(self, migration, rename_migration):
+    def test_seeded_course_roles_match_course_map(self, migration, rename_migration, toe_migration):
         seeded_course = {
-            slug for slug, _name, scope in _effective_catalogue(migration, rename_migration)
+            slug for slug, _name, scope in _effective_catalogue(migration, rename_migration, toe_migration)
             if scope == "course"
         }
         # `instructor`, `student`, `examiner` and
@@ -500,24 +520,24 @@ class TestMigrationLiterals:
             ROLE_PERMISSIONS
         )
 
-    def test_no_duplicate_slugs_in_catalogue(self, migration, rename_migration):
-        slugs = [slug for slug, _n, _s in _effective_catalogue(migration, rename_migration)]
+    def test_no_duplicate_slugs_in_catalogue(self, migration, rename_migration, toe_migration):
+        slugs = [slug for slug, _n, _s in _effective_catalogue(migration, rename_migration, toe_migration)]
         assert len(slugs) == len(set(slugs)), f"duplicate catalogue slug: {slugs}"
 
-    def test_every_seeded_slug_resolves_to_grants(self, migration, rename_migration):
+    def test_every_seeded_slug_resolves_to_grants(self, migration, rename_migration, toe_migration):
         """A seeded row whose slug matches nothing is dead weight in the UI."""
-        for slug, _name, scope in _effective_catalogue(migration, rename_migration):
+        for slug, _name, scope in _effective_catalogue(migration, rename_migration, toe_migration):
             table = (
                 ROLE_PERMISSIONS if scope == "system"
                 else COURSE_ROLE_PERMISSIONS
             )
             assert slug in table, f"seeded '{slug}' (scope={scope}) is undefined"
 
-    def test_scopes_are_valid(self, migration, rename_migration):
+    def test_scopes_are_valid(self, migration, rename_migration, toe_migration):
         from accounts.models.role import Role
 
         valid = {Role.SCOPE_SYSTEM, Role.SCOPE_COURSE}
-        for slug, _n, scope in _effective_catalogue(migration, rename_migration):
+        for slug, _n, scope in _effective_catalogue(migration, rename_migration, toe_migration):
             assert scope in valid, f"'{slug}' has invalid scope '{scope}'"
 
     def test_rename_map_targets_exist_in_live_code(self, rename_migration):

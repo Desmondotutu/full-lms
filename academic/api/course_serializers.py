@@ -155,6 +155,17 @@ class CourseListSerializer(serializers.ModelSerializer):
     section = serializers.SerializerMethodField()
     term_name = serializers.SerializerMethodField()
     offering_count = serializers.SerializerMethodField()
+    # Programme category (AMT/AVM/FDK/…) for catalogue browsing (P3 A9).
+    program_code = serializers.CharField(
+        source="program.code", read_only=True, default=None,
+    )
+    program_name = serializers.CharField(
+        source="program.name", read_only=True, default=None,
+    )
+    # Course theme of the representative offering (P3 H6b), same source as
+    # the banner so card and course header agree.
+    theme_color = serializers.SerializerMethodField()
+    banner_style = serializers.SerializerMethodField()
 
     class Meta:
         model = Course
@@ -163,6 +174,8 @@ class CourseListSerializer(serializers.ModelSerializer):
             "institution_name", "department_name", "is_active", "favorited",
             "banner_image", "banner_alt_text", "banner_is_decorative",
             "section", "term_name", "offering_count",
+            "program", "program_code", "program_name",
+            "theme_color", "banner_style",
         ]
 
     def get_favorited(self, obj) -> bool:
@@ -213,6 +226,14 @@ class CourseListSerializer(serializers.ModelSerializer):
         off = self._primary_offering(obj)
         return off.term.name if off else None
 
+    def get_theme_color(self, obj):
+        off = self._primary_offering(obj)
+        return off.theme_color if off else ""
+
+    def get_banner_style(self, obj):
+        off = self._primary_offering(obj)
+        return off.banner_style if off else "gradient"
+
     def get_offering_count(self, obj):
         offerings = getattr(obj, self.PREFETCH_ATTR, None)
         return len(offerings) if offerings is not None else obj.offerings.count()
@@ -235,6 +256,7 @@ class CourseOfferingDisplaySettingsSerializer(serializers.ModelSerializer):
             "course_image", "remove_image",
             "course_image_alt_text", "course_image_is_decorative",
             "roster_visible_to_students",
+            "theme_color", "banner_style",
         ]
         read_only_fields = []
         extra_kwargs = {
@@ -242,7 +264,42 @@ class CourseOfferingDisplaySettingsSerializer(serializers.ModelSerializer):
             "course_image": {"required": False, "allow_null": True},
         }
 
+    def validate_theme_color(self, value):
+        from academic.models.course import THEME_COLOR_RE
+
+        value = (value or "").strip()
+        if value and not THEME_COLOR_RE.match(value):
+            raise serializers.ValidationError(
+                "Theme colour must be a hex colour like #003366."
+            )
+        return value.upper() if value else ""
+
     def validate(self, attrs):
+        # Quota gate (P3 H10): per-file max + per-course storage, crediting
+        # the image being replaced.
+        for image_key in ("banner_image", "course_image"):
+            upload = attrs.get(image_key)
+            if upload:
+                from core_platform.quotas import QuotaExceeded, validate_upload_size
+
+                try:
+                    validate_upload_size(upload)
+                    if self.instance is not None:
+                        from academic.services.storage_quota import check_course_quota
+
+                        replacing = 0
+                        current = getattr(self.instance, image_key, None)
+                        if current:
+                            try:
+                                replacing = current.size or 0
+                            except Exception:
+                                replacing = 0
+                        check_course_quota(
+                            self.instance.course, upload.size or 0,
+                            replacing_bytes=replacing,
+                        )
+                except QuotaExceeded as exc:
+                    raise serializers.ValidationError({image_key: str(exc)})
         # A newly uploaded NON-decorative image requires alt text (spec §7.5).
         for image_key, alt_key, deco_key in (
             ("banner_image", "banner_alt_text", "banner_is_decorative"),
@@ -333,7 +390,7 @@ class CourseOfferingSerializer(serializers.ModelSerializer):
             "schedule_end_time", "location", "banner_image",
             "banner_alt_text", "banner_is_decorative",
             "course_image", "course_image_alt_text", "course_image_is_decorative",
-            "roster_visible_to_students",
+            "roster_visible_to_students", "theme_color", "banner_style",
             "self_enrollment_enabled", "requires_access_code", "enrollment_count",
             "created_at", "updated_at",
         ]
@@ -431,6 +488,40 @@ class ContentItemSerializer(serializers.ModelSerializer):
         from academic.services.html_sanitize import sanitize_html
 
         return sanitize_html(value or "")
+
+    def validate_document(self, upload):
+        # Per-file quota (P3 H10); the per-course check needs the module,
+        # so it runs in validate() below.
+        from core_platform.quotas import QuotaExceeded, validate_upload_size
+
+        if upload:
+            try:
+                validate_upload_size(upload)
+            except QuotaExceeded as exc:
+                raise serializers.ValidationError(str(exc))
+        return upload
+
+    def validate(self, attrs):
+        upload = attrs.get("document")
+        module = attrs.get("module") or getattr(self.instance, "module", None)
+        if upload and module is not None:
+            from core_platform.quotas import QuotaExceeded
+            from academic.services.storage_quota import check_course_quota
+
+            replacing = 0
+            if self.instance is not None and self.instance.document:
+                try:
+                    replacing = self.instance.document.size or 0
+                except Exception:
+                    replacing = 0
+            try:
+                check_course_quota(
+                    module.course, upload.size or 0,
+                    replacing_bytes=replacing,
+                )
+            except QuotaExceeded as exc:
+                raise serializers.ValidationError({"document": str(exc)})
+        return attrs
 
     def get_blocks(self, obj):
         """Own blocks, or — for an LOR-linked item with none of its own — the

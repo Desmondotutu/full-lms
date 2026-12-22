@@ -10,14 +10,20 @@ the SAML 2.0 identity-federation path for ERP-authenticated users.
 
 All talk through a transport function — ``set_transport`` swaps it — so
 tests and the live-credential path share one seam, as in
-``standards.tool_adapters`` and ``ai.ops``. The default transport is a
-deterministic local fake: no network call exists to be flaky, and the
-live-credential path is a *next hardening step*, not a claimed done.
+``standards.tool_adapters`` and ``ai.ops``. Monday.com has a real GraphQL
+transport (``connectors.monday_transport``) used when
+``MONDAY_API_TOKEN`` is configured. The deterministic local fakes are
+reachable only with ``CONNECTORS_ALLOW_LOCAL_FAKES=1`` (tests/demos);
+otherwise an unconfigured system refuses with ``not_configured`` instead
+of returning invented data. Banner/PeopleSoft/Workday/SAP have no real
+transport yet — their roster path is the SIS flat-file import
+(``connectors.sis_flatfile``) — so they report ``not_configured`` too
+unless the fake flag is on.
 """
 
 import itertools
 
-from . import framework
+from . import framework, monday_transport
 from .framework import Change, SyncResult
 
 # ── transport seam ──────────────────────────────────────────────────────────
@@ -38,13 +44,26 @@ def _transport_for(system: str):
     fn = _TRANSPORTS.get(system)
     if fn is not None:
         return fn
-    return {
-        "monday": _local_monday,
-        "banner": _local_banner,
-        "peoplesoft": _local_peoplesoft,
-        "workday_student": _local_workday,
-        "sap": _local_sap,
-    }[system]
+    if system == "monday" and monday_transport.monday_token():
+        return monday_transport.monday_http_transport
+    if monday_transport.allow_local_fakes():
+        return {
+            "monday": _local_monday,
+            "banner": _local_banner,
+            "peoplesoft": _local_peoplesoft,
+            "workday_student": _local_workday,
+            "sap": _local_sap,
+        }[system]
+    missing = (["MONDAY_API_TOKEN"] if system == "monday"
+               else [f"real {system} transport (use the SIS flat-file "
+                     "import, or CONNECTORS_ALLOW_LOCAL_FAKES=1 for "
+                     "tests/demos)"])
+    raise framework.ConnectorError(
+        f"{system} is not configured; no data was synced. "
+        f"Missing: {', '.join(missing)}.",
+        code="not_configured",
+        remediation={"action": "configure_env", "system": system,
+                     "missing": missing})
 
 
 def _call(system: str, operation: str, payload: dict) -> dict:
@@ -100,7 +119,7 @@ class MondayAdapter(framework.ConnectorAdapter):
         return self._pull(entity)
 
     def _pull(self, entity: str) -> SyncResult:
-        board = (self.row.settings_json or {}).get("board_id", "b-demo-1")
+        board = monday_transport.monday_board_id(self.row)
         mapping = {(m.external_entity, m.external_field): m
                    for m in self.row.mappings.all()}
         data = _call("monday", "pull_board", {"board_id": board})
@@ -130,9 +149,16 @@ class MondayAdapter(framework.ConnectorAdapter):
         return result
 
     def _push(self, entity: str) -> SyncResult:
-        board = (self.row.settings_json or {}).get("board_id", "b-demo-1")
-        data = _call("monday", "push_update",
-                     {"board_id": board, "entity": entity})
+        cfg = self.row.settings_json or {}
+        board = monday_transport.monday_board_id(self.row)
+        data = _call("monday", "push_update", {
+            "board_id": board, "entity": entity,
+            "item_id": cfg.get("push_item_id") or cfg.get("item_id"),
+            "external_id": cfg.get("push_external_id"),
+            "body": cfg.get("push_body") or cfg.get("update_body"),
+            "column_values": cfg.get("push_column_values"),
+            "item_name": cfg.get("push_item_name"),
+        })
         result = SyncResult()
         if data.get("ok"):
             result.changes.append(Change(

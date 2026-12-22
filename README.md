@@ -44,6 +44,29 @@ npm install
 npm run dev      # http://127.0.0.1:3000
 ```
 
+Seed demo data (idempotent; `--clean` resets first):
+
+```bash
+python manage.py seed_demo_data
+```
+
+(`seed_tenant_data` remains as a deprecated alias.)
+
+## API versioning
+
+The REST API is mounted twice from one pattern list
+(`flexicash/urls.py::api_urlpatterns`):
+
+| Mount | Status |
+|---|---|
+| `/api/v1/...` | **Canonical.** Namespaced `api-v1` for `reverse()` (e.g. `reverse("api-v1:api-login")`). The SPA client (`frontend/src/api/client.ts`) uses it; override with `VITE_API_BASE_URL`. |
+| `/api/...` | **Deprecated alias.** Identical patterns, unnamespaced names, so existing `reverse("api-login")` calls and absolute `/api/...` links (LTI/SAML callbacks, calendar feeds, download links) keep working. Do not add new unversioned references. |
+
+The OpenAPI schema (`/api/v1/schema/`, Swagger UI at `/api/v1/docs/`)
+publishes the `/api/v1/` paths only. There are no `/api/api/...` routes:
+the former double-prefixed mounts (scorm-packages, originality, …) answer
+only at their clean paths and the v1 equivalents.
+
 ## End-to-end tests
 
 The Playwright suite runs against a production build, not the dev server:
@@ -67,5 +90,5 @@ The local PostgreSQL allows 30 connections, so 27 are usable. Even the old
 4-worker run peaked at 8 connections.
 
 CI runs the same suite in the `e2e` job of `.github/workflows/ci.yml`. That job
-starts Postgres and Redis, runs the migrations and `seed_tenant_data`, then runs
+starts Postgres and Redis, runs the migrations and `seed_demo_data`, then runs
 the specs.

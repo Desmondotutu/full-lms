@@ -140,3 +140,72 @@ def _may_edit_course(user, course) -> bool:
     return access.can(Permission.COURSE_EDIT) or access.can(
         Permission.CONTENT_BUILD
     )
+
+
+class ContentCopyViewSet(viewsets.GenericViewSet):
+    """Copy selected content between courses (P3 B2, "Copy Content").
+
+    POST /api/content-copy/
+        {"source_course": 3, "target_course": 7,
+         "module_ids": [11, 12], "content_item_ids": [101]}
+
+    Staff on BOTH courses is required: reading another course's unpublished
+    content and writing into the target are both staff acts, and neither
+    side's standing implies the other. Visibility is preserved (see
+    ``academic.services.content_copy_service``).
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    @action(detail=False, methods=["post"], url_path="")
+    def copy(self, request):
+        from academic.services.content_copy_service import copy_content
+        from academic.services.content_delivery_service import is_course_staff
+
+        source_id = request.data.get("source_course")
+        target_id = request.data.get("target_course")
+        if not source_id or not target_id:
+            return Response(
+                {"detail": "source_course and target_course are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        source = get_object_or_404(Course, pk=source_id)
+        target = get_object_or_404(Course, pk=target_id)
+        if not is_course_staff(request.user, source):
+            return Response(
+                {"detail": "Only teaching staff of the source course can "
+                           "copy its content."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if not is_course_staff(request.user, target):
+            return Response(
+                {"detail": "Only teaching staff of the target course can "
+                           "copy content into it."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        try:
+            result = copy_content(
+                source_course=source,
+                target_course=target,
+                module_ids=request.data.get("module_ids") or [],
+                content_item_ids=request.data.get("content_item_ids") or [],
+            )
+        except (ValidationError, ValueError, TypeError) as exc:
+            detail = exc.messages if isinstance(exc, ValidationError) else [str(exc)]
+            return Response(
+                {"detail": detail}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            {
+                "detail": "Content copied successfully.",
+                "source_course": result.source_course_id,
+                "target_course": result.target_course_id,
+                "modules_copied": result.modules_copied,
+                "content_items_copied": result.content_items_copied,
+                "blocks_copied": result.blocks_copied,
+                "module_id_map": result.module_id_map,
+                "content_item_id_map": result.content_item_id_map,
+                "warnings": result.warnings,
+            },
+            status=status.HTTP_201_CREATED,
+        )

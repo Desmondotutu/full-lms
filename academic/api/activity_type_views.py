@@ -71,6 +71,16 @@ def _can_manage_offering(user, offering):
     )
 
 
+def _files_payload(request):
+    """`files` is a JSON metadata list; an uploaded file sent under that
+    name (instead of `file`) must not reach the JSON field (500)."""
+    files = request.data.get("files")
+    if files is None or isinstance(files, (list, dict)):
+        if isinstance(files, list) and any(hasattr(f, "read") for f in files):
+            return None
+        return files
+    return None
+
 class AssignmentViewSet(viewsets.ModelViewSet):
     queryset = Assignment.objects.select_related(
         "offering", "offering__course",
@@ -147,7 +157,7 @@ class AssignmentViewSet(viewsets.ModelViewSet):
             submission = assignment_service.save_draft(
                 assignment, request.user,
                 text_content=request.data.get("text_content"),
-                files=request.data.get("files"),
+                files=_files_payload(request),
                 upload=request.FILES.get("file"),
             )
         except Exception as exc:
@@ -166,7 +176,7 @@ class AssignmentViewSet(viewsets.ModelViewSet):
             submission = assignment_service.submit_assignment(
                 assignment, request.user,
                 text_content=request.data.get("text_content"),
-                files=request.data.get("files"),
+                files=_files_payload(request),
                 statement_ack=bool(request.data.get("statement_ack", False)),
                 upload=request.FILES.get("file"),
             )

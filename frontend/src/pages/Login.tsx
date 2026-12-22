@@ -21,6 +21,14 @@ export function Login() {
   const [mfaError, setMfaError] = useState('');
   const [mfaLoading, setMfaLoading] = useState(false);
 
+  // Branding (P3 H6): admin-editable name/logo/colour/login text served
+  // by /platform-info/; defaults preserve the previous static rendering.
+  const [brandName, setBrandName] = useState('AviatoLMS');
+  const [brandLogo, setBrandLogo] = useState<string | null>(null);
+  const [brandColor, setBrandColor] = useState('');
+  const [loginHeading, setLoginHeading] = useState('');
+  const [loginText, setLoginText] = useState('');
+
   // SSO state
   const [ssoAvailable, setSsoAvailable] = useState(false);
   const [ssoLabel, setSsoLabel] = useState('Sign in with SSO');
@@ -40,6 +48,13 @@ export function Login() {
       .then((res) => {
         setSsoAvailable(!!res.data?.features?.sso_enabled);
         if (res.data?.features?.sso_label) setSsoLabel(res.data.features.sso_label);
+        if (res.data?.organization_name) setBrandName(res.data.organization_name);
+        if (res.data?.logo_url) setBrandLogo(res.data.logo_url);
+        if (/^#[0-9a-fA-F]{6}$/.test(res.data?.brand_color || '')) {
+          setBrandColor(res.data.brand_color);
+        }
+        if (res.data?.login_heading) setLoginHeading(res.data.login_heading);
+        if (res.data?.login_text) setLoginText(res.data.login_text);
       })
       .catch(() => { /* platform-info unavailable — hide the button */ });
   }, []);
@@ -117,7 +132,20 @@ export function Login() {
       <div className="w-full max-w-md">
         <div className="bg-white rounded-lg border border-neutral-200 p-8 shadow-sm">
           <div className="text-center mb-8">
-            <h1 className="text-2xl font-bold text-primary-700">AviatoLMS</h1>
+            {brandLogo && (
+              <img src={brandLogo} alt={`${brandName} logo`}
+                className="h-14 mx-auto mb-3 object-contain" />
+            )}
+            <h1 className="text-2xl font-bold text-primary-700"
+              style={brandColor ? { color: brandColor } : undefined}>
+              {brandName}
+            </h1>
+            {loginHeading && !mfaStage && (
+              <p className="text-base font-medium text-neutral-700 mt-2">{loginHeading}</p>
+            )}
+            {loginText && !mfaStage && (
+              <p className="text-sm text-neutral-500 mt-1">{loginText}</p>
+            )}
             <p className="text-sm text-neutral-500 mt-1">
               {mfaStage ? t('auth.mfaTitle') : t('auth.signInTitle')}
             </p>
@@ -146,6 +174,7 @@ export function Login() {
                 type="submit"
                 disabled={mfaLoading}
                 className="w-full py-2 px-4 bg-primary-600 text-white rounded-md text-sm font-medium hover:bg-primary-700 disabled:opacity-50 transition-colors"
+                style={brandColor ? { backgroundColor: brandColor } : undefined}
               >
                 {mfaLoading ? t('auth.verifying') : t('auth.verify')}
               </button>
@@ -210,6 +239,7 @@ export function Login() {
               type="submit"
               disabled={loading}
               className="w-full py-2 px-4 bg-primary-600 text-white rounded-md text-sm font-medium hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              style={brandColor ? { backgroundColor: brandColor } : undefined}
             >
               {loading ? t('auth.signingIn') : t('auth.signIn')}
             </button>

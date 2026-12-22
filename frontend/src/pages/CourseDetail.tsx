@@ -43,6 +43,7 @@ import { AccessibilityChecker } from '@/components/AccessibilityChecker';
 import { ExceptionsPanel } from '@/components/ExceptionsPanel';
 import { ScormManager } from '@/components/ScormManager';
 import { DisplaySettingsPanel } from '@/components/DisplaySettingsPanel';
+import { CopyContentPanel } from '@/components/CopyContentPanel';
 import { QuestionBanksPanel } from '@/components/QuestionBanksPanel';
 import { DocumentEditor } from '@/components/DocumentEditor';
 import { CloudStoragePicker } from '@/components/CloudStoragePicker';
@@ -452,6 +453,28 @@ export function CourseDetail() {
   }
 
   const bannerImage = primaryOffering?.banner_image || null;
+  const themeColor =
+    primaryOffering?.theme_color &&
+    /^#[0-9A-Fa-f]{6}$/.test(primaryOffering.theme_color)
+      ? primaryOffering.theme_color
+      : null;
+  const bannerStyle = primaryOffering?.banner_style ?? 'gradient';
+  const headerBackground =
+    bannerImage && bannerStyle !== 'solid'
+      ? {
+          backgroundImage: `linear-gradient(to right, rgba(0,0,0,0.35), rgba(0,0,0,0.1)), url(${bannerImage})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+        }
+      : themeColor
+        ? {
+            backgroundImage:
+              bannerStyle === 'solid'
+                ? undefined
+                : `linear-gradient(135deg, ${themeColor}, ${themeColor}B3)`,
+            backgroundColor: themeColor,
+          }
+        : undefined;
   const statusLabel = course.is_active
     ? t('courseDetail.statusOpen')
     : t('courseDetail.statusClosed');
@@ -489,15 +512,7 @@ export function CourseDetail() {
           <div className="relative w-full">
             <div
               className="relative w-full aspect-[16/5] min-h-[9rem] max-h-56 bg-gradient-to-br from-primary-800 via-primary-600 to-indigo-500"
-              style={
-                bannerImage
-                  ? {
-                      backgroundImage: `linear-gradient(to right, rgba(0,0,0,0.35), rgba(0,0,0,0.1)), url(${bannerImage})`,
-                      backgroundSize: 'cover',
-                      backgroundPosition: 'center',
-                    }
-                  : undefined
-              }
+              style={headerBackground}
             >
               {/* §1.4 — banner pencil opens Display Settings (instructor) */}
               {canEdit && (
@@ -805,6 +820,9 @@ function ContentTab({
   const [search, setSearch] = useState('');
   const [showOfferings, setShowOfferings] = useState(false);
   const [browser, setBrowser] = useState<'lor' | 'collection' | null>(null);
+  // Copy Content (P3 B2): null = closed; moduleId pre-ticks that module
+  // of this course (module "…" menu), undefined opens blank (add menu).
+  const [copyPanel, setCopyPanel] = useState<{ moduleId?: number } | null>(null);
   const queryClient = useQueryClient();
   // B12 — course-level progress-tracking switch (course settings).
   const toggleCourseProgress = useMutation({
@@ -997,6 +1015,7 @@ function ContentTab({
               onOpen={onAddModule}
               label="first"
               onOpenBrowser={setBrowser}
+              onCopyContent={() => setCopyPanel({})}
             />
           )}
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -1018,6 +1037,8 @@ function ContentTab({
                     onReorder={onReorder}
                     onAddModule={onAddModule}
                     onOpenBrowser={setBrowser}
+                    onCopyContent={() => setCopyPanel({})}
+                    onCopyModule={(mid) => setCopyPanel({ moduleId: mid })}
                   />
                         ))}
     </div>
@@ -1032,6 +1053,15 @@ function ContentTab({
           open
           onClose={() => setBrowser(null)}
           modules={modules}
+        />
+      )}
+      {canEdit && copyPanel && (
+        <CopyContentPanel
+          open
+          onClose={() => setCopyPanel(null)}
+          targetCourseId={courseId}
+          initialSourceCourseId={copyPanel.moduleId ? courseId : undefined}
+          initialModuleId={copyPanel.moduleId}
         />
       )}
       {canEdit && browser === 'collection' && (
@@ -1149,6 +1179,8 @@ function SortableModule({
   onReorder,
   onAddModule,
   onOpenBrowser,
+  onCopyContent,
+  onCopyModule,
 }: {
   mod: any;
   allModules: any[];
@@ -1160,6 +1192,8 @@ function SortableModule({
   onReorder: (id: number, direction: -1 | 1) => void;
   onAddModule: () => void;
   onOpenBrowser: (browser: 'lor' | 'collection') => void;
+  onCopyContent?: () => void;
+  onCopyModule?: (moduleId: number) => void;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: mod.id, disabled: !sortable });
@@ -1180,10 +1214,11 @@ function SortableModule({
         offeringId={offeringId}
         onDelete={onDelete}
         onReorder={onReorder}
+        onCopyModule={onCopyModule}
         dragHandle={sortable ? { ref: setActivatorNodeRef, attributes, listeners } : undefined}
       />
       {canEdit && (
-        <AddDivider onOpen={onAddModule} label={mod.title} onOpenBrowser={onOpenBrowser} />
+        <AddDivider onOpen={onAddModule} label={mod.title} onOpenBrowser={onOpenBrowser} onCopyContent={onCopyContent} />
       )}
     </div>
   );
@@ -1197,6 +1232,7 @@ function ModuleCard({
   offeringId,
   onDelete,
   onReorder,
+  onCopyModule,
   dragHandle,
 }: {
   mod: any;
@@ -1206,6 +1242,7 @@ function ModuleCard({
   offeringId: number;
   onDelete: (id: number) => void;
   onReorder?: (id: number, direction: -1 | 1) => void;
+  onCopyModule?: (moduleId: number) => void;
   dragHandle?: { ref: (node: HTMLElement | null) => void; attributes: any; listeners?: any };
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -1440,12 +1477,12 @@ function ModuleCard({
                       Edit / module options
                     </button>
                     <button
-                      disabled
-                      className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
+                      onClick={(e) => { e.stopPropagation(); setMenuOpen(false); onCopyModule?.(mod.id); }}
+                      className="w-full text-start px-3 py-2 text-sm hover:bg-neutral-50"
                       role="menuitem"
-                      title="Module copy arrives with course-copy phase 2"
+                      title="Copy this module into this or another course"
                     >
-                      Copy (not available yet)
+                      Copy…
                     </button>
                     <div className="border-t border-neutral-100">
                       <button
@@ -1495,6 +1532,7 @@ function ModuleCard({
                 canEdit={canEdit}
                 offeringId={offeringId}
                 onDelete={onDelete}
+                onCopyModule={onCopyModule}
               />
             </div>
           ))}
@@ -1603,10 +1641,12 @@ function AddDivider({
   onOpen,
   label,
   onOpenBrowser,
+  onCopyContent,
 }: {
   onOpen: () => void;
   label: string;
   onOpenBrowser?: (browser: 'lor' | 'collection') => void;
+  onCopyContent?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   void label;
@@ -1641,12 +1681,12 @@ function AddDivider({
             Auto-Generate Modules (AI not configured)
           </button>
           <button
-            disabled
-            className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
+            onClick={() => { setMenuOpen(false); onCopyContent?.(); }}
+            className="w-full text-start px-3 py-2 text-sm hover:bg-neutral-50"
             role="menuitem"
-            title="Content copy between courses arrives with the course-copy phase"
+            title="Copy modules or items from another course"
           >
-            Copy Content (not available yet)
+            Copy Content
           </button>
           <button
             disabled

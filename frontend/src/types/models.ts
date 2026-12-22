@@ -34,6 +34,13 @@ export interface CourseListEntry {
   banner_image?: string | null;
   banner_alt_text?: string;
   banner_is_decorative?: boolean;
+  /** Programme category (AMT/AVM/…) for catalogue browsing (P3 A9). */
+  program?: number | null;
+  program_code?: string | null;
+  program_name?: string | null;
+  /** Course theme of the representative offering (P3 H6b). */
+  theme_color?: string;
+  banner_style?: 'gradient' | 'solid' | 'image';
   section?: string | null;
   term_name?: string | null;
   offering_count?: number;
@@ -70,6 +77,9 @@ export interface CourseOffering {
   course_image_alt_text?: string;
   course_image_is_decorative?: boolean;
   roster_visible_to_students?: boolean;
+  /** Per-course theme (P3 H6b): #RRGGBB, blank = platform brand. */
+  theme_color?: string;
+  banner_style?: 'gradient' | 'solid' | 'image';
   self_enrollment_enabled?: boolean;
   requires_access_code?: boolean;
   enrollment_count: number;

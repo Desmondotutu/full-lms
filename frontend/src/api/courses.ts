@@ -161,3 +161,84 @@ export const versionsApi = {
     return apiClient.get<CourseVersion>(`/course-versions/${id}/`);
   },
 };
+
+// ── Public guest catalogue (P3 A9) ────────────────────────────────────────
+// Anonymous read of published courses only; enrolment still needs sign-in.
+
+export interface PublicProgramme {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  program_type: string;
+  course_count: number;
+}
+
+export interface PublicCatalogCourse {
+  id: number;
+  code: string;
+  title: string;
+  description: string;
+  learning_objectives?: string;
+  credits: number;
+  level: string;
+  department_name: string | null;
+  program: { id: number; code: string; name: string } | null;
+  banner_image: string | null;
+  banner_alt_text: string;
+  banner_is_decorative: boolean;
+  theme_color: string;
+  banner_style: 'gradient' | 'solid' | 'image';
+  open_offering_count: number;
+  offerings?: PublicCatalogOffering[];
+}
+
+export interface PublicCatalogOffering {
+  id: number;
+  section: string;
+  term_name: string;
+  instructor_name: string | null;
+  schedule_days: string;
+  schedule_start_time: string | null;
+  schedule_end_time: string | null;
+  location: string;
+  self_enrollment_enabled: boolean;
+  requires_access_code: boolean;
+}
+
+export const publicCatalogApi = {
+  list(params?: { program?: string; search?: string }) {
+    return apiClient.get<{
+      programmes: PublicProgramme[];
+      courses: PublicCatalogCourse[];
+    }>('/public-catalog/', { params });
+  },
+  get(courseId: number) {
+    return apiClient.get<PublicCatalogCourse>(`/public-catalog/${courseId}/`);
+  },
+};
+
+// ── Copy Content between courses (P3 B2) ─────────────────────────────────
+
+export interface ContentCopyPayload {
+  source_course: number;
+  target_course: number;
+  module_ids: number[];
+  content_item_ids: number[];
+}
+
+export interface ContentCopyResult {
+  detail: string;
+  modules_copied: number;
+  content_items_copied: number;
+  blocks_copied: number;
+  module_id_map: Record<string, number>;
+  content_item_id_map: Record<string, number>;
+  warnings: string[];
+}
+
+export const contentCopyApi = {
+  copy(payload: ContentCopyPayload) {
+    return apiClient.post<ContentCopyResult>('/content-copy/copy/', payload);
+  },
+};

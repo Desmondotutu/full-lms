@@ -58,7 +58,8 @@ from .content_delivery_views import (
     ContentProgressViewSet,
     ProgressReportViewSet,
 )
-from .course_copy_views import CourseCopyViewSet
+from .course_copy_views import ContentCopyViewSet, CourseCopyViewSet
+from .public_catalog_views import PublicCatalogDetailView, PublicCatalogView
 from .document_views import (
     ContentCollectionViewSet,
     DocumentViewSet,
@@ -204,6 +205,8 @@ chat_router.register(r"chat/messages", ChatMessageViewSet, basename="chat-messag
 
 # Course copy
 router.register(r"course-copy", CourseCopyViewSet, basename="course-copy")
+# Copy Content between courses (P3 B2)
+router.register(r"content-copy", ContentCopyViewSet, basename="content-copy")
 
 # Goals / outcomes alignment (Blackboard parity — T-BB-03)
 router.register(r"goal-sets", GoalSetViewSet, basename="goal-set")
@@ -463,5 +466,16 @@ urlpatterns += [
         "courses/<int:offering_id>/attendance/regulatory/",
         RegulatoryAttendanceReportView.as_view(),
         name="attendance-regulatory",
+    ),
+]
+
+
+# Public guest catalogue (P3 A9) — anonymous, published courses only.
+urlpatterns += [
+    path("public-catalog/", PublicCatalogView.as_view(), name="public-catalog"),
+    path(
+        "public-catalog/<int:course_id>/",
+        PublicCatalogDetailView.as_view(),
+        name="public-catalog-detail",
     ),
 ]

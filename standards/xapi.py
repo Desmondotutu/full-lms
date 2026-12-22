@@ -262,7 +262,7 @@ def _parse_timestamp(raw) -> "object":
     except ValueError as exc:
         raise ValidationError(f"timestamp {raw!r} is not ISO 8601.") from exc
     if timezone.is_naive(parsed):
-        parsed = timezone.make_aware(parsed, timezone.utc)
+        parsed = timezone.make_aware(parsed, datetime.timezone.utc)
     return parsed
 
 

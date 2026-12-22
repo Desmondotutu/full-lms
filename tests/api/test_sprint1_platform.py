@@ -366,8 +366,9 @@ class TestAIProviderRegistry:
 class TestApiContractSurface:
     def test_openapi_schema_includes_new_endpoints(self, db):
         user = _user("schemafetch", "student")
-        r = _client(user).get("/api/schema/")
+        # P3 item 3: schema publishes canonical /api/v1/ paths only.
+        r = _client(user).get("/api/v1/schema/")
         assert r.status_code == 200
         body = r.content.decode("utf-8")
-        assert "/api/feature-flags" in body
-        assert "/api/ai-providers" in body
+        assert "/api/v1/feature-flags" in body
+        assert "/api/v1/ai-providers" in body

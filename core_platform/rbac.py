@@ -312,6 +312,138 @@ ROLE_PERMISSIONS: dict[str, set[Permission]] = {
     # per docs/role_extract_for_reference.txt Part VII. Each replacement is a
     # permission superset of what it replaced, so no user loses access —
     # asserted by tests/security/test_role_model.py.
+
+    # ── TOE (Training Organization Exposition) seed roles (P3 D1) ──
+    # The AATC TOE names these accountable posts; until now none of them
+    # existed as assignable system roles (head_of_training/qm were only
+    # strings in the workflow-authoring allowlist). Seeded into the Role
+    # catalogue by accounts migration 0022 / `seed_toe_roles`; Instructor,
+    # Examiner and Learner (the `student` slug) already exist above.
+    #
+    # Accountable Manager: ultimate accountability for the training
+    # organisation — institution-wide read/audit oversight and certificate
+    # release, but not day-to-day course authoring or user administration.
+    "accountable_manager": {
+        Permission.TENANT_VIEW_USERS,
+        Permission.TENANT_VIEW_ANALYTICS,
+        Permission.COURSE_VIEW,
+        Permission.ENROLLMENT_VIEW,
+        Permission.ASSESSMENT_VIEW,
+        Permission.GRADEBOOK_VIEW,
+        Permission.AUDIT_VIEW,
+        Permission.AUDIT_EXPORT,
+        Permission.CERTIFICATE_VIEW,
+        Permission.CERTIFICATE_APPROVE,
+        Permission.FILE_DOWNLOAD,
+    },
+    # Head of Training: owns all on-site training delivery — catalogue
+    # creation/edit/publish (not deletion), enrolment, assessment and
+    # scheduling. This slug was already referenced by the workflow
+    # authoring allowlist; it is a real role now.
+    "head_of_training": {
+        Permission.TENANT_VIEW_USERS,
+        Permission.TENANT_VIEW_ANALYTICS,
+        Permission.COURSE_CREATE,
+        Permission.COURSE_EDIT,
+        Permission.COURSE_VIEW,
+        Permission.COURSE_PUBLISH,
+        Permission.ENROLLMENT_MANAGE,
+        Permission.ENROLLMENT_VIEW,
+        Permission.ASSESSMENT_CREATE,
+        Permission.ASSESSMENT_GRADE,
+        Permission.ASSESSMENT_VIEW,
+        Permission.GRADEBOOK_VIEW,
+        Permission.GRADEBOOK_EDIT,
+        Permission.CERTIFICATE_VIEW,
+        Permission.CERTIFICATE_REQUEST,
+        Permission.SCHEDULE_MANAGE,
+        Permission.FILE_UPLOAD,
+        Permission.FILE_DOWNLOAD,
+    },
+    # Quality Manager: QMS oversight — read/audit everywhere, edits
+    # nothing in delivery. (The workflow allowlist's legacy `qm` string
+    # is superseded by this slug.)
+    "quality_manager": {
+        Permission.TENANT_VIEW_USERS,
+        Permission.TENANT_VIEW_ANALYTICS,
+        Permission.COURSE_VIEW,
+        Permission.ENROLLMENT_VIEW,
+        Permission.ASSESSMENT_VIEW,
+        Permission.GRADEBOOK_VIEW,
+        Permission.AUDIT_VIEW,
+        Permission.AUDIT_EXPORT,
+        Permission.CERTIFICATE_VIEW,
+        Permission.FILE_DOWNLOAD,
+    },
+    # Examination Manager: owns examinations — assessment authoring and
+    # grading, gradebook, recording final results and requesting
+    # certificates (release stays with admins/Accountable Manager).
+    "examination_manager": {
+        Permission.COURSE_VIEW,
+        Permission.COURSE_EDIT,
+        Permission.ENROLLMENT_VIEW,
+        Permission.ASSESSMENT_CREATE,
+        Permission.ASSESSMENT_GRADE,
+        Permission.ASSESSMENT_VIEW,
+        Permission.GRADEBOOK_VIEW,
+        Permission.GRADEBOOK_EDIT,
+        Permission.CERTIFICATE_VIEW,
+        Permission.CERTIFICATE_REQUEST,
+        Permission.CERTIFICATE_RECORD_RESULTS,
+        Permission.SCHEDULE_MANAGE,
+        Permission.FILE_UPLOAD,
+        Permission.FILE_DOWNLOAD,
+    },
+    # Chief Instructor (generic TOE post; chief_flight_instructor remains
+    # the flight-specific one): teaching oversight — edits/publishes
+    # course content and marks, but does not mint/delete catalogue rows.
+    "chief_instructor": {
+        Permission.COURSE_EDIT,
+        Permission.COURSE_VIEW,
+        Permission.COURSE_PUBLISH,
+        Permission.ENROLLMENT_MANAGE,
+        Permission.ENROLLMENT_VIEW,
+        Permission.ASSESSMENT_CREATE,
+        Permission.ASSESSMENT_GRADE,
+        Permission.ASSESSMENT_VIEW,
+        Permission.GRADEBOOK_VIEW,
+        Permission.GRADEBOOK_EDIT,
+        Permission.CERTIFICATE_VIEW,
+        Permission.CERTIFICATE_REQUEST,
+        Permission.FILE_UPLOAD,
+        Permission.FILE_DOWNLOAD,
+    },
+    # Assessor: assesses competence — grades and views results, does not
+    # author assessments or edit course content.
+    "assessor": {
+        Permission.COURSE_VIEW,
+        Permission.ENROLLMENT_VIEW,
+        Permission.ASSESSMENT_GRADE,
+        Permission.ASSESSMENT_VIEW,
+        Permission.GRADEBOOK_VIEW,
+        Permission.CERTIFICATE_VIEW,
+        Permission.FILE_DOWNLOAD,
+    },
+    # Invigilator: supervises examination sittings — sees the course,
+    # its assessments and the enrolment roster for identity checks;
+    # no grading or content rights.
+    "invigilator": {
+        Permission.COURSE_VIEW,
+        Permission.ENROLLMENT_VIEW,
+        Permission.ASSESSMENT_VIEW,
+    },
+    # Auditor: independent read-only audit access (internal/external
+    # quality audits), including audit-trail export.
+    "auditor": {
+        Permission.COURSE_VIEW,
+        Permission.ENROLLMENT_VIEW,
+        Permission.ASSESSMENT_VIEW,
+        Permission.GRADEBOOK_VIEW,
+        Permission.AUDIT_VIEW,
+        Permission.AUDIT_EXPORT,
+        Permission.CERTIFICATE_VIEW,
+        Permission.FILE_DOWNLOAD,
+    },
 }
 
 
@@ -670,9 +802,15 @@ def require_perm(permission: Permission):
     """
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
-        def wrapper(view, request, *args, **kwargs):
+        def wrapper(*args, **kwargs):
             from django.http import JsonResponse
 
+            # Works on DRF actions (view, request, ...) and plain function
+            # views (request, ...): the request is whichever leading
+            # argument carries a user.
+            request = next(
+                (a for a in args[:2] if hasattr(a, "user")), args[0],
+            )
             ctx = AuthContext(user=request.user)
             try:
                 authorize(permission, ctx)
@@ -681,7 +819,7 @@ def require_perm(permission: Permission):
                     {"error": "forbidden", "detail": str(e)},
                     status=403,
                 )
-            return func(view, request, *args, **kwargs)
+            return func(*args, **kwargs)
         return wrapper
     return decorator
 
@@ -703,15 +841,18 @@ def require_any_perm(*permissions: Permission):
 
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
-        def wrapper(view, request, *args, **kwargs):
+        def wrapper(*args, **kwargs):
             from django.http import JsonResponse
 
+            request = next(
+                (a for a in args[:2] if hasattr(a, "user")), args[0],
+            )
             ctx = AuthContext(user=request.user)
             violations = []
             for permission in permissions:
                 try:
                     authorize(permission, ctx)
-                    return func(view, request, *args, **kwargs)
+                    return func(*args, **kwargs)
                 except PolicyViolation as exc:
                     violations.append(f"{permission.value}: {exc}")
             return JsonResponse(

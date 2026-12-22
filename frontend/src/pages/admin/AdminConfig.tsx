@@ -135,7 +135,7 @@ const datetimeRender = (v: any) => v ? new Date(v).toLocaleString() : '—';
 // course on the roster, not here.
 const ROLE_OPTIONS: [string, string][] = [
   ['platform_admin', 'System Administrator'],
-  ['tenant_admin', 'Tenant Administrator'],
+  ['institution_admin', 'Institution Administrator'],
   ['compliance_officer', 'Compliance Officer'],
   ['ai_administrator', 'AI Administrator'],
   ['transcript_officer', 'Transcript Officer'],
@@ -145,7 +145,16 @@ const ROLE_OPTIONS: [string, string][] = [
   ['chief_flight_instructor', 'Chief Flight Instructor'],
   ['examiner', 'Examiner'],
   ['instructor', 'Instructor'],
-  ['student', 'Student'],
+  // TOE accountable posts (P3 D1), seeded by migration 0022.
+  ['accountable_manager', 'Accountable Manager'],
+  ['head_of_training', 'Head of Training'],
+  ['quality_manager', 'Quality Manager'],
+  ['examination_manager', 'Examination Manager'],
+  ['chief_instructor', 'Chief Instructor'],
+  ['assessor', 'Assessor'],
+  ['invigilator', 'Invigilator'],
+  ['auditor', 'Auditor'],
+  ['student', 'Learner (Student)'],
   ['guest', 'Guest'],
 ];
 

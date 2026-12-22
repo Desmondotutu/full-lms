@@ -87,7 +87,16 @@ def apply_sync(connector: ExternalConnector, *, direction: str,
     never raises for per-row failures — the report is the deliverable.
     """
     adapter = framework.get_adapter(connector)
-    result = adapter.sync(direction=direction, entity=entity)
+    try:
+        result = adapter.sync(direction=direction, entity=entity)
+    except framework.ConnectorError as exc:
+        # Record the failure so the status API can show the last sync
+        # result honestly (e.g. Monday not_configured), then re-raise.
+        _audit(actor, "connector.sync_failed", connector.system,
+               request=request, severity=AuditEventSeverity.WARNING,
+               direction=direction, entity=entity,
+               code=exc.code, detail=exc.detail)
+        raise
 
     applied, skipped, errors = [], list(result.skipped), []
     for change in result.changes:

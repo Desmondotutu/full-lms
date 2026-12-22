@@ -1,20 +1,22 @@
-# Core
-Django>=4.2,<5.0
-djangorestframework>=3.14,<4.0
+# Core — Django 5.2 LTS (P3 item 10). Floors below are the first releases
+# declaring Django 5.2 support (package classifiers/changelogs), bumped
+# only where the old floor predated 5.2.
+Django>=5.2,<5.3
+djangorestframework>=3.16,<4.0  # 3.16 = first DRF with Django 5.2 support
 celery>=5.3,<6.0
 redis>=5.0,<6.0
 
 # Forms & Admin
-django-crispy-forms>=2.0
-crispy-tailwind>=0.5
-django-colorfield>=0.10
-django-jazzmin>=2.6
-django-celery-results>=2.5
+django-crispy-forms>=2.4  # 2.4 = Django 5.2 era (2.5 declares 5.2)
+crispy-tailwind>=1.0  # template pack only; no 5.2 classifier upstream (last release 1.0.3) — verify in the 5.2 venv
+django-colorfield>=0.14  # 0.14 declares Django 5.2
+django-jazzmin>=3.0  # 3.0 line declares Django 5.2 (2.6 predates it)
+django-celery-results>=2.6  # 2.6 declares Django 5.2
 
 # Storage & Media
 Pillow>=11.0
 boto3>=1.28
-django-storages>=1.14
+django-storages>=1.14.6  # newest 1.14.x; classifiers stop at Django 5.1 — no declaring release, verify S3 backend in the 5.2 venv
 WeasyPrint>=60
 
 # Documents (education-record PDF — weasyprint segfaults
@@ -34,14 +36,14 @@ pywebpush>=2.0
 python-dotenv>=1.0
 
 # Static files
-whitenoise>=6.5
+whitenoise>=6.9  # 6.9+ declares Django 5.2
 
 # API Documentation
-drf-spectacular>=0.27
+drf-spectacular>=0.30  # 0.30 declares Django 5.2 (0.27 predates it)
 
 # ── Phase 4: Production Operations ─────────────────────────────────────────────
 # Security & CORS
-django-cors-headers>=4.3
+django-cors-headers>=4.7  # 4.7 = first with Django 5.2 support
 
 # Production servers
 gunicorn>=22.0
@@ -55,7 +57,7 @@ sentry-sdk[django]>=2.0
 prometheus-client>=0.20
 
 # Backup & restore
-django-dbbackup>=4.2
+django-dbbackup>=5.2  # 5.x reads STORAGES['dbbackup']; 5.2 declares Django 5.2
 
 # ── AI Provider Integration (DEC-14) ──────────────────────────────────────────
 openai>=1.0,<2.0
@@ -65,7 +67,7 @@ httpx>=0.27
 
 # Dev & Test
 pytest>=7.4
-pytest-django>=4.5
+pytest-django>=4.11  # 4.11 = Django 5.2 support
 pytest-cov>=4.1
 # Opt-in clock pinning for the nightly off-hours run (NIGHTLY_CLOCK=HH:MM,
 # see tests/conftest.py::pinned_clock and nightly-tests.sh).
@@ -74,9 +76,9 @@ factory-boy>=3.3
 black>=23.0
 ruff>=0.1
 mypy>=1.5
-django-stubs>=4.2
-djangorestframework-stubs>=3.14
-django-otp>=1.7
+django-stubs>=5.2,<5.3  # stubs track the Django series
+djangorestframework-stubs>=3.16  # track the DRF floor above
+django-otp>=1.7  # no Django classifier upstream; 1.7 test matrix covers 5.2 — verify in the 5.2 venv
 pyotp>=2.9
 webauthn>=3.0
 qrcode>=7.0

@@ -126,7 +126,7 @@ export function SystemSettings() {
               {[
                 { value: 'platform_admin', label: 'Platform Admin' },
                 { value: 'head_of_training', label: 'Head of Training' },
-                { value: 'qm', label: 'Quality Manager' },
+                { value: 'quality_manager', label: 'Quality Manager' },
               ].map(({ value, label }) => (
                 <label key={value} className="flex items-center gap-2">
                   <input

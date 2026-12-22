@@ -17,6 +17,20 @@ import type { CourseOffering } from '@/types/models';
 /** Recommended minimum banner width (px) for the size warning callout. */
 const MIN_BANNER_WIDTH = 1200;
 
+/** Preset course-theme palette (P3 H6b); custom hex sits beside it. */
+const COURSE_THEME_PRESETS: Array<{ name: string; color: string }> = [
+  { name: 'Brand navy', color: '#003366' },
+  { name: 'Sky', color: '#0B5FA5' },
+  { name: 'Teal', color: '#0F766E' },
+  { name: 'Forest', color: '#14532D' },
+  { name: 'Burgundy', color: '#7A1F2B' },
+  { name: 'Plum', color: '#5B2A86' },
+  { name: 'Slate', color: '#334155' },
+  { name: 'Amber', color: '#92400E' },
+];
+
+const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
+
 interface Draft {
   imageFile: File | null;
   removeImage: boolean;
@@ -26,6 +40,8 @@ interface Draft {
   removeBanner: boolean;
   bannerAlt: string;
   bannerDecorative: boolean;
+  themeColor: string;
+  bannerStyle: 'gradient' | 'solid' | 'image';
 }
 
 export function DisplaySettingsPanel({
@@ -73,6 +89,8 @@ export function DisplaySettingsPanel({
     removeBanner: false,
     bannerAlt: current.banner_alt_text ?? '',
     bannerDecorative: !!current.banner_is_decorative,
+    themeColor: current.theme_color ?? '',
+    bannerStyle: current.banner_style ?? 'gradient',
   };
   const update = (patch: Partial<Draft>) => setDraft({ ...d, ...patch });
 
@@ -98,6 +116,8 @@ export function DisplaySettingsPanel({
       if (d.removeBanner) fd.append('remove_banner', 'true');
       fd.append('banner_alt_text', d.bannerDecorative ? '' : d.bannerAlt);
       fd.append('banner_is_decorative', String(d.bannerDecorative));
+      fd.append('theme_color', d.themeColor.trim());
+      fd.append('banner_style', d.bannerStyle);
       return offeringsApi.updateDisplaySettings(offering.id, fd);
     },
     onSuccess: () => {
@@ -116,7 +136,8 @@ export function DisplaySettingsPanel({
 
   const imageNeedsAlt = !d.imageDecorative && !d.imageAlt.trim() && (imagePreview || d.imageFile);
   const bannerNeedsAlt = !d.bannerDecorative && !d.bannerAlt.trim() && (bannerPreview || d.bannerFile);
-  const invalid = !!imageNeedsAlt || !!bannerNeedsAlt;
+  const themeInvalid = d.themeColor.trim() !== '' && !HEX_RE.test(d.themeColor.trim());
+  const invalid = !!imageNeedsAlt || !!bannerNeedsAlt || themeInvalid;
 
   if (!open) return null;
 
@@ -172,6 +193,114 @@ export function DisplaySettingsPanel({
               onAlt={(v) => update({ bannerAlt: v })}
               onDecorative={(v) => update({ bannerDecorative: v })}
             />
+          </section>
+          {/* ── Course theme (P3 H6b) ── */}
+          <section>
+            <h3 className="text-sm font-semibold text-neutral-900 mb-2">Course Theme</h3>
+            <p className="text-xs text-neutral-500 mb-3">
+              Theme colour for this section&apos;s header and catalogue card.
+              Leave unset to use the platform brand colour.
+            </p>
+            <div
+              aria-hidden="true"
+              className={`h-16 rounded-lg border border-neutral-200 mb-3 flex items-end p-2 ${
+                HEX_RE.test(d.themeColor.trim())
+                  ? ''
+                  : 'bg-gradient-to-br from-primary-800 via-primary-600 to-indigo-500'
+              }`}
+              style={
+                HEX_RE.test(d.themeColor.trim())
+                  ? d.bannerStyle === 'solid'
+                    ? { backgroundColor: d.themeColor.trim() }
+                    : {
+                        backgroundImage: `linear-gradient(135deg, ${d.themeColor.trim()}, ${d.themeColor.trim()}B3)`,
+                      }
+                  : undefined
+              }
+            >
+              <span className="text-xs font-semibold text-white drop-shadow">
+                {current.course_title || 'Course header preview'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2 mb-3" role="group" aria-label="Preset theme colours">
+              {COURSE_THEME_PRESETS.map((preset) => (
+                <button
+                  key={preset.color}
+                  type="button"
+                  title={preset.name}
+                  aria-label={`${preset.name} ${preset.color}`}
+                  aria-pressed={d.themeColor.toUpperCase() === preset.color}
+                  onClick={() => update({ themeColor: preset.color })}
+                  className={`w-8 h-8 rounded-full border-2 transition-transform hover:scale-110 ${
+                    d.themeColor.toUpperCase() === preset.color
+                      ? 'border-neutral-900'
+                      : 'border-white shadow'
+                  }`}
+                  style={{ backgroundColor: preset.color }}
+                />
+              ))}
+              <button
+                type="button"
+                onClick={() => update({ themeColor: '' })}
+                aria-pressed={d.themeColor.trim() === ''}
+                className={`h-8 px-2.5 rounded-full border text-xs font-medium transition-colors ${
+                  d.themeColor.trim() === ''
+                    ? 'border-neutral-900 text-neutral-900'
+                    : 'border-neutral-300 text-neutral-600 hover:bg-neutral-50'
+                }`}
+              >
+                Brand default
+              </button>
+            </div>
+            <div className="flex items-center gap-2 mb-1">
+              <input
+                type="color"
+                aria-label="Custom theme colour"
+                value={HEX_RE.test(d.themeColor.trim()) ? d.themeColor.trim() : '#003366'}
+                onChange={(e) => update({ themeColor: e.target.value.toUpperCase() })}
+                className="w-10 h-9 rounded border border-neutral-300 bg-white cursor-pointer"
+              />
+              <input
+                type="text"
+                aria-label="Theme colour hex value"
+                placeholder="#003366"
+                value={d.themeColor}
+                onChange={(e) => update({ themeColor: e.target.value })}
+                maxLength={7}
+                className="input text-sm w-32 font-mono"
+              />
+            </div>
+            {themeInvalid && (
+              <p className="text-xs text-red-600" role="alert">
+                Enter a hex colour like #003366, or clear it for the brand default.
+              </p>
+            )}
+            <fieldset className="mt-3">
+              <legend className="text-xs font-medium text-neutral-700 mb-1.5">
+                Banner style
+              </legend>
+              <div className="space-y-1.5">
+                {(
+                  [
+                    ['gradient', 'Theme gradient (banner image when set)'],
+                    ['solid', 'Solid theme colour'],
+                    ['image', 'Banner image only'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value} className="flex items-center gap-2 text-sm text-neutral-700">
+                    <input
+                      type="radio"
+                      name="banner-style"
+                      value={value}
+                      checked={d.bannerStyle === value}
+                      onChange={() => update({ bannerStyle: value })}
+                      className="w-4 h-4 text-primary-600 border-neutral-300"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
           </section>
         </div>
 

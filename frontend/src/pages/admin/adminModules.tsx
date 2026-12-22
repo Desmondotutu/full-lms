@@ -25,6 +25,8 @@ import { LtiToolsPanel } from './LtiToolsPanel';
 import { FeatureFlagsPanel } from './FeatureFlagsPanel';
 import { AiProvidersPanel } from './AiProvidersPanel';
 import { BrandingPanel } from './BrandingPanel';
+import { QuotasPanel } from './QuotasPanel';
+import { BatchOperationsPanel } from './BatchOperationsPanel';
 import { HealthPanel } from './HealthPanel';
 import { PasswordPolicyPanel } from './PasswordPolicyPanel';
 import { SessionSettingsPanel } from './SessionSettingsPanel';
@@ -92,6 +94,8 @@ const ENTRY_PRIVILEGES: Record<string, string[]> = {
   sso: ['institution_admin', 'platform_admin'],
   lti: ['institution_admin', 'platform_admin'],
   branding: ['institution_admin', 'platform_admin'],
+  quotas: ['institution_admin', 'platform_admin'],
+  batchOperations: ['institution_admin', 'platform_admin'],
   passwordPolicy: ['institution_admin', 'platform_admin'],
   sessionPolicy: ['institution_admin', 'platform_admin'],
   notifications: ['institution_admin', 'platform_admin'],
@@ -226,7 +230,7 @@ export function buildModules(
       module: 'branding',
       group: 'Branding',
       entries: [
-        { key: 'branding', label: 'Branding', hint: 'Deployment theme color with the WCAG contrast gate' },
+        { key: 'branding', label: 'Branding', hint: 'Platform name, logo, theme color and login text' },
       ],
     },
     {
@@ -254,6 +258,7 @@ export function buildModules(
       group: 'Tools & Utilities',
       entries: [
         { key: 'announcements', label: 'Announcements', hint: 'Institution-wide announcements' },
+        { key: 'batchOperations', label: 'Batch Operations', hint: 'Batch course creation, user deletion and enrolment' },
         {
           key: 'workflows',
           label: 'Workflows',
@@ -278,6 +283,7 @@ export function buildModules(
         { key: 'passwordPolicy', label: 'Password & Lock Settings', hint: 'Complexity rules and lockout policy' },
         { key: 'sessionPolicy', label: 'Session Settings', hint: 'Timeout and concurrent-session policy' },
         { key: 'notifications', label: 'Notification Settings', hint: 'Global stream/email/push defaults' },
+        { key: 'quotas', label: 'Upload & Storage Quotas', hint: 'Max upload size and per-course storage quota with usage' },
       ],
     },
   ];
@@ -320,6 +326,8 @@ export function buildPanels(
     { key: 'sso', label: 'Authentication (SSO)', group: 'Integrations', render: () => <SsoSettings /> },
     { key: 'lti', label: 'LTI Tool Providers', group: 'Integrations', plugin: 'lti', render: () => <LtiToolsPanel /> },
     { key: 'branding', label: 'Branding', group: 'Branding', render: () => <BrandingPanel /> },
+    { key: 'quotas', label: 'Upload & Storage Quotas', group: 'System', render: () => <QuotasPanel /> },
+    { key: 'batchOperations', label: 'Batch Operations', group: 'Tools & Utilities', render: () => <BatchOperationsPanel /> },
     { key: 'featureFlags', label: 'Feature Flags', group: 'AI Services', render: () => <FeatureFlagsPanel /> },
     { key: 'aiProviders', label: 'AI Providers', group: 'AI Services', plugin: 'ai', render: () => <AiProvidersPanel /> },
     { key: 'systemSettings', label: 'System Settings (D3/D5)', group: 'System', render: () => <SystemSettings /> },

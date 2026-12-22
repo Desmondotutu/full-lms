@@ -85,6 +85,17 @@ class ProfileSerializer(serializers.ModelSerializer):
             'avatar': {'required': False, 'allow_null': True},
         }
 
+    def validate_avatar(self, upload):
+        # Per-file upload quota (P3 H10).
+        from core_platform.quotas import QuotaExceeded, validate_upload_size
+
+        if upload:
+            try:
+                validate_upload_size(upload)
+            except QuotaExceeded as exc:
+                raise serializers.ValidationError(str(exc))
+        return upload
+
     def validate_timezone(self, value: str) -> str:
         if not value or value == 'UTC':
             return value or 'UTC'

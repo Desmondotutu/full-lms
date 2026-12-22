@@ -98,23 +98,16 @@ _CSRF_ENV = os.getenv("CSRF_TRUSTED_ORIGINS")
 if _CSRF_ENV:
     CSRF_TRUSTED_ORIGINS = [h.strip() for h in _CSRF_ENV.split(",")]
 else:
+    # Single-tenant (P3 item 9): the tenant*.localhost / bigco / smallco
+    # fixture origins from the multi-tenant era are gone. demo/test/aatc
+    # stay — the Playwright suite and local dev still open those hosts.
     CSRF_TRUSTED_ORIGINS = [
         'http://localhost:3000',
         'http://127.0.0.1:3000',
         'http://localhost:3001',
-        'http://tenant.localhost:3000',
-        'http://tenant1.localhost:3000',
-        'http://tenant2.localhost:3000',
-        'http://tenant3.localhost:3000',
-        'http://tenant4.localhost:3000',
-        'http://tenant5.localhost:3000',
-        'http://tenant6.localhost:3000',
-        'http://tenant7.localhost:3000',
         'http://demo.localhost:3000',
         'http://test.localhost:3000',
         'http://aatc.localhost:3000',
-        'http://bigco.localhost:3000',
-        'http://smallco.localhost:3000',
     ]
 
 DEBUG = os.getenv('DEBUG', 'False').lower() in ('true', '1', 'yes')
@@ -150,7 +143,8 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 
 # Browser security headers (SecurityMiddleware)
 SECURE_CONTENT_TYPE_NOSNIFF = True
-SECURE_BROWSER_XSS_FILTER = True
+# SECURE_BROWSER_XSS_FILTER removed: Django dropped the setting (and the
+# X-XSS-Protection header) long before 5.2; it was inert here.
 SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
 
 # X-Frame-Options — set to DENY by default via XFrameOptionsMiddleware;
@@ -219,7 +213,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'drf_spectacular',                   # API docs templates (/api/docs/)
+    'drf_spectacular',                   # API docs templates (/api/v1/docs/)
     'storages',                          # django-storages (S3-compatible)
 
     # Third-party global tools
@@ -367,14 +361,18 @@ SPECTACULAR_SETTINGS = {
     # examiner role + certificate.* permissions (additive only).
     'VERSION': '1.1.0',
     'SERVE_INCLUDE_SCHEMA': False,
-    # Single-tenant: one OpenAPI spec for the platform
-    'SCHEMA_PATH_PREFIX': '/api/',
+    # API versioning (P3 item 3): /api/v1/ is canonical, /api/ a deprecated
+    # alias. The schema publishes v1 paths only — the preprocessing hook
+    # drops the alias mount so operations are not duplicated.
+    'SCHEMA_PATH_PREFIX': '/api/v1/',
+    'PREPROCESSING_HOOKS': [
+        'flexicash.api_versioning.exclude_deprecated_api_alias',
+    ],
     'COMPONENT_SPLIT_REQUEST': True,
     'SORT_OPERATIONS': True,
 }
 
 
-PUBLIC_SCHEMA_NAME = 'public'
 ROOT_URLCONF = 'flexicash.urls'
 
 # Middleware configuration
@@ -395,7 +393,9 @@ MIDDLEWARE = [
     'academic.middleware.ActivityTrackingMiddleware',  # P2-9: last-access instrumentation (throttled)
     'flexicash.middleware.PreferredLanguageMiddleware',  # i18n: per-user language
     'django_otp.middleware.OTPMiddleware',               # MFA: exposes request.user.is_verified()
-    'accounts.api.mfa_views.MFAEnforcementMiddleware',   # MFA: block API until verify()
+    # MFA: block API until verify(). The versioned subclass also allows
+    # the /api/v1/auth/... basics (see flexicash/api_versioning.py).
+    'flexicash.api_versioning.VersionedMFAEnforcementMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'flexicash.middleware.ZeroTrustAuditMiddleware',     # Sprint 3 §2.2: deny-by-default API gate + audit 403s (must be LAST)
@@ -464,7 +464,9 @@ LOCALE_PATHS = [BASE_DIR / 'locale']
 
 TIME_ZONE = 'UTC'
 USE_I18N = True
-USE_L10N = True
+# USE_L10N removed in Django 5.0 (localized formatting is always on).
+# USE_TZ stays explicit: its default flipped to True in 5.0, and the
+# explicit value documents that aware datetimes are intended (5.2 prep).
 USE_TZ = True
 USE_THOUSAND_SEPARATOR = True
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
@@ -474,9 +476,9 @@ BASE_DOMAIN = os.getenv('BASE_DOMAIN', 'aviato-lms.herokuapp.com')
 BASE_URL = f"https://{BASE_DOMAIN}"
 
 # Where a printed certificate's QR code points. Left unset, the certificate
-# engine derives it from the tenant's own registered domain, which is what
-# django-tenants matches the Host header against. Set it only to override that
-# — in development, where the API lives on a port the domain does not carry:
+# engine derives it from the institution's registered domain. Set it only to
+# override that — in development, where the API lives on a port the domain
+# does not carry:
 #   CERTIFICATE_VERIFY_BASE_URL=http://test.localhost:8000
 CERTIFICATE_VERIFY_BASE_URL = os.getenv('CERTIFICATE_VERIFY_BASE_URL', '')
 
@@ -506,31 +508,28 @@ AWS_LOCATION = 'media'
 # enabled. Set USE_S3_MEDIA=0 (or clear the AWS keys) for local-file media
 # in dev — placeholder credentials otherwise make every upload 500.
 _use_s3 = bool(AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY) and os.getenv('USE_S3_MEDIA', '1') not in ('0', 'false', 'False')
-if _use_s3:
-    STORAGES = {
-        'default': {
-            'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage',
-        },
-        'staticfiles': {
-            'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage' if DEBUG
-            else 'whitenoise.storage.CompressedManifestStaticFilesStorage',
-        },
-    }
-else:
+if not _use_s3:
     MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
-    STORAGES = {
-        'default': {
-            'BACKEND': 'django.core.files.storage.FileSystemStorage',
-        },
-        'staticfiles': {
-            'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage' if DEBUG
-            else 'whitenoise.storage.CompressedManifestStaticFilesStorage',
-        },
-    }
-
-# Use Whitenoise only in production (it's slow with ManifestStaticFilesStorage in dev)
-# NOTE: set via STORAGES['staticfiles'] above — Django 4.2+ forbids defining both
-# STORAGES and the legacy STATICFILES_STORAGE setting together.
+# STORAGES is the only storage configuration (Django 5.2 prep): the legacy
+# DEFAULT_FILE_STORAGE / STATICFILES_STORAGE settings were removed in
+# Django 5.1, and django-dbbackup >= 5 reads its storage from the
+# 'dbbackup' alias here (DBBACKUP_STORAGE* now raise at import).
+STORAGES = {
+    'default': {
+        'BACKEND': 'storages.backends.s3boto3.S3Boto3Storage' if _use_s3
+        else 'django.core.files.storage.FileSystemStorage',
+    },
+    # Use Whitenoise only in production (it's slow with
+    # ManifestStaticFilesStorage in dev).
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage' if DEBUG
+        else 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+    },
+    'dbbackup': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        'OPTIONS': {'location': os.path.join(BASE_DIR, 'backups')},
+    },
+}
 
 # STATICFILES_DIRS: Additional directories Django's collectstatic scans.
 # The frontend Vite build outputs here (../staticfiles/react/) on the filesystem
@@ -584,10 +583,9 @@ LOGGING = {
         'require_debug_true': {
             '()': 'django.utils.log.RequireDebugTrue',
         },
-        # Stamp SQL query logs with platform context when OTel is available.
-        'tenant_schema': {
-            '()': 'core_platform.tenant_telemetry.TenantSchemaLogFilter',
-        },
+        # The tenant_schema log filter (core_platform.tenant_telemetry)
+        # was removed in the single-tenant cleanup (P3 item 9): it only
+        # stamped record.tenant_schema='public' and no formatter read it.
     },
     'handlers': {
         'console': {
@@ -621,13 +619,11 @@ LOGGING = {
             'level': 'WARNING',
             'propagate': False,
         },
-        # SQL query logs
-        # Emitted only when SQL_QUERY_LOG=1 (Django writes them at DEBUG);
-        # the filter still stamps records whenever the level is raised.
+        # SQL query logs — emitted only when SQL_QUERY_LOG=1
+        # (Django writes them at DEBUG).
         'django.db.backends': {
             'handlers': ['console'],
             'level': 'DEBUG' if _SQL_QUERY_LOG else 'WARNING',
-            'filters': ['tenant_schema'],
             'propagate': False,
         },
         # Phase 4 TG-4.4: Audit event logger — all security-relevant events go here
@@ -773,10 +769,8 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
-# Per-tenant automation lock (suggested-features 1.1/5.x bundle): when True,
-# tenant-scoped scheduled tasks run only against the schema named in
-# TENANT_AUTOMATION_LOCK_SCHEMA. Set False for the normal run-everywhere mode.
-TENANT_AUTOMATION_SINGLE_SCHEMA = os.getenv("TENANT_AUTOMATION_SINGLE_SCHEMA", "")
+# TENANT_AUTOMATION_SINGLE_SCHEMA (per-tenant automation lock) was removed
+# in the single-tenant cleanup (P3 item 9): nothing read it.
 
 # Supabase / Object storage settings
 SUPABASE_URL = os.getenv("SUPABASE_URL")
@@ -806,18 +800,17 @@ VITE_DEV = os.getenv('VITE_DEV', str(DEBUG)).lower() in ('true', '1', 'yes')
 
 # Sentry (Error Monitoring + Observability)
 # Integration is moved to core_platform.sentry_setup
-# for PII sanitation, tenant tagging, and transaction naming.
+# for PII sanitation and transaction naming.
 SENTRY_DSN = os.getenv("SENTRY_DSN", "")
 SENTRY_TRACES_SAMPLE_RATE = float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.1"))
 SENTRY_PROFILES_SAMPLE_RATE = float(os.getenv("SENTRY_PROFILES_SAMPLE_RATE", "0.1"))
 SENTRY_ENVIRONMENT = os.getenv("SENTRY_ENVIRONMENT", "development" if DEBUG else "production")
 
 # ── Phase 4: DB Backup (django-dbbackup) ─────────────────────────────────────
-DBBACKUP_STORAGE = 'django.core.files.storage.FileSystemStorage'
-DBBACKUP_STORAGE_OPTIONS = {
-    'location': os.path.join(BASE_DIR, 'backups'),
-}
-DBBACKUP_FILENAME_TEMPLATE = 'aviatolms_{datetime}_{database}.{extension}'
+# Storage lives in STORAGES['dbbackup'] above — django-dbbackup >= 5 raises
+# if DBBACKUP_STORAGE / DBBACKUP_STORAGE_OPTIONS are defined.
+# ({databasename} is the placeholder dbbackup formats; {database} KeyErrored.)
+DBBACKUP_FILENAME_TEMPLATE = 'aviatolms_{datetime}_{databasename}.{extension}'
 DBBACKUP_GPG_RECIPIENT = os.getenv('DBBACKUP_GPG_RECIPIENT', '')  # optional PGP encryption
 
 # ── AI Provider Configuration (DEC-14) ────────────────────────────────────────

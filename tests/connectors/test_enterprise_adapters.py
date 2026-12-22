@@ -34,7 +34,10 @@ TEST_DOMAIN = "test.localhost"
 
 
 @pytest.fixture(autouse=True)
-def _reset_transport():
+def _reset_transport(settings):
+    # Local fakes are opt-in since the real Monday transport landed;
+    # these suites exercise the fake explicitly.
+    settings.CONNECTORS_ALLOW_LOCAL_FAKES = True
     yield
     for system in ("peoplesoft", "workday_student", "sap", "sap_saml", "banner"):
         adapters.set_transport(None, system=system)

@@ -19,7 +19,7 @@ from core_platform.audit import AuditEventSeverity
 from core_platform.rbac import Permission, has_permission
 from operations.classroom_models import ClassroomBooking  # noqa: F401 (loaded for FK resolution)
 
-from . import framework, services
+from . import framework, monday_transport, services, sis_flatfile
 from .models import ExternalConnector, OutboundWebhookDelivery, WebhookSubscription
 
 logger = logging.getLogger(__name__)
@@ -49,9 +49,143 @@ class ConnectorListView(APIView):
              "label": r.get_system_display(),
              "is_authorised": r.is_authorised,
              "last_sync_at": r.last_sync_at,
-             "mappings": r.mappings.count()}
+             "mappings": r.mappings.count(),
+             "connection": _connection_status(r)}
             for r in rows
         ]})
+
+
+def _connection_status(row) -> dict:
+    """Configured / local-fake / not-configured state for one connector."""
+    if row is not None and row.system == "monday":
+        return monday_transport.monday_status(row)
+    if monday_transport.allow_local_fakes():
+        state, transport = "local_fake", "local_fake"
+    else:
+        state, transport = "not_configured", "none"
+    return {"system": row.system if row else "",
+            "state": state, "configured": False, "transport": transport,
+            "is_authorised": bool(row.is_authorised) if row else False,
+            "last_sync_at": row.last_sync_at if row else None,
+            "last_sync_result": None,
+            "missing_config": ([] if state == "local_fake" else
+                               ["real transport (SIS flat-file import "
+                                "is available)"])}
+
+
+class ConnectorStatusView(APIView):
+    """GET /api/connectors/status/ — every system's connection state.
+
+    Monday is always present (even with no connector row) so the admin
+    UI can show "not configured" instead of silently omitting it.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not has_permission(request.user, Permission.TENANT_MANAGE):
+            return Response({"detail": "Needs tenant.manage."},
+                            status=status.HTTP_403_FORBIDDEN)
+        rows = {r.system: r for r in ExternalConnector.objects.all()}
+        results = [monday_transport.monday_status(rows.get("monday"))]
+        for system in sorted(rows):
+            if system != "monday":
+                results.append(_connection_status(rows[system]))
+        results.append({"system": "sis_flatfile", "label": "SIS flat-file",
+                        "state": "configured", "configured": True,
+                        "transport": "csv_flatfile",
+                        "missing_config": []})
+        return Response({"results": results})
+
+
+class ConnectorSystemStatusView(APIView):
+    """GET /api/connectors/<system>/status/ — one system's state."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, system):
+        if not has_permission(request.user, Permission.TENANT_MANAGE):
+            return Response({"detail": "Needs tenant.manage."},
+                            status=status.HTTP_403_FORBIDDEN)
+        row = ExternalConnector.objects.filter(system=system).first()
+        if system == "monday":
+            return Response(monday_transport.monday_status(row))
+        if row is None:
+            return Response(
+                {"detail": f"No connector configured for '{system}'.",
+                 "code": "not_configured", "system": system,
+                 "state": "not_configured", "configured": False},
+                status=status.HTTP_404_NOT_FOUND)
+        return Response(_connection_status(row))
+
+
+class SISImportView(APIView):
+    """POST /api/connectors/sis/import/ — Snapshot-style CSV import.
+
+    Multipart files ``users`` / ``courses`` / ``enrolments`` (or
+    ``enrollments``), or JSON ``users_csv`` / ``courses_csv`` /
+    ``enrolments_csv``; optional ``dry_run``. Returns the per-row
+    import report (created/updated/skipped/errors). Formats:
+    connectors/README.md. Scheduled sync uses the
+    ``sync_sis_flatfile`` management command instead.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not has_permission(request.user, Permission.TENANT_MANAGE):
+            return Response({"detail": "Needs tenant.manage."},
+                            status=status.HTTP_403_FORBIDDEN)
+        texts = {}
+        for name, aliases in (("users", ("users", "users_csv")),
+                              ("courses", ("courses", "courses_csv")),
+                              ("enrolments", ("enrolments", "enrollments",
+                                              "enrolments_csv",
+                                              "enrollments_csv"))):
+            upload = next((request.FILES[a] for a in aliases
+                           if a in request.FILES), None)
+            if upload is not None:
+                texts[name] = upload.read().decode("utf-8-sig",
+                                                   errors="replace")
+                continue
+            for alias in aliases:
+                value = request.data.get(alias)
+                if isinstance(value, str) and value.strip():
+                    texts[name] = value
+                    break
+        dry_run = str(request.data.get("dry_run", "")).lower() in (
+            "1", "true", "yes") or request.data.get("dry_run") is True
+        try:
+            report = sis_flatfile.import_sis_texts(dry_run=dry_run, **texts)
+        except ValueError as exc:
+            return Response({"detail": str(exc), "code": "no_sis_files"},
+                            status=status.HTTP_400_BAD_REQUEST)
+        _audit(request.user, "connector.sis_imported", "sis_flatfile",
+               request=request, dry_run=dry_run, **report["totals"])
+        return Response(report)
+
+
+class SISGradeExportView(APIView):
+    """GET /api/connectors/sis/grades/export/ — grade push flat-file.
+
+    Optional ``course_code`` / ``term_code`` filters. Returns CSV.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not has_permission(request.user, Permission.TENANT_MANAGE):
+            return Response({"detail": "Needs tenant.manage."},
+                            status=status.HTTP_403_FORBIDDEN)
+        from django.http import HttpResponse
+
+        text = sis_flatfile.export_grades_csv(
+            course_code=request.query_params.get("course_code", ""),
+            term_code=request.query_params.get("term_code", ""))
+        response = HttpResponse(text, content_type="text/csv")
+        response["Content-Disposition"] = (
+            'attachment; filename="sis_grades.csv"')
+        return response
 
 
 class ConnectorSyncView(APIView):
@@ -98,7 +232,9 @@ class ConnectorSyncView(APIView):
             return Response(
                 {"detail": exc.detail, "code": exc.code,
                  "remediation": exc.remediation},
-                status=status.HTTP_502_BAD_GATEWAY)
+                status=(status.HTTP_503_SERVICE_UNAVAILABLE
+                        if exc.code == "not_configured"
+                        else status.HTTP_502_BAD_GATEWAY))
 
         return Response(report)
 
@@ -342,9 +478,9 @@ class WebhookIngestView(APIView):
 
     @staticmethod
     def _inbound_signing_secret() -> str:
-        from django.conf import settings
-
-        return getattr(settings, "CONNECTORS_INBOUND_WEBHOOK_SECRET", "") or ""
+        # MONDAY_WEBHOOK_SECRET (env or setting) is the Monday name;
+        # CONNECTORS_INBOUND_WEBHOOK_SECRET remains accepted.
+        return monday_transport.monday_webhook_secret()
 
     def _verify_signature(self, request, connector) -> Response | None:
         """401 on a missing/invalid signature when a secret is configured.
@@ -380,6 +516,13 @@ class WebhookIngestView(APIView):
         return None
 
     def post(self, request, system):
+        # Monday webhook registration handshake: echo the challenge.
+        # It arrives before any secret is in play, so it is answered
+        # before signature verification and creates no delivery row.
+        if system == "monday" and isinstance(request.data, dict) \
+                and request.data.get("challenge"):
+            return Response({"challenge": request.data["challenge"]})
+
         connector = ExternalConnector.objects.filter(system=system).first()
         if connector is None:
             return Response({"detail": "Not found."},
@@ -389,13 +532,23 @@ class WebhookIngestView(APIView):
         if rejected is not None:
             return rejected
 
+        data = request.data if isinstance(request.data, dict) else {}
+        event = data.get("event") if isinstance(data.get("event"), dict) else {}
         delivery_id = (request.headers.get("X-Delivery-Id")
-                       or request.data.get("delivery_id") or "")
+                       or data.get("delivery_id") or event.get("id") or "")
+        if not delivery_id and event:
+            # Real Monday payloads carry no delivery id; derive a stable
+            # dedupe key from the event identity so retries dedupe.
+            parts = [str(event.get(k, "")) for k in
+                     ("boardId", "pulseId", "itemId", "type", "triggerTime")]
+            if any(parts):
+                delivery_id = "monday:" + ":".join(parts)
         if not delivery_id:
             return Response({"detail": "delivery_id is required."},
                             status=status.HTTP_400_BAD_REQUEST)
         result = services.ingest_webhook(
             connector, delivery_id=str(delivery_id),
-            event_type=str(request.data.get("event_type", "unknown")),
-            payload=request.data)
+            event_type=str(data.get("event_type") or event.get("type")
+                           or "unknown"),
+            payload=data)
         return Response(result)

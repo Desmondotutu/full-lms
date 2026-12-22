@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -71,6 +71,45 @@ function AuthGuard() {
   return <Outlet />;
 }
 
+/**
+ * Public catalogue shell (P3 A9): /catalog works signed out. Signed-in
+ * users keep the full app layout (sidebar/header); guests get a minimal
+ * public shell with a sign-in link — the page itself decides which
+ * catalogue (member vs guest) to render from auth state.
+ */
+function CatalogLayout() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-neutral-500 text-lg animate-pulse">Loading...</div>
+      </div>
+    );
+  }
+  if (isAuthenticated) {
+    return <AppLayout />;
+  }
+  return (
+    <div className="min-h-screen flex flex-col bg-neutral-50">
+      <header className="bg-white border-b border-neutral-200">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <span className="font-semibold text-neutral-900">AviatoLMS</span>
+          <Link
+            to="/login"
+            state={{ from: '/catalog' }}
+            className="text-sm px-3 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors font-medium"
+          >
+            Sign in
+          </Link>
+        </div>
+      </header>
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
 /** Friendly 404 page for unknown routes. */
 function NotFound() {
   const { t } = useTranslation();
@@ -116,6 +155,11 @@ function AppRoutes() {
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/accept-invite" element={<AcceptInvite />} />
           <Route path="/sso/callback" element={<SsoCallback />} />
+          {/* Public guest catalogue (P3 A9) — outside AuthGuard. */}
+          <Route element={<CatalogLayout />}>
+            <Route path="catalog" element={<Catalog />} />
+            <Route path="public-catalog" element={<Catalog />} />
+          </Route>
           <Route element={<AuthGuard />}>
             <Route element={<AppLayout />}>
               <Route index element={<Dashboard />} />
@@ -198,7 +242,6 @@ function AppRoutes() {
               <Route path="super-admin" element={<RoleGuard roles={['platform_admin']}><SuperAdminPage /></RoleGuard>} />
               <Route path="system-settings" element={<RoleGuard roles={['platform_admin', 'head_of_training']}><SystemSettings /></RoleGuard>} />
               <Route path="profile" element={<Profile />} />
-              <Route path="catalog" element={<Catalog />} />
               {/* GLOBAL-VIEWS-SPEC §1/§3 — global nav surfaces */}
               <Route path="activity" element={<ActivityStream />} />
               <Route path="messages" element={<MessagesPage />} />

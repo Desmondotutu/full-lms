@@ -155,6 +155,8 @@ class CourseViewSet(viewsets.ModelViewSet):
         """
         qs = super().get_queryset()
         if self.action == "list":
+            # program_code/program_name on the card serializer (P3 A9).
+            qs = qs.select_related("program", "department", "institution")
             qs = qs.prefetch_related(
                 Prefetch(
                     "offerings",
@@ -438,7 +440,7 @@ class CourseOfferingViewSet(OfferingFreezeMixin, viewsets.ModelViewSet):
                 return Response(data)
             allowed = {
                 "id", "banner_image", "banner_alt_text", "banner_is_decorative",
-                "roster_visible_to_students",
+                "roster_visible_to_students", "theme_color", "banner_style",
             }
             return Response({k: v for k, v in data.items() if k in allowed})
 

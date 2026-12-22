@@ -12,6 +12,9 @@ ALLOWED_FILE_EXTENSIONS = frozenset({
     "xls", "xlsx", "csv", "ppt", "pptx",
     "jpg", "jpeg", "png", "gif", "zip",
 })
+# Legacy constants, kept for importers: the live limit is the admin-
+# configurable quota (core_platform.quotas, default 256 MB — P3 H10),
+# not this hard-coded 10 MB.
 MAX_FILE_SIZE_MB = 10
 MAX_FILE_SIZE = MAX_FILE_SIZE_MB * 1024 * 1024
 
@@ -30,10 +33,9 @@ def _validate_upload(upload):
     size = getattr(upload, "size", 0) or 0
     if size <= 0:
         raise ValueError("The file is empty.")
-    if size > MAX_FILE_SIZE:
-        raise ValueError(
-            f"File is too large. Maximum size is {MAX_FILE_SIZE_MB} MB."
-        )
+    from core_platform.quotas import validate_upload_size
+
+    validate_upload_size(upload)  # QuotaExceeded is a ValueError
     return name, size
 
 
@@ -62,6 +64,9 @@ def upload_submission_file(submission, user, upload):
     if submission.status == "submitted":
         raise ValueError("Submission is already submitted. Reopen it to add files.")
     name, size = _validate_upload(upload)
+    from academic.services.storage_quota import check_course_quota
+
+    check_course_quota(submission.assignment.offering.course, size)
     return _create_file(
         kind="submission", upload=upload, user=user, name=name, size=size,
         submission=submission,
@@ -72,6 +77,9 @@ def upload_feedback_file(grade, user, upload):
     if not is_assignment_staff(user, grade.assignment):
         raise PermissionError("Only course staff can upload feedback files.")
     name, size = _validate_upload(upload)
+    from academic.services.storage_quota import check_course_quota
+
+    check_course_quota(grade.assignment.offering.course, size)
     return _create_file(
         kind="feedback", upload=upload, user=user, name=name, size=size,
         grade=grade,

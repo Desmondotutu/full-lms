@@ -13,6 +13,7 @@ from . import policy_views
 from .admin_views import AdminUserViewSet, AdminGroupViewSet, AdminPermissionViewSet
 from .enrollment_audit_views import EnrollmentAuditViewSet
 from .custom_role_views import CustomRoleViewSet
+from . import platform_admin_views
 
 router = DefaultRouter()
 router.register(r"admin/users", AdminUserViewSet, basename="admin-user")
@@ -77,4 +78,8 @@ urlpatterns = [
     path("admin/password-policy/", policy_views.password_policy_view, name="api-admin-password-policy"),
     path("admin/session-policy/", policy_views.session_policy_view, name="api-admin-session-policy"),
     path("admin/notification-defaults/", policy_views.notification_defaults_view, name="api-admin-notification-defaults"),
+    # P3 admin platform: editable branding (H6) + configurable quotas (H10).
+    path("admin/branding/", platform_admin_views.admin_branding_view, name="api-admin-branding"),
+    path("admin/quotas/", platform_admin_views.admin_quotas_view, name="api-admin-quotas"),
+    path("admin/quotas/courses/", platform_admin_views.admin_course_quotas_view, name="api-admin-course-quotas"),
 ]

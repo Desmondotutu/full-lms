@@ -169,6 +169,11 @@ class TestSubmissionFiles:
         assert response.data["attachments"][0]["filename"] == "strict.pdf"
 
     def test_rejects_bad_type_size_and_empty_file(self, setup):
+        # The size limit is admin-configurable now (P3 H10, default
+        # 256 MB); pin it to the old hard-coded 10 MB for this check.
+        from core_platform.quotas import set_quota_settings
+
+        set_quota_settings(max_upload_file_size_mb=10)
         instructor = _client(setup["instructor"])
         assignment = _assignment(instructor, setup["offering"])
         student = _client(setup["student"])
@@ -278,6 +283,9 @@ class TestFeedbackFiles:
         ).status_code == 403
 
     def test_feedback_upload_permissions_and_limits(self, setup):
+        from core_platform.quotas import set_quota_settings
+
+        set_quota_settings(max_upload_file_size_mb=10)
         assignment, grade_id, submission_id = self._graded_assignment(setup)
         student = _client(setup["student"])
         instructor = _client(setup["instructor"])

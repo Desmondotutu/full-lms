@@ -224,6 +224,133 @@ class AdminUserViewSet(viewsets.ModelViewSet):
         }, status=status.HTTP_200_OK)
 
     @require_perm(Perm.TENANT_MANAGE_USERS)
+    @action(detail=False, methods=["post"], url_path="batch-delete")
+    def batch_delete(self, request):
+        """POST /api/admin/users/batch-delete/ — batch user deletion (P3 H5).
+
+        Body: {"user_ids": [...], "confirm": true, "permanent": false}.
+        Follows the single-user DELETE semantics: deactivation by
+        default, permanent hard-delete only for platform admins.
+        Safeguards, reported per user (the rest of the batch still runs):
+        confirmation is mandatory; you cannot delete yourself; superadmin
+        (superuser/platform_admin) accounts cannot be batch-deleted; the
+        last active administrator cannot be removed; legal-hold accounts
+        cannot be permanently deleted. Every outcome is audit-logged.
+        """
+        user_ids = request.data.get("user_ids")
+        if not isinstance(user_ids, list) or not user_ids:
+            return Response({"user_ids": ["Provide a non-empty list of user ids."]},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if len(user_ids) > 500:
+            return Response({"user_ids": ["Maximum 500 users per batch."]},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if request.data.get("confirm") is not True:
+            return Response(
+                {"confirm": ["Confirmation required: resend with "
+                             "\"confirm\": true to proceed."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        permanent = request.data.get("permanent") is True
+        if permanent and not (
+            request.user.is_superuser or request.user.role == "platform_admin"
+        ):
+            return Response(
+                {"detail": "Permanent deletion is restricted to platform "
+                           "admins. Omit \"permanent\" to deactivate instead."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        # De-duplicate, preserving order; non-integer ids are row errors.
+        seen, ordered_ids, errors = set(), [], []
+        for raw in user_ids:
+            try:
+                uid = int(raw)
+            except (TypeError, ValueError):
+                errors.append({"id": raw, "errors": ["not a valid user id"]})
+                continue
+            if uid not in seen:
+                seen.add(uid)
+                ordered_ids.append(uid)
+
+        targets = {
+            u.id: u for u in CustomUser.objects.filter(id__in=ordered_ids)
+        }
+        admin_roles = ("platform_admin", "institution_admin")
+        # Active admins who survive this batch; removing admins is only
+        # allowed while at least one active administrator remains.
+        remaining_admins = CustomUser.objects.filter(
+            is_active=True, role__in=admin_roles,
+        ).exclude(id__in=ordered_ids).count()
+
+        deleted, deactivated = [], []
+        for uid in ordered_ids:
+            target = targets.get(uid)
+            if target is None:
+                errors.append({"id": uid, "errors": ["user not found"]})
+                continue
+            if target.id == request.user.id:
+                errors.append({"id": uid, "email": target.email,
+                               "errors": ["you cannot delete your own account"]})
+                continue
+            if target.is_superuser or target.role == "platform_admin":
+                errors.append({"id": uid, "email": target.email,
+                               "errors": ["superadmin accounts cannot be "
+                                          "batch-deleted"]})
+                continue
+            if permanent and target.legal_hold:
+                errors.append({"id": uid, "email": target.email,
+                               "errors": ["account is under legal hold"]})
+                continue
+            is_active_admin = target.is_active and target.role in admin_roles
+            if is_active_admin and remaining_admins < 1:
+                errors.append({"id": uid, "email": target.email,
+                               "errors": ["cannot remove the last active "
+                                          "administrator"]})
+                continue
+            email, role = target.email, target.role
+            if permanent:
+                target.delete()
+                deleted.append({"id": uid, "email": email})
+                action = AuditEventAction.USER_DELETED
+            else:
+                if target.is_active:
+                    target.is_active = False
+                    target.save(update_fields=["is_active"])
+                deactivated.append({"id": uid, "email": email})
+                action = AuditEventAction.USER_DEACTIVATED
+            AuditLogger().log(
+                actor=request.user,
+                action=action,
+                target_type="user",
+                target_id=uid,
+                severity=AuditEventSeverity.WARNING,
+                request=request,
+                metadata={"email": email, "role": role, "batch": True,
+                          "permanent": permanent},
+            )
+
+        AuditLogger().log(
+            actor=request.user,
+            action=AuditEventAction.USER_BATCH_DELETED,
+            target_type="user",
+            target_id=f"batch:{len(deleted) + len(deactivated)}",
+            severity=AuditEventSeverity.WARNING,
+            request=request,
+            metadata={"deleted": len(deleted),
+                      "deactivated": len(deactivated),
+                      "errors": len(errors), "permanent": permanent},
+        )
+        return Response({
+            "deleted_count": len(deleted),
+            "deactivated_count": len(deactivated),
+            "error_count": len(errors),
+            "deleted": deleted,
+            "deactivated": deactivated,
+            "errors": errors,
+            "permanent": permanent,
+        }, status=status.HTTP_200_OK)
+
+    @require_perm(Perm.TENANT_MANAGE_USERS)
     @action(detail=True, methods=["post"], url_path="login-as")
     def login_as(self, request, pk=None):
         """POST /api/admin/users/{id}/login-as/ {reason} — audited impersonation

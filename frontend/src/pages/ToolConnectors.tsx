@@ -37,6 +37,7 @@ import {
   type ToolFile,
 } from '../api/standards';
 import { offeringsApi } from '../api/courses';
+import apiClient from '../api/client';
 import { unpackList } from '../api/pagination';
 import { formatWhen } from '../lib/campusTime';
 import { useToast } from '../hooks/useToast';
@@ -121,6 +122,18 @@ export default function ToolConnectors() {
       }>((await standardsApi.listAdapters()).data),
   });
 
+  // Monday.com is an institution-level connector (not course-scoped like
+  // the vendor tools below), so its connection state gets its own panel.
+  // The status endpoint is admin-only; a 403 just means this viewer is
+  // not an admin, which the panel says instead of failing the page.
+  const mondayStatus = useQuery({
+    queryKey: ['monday-connector-status'],
+    queryFn: async () =>
+      (await apiClient.get<MondayStatus>('/connectors/monday/status/')).data,
+    retry: false,
+    staleTime: 60_000,
+  });
+
   const open = useCallback(
     async (connector: ToolConnector, capability: string) => {
       if (!offeringId) {
@@ -191,6 +204,12 @@ export default function ToolConnectors() {
       {connectors.isError && (
         <Notice kind="bad" title={t('tools.loadFailed')} body={t('tools.retry')} />
       )}
+
+      <MondayStatusPanel
+        status={mondayStatus.data}
+        isError={mondayStatus.isError}
+        isLoading={mondayStatus.isLoading}
+      />
 
       {/* Vendor access is granted per course section, so the section is part of
           the question, not a detail. Saying so up front is what keeps the 404
@@ -462,4 +481,97 @@ function formatBytes(bytes: number): string {
     unit += 1;
   }
   return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+interface MondayStatus {
+  system: string;
+  state: 'configured' | 'local_fake' | 'not_configured';
+  configured: boolean;
+  transport: string;
+  board_id: string | null;
+  webhook_secret_configured: boolean;
+  missing_config: string[];
+  is_authorised: boolean;
+  last_sync_at: string | null;
+  last_sync_result: {
+    status: string;
+    at: string;
+    code?: string;
+    detail?: string;
+    applied?: number;
+    skipped?: number;
+    errors?: number;
+  } | null;
+}
+
+function MondayStatusPanel({
+  status,
+  isError,
+  isLoading,
+}: {
+  status: MondayStatus | undefined;
+  isError: boolean;
+  isLoading: boolean;
+}) {
+  if (isLoading) return null;
+  if (isError || !status) {
+    return (
+      <section className="rounded border p-3 text-sm">
+        <h2 className="font-medium">Monday.com</h2>
+        <p className="text-muted-foreground">
+          Connection status is visible to institution admins only.
+        </p>
+      </section>
+    );
+  }
+  const badge =
+    status.state === 'configured'
+      ? 'bg-emerald-100 text-emerald-800'
+      : status.state === 'local_fake'
+        ? 'bg-amber-100 text-amber-800'
+        : 'bg-muted text-muted-foreground';
+  const label =
+    status.state === 'configured'
+      ? 'Configured'
+      : status.state === 'local_fake'
+        ? 'Local fake (tests/demos only)'
+        : 'Not configured';
+  const last = status.last_sync_result;
+  return (
+    <section className="rounded border p-3 text-sm">
+      <header className="mb-1 flex items-start justify-between gap-2">
+        <div>
+          <h2 className="font-medium">Monday.com</h2>
+          <p className="font-mono text-xs text-muted-foreground">
+            monday · {status.transport}
+            {status.board_id ? ` · board ${status.board_id}` : ''}
+          </p>
+        </div>
+        <span className={`rounded px-2 py-0.5 text-xs ${badge}`}>{label}</span>
+      </header>
+      {status.state === 'not_configured' && (
+        <p className="text-muted-foreground">
+          No Monday data is syncing. Set{' '}
+          <span className="font-mono">{status.missing_config.join(', ')}</span>{' '}
+          on the server to enable the real transport.
+        </p>
+      )}
+      {status.state === 'local_fake' && (
+        <p className="text-muted-foreground">
+          Showing the deterministic local fake because
+          CONNECTORS_ALLOW_LOCAL_FAKES is on. This is not live Monday data.
+        </p>
+      )}
+      <p className="mt-1 text-xs text-muted-foreground">
+        Last sync:{' '}
+        {status.last_sync_at ? formatWhen(status.last_sync_at) : 'never'}
+        {last
+          ? last.status === 'ok'
+            ? ` — ok (${last.applied ?? 0} applied, ${last.skipped ?? 0} skipped, ${last.errors ?? 0} errors)`
+            : ` — failed${last.code ? ` (${last.code})` : ''}${last.detail ? `: ${last.detail}` : ''}`
+          : ''}
+        {' · '}Webhook secret:{' '}
+        {status.webhook_secret_configured ? 'configured' : 'not configured'}
+      </p>
+    </section>
+  );
 }

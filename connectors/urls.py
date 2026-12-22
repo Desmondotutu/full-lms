@@ -1,13 +1,31 @@
 from django.urls import path
 
-from .api import (ConnectorListView, ConnectorSyncView, RosterImportView,
-                  WebhookDeliveryListView, WebhookDeliveryReplayView,
-                  WebhookIngestView, WebhookSubscriptionDetailView,
-                  WebhookSubscriptionListCreateView)
+from .api import (
+                  ConnectorListView,
+                  ConnectorStatusView,
+                  ConnectorSyncView,
+                  ConnectorSystemStatusView,
+                  RosterImportView,
+                  SISGradeExportView,
+                  SISImportView,
+                  WebhookDeliveryListView,
+                  WebhookDeliveryReplayView,
+                  WebhookIngestView,
+                  WebhookSubscriptionDetailView,
+                  WebhookSubscriptionListCreateView,
+)
 from .migration_views import MigrationImportView
 
 urlpatterns = [
     path("api/connectors/", ConnectorListView.as_view(), name="connector-list"),
+    path("api/connectors/status/", ConnectorStatusView.as_view(),
+         name="connector-status"),
+    path("api/connectors/sis/import/", SISImportView.as_view(),
+         name="connector-sis-import"),
+    path("api/connectors/sis/grades/export/", SISGradeExportView.as_view(),
+         name="connector-sis-grade-export"),
+    path("api/connectors/<str:system>/status/",
+         ConnectorSystemStatusView.as_view(), name="connector-system-status"),
     path("api/migration/import/", MigrationImportView.as_view(), name="migration-import"),
     path("api/connectors/<str:system>/sync/",
          ConnectorSyncView.as_view(), name="connector-sync"),

@@ -205,6 +205,19 @@ class SCORMPackageViewSet(viewsets.ModelViewSet):
         from academic.services import scorm_service
 
         package_file = serializer.validated_data.pop("package_file", None)
+        if package_file is not None:
+            # Quota gate (P3 H10) before anything is stored.
+            from core_platform.quotas import QuotaExceeded, validate_upload_size
+            from academic.services.storage_quota import check_course_quota
+
+            try:
+                validate_upload_size(package_file)
+                check_course_quota(
+                    serializer.validated_data.get("course"),
+                    package_file.size or 0,
+                )
+            except QuotaExceeded as exc:
+                raise serializers.ValidationError({"package_file": str(exc)})
         package = serializer.save(uploaded_by=self.request.user)
         if package_file is not None:
             try:

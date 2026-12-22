@@ -47,6 +47,14 @@ COURSE_WIDE_SYSTEM_ROLES: frozenset[str] = frozenset({
     "transcript_officer",
     "compliance_officer",
     "chief_flight_instructor",
+    # TOE oversight posts (P3 D1): accountable for / auditing training
+    # across every course. Chief Instructor, Assessor and Invigilator are
+    # deliberately absent — they act in assigned courses only.
+    "accountable_manager",
+    "head_of_training",
+    "quality_manager",
+    "examination_manager",
+    "auditor",
 })
 
 #: Course roles that confer *learner* standing rather than staff standing.

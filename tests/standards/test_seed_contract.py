@@ -22,9 +22,11 @@ import pathlib
 
 import pytest
 
+# Renamed seed_tenant_data -> seed_demo_data (P3 item 9); the old name is
+# a deprecated alias command. The implementation lives in the new file.
 COMMAND = (
     pathlib.Path(__file__).resolve().parents[2]
-    / "academic" / "management" / "commands" / "seed_tenant_data.py"
+    / "academic" / "management" / "commands" / "seed_demo_data.py"
 )
 
 

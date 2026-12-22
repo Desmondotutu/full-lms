@@ -28,6 +28,10 @@ interface CourseBannerProps {
   leading?: React.ReactNode;
   /** Grey lock overlay label for a closed course (§4.5). */
   closedLabel?: string;
+  /** Per-course theme colour #RRGGBB (P3 H6b); blank = brand gradient. */
+  themeColor?: string;
+  /** How the banner area is painted (P3 H6b). */
+  bannerStyle?: 'gradient' | 'solid' | 'image';
   className?: string;
 }
 
@@ -41,9 +45,34 @@ export function CourseBanner({
   trailing,
   leading,
   closedLabel,
+  themeColor,
+  bannerStyle = 'gradient',
   className = '',
 }: CourseBannerProps) {
   const label = decorative ? undefined : alt || title || undefined;
+  const theme = themeColor && /^#[0-9A-Fa-f]{6}$/.test(themeColor)
+    ? themeColor
+    : null;
+  // solid: flat theme colour (image ignored). image: image only, theme
+  // gradient behind it if no image. gradient (default): theme gradient,
+  // image over it when set — the pre-theme behaviour with brand colours.
+  const showImage = !!image && bannerStyle !== 'solid';
+  const background = showImage
+    ? {
+        backgroundImage:
+          `linear-gradient(to right, rgba(0,0,0,0.35), rgba(0,0,0,0.1)), url(${image})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      }
+    : theme
+      ? {
+          backgroundImage:
+            bannerStyle === 'solid'
+              ? undefined
+              : `linear-gradient(135deg, ${theme}, ${theme}B3)`,
+          backgroundColor: theme,
+        }
+      : undefined;
 
   return (
     <div
@@ -51,16 +80,7 @@ export function CourseBanner({
       aria-label={label}
       aria-hidden={decorative || undefined}
       className={`relative w-full ${heightClass} bg-gradient-to-br from-primary-800 via-primary-600 to-indigo-500 ${className}`}
-      style={
-        image
-          ? {
-              backgroundImage:
-                `linear-gradient(to right, rgba(0,0,0,0.35), rgba(0,0,0,0.1)), url(${image})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-            }
-          : undefined
-      }
+      style={background}
     >
       {trailing && <div className="absolute top-2 end-2 z-10">{trailing}</div>}
 

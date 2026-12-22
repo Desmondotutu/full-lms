@@ -46,6 +46,24 @@ def _can_view_course(user, course) -> bool:
     return _is_staff(user, course) or cds._active_enrollment(user, course) is not None
 
 
+def _validate_upload_or_400(upload, course=None):
+    """Quota gate (P3 H10): per-file max + per-course storage quota.
+
+    Returns an error Response, or None when the upload may proceed.
+    """
+    from core_platform.quotas import QuotaExceeded, validate_upload_size
+
+    try:
+        validate_upload_size(upload)
+        if course is not None:
+            from academic.services.storage_quota import check_course_quota
+
+            check_course_quota(course, upload.size or 0)
+    except QuotaExceeded as exc:
+        return Response({"file": [str(exc)]}, status=400)
+    return None
+
+
 def _validate_blocks(raw) -> list[dict]:
     """Normalise + sanitise a client block list; raises ValueError on bad input."""
     if raw is None:
@@ -257,6 +275,18 @@ class LearningObjectSerializer(serializers.ModelSerializer):
     def validate_body(self, value):
         return sanitize_html(value or "")
 
+    def validate_file(self, upload):
+        # Per-file quota (P3 H10); learning objects are institution-level,
+        # so no per-course quota applies until inserted.
+        from core_platform.quotas import QuotaExceeded, validate_upload_size
+
+        if upload:
+            try:
+                validate_upload_size(upload)
+            except QuotaExceeded as exc:
+                raise serializers.ValidationError(str(exc))
+        return upload
+
     def validate_blocks(self, value):
         try:
             return _validate_blocks(value)
@@ -402,6 +432,16 @@ class ContentCollectionFileSerializer(serializers.ModelSerializer):
         except Exception:
             return ""
 
+    def validate_file(self, upload):
+        from core_platform.quotas import QuotaExceeded, validate_upload_size
+
+        if upload:
+            try:
+                validate_upload_size(upload)
+            except QuotaExceeded as exc:
+                raise serializers.ValidationError(str(exc))
+        return upload
+
 
 class ContentCollectionViewSet(viewsets.ModelViewSet):
     serializer_class = ContentCollectionFileSerializer
@@ -436,6 +476,9 @@ class ContentCollectionViewSet(viewsets.ModelViewSet):
         upload = request.FILES.get("file")
         if not upload:
             return Response({"detail": "file is required."}, status=400)
+        quota_error = _validate_upload_or_400(upload, course)
+        if quota_error is not None:
+            return quota_error
         tags = request.data.get("tags") or []
         if isinstance(tags, str):
             tags = [t.strip() for t in tags.split(",") if t.strip()]
