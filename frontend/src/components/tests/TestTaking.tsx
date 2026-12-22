@@ -521,12 +521,28 @@ export function TestTaking({
                 {t('tests.timeLimit', { defaultValue: 'Time limit' })}
               </dt>
               <dd className="mt-0.5 text-neutral-900">
-                {assessment.time_limit_minutes
+                {assessment.effective_time_limit_minutes ??
+                assessment.time_limit_minutes
                   ? t('tests.minutes', {
                       defaultValue: '{{count}} minutes',
-                      count: assessment.time_limit_minutes,
+                      count:
+                        assessment.effective_time_limit_minutes ??
+                        assessment.time_limit_minutes ??
+                        0,
                     })
                   : t('tests.noTimeLimit', { defaultValue: 'No time limit' })}
+                {assessment.effective_time_limit_minutes &&
+                assessment.time_limit_minutes &&
+                assessment.effective_time_limit_minutes !==
+                  assessment.time_limit_minutes ? (
+                  <span className="block text-xs text-neutral-500">
+                    {t('tests.accommodatedTime', {
+                      defaultValue:
+                        'Includes your accommodation (standard {{count}} minutes)',
+                      count: assessment.time_limit_minutes,
+                    })}
+                  </span>
+                ) : null}
               </dd>
             </div>
             <div>

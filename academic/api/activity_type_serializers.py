@@ -45,7 +45,9 @@ class AssignmentSerializer(serializers.ModelSerializer):
             "submission_drafts_allowed", "max_attempts", "allow_reopen",
             "submission_statement_enabled", "statement_text",
             "group_submission", "group_set", "require_all_members_submit",
-            "blind_marking", "hide_grader", "marking_workflow",
+            "originality_check_enabled",
+            "blind_marking", "class_conversations_enabled",
+            "hide_grader", "marking_workflow",
             "rubric", "rubrics",
             "created_by", "created_at", "updated_at",
         ]

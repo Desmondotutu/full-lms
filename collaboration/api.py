@@ -31,6 +31,7 @@ from collaboration.conversations import (
     can_read,
     create_conversation,
     create_post,
+    get_or_create_class_conversation,
     delete_post,
     restore_revision,
     revision_history,
@@ -176,6 +177,26 @@ class ConversationViewSet(viewsets.ModelViewSet):
                 return Response({"detail": "No such content item."},
                                 status=status.HTTP_404_NOT_FOUND)
 
+        assignment = None
+        if data.get("assignment_id"):
+            from academic.models import Assignment
+
+            assignment = Assignment.objects.filter(
+                pk=data["assignment_id"]).first()
+            if assignment is None:
+                return Response({"detail": "No such assignment."},
+                                status=status.HTTP_404_NOT_FOUND)
+
+        assessment = None
+        if data.get("assessment_id"):
+            from assessment.models import Assessment
+
+            assessment = Assessment.objects.filter(
+                pk=data["assessment_id"]).first()
+            if assessment is None:
+                return Response({"detail": "No such assessment."},
+                                status=status.HTTP_404_NOT_FOUND)
+
         try:
             conversation = create_conversation(
                 actor=request.user,
@@ -188,6 +209,8 @@ class ConversationViewSet(viewsets.ModelViewSet):
                 participant_ids=data.get("participant_ids") or [],
                 shared_offering_ids=data.get("shared_offering_ids") or [],
                 content_item=content_item,
+                assignment=assignment,
+                assessment=assessment,
             )
         except ValidationError as exc:
             return Response({"detail": "; ".join(exc.messages)},
@@ -195,6 +218,50 @@ class ConversationViewSet(viewsets.ModelViewSet):
 
         serializer = self.get_serializer(conversation)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    # ── class conversations on assignments/tests (P0c) ─────────────────────
+
+    @action(detail=False, methods=["post"], url_path="for_assignment")
+    def for_assignment(self, request):
+        """POST {assignment_id} → the assignment's thread (get-or-create)."""
+        from academic.models import Assignment
+
+        return self._for_anchor(request, Assignment, "assignment_id", "assignment")
+
+    @action(detail=False, methods=["post"], url_path="for_assessment")
+    def for_assessment(self, request):
+        """POST {assessment_id} → the test's thread (get-or-create)."""
+        from assessment.models import Assessment
+
+        return self._for_anchor(request, Assessment, "assessment_id", "assessment")
+
+    def _for_anchor(self, request, model, id_field, anchor_field):
+        anchor_id = request.data.get(id_field)
+        if anchor_id is None:
+            return Response({"detail": f"{id_field} is required."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            anchor_id = int(anchor_id)
+        except (TypeError, ValueError):
+            return Response({"detail": f"{id_field} must be an id."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        target = model.objects.filter(pk=anchor_id).first()
+        if target is None:
+            return Response({"detail": f"No such {anchor_field}."},
+                            status=status.HTTP_404_NOT_FOUND)
+        try:
+            conversation, created = get_or_create_class_conversation(
+                actor=request.user, **{anchor_field: target},
+            )
+        except ValidationError as exc:
+            # Toggle off / anonymous grading / not enrolled: a refusal the
+            # panel renders as "not available", not a malformed request.
+            return Response({"detail": "; ".join(exc.messages)},
+                            status=status.HTTP_403_FORBIDDEN)
+        return Response(
+            self.get_serializer(conversation).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
 
     # ── posts ───────────────────────────────────────────────────────────────
 

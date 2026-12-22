@@ -65,6 +65,11 @@ export interface Conversation {
   title: string;
   description: string;
   course_offering: number | null;
+  /** Class-conversation anchors (P0c): exactly one is set on a
+   *  class conversation, all null on ordinary threads. */
+  content_item?: number | null;
+  assignment?: number | null;
+  assessment?: number | null;
   tenant_wide: boolean;
   visibility: 'course' | 'participants';
   author_id: number | null;
@@ -79,6 +84,17 @@ export interface Conversation {
   can_post: boolean;
   can_moderate: boolean;
   last_activity_at: string;
+}
+
+/** The one discussion thread anchored to an assignment or a test (P0c).
+ *  Kept out of ConversationKind: the Discussions tab's kind filter is the
+ *  four course-wide kinds, and a class conversation is reached from its
+ *  assignment/test, not from that list. */
+export interface ClassConversation extends Omit<Conversation, 'kind'> {
+  kind: 'class_conversation';
+  content_item: number | null;
+  assignment: number | null;
+  assessment: number | null;
 }
 
 export interface Mention {
@@ -194,6 +210,24 @@ export const collaborationApi = {
     participant_ids?: number[];
   }) {
     return apiClient.post<Conversation>('/collaboration/conversations/', data);
+  },
+  /** Get-or-create the assignment's class conversation. 201 when this call
+   *  opened it, 200 when it already existed; 403 when the instructor has
+   *  not enabled class conversations (or blind marking is on) or the
+   *  caller is not enrolled/staff for the offering. */
+  classConversationForAssignment(assignmentId: number) {
+    return apiClient.post<ClassConversation>(
+      '/collaboration/conversations/for_assignment/',
+      { assignment_id: assignmentId },
+    );
+  },
+  /** Get-or-create the test's class conversation; same contract as above
+   *  (anonymous grading excludes it). */
+  classConversationForAssessment(assessmentId: number) {
+    return apiClient.post<ClassConversation>(
+      '/collaboration/conversations/for_assessment/',
+      { assessment_id: assessmentId },
+    );
   },
   listPosts(conversationId: number) {
     return apiClient.get<Post[]>(`/collaboration/conversations/${conversationId}/posts/`);

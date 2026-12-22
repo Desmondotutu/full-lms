@@ -55,7 +55,15 @@ class Assignment(models.Model):
     )
     require_all_members_submit = models.BooleanField(default=True)
 
+    # P0c: when on, each submission is originality-checked automatically
+    # at submit time (internal peer comparison; see originality_service).
+    originality_check_enabled = models.BooleanField(default=False)
+
     blind_marking = models.BooleanField(default=False)
+    # P0c (Blackboard parity): a discussion thread on the assignment.
+    # Mutually exclusive with blind marking — a named, course-visible
+    # conversation cannot coexist with anonymous grading (see clean()).
+    class_conversations_enabled = models.BooleanField(default=False)
     hide_grader = models.BooleanField(default=False)
     marking_workflow = models.BooleanField(default=False)
 
@@ -93,6 +101,11 @@ class Assignment(models.Model):
                 )
         if self.cutoff_at and self.due_at and self.cutoff_at < self.due_at:
             errors["cutoff_at"] = "Cutoff cannot be before the due date."
+        if self.class_conversations_enabled and self.blind_marking:
+            errors["class_conversations_enabled"] = (
+                "Class conversations cannot be enabled while blind "
+                "marking is on; turn one of them off."
+            )
         if errors:
             raise ValidationError(errors)
 

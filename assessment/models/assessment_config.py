@@ -128,6 +128,14 @@ class Assessment(models.Model):
                   "double-marking with discrepancy flagging (ManualMarking).",
     )
 
+    # P0c (Blackboard parity): a discussion thread on the test. Mutually
+    # exclusive with anonymous grading (see clean()).
+    class_conversations_enabled = models.BooleanField(
+        default=False,
+        help_text="Allow a class conversation thread on this test. Cannot "
+                  "be combined with anonymous grading.",
+    )
+
     # Peer review (row #32)
     peer_review_enabled = models.BooleanField(
         default=False,
@@ -247,6 +255,11 @@ class Assessment(models.Model):
         if self.group_max_attempts is not None and not self.group_assignment:
             errors["group_max_attempts"] = (
                 "group_max_attempts only applies to group assessments."
+            )
+        if self.class_conversations_enabled and self.anonymous_grading != "none":
+            errors["class_conversations_enabled"] = (
+                "Class conversations cannot be enabled while anonymous "
+                "grading is on; turn one of them off."
             )
         if errors:
             raise ValidationError(errors)

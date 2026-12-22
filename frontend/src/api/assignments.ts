@@ -37,6 +37,8 @@ export interface Assignment {
   pass_grade: string;
   max_attempts: number;
   blind_marking: boolean;
+  originality_check_enabled?: boolean;
+  class_conversations_enabled?: boolean;
   submission_drafts_allowed?: boolean;
   allow_reopen?: boolean;
   submission_statement_enabled?: boolean;
@@ -62,6 +64,8 @@ export interface AssignmentDraft {
   pass_grade?: string | number;
   max_attempts?: number;
   blind_marking?: boolean;
+  originality_check_enabled?: boolean;
+  class_conversations_enabled?: boolean;
   rubric?: number | null;
 }
 

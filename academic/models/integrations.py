@@ -149,9 +149,16 @@ class OriginalityReport(models.Model):
         ("failed", "Failed"),
     ]
 
+    # Exactly one of ``attempt`` / ``assignment_submission`` is set,
+    # depending on what was checked (assessment attempt vs assignment
+    # submission).
     attempt = models.ForeignKey(
         "assessment.AssessmentAttempt", on_delete=models.CASCADE,
-        related_name="originality_reports",
+        related_name="originality_reports", null=True, blank=True,
+    )
+    assignment_submission = models.ForeignKey(
+        "academic.AssignmentSubmission", on_delete=models.CASCADE,
+        related_name="originality_reports", null=True, blank=True,
     )
     provider = models.CharField(
         max_length=50, default="internal",
@@ -185,4 +192,8 @@ class OriginalityReport(models.Model):
         ordering = ["-created_at"]
 
     def __str__(self):
-        return f"Originality({self.provider}, {self.status}) for attempt {self.attempt_id}"
+        target = (
+            f"attempt {self.attempt_id}" if self.attempt_id
+            else f"assignment submission {self.assignment_submission_id}"
+        )
+        return f"Originality({self.provider}, {self.status}) for {target}"

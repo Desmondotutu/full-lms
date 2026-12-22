@@ -11,6 +11,10 @@ import { QuestionBankManager } from './QuestionBankManager';
 import { TestResults, AttemptReviewPanel } from './TestResults';
 import { TestStructureBuilder } from './TestStructureBuilder';
 import { TestTaking } from './TestTaking';
+import { PeerReviewPanel } from './PeerReviewPanel';
+import { AccommodationsPanel } from './AccommodationsPanel';
+import { QuestionAnalysisPanel } from './QuestionAnalysisPanel';
+import { ClassConversationPanel } from '@/components/ClassConversationPanel';
 
 /**
  * The Tests tab (Moodle mod/quiz).
@@ -282,7 +286,9 @@ export function TestsTab({
               <TestCard
                 key={test.id}
                 test={test}
+                offeringId={offeringId}
                 isStaff={isStaff}
+                onSettingsSaved={invalidate}
                 busy={
                   publishTest.isPending ||
                   closeTest.isPending ||
@@ -387,6 +393,8 @@ interface TestFormValues {
   accessCode: string;
   clearAccessCode: boolean;
   navigationMode: Assessment['navigation_mode'];
+  anonymousGrading: 'none' | 'blind' | 'double';
+  classConversations: boolean;
 }
 
 const BLANK_FORM: TestFormValues = {
@@ -405,6 +413,8 @@ const BLANK_FORM: TestFormValues = {
   accessCode: '',
   clearAccessCode: false,
   navigationMode: 'free',
+  anonymousGrading: 'none',
+  classConversations: false,
 };
 
 function formValuesFrom(test: Assessment): TestFormValues {
@@ -426,6 +436,8 @@ function formValuesFrom(test: Assessment): TestFormValues {
     accessCode: '',
     clearAccessCode: false,
     navigationMode: test.navigation_mode,
+    anonymousGrading: test.anonymous_grading ?? 'none',
+    classConversations: !!test.class_conversations_enabled,
   };
 }
 
@@ -445,6 +457,8 @@ function toPayload(values: TestFormValues, isEdit = false): Partial<Assessment> 
     shuffle_questions: values.shuffleQuestions,
     shuffle_options: values.shuffleOptions,
     navigation_mode: values.navigationMode,
+    anonymous_grading: values.anonymousGrading,
+    class_conversations_enabled: values.classConversations,
   };
   if (values.accessCode.trim() !== '') {
     payload.access_code = values.accessCode.trim();
@@ -681,6 +695,48 @@ function TestForm({
       </div>
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <label className="block text-xs text-neutral-600">
+          {t('tests.anonymousGradingLabel', { defaultValue: 'Anonymous grading' })}
+          <select
+            value={form.anonymousGrading}
+            disabled={form.classConversations}
+            onChange={(event) =>
+              update({
+                anonymousGrading: event.target
+                  .value as TestFormValues['anonymousGrading'],
+              })
+            }
+            className="input mt-1 w-full text-sm"
+          >
+            <option value="none">
+              {t('tests.anonymousNone', { defaultValue: 'Off' })}
+            </option>
+            <option value="blind">
+              {t('tests.anonymousBlind', { defaultValue: 'Blind (single grader)' })}
+            </option>
+            <option value="double">
+              {t('tests.anonymousDouble', {
+                defaultValue: 'Parallel (two graders)',
+              })}
+            </option>
+          </select>
+        </label>
+        <label className="flex items-end gap-2 pb-1 text-xs text-neutral-700">
+          <input
+            type="checkbox"
+            checked={form.classConversations}
+            disabled={form.anonymousGrading !== 'none'}
+            onChange={(event) =>
+              update({ classConversations: event.target.checked })
+            }
+          />
+          {t('tests.classConversationsLabel', {
+            defaultValue: 'Class conversations',
+          })}
+        </label>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {checkboxes.map(({ key, label }) => (
           <label key={key} className="flex items-center gap-2 text-xs text-neutral-700">
             <input
@@ -725,7 +781,9 @@ function statusBadge(status: Assessment['status']): string {
 
 function TestCard({
   test,
+  offeringId,
   isStaff,
+  onSettingsSaved,
   busy,
   onEdit,
   onPublish,
@@ -738,7 +796,9 @@ function TestCard({
   onTake,
 }: {
   test: Assessment;
+  offeringId: number;
   isStaff: boolean;
+  onSettingsSaved: () => void;
   busy: boolean;
   onEdit: () => void;
   onPublish: () => void;
@@ -751,6 +811,11 @@ function TestCard({
   onTake: (attemptId: number | null) => void;
 }) {
   const { t } = useTranslation();
+  const [panel, setPanel] = useState<
+    'peer' | 'accommodations' | 'analysis' | null
+  >(null);
+  const togglePanel = (next: 'peer' | 'accommodations' | 'analysis') =>
+    setPanel((current) => (current === next ? null : next));
   const deadlinePassed =
     !!test.deadline && new Date(test.deadline).getTime() < Date.now();
 
@@ -851,6 +916,29 @@ function TestCard({
             </button>
             <button
               type="button"
+              onClick={() => togglePanel('peer')}
+              className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100"
+            >
+              {t('tests.peerReview', { defaultValue: 'Peer review' })}
+            </button>
+            <button
+              type="button"
+              onClick={() => togglePanel('accommodations')}
+              className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100"
+            >
+              {t('tests.accommodations', { defaultValue: 'Accommodations' })}
+            </button>
+            <button
+              type="button"
+              onClick={() => togglePanel('analysis')}
+              className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100"
+            >
+              {t('tests.questionAnalysis', {
+                defaultValue: 'Question analysis',
+              })}
+            </button>
+            <button
+              type="button"
               disabled={busy}
               onClick={onPreview}
               className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
@@ -909,6 +997,43 @@ function TestCard({
       </header>
 
       {!isStaff ? <StudentPanel test={test} onTake={onTake} /> : null}
+      {isStaff && panel === 'peer' ? (
+        <PeerReviewPanel
+          assessmentId={test.id}
+          isStaff
+          peerReviewEnabled={!!test.peer_review_enabled}
+          peerReviewCount={test.peer_review_count ?? 1}
+          onSettingsSaved={onSettingsSaved}
+        />
+      ) : null}
+      {isStaff && panel === 'accommodations' ? (
+        <AccommodationsPanel
+          assessmentId={test.id}
+          offeringId={offeringId}
+          isStaff
+        />
+      ) : null}
+      {isStaff && panel === 'analysis' ? (
+        <QuestionAnalysisPanel assessmentId={test.id} />
+      ) : null}
+      {!isStaff && test.peer_review_enabled ? (
+        <PeerReviewPanel
+          assessmentId={test.id}
+          isStaff={false}
+          peerReviewEnabled
+          peerReviewCount={test.peer_review_count ?? 1}
+        />
+      ) : null}
+      {!isStaff ? (
+        <AccommodationsPanel
+          assessmentId={test.id}
+          offeringId={offeringId}
+          isStaff={false}
+        />
+      ) : null}
+      {test.class_conversations_enabled ? (
+        <ClassConversationPanel assessmentId={test.id} isStaff={isStaff} />
+      ) : null}
     </article>
   );
 }

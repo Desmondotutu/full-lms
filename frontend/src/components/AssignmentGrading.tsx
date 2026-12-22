@@ -5,6 +5,7 @@ import client from '@/api/client';
 import { unpackList, type PaginatedResponse } from '@/api/pagination';
 import { levelPoints, rubricsApi, type Rubric } from '@/api/rubrics';
 import { Modal } from '@/components/Modal';
+import { OriginalityBadge } from './OriginalityBadge';
 import { useToast } from '@/hooks/useToast';
 
 /**
@@ -403,6 +404,9 @@ export default function AssignmentGrading({
                       ? ` · Graded ${selectedGrade.final_grade}/${assignment.max_grade} (${selectedGrade.workflow_state})`
                       : ' · Not graded yet'}
                   </p>
+                  <div className="mt-2">
+                    <OriginalityBadge submissionId={selected.id} canCheck />
+                  </div>
                   {selected.text_content ? (
                     <p className="mt-2 whitespace-pre-wrap text-sm text-neutral-800">
                       {selected.text_content}

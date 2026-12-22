@@ -3,6 +3,7 @@ Peer review API (Blackboard parity row #32).
 
 Staff:   POST /api/peer-reviews/distribute/   {assessment_id}
 Student: GET  /api/peer-reviews/my_reviews/    → assigned reviews
+         GET  /api/peer-reviews/received/      → anonymized feedback received
          GET  /api/peer-reviews/{id}/payload/  → anonymized attempt
          POST /api/peer-reviews/{id}/submit/    {score, rubric_scores, comments}
 """
@@ -123,6 +124,43 @@ class PeerReviewViewSet(viewsets.ReadOnlyModelViewSet):
                 "status": r.status,
                 "submitted": r.status == "submitted",
                 "my_score": r.score,
+            }
+            for r in reviews
+        ])
+
+    @action(detail=False, methods=["get"])
+    def received(self, request):
+        """Submitted reviews of the requesting student's own attempts.
+
+        Anonymized in the other direction from ``payload``: the reviewee
+        sees the score, rubric scores and comments, never who reviewed
+        them. Only submitted reviews are exposed — a pending assignment
+        would leak that a review is coming (and from how many peers).
+        Optional ``?assessment=<id>`` scopes to one assessment.
+        """
+        # Not get_queryset(): that scopes students to reviews they are
+        # assigned to write, which is exactly the wrong direction here.
+        reviews = (
+            PeerReview.objects.select_related("assessment")
+            .filter(
+                reviewee_attempt__student=request.user,
+                status="submitted",
+            )
+            .order_by("assessment_id", "submitted_at", "id")
+        )
+        assessment_id = request.query_params.get("assessment")
+        if assessment_id:
+            reviews = reviews.filter(assessment_id=assessment_id)
+        return Response([
+            {
+                "review_id": r.id,
+                "assessment_id": r.assessment_id,
+                "assessment_title": r.assessment.title,
+                "attempt_id": r.reviewee_attempt_id,
+                "score": str(r.score) if r.score is not None else None,
+                "rubric_scores": r.rubric_scores or {},
+                "comments": r.comments,
+                "submitted_at": r.submitted_at,
             }
             for r in reviews
         ])

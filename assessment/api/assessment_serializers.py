@@ -84,6 +84,8 @@ class AssessmentListSerializer(serializers.ModelSerializer):
             "cooldown_minutes", "total_points", "passing_score_pct", "status",
             "show_results_after", "show_correct_answers",
             "shuffle_questions", "shuffle_options", "requires_access_code",
+            "anonymous_grading", "class_conversations_enabled",
+            "peer_review_enabled", "peer_review_count",
             "assignment_type", "group_assignment", "group_set",
             "group_max_attempts",
             "section_count", "deadline", "created_at", "updated_at",
@@ -105,18 +107,27 @@ class AssessmentSerializer(serializers.ModelSerializer):
         write_only=True, required=False, allow_blank=True, max_length=32,
     )
     requires_access_code = serializers.SerializerMethodField()
+    # P0c: the requesting student's own accommodations + the time limit
+    # they will actually get, so the pre-start screen need not show the
+    # bare class limit to a student who has extra time. Read-only, own
+    # rows only, and deliberately without `reason` (staff's note).
+    my_accommodations = serializers.SerializerMethodField()
+    effective_time_limit_minutes = serializers.SerializerMethodField()
 
     class Meta:
         model = Assessment
         fields = [
             "id", "course_offering", "title", "description", "instructions",
-            "time_limit_minutes", "navigation_mode", "allow_backtracking",
+            "time_limit_minutes", "effective_time_limit_minutes",
+            "my_accommodations",
+            "navigation_mode", "allow_backtracking",
             "max_attempts", "cooldown_minutes", "deadline",
             "total_points", "passing_score_pct",
             "show_results_after", "show_correct_answers",
             "shuffle_questions", "shuffle_options",
             "access_code", "requires_access_code",
-            "anonymous_grading", "peer_review_enabled", "peer_review_count",
+            "anonymous_grading", "class_conversations_enabled",
+            "peer_review_enabled", "peer_review_count",
             "assignment_type", "group_assignment", "group_set",
             "group_max_attempts",
             "open_at", "close_at", "question_behaviour", "overdue_handling",
@@ -133,6 +144,70 @@ class AssessmentSerializer(serializers.ModelSerializer):
 
     def get_requires_access_code(self, obj) -> bool:
         return bool((obj.access_code or "").strip())
+
+    def _request_user(self):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        return user if user is not None and user.is_authenticated else None
+
+    def _my_accommodation_rows(self, obj):
+        user = self._request_user()
+        if user is None:
+            return []
+        return list(obj.accommodations.filter(student=user))
+
+    def get_my_accommodations(self, obj) -> list:
+        return [
+            {"accommodation_type": row.accommodation_type, "value": row.value}
+            for row in self._my_accommodation_rows(obj)
+        ]
+
+    def get_effective_time_limit_minutes(self, obj):
+        """Class limit as attempt-start will apply it to this student.
+
+        Mirrors AssessmentAttemptViewSet.start: per-student override
+        limit first, then each accommodation, then the offering-wide
+        extra minutes. None when the assessment is untimed.
+        """
+        user = self._request_user()
+        minutes = obj.time_limit_minutes
+        if user is not None:
+            from assessment.services.quiz_delivery_service import (
+                effective_settings,
+            )
+            minutes = effective_settings(obj, user)["time_limit_minutes"]
+            for row in self._my_accommodation_rows(obj):
+                minutes = row.effective_time_limit(minutes)
+        if minutes is None:
+            return None
+        offering = obj.course_offering
+        if offering is not None and offering.accommodation_extra_time_minutes:
+            minutes += offering.accommodation_extra_time_minutes
+        return minutes
+
+    def validate(self, attrs):
+        # P0c: class conversations and anonymous grading are mutually
+        # exclusive (Blackboard rule), in both directions — enabling
+        # either while the other is set is refused. The model clean()
+        # states the same rule; Assessment.save() does not full_clean(),
+        # so the API edge enforces it here, merging PATCH attrs over the
+        # stored instance.
+        enabled = attrs.get(
+            "class_conversations_enabled",
+            getattr(self.instance, "class_conversations_enabled", False),
+        )
+        anonymous = attrs.get(
+            "anonymous_grading",
+            getattr(self.instance, "anonymous_grading", "none"),
+        )
+        if enabled and anonymous != "none":
+            raise serializers.ValidationError({
+                "class_conversations_enabled": (
+                    "Class conversations cannot be enabled while anonymous "
+                    "grading is on; turn one of them off."
+                ),
+            })
+        return attrs
 
 
 # ── Accommodations ────────────────────────────────────────────────────────────

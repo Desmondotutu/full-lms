@@ -230,6 +230,11 @@ def can_close(user, conversation) -> bool:
     """
     if can_moderate(user, conversation):
         return True
+    if conversation.kind == Conversation.Kind.CLASS_CONVERSATION:
+        # The thread belongs to the assignment/test, not to whoever
+        # happened to open it first (get-or-create may make that a
+        # student) — locking it is instructor moderation only.
+        return False
     return bool(
         user and user.is_authenticated
         and conversation.author_id == user.id
@@ -306,6 +311,16 @@ def visible_conversations(user):
     staff_offering_ids = set(TeachingAssignment.objects.filter(
         user=user, role__in=["instructor", "ta", "assistant", "examiner"],
     ).values_list("offering_id", flat=True))
+    # The offering's primary instructor is staff too (offering_staff_ids
+    # includes them, so can_read/can_moderate already grant access) — the
+    # listing scope must agree, or an instructor who did not author a
+    # thread (e.g. a class conversation a student opened first) gets a
+    # 404 when moderating it.
+    from academic.models.course import CourseOffering
+
+    staff_offering_ids |= set(CourseOffering.objects.filter(
+        instructor=user,
+    ).values_list("id", flat=True))
     # MEMBERSHIP_STATUSES, not a literal "active": this must agree with
     # member_ids() above. An earlier "active" here made the index narrower
     # than can_read, so a student who had completed a course passed the
@@ -361,6 +376,8 @@ def create_conversation(
     participant_ids: Optional[list] = None,
     shared_offering_ids: Optional[list] = None,
     content_item=None,
+    assignment=None,
+    assessment=None,
 ) -> Conversation:
     """Open a conversation, refusing anything the actor may not create."""
     if kind not in dict(Conversation.Kind.choices):
@@ -386,18 +403,44 @@ def create_conversation(
                 "Only discussions and wikis may be shared across courses."
             )
 
-    # Class conversations anchor to a content item in the same course.
+    # Class conversations anchor to exactly one of a content item, an
+    # assignment, or a test (assessment), in the same course/offering.
+    anchors = [a for a in (content_item, assignment, assessment) if a is not None]
     if kind == Conversation.Kind.CLASS_CONVERSATION:
-        if content_item is None:
+        if len(anchors) != 1:
             raise ValidationError(
-                "A class conversation requires a content_item."
+                "A class conversation requires exactly one anchor: "
+                "content_item, assignment, or assessment."
             )
-        if course_offering is not None and (
+        if content_item is not None and course_offering is not None and (
             content_item.module.course_id != course_offering.course_id
         ):
             raise ValidationError(
                 "The content item must belong to the conversation's course."
             )
+        if assignment is not None:
+            if course_offering is not None and (
+                assignment.offering_id != course_offering.pk
+            ):
+                raise ValidationError(
+                    "The assignment must belong to the conversation's offering."
+                )
+            _require_class_conversations_enabled(assignment, blind=assignment.blind_marking)
+        if assessment is not None:
+            if course_offering is not None and (
+                assessment.course_offering_id != course_offering.pk
+            ):
+                raise ValidationError(
+                    "The assessment must belong to the conversation's offering."
+                )
+            _require_class_conversations_enabled(
+                assessment, blind=assessment.anonymous_grading != "none",
+            )
+    elif anchors:
+        raise ValidationError(
+            "Only a class conversation may anchor to a content item, "
+            "assignment, or assessment."
+        )
 
     conversation = Conversation.objects.create(
         kind=kind,
@@ -408,6 +451,8 @@ def create_conversation(
         visibility=visibility,
         author=actor,
         content_item=content_item,
+        assignment=assignment,
+        assessment=assessment,
     )
     for uid in (participant_ids or []):
         ConversationParticipant.objects.create(
@@ -428,9 +473,83 @@ def create_conversation(
         target_id=conversation.pk,
         metadata={"kind": kind, "offering": getattr(course_offering, "pk", None),
                   "tenant_wide": tenant_wide,
+                  "content_item": getattr(content_item, "pk", None),
+                  "assignment": getattr(assignment, "pk", None),
+                  "assessment": getattr(assessment, "pk", None),
                   "shared_offerings": sorted(shared_offering_ids)},
     )
     return conversation
+
+
+def _require_class_conversations_enabled(target, *, blind: bool) -> None:
+    """The instructor's toggle gates the thread; blind/anonymous grading
+    excludes it outright (Blackboard rule), even if stored data somehow
+    has both set."""
+    if blind:
+        raise ValidationError(
+            "Class conversations are not available while anonymous "
+            "grading is on."
+        )
+    if not target.class_conversations_enabled:
+        raise ValidationError(
+            "Class conversations are not enabled for this "
+            f"{target.__class__.__name__.lower()}."
+        )
+
+
+@transaction.atomic
+def get_or_create_class_conversation(*, actor, assignment=None, assessment=None):
+    """
+    The one class-conversation thread for an assignment or a test.
+
+    Returns ``(conversation, created)``. Refuses (ValidationError) when
+    the toggle is off, anonymous grading is on, or the actor is neither
+    enrolled in nor staff for the offering — the panel is part of the
+    assignment/test, so its audience is exactly that offering's members.
+    """
+    if (assignment is None) == (assessment is None):
+        raise ValidationError(
+            "Pass exactly one of assignment or assessment."
+        )
+    target = assignment if assignment is not None else assessment
+    offering = assignment.offering if assignment is not None else assessment.course_offering
+    if not (
+        actor and actor.is_authenticated
+        and (_is_institution_admin(actor) or actor.id in member_ids(offering))
+    ):
+        raise ValidationError(
+            "You are not enrolled in this course offering."
+        )
+    _require_class_conversations_enabled(
+        target,
+        blind=(assignment.blind_marking if assignment is not None
+               else assessment.anonymous_grading != "none"),
+    )
+    lookup = (
+        {"assignment": assignment} if assignment is not None
+        else {"assessment": assessment}
+    )
+    conversation, created = Conversation.objects.get_or_create(
+        kind=Conversation.Kind.CLASS_CONVERSATION,
+        defaults={
+            "title": f"Class conversation: {target.title}"[:255],
+            "course_offering": offering,
+            "author": actor,
+        },
+        **lookup,
+    )
+    if created:
+        _audit(
+            actor=actor,
+            action=AuditEventAction.CONVERSATION_CREATED,
+            target_type="conversation",
+            target_id=conversation.pk,
+            metadata={"kind": Conversation.Kind.CLASS_CONVERSATION,
+                      "offering": offering.pk,
+                      "assignment": getattr(assignment, "pk", None),
+                      "assessment": getattr(assessment, "pk", None)},
+        )
+    return conversation, created
 
 
 @transaction.atomic

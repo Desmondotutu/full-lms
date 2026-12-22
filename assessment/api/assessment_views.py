@@ -241,12 +241,45 @@ class AssessmentAccommodationViewSet(viewsets.ModelViewSet):
     queryset = AssessmentAccommodation.objects.select_related("student", "approved_by")
     serializer_class = AssessmentAccommodationSerializer
 
+    STAFF_ROLES = ("instructor", "institution_admin", "platform_admin")
+
     def get_queryset(self):
         qs = super().get_queryset()
         assessment_id = self.request.query_params.get("assessment_id")
         if assessment_id:
             qs = qs.filter(assessment_id=assessment_id)
+        student_id = self.request.query_params.get("student_id")
+        if student_id:
+            qs = qs.filter(student_id=student_id)
+        # P0c: an accommodation (and its reason) is the student's private
+        # record. Non-staff only ever see their own rows — the student_id
+        # filter above can narrow that further, never widen it.
+        if self.request.user.role not in self.STAFF_ROLES:
+            qs = qs.filter(student=self.request.user)
         return qs
+
+    def _deny_non_staff(self):
+        # Granting yourself extra time must not be a self-service action:
+        # writes are staff-only, reads are scoped in get_queryset.
+        if self.request.user.role not in self.STAFF_ROLES:
+            return Response(
+                {"error": "Only staff can change accommodations."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return None
+
+    def create(self, request, *args, **kwargs):
+        return self._deny_non_staff() or super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        return self._deny_non_staff() or super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        return self._deny_non_staff() or super().partial_update(
+            request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        return self._deny_non_staff() or super().destroy(request, *args, **kwargs)
 
     @transaction.atomic
     def perform_create(self, serializer):

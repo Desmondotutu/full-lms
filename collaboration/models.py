@@ -90,6 +90,25 @@ class Conversation(models.Model):
         blank=True,
         related_name="class_conversations",
     )
+    # P0c: a class conversation may instead anchor to an assignment or a
+    # test (assessment). Exactly one of the three anchors is set for
+    # ``kind='class_conversation'`` (enforced in
+    # ``collaboration.conversations.create_conversation``); the partial
+    # unique constraints below keep it to one thread per assignment/test.
+    assignment = models.ForeignKey(
+        "academic.Assignment",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="class_conversations",
+    )
+    assessment = models.ForeignKey(
+        "assessment.Assessment",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="class_conversations",
+    )
     author = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -144,6 +163,16 @@ class Conversation(models.Model):
                     | models.Q(course_offering__isnull=False)
                 ),
                 name="collab_conversation_scoped",
+            ),
+            models.UniqueConstraint(
+                fields=["assignment"],
+                condition=models.Q(assignment__isnull=False),
+                name="collab_one_class_conversation_per_assignment",
+            ),
+            models.UniqueConstraint(
+                fields=["assessment"],
+                condition=models.Q(assessment__isnull=False),
+                name="collab_one_class_conversation_per_assessment",
             ),
         ]
 

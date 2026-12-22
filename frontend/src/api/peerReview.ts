@@ -13,6 +13,8 @@ export interface PeerReviewSummary {
 export interface PeerReviewPayload {
   review_id: number;
   status: string;
+  /** Assessment title (the only context the reviewer is given). */
+  due_context?: string;
   sections: Array<{
     title: string;
     instructions: string;
@@ -29,9 +31,61 @@ export interface PeerReviewPayload {
   my_comments: string;
 }
 
+/** One row of GET /peer-reviews/?assessment=<id> (staff completion list).
+ *  `attempt_student_name` is only populated for staff; it is null for
+ *  students, who only ever see reviews assigned to them. Decimal score
+ *  serialises as a string. */
+export interface PeerReviewListItem {
+  id: number;
+  assessment: number;
+  reviewer: number;
+  reviewer_name: string;
+  reviewee_attempt: number;
+  attempt_student_name: string | null;
+  rubric: number | null;
+  status: 'pending' | 'in_progress' | 'submitted';
+  score: string | null;
+  rubric_scores: Record<string, number>;
+  comments: string;
+  submitted_at: string | null;
+}
+
+/** One anonymized review of the requester's own attempt
+ *  (GET /peer-reviews/received/) — no reviewer identity by design. */
+export interface ReceivedPeerReview {
+  review_id: number;
+  assessment_id: number;
+  assessment_title: string;
+  attempt_id: number;
+  score: string | null;
+  rubric_scores: Record<string, number>;
+  comments: string;
+  submitted_at: string | null;
+}
+
 export const peerReviewApi = {
   myReviews() {
     return apiClient.get<PeerReviewSummary[]>('/peer-reviews/my_reviews/');
+  },
+  /** Staff completion list for one assessment. The backend paginates
+   *  (25/page, no page_size override), so callers that need every row
+   *  walk `page` until `next` is null; use unpackList() on the result. */
+  list(assessmentId: number, page = 1) {
+    return apiClient.get<
+      PeerReviewListItem[] | PaginatedResponse<PeerReviewListItem>
+    >('/peer-reviews/', {
+      params: { assessment: String(assessmentId), page: String(page) },
+    });
+  },
+  /** Submitted reviews of my own attempt(s), anonymized. Pass an
+   *  assessment id to scope to one assessment. */
+  received(assessmentId?: number) {
+    return apiClient.get<ReceivedPeerReview[]>('/peer-reviews/received/', {
+      params:
+        assessmentId === undefined
+          ? undefined
+          : { assessment: String(assessmentId) },
+    });
   },
   payload(reviewId: number) {
     return apiClient.get<PeerReviewPayload>(`/peer-reviews/${reviewId}/payload/`);

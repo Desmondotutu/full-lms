@@ -14,6 +14,7 @@ import { useToast } from '@/hooks/useToast';
 import AssignmentGrading from './AssignmentGrading';
 import RubricBuilder from './RubricBuilder';
 import ReceiptsPanel from './ReceiptsPanel';
+import { ClassConversationPanel } from './ClassConversationPanel';
 
 /**
  * The Assignments tab (Moodle mod/assign).
@@ -274,6 +275,8 @@ interface AssignmentFormValues {
   passGrade: string;
   maxAttempts: string;
   blindMarking: boolean;
+  originalityCheck: boolean;
+  classConversations: boolean;
   isPublished: boolean;
 }
 
@@ -286,6 +289,8 @@ const BLANK_FORM: AssignmentFormValues = {
   passGrade: '50',
   maxAttempts: '1',
   blindMarking: false,
+  originalityCheck: false,
+  classConversations: false,
   isPublished: true,
 };
 
@@ -299,6 +304,8 @@ function formValuesFrom(assignment: Assignment): AssignmentFormValues {
     passGrade: trimGrade(assignment.pass_grade),
     maxAttempts: String(assignment.max_attempts),
     blindMarking: assignment.blind_marking,
+    originalityCheck: !!assignment.originality_check_enabled,
+    classConversations: !!assignment.class_conversations_enabled,
     isPublished: assignment.is_published,
   };
 }
@@ -314,6 +321,8 @@ function toDraft(values: AssignmentFormValues) {
     pass_grade: values.passGrade,
     max_attempts: Number(values.maxAttempts),
     blind_marking: values.blindMarking,
+    originality_check_enabled: values.originalityCheck,
+    class_conversations_enabled: values.classConversations,
   };
 }
 
@@ -451,9 +460,33 @@ function AssignmentForm({
           <input
             type="checkbox"
             checked={form.blindMarking}
+            disabled={form.classConversations}
             onChange={(event) => update({ blindMarking: event.target.checked })}
           />
           {t('assignments.blindMarkingLabel', { defaultValue: 'Blind marking' })}
+        </label>
+        <label className="flex items-center gap-2 text-xs text-neutral-700">
+          <input
+            type="checkbox"
+            checked={form.classConversations}
+            disabled={form.blindMarking}
+            onChange={(event) =>
+              update({ classConversations: event.target.checked })
+            }
+          />
+          {t('assignments.classConversationsLabel', {
+            defaultValue: 'Class conversations',
+          })}
+        </label>
+        <label className="flex items-center gap-2 text-xs text-neutral-700">
+          <input
+            type="checkbox"
+            checked={form.originalityCheck}
+            onChange={(event) => update({ originalityCheck: event.target.checked })}
+          />
+          {t('assignments.originalityCheckLabel', {
+            defaultValue: 'Originality check on submit',
+          })}
         </label>
         <label className="flex items-center gap-2 text-xs text-neutral-700">
           <input
@@ -618,6 +651,9 @@ function AssignmentCard({
       </header>
 
       {!isStaff ? <StudentPanel assignment={assignment} /> : null}
+      {assignment.class_conversations_enabled ? (
+        <ClassConversationPanel assignmentId={assignment.id} isStaff={isStaff} />
+      ) : null}
     </article>
   );
 }

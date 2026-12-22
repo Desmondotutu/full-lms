@@ -201,6 +201,20 @@ def submit_assignment(assignment, student, text_content=None, files=None,
         receipt.save(update_fields=["submitted_at"])
     from academic.services import completion_service
     completion_service.sync_assignment_submission(submission)
+    # P0c: auto originality check when the assignment enables it. Guarded:
+    # a failed check must never break the student's submission.
+    if assignment.originality_check_enabled:
+        try:
+            from academic.services.originality_service import (
+                check_assignment_submission,
+            )
+            check_assignment_submission(submission)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception(
+                "auto originality check failed for submission %s",
+                submission.id,
+            )
     return submission
 
 

@@ -44,46 +44,119 @@ class InternalOriginalityProvider(OriginalityProvider):
         )
         return self._evaluate(report, attempt, text)
 
+    def submit_submission(self, *, submission, text: str) -> "OriginalityReport":
+        """Assignment-submission counterpart of :meth:`submit` (P0c)."""
+        from academic.models import OriginalityReport
+
+        report = OriginalityReport.objects.create(
+            assignment_submission=submission, provider=self.key,
+            status="processing",
+        )
+        return self._evaluate_submission(report, submission, text)
+
     def poll(self, report):
         return report  # internal checks complete synchronously
 
-    def _evaluate(self, report, attempt, text) -> "OriginalityReport":
-        from django.utils import timezone
-        from assessment.models import AttemptAnswer
+    @staticmethod
+    def _normalise(text) -> str:
+        return " ".join((text or "").lower().split())
 
-        norm = " ".join((text or "").lower().split())
+    @classmethod
+    def _compare(cls, norm, candidates):
+        """
+        Compare normalised ``norm`` against ``(source, other_text)`` pairs,
+        where ``source`` is the match dict identifying the other work
+        (e.g. ``{"attempt_id": …}`` / ``{"submission_id": …}``).
+
+        Returns ``(best_percent, matches)`` — matches carry the source
+        keys plus ``similarity`` (percent) and ``passage`` (the longest
+        verbatim run shared with that source), best first, top 5.
+        """
         best = Decimal("0")
         matches = []
-        if norm:
-            others = (
-                AttemptAnswer.objects.filter(
-                    attempt__assessment=attempt.assessment,
-                    attempt__status="submitted",
-                )
-                .exclude(attempt_id=attempt.id)
-                .select_related("attempt__student")
-                .order_by("-attempt_id")
-                .values("attempt_id", "answer_data")[:200]
-            )
-            for row in others:
-                other_text = self._extract_text(row["answer_data"])
-                other_norm = " ".join((other_text or "").lower().split())
-                if len(other_norm) < 40 or len(norm) < 40:
-                    continue  # too short to compare meaningfully
-                ratio = SequenceMatcher(None, norm, other_norm).ratio()
-                if ratio > float(best):
-                    best = Decimal(str(round(ratio * 100, 2)))
-                    matches.append({
-                        "attempt_id": row["attempt_id"],
-                        "similarity": float(best),
-                    })
+        if len(norm) < 40:
+            return best, matches  # too short to compare meaningfully
+        for source, other_text in candidates:
+            other_norm = cls._normalise(other_text)
+            if len(other_norm) < 40:
+                continue
+            matcher = SequenceMatcher(None, norm, other_norm)
+            similarity = round(matcher.ratio() * 100, 2)
+            if similarity <= 0:
+                continue
+            if Decimal(str(similarity)) > best:
+                best = Decimal(str(similarity))
+            block = matcher.find_longest_match(0, len(norm), 0, len(other_norm))
+            passage = norm[block.a:block.a + block.size].strip()
+            matches.append({
+                **source,
+                "similarity": similarity,
+                "passage": passage[:300],
+            })
+        matches.sort(key=lambda m: m["similarity"], reverse=True)
+        return best, matches[:5]
+
+    @staticmethod
+    def _finish(report, best, matches) -> "OriginalityReport":
+        from django.utils import timezone
 
         report.status = "complete"
         report.similarity_score = best
-        report.matches = matches[:5]
+        report.matches = matches
         report.checked_at = timezone.now()
         report.save()
         return report
+
+    def _evaluate(self, report, attempt, text) -> "OriginalityReport":
+        from assessment.models import AttemptAnswer
+
+        norm = self._normalise(text)
+        others = (
+            AttemptAnswer.objects.filter(
+                attempt__assessment=attempt.assessment,
+                attempt__status="submitted",
+            )
+            .exclude(attempt_id=attempt.id)
+            .order_by("-attempt_id")
+            .values("attempt_id", "answer_data")[:200]
+        )
+        # One candidate per peer attempt (its answers joined), so a peer
+        # cannot appear several times in the match list.
+        by_attempt: dict[int, list[str]] = {}
+        for row in others:
+            piece = self._extract_text(row["answer_data"])
+            if piece:
+                by_attempt.setdefault(row["attempt_id"], []).append(piece)
+        best, matches = self._compare(norm, (
+            ({"attempt_id": attempt_id}, "\n".join(pieces))
+            for attempt_id, pieces in by_attempt.items()
+        ))
+        return self._finish(report, best, matches)
+
+    def _evaluate_submission(self, report, submission, text):
+        from academic.models import AssignmentSubmission
+
+        norm = self._normalise(text)
+        others = (
+            AssignmentSubmission.objects.filter(
+                assignment_id=submission.assignment_id,
+                status="submitted",
+                is_latest=True,
+            )
+            .exclude(pk=submission.pk)
+            # A student's own earlier attempt is not plagiarism.
+            .exclude(student_id=submission.student_id)
+            .prefetch_related("attachments")
+            .order_by("-id")[:200]
+        )
+        best, matches = self._compare(norm, (
+            (
+                {"submission_id": other.id, "student_id": other.student_id},
+                submission_text(other),
+            )
+            for other in others
+        ))
+        return self._finish(report, best, matches)
 
     @staticmethod
     def _extract_text(answer_data) -> str:
@@ -167,3 +240,64 @@ def check_attempt(attempt, provider_name: str = "internal"):
     report = provider.submit(attempt=attempt, text=text)
     provider.poll(report)
     return report
+
+
+#: Plain-text attachment types whose bytes are trivially readable.
+_TEXT_ATTACHMENT_SUFFIXES = (".txt", ".md", ".text")
+_MAX_ATTACHMENT_BYTES = 200_000
+
+
+def _attachment_text(attachment) -> str:
+    """Text of a plain-text submission attachment, else "".
+
+    Only text/* (or .txt/.md) files are read — docx/pdf extraction is
+    deliberately out of scope, so those attachments contribute nothing
+    to the comparison.
+    """
+    name = (attachment.original_name or "").lower()
+    content_type = (attachment.content_type or "").lower()
+    if not (content_type.startswith("text/")
+            or name.endswith(_TEXT_ATTACHMENT_SUFFIXES)):
+        return ""
+    try:
+        with attachment.file.open("rb") as fh:
+            raw = fh.read(_MAX_ATTACHMENT_BYTES)
+    except Exception:
+        return ""
+    return raw.decode("utf-8", errors="ignore")
+
+
+def submission_text(submission) -> str:
+    """Checkable text of an assignment submission: ``text_content`` plus
+    any plain-text attachments (see :func:`_attachment_text`)."""
+    pieces = [submission.text_content or ""]
+    pieces.extend(
+        piece
+        for attachment in submission.attachments.all()
+        if attachment.kind == "submission"
+        and (piece := _attachment_text(attachment))
+    )
+    return "\n".join(piece for piece in pieces if piece.strip())
+
+
+def check_assignment_submission(submission, provider_name: str = "internal"):
+    """
+    Run an originality check over an assignment submission (P0c),
+    comparing it against other students' latest submitted work for the
+    same assignment. Returns the persisted OriginalityReport.
+
+    Only the internal provider supports submissions so far; asking for
+    another provider fails loudly rather than silently running the
+    internal heuristic under that provider's name.
+    """
+    from django.core.exceptions import ValidationError
+
+    if provider_name != InternalOriginalityProvider.key:
+        raise ValidationError(
+            f"Provider '{provider_name}' does not support assignment "
+            "submissions yet."
+        )
+    provider = InternalOriginalityProvider()
+    return provider.submit_submission(
+        submission=submission, text=submission_text(submission),
+    )

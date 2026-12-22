@@ -114,6 +114,7 @@ class ConversationSerializer(serializers.ModelSerializer):
         model = Conversation
         fields = [
             "id", "kind", "title", "description", "course_offering",
+            "content_item", "assignment", "assessment",
             "tenant_wide", "shared_offering_ids", "visibility", "author_id",
             "author_name", "course_code", "is_pinned", "is_locked",
             "is_archived", "current_revision", "post_count", "unread_hint",
@@ -121,7 +122,8 @@ class ConversationSerializer(serializers.ModelSerializer):
             "last_activity_at",
         ]
         read_only_fields = [
-            "id", "kind", "author_id", "author_name", "course_code",
+            "id", "kind", "content_item", "assignment", "assessment",
+            "author_id", "author_name", "course_code",
             "is_pinned", "is_archived", "current_revision", "post_count",
             "unread_hint", "can_post", "can_moderate", "created_at",
             "updated_at", "last_activity_at",
@@ -176,8 +178,11 @@ class ConversationCreateSerializer(serializers.Serializer):
     participant_ids = serializers.ListField(
         child=serializers.IntegerField(), required=False, default=list,
     )
-    # Class Conversations: anchor to a content item.
+    # Class Conversations: exactly one anchor — a content item, an
+    # assignment, or a test (assessment). The engine enforces it.
     content_item_id = serializers.IntegerField(required=False, allow_null=True)
+    assignment_id = serializers.IntegerField(required=False, allow_null=True)
+    assessment_id = serializers.IntegerField(required=False, allow_null=True)
 
 
 class CalendarSubscriptionSerializer(serializers.ModelSerializer):

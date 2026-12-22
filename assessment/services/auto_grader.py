@@ -313,6 +313,55 @@ def grade_attempt(attempt) -> dict:
     }
 
 
+#: Types whose stored answers name options, so a per-option response
+#: distribution can be counted from them. Everything else (fill_blank,
+#: ordering, matching, essay, passage_based) reports ``None`` rather
+#: than an invented breakdown.
+DISTRIBUTION_TYPES = SINGLE_SELECT_TYPES | {"mcq_multi", "true_false"}
+
+
+def _selected_option_ids(question_type: str, answer_data) -> list[str]:
+    """Option ids one stored answer chose ([] = no selection)."""
+    data = answer_data or {}
+    if question_type in SINGLE_SELECT_TYPES:
+        value = data.get("selected_option_id")
+        return [str(value)] if value is not None and value != "" else []
+    if question_type == "mcq_multi":
+        return [str(v) for v in data.get("selected_option_ids", []) or []]
+    if question_type == "true_false":
+        value = data.get("answer")
+        if isinstance(value, bool):
+            return ["true" if value else "false"]
+    return []
+
+
+def _correct_option_ids(question_type: str, key: dict | None,
+                        options: list[dict]) -> set[str] | None:
+    """The key's correct option ids, or None when nothing authoritative
+    says. Snapshot options are sanitized (no ``is_correct``) in real
+    papers, so the key is the source; the flag is only a fallback for
+    papers frozen before sanitization."""
+    if key:
+        if question_type in SINGLE_SELECT_TYPES:
+            value = key.get("selected_option_id")
+            if value is not None:
+                return {str(value)}
+        elif question_type == "mcq_multi":
+            values = key.get("selected_option_ids") or []
+            if values:
+                return {str(v) for v in values}
+        elif question_type == "true_false":
+            value = key.get("answer")
+            if isinstance(value, bool):
+                return {"true" if value else "false"}
+    flagged = {
+        str(option["id"]) for option in options
+        if isinstance(option, dict) and option.get("is_correct")
+        and option.get("id") is not None
+    }
+    return flagged or None
+
+
 def question_analysis(assessment) -> dict:
     """
     Per-question statistics over graded attempts — Blackboard's
@@ -325,8 +374,17 @@ def question_analysis(assessment) -> dict:
                  the attempt's total percentage — good ≥ 0.3,
                  fair ≥ 0.1, poor below that; fewer than four graded
                  attempts is ``not_enough_data``, not a bad number.
+    response_distribution: per-option ``{option_id, text, count, pct,
+                 is_correct}`` over the same analysed attempts (``pct``
+                 is the share of those attempts selecting the option,
+                 so multi-select percentages can sum past 100), plus an
+                 ``unanswered`` count. ``None`` for types whose answers
+                 do not name options. ``is_correct`` is null when no
+                 answer key (or legacy snapshot flag) identifies the
+                 correct option.
     """
     from assessment.models.attempt import AssessmentAttempt
+    from assessment.models.scoring import ObjectiveAnswerKey
 
     attempts = list(
         AssessmentAttempt.objects.filter(
@@ -351,9 +409,59 @@ def question_analysis(assessment) -> dict:
                 "stem": question.get("stem", "")[:200],
                 "ratios": [],
                 "totals": [],
+                "options": [],
+                "option_counts": {},
+                "unanswered": 0,
             })
             row["ratios"].append(float(answer.score) / points)
             row["totals"].append(total_pct)
+
+            qtype = row["question_type"]
+            if qtype in DISTRIBUTION_TYPES:
+                options = question.get("options") or (
+                    question.get("content") or {}).get("options") or []
+                for option in options:
+                    if not isinstance(option, dict) \
+                            or option.get("id") is None:
+                        continue
+                    option_id = str(option["id"])
+                    if option_id not in row["option_counts"]:
+                        row["option_counts"][option_id] = 0
+                        row["options"].append({
+                            "id": option_id,
+                            "text": str(option.get("text", "")),
+                            "is_correct": bool(option.get("is_correct")),
+                        })
+                if qtype == "true_false" and not row["options"]:
+                    for option_id, text in (("true", "True"),
+                                            ("false", "False")):
+                        row["option_counts"][option_id] = 0
+                        row["options"].append({
+                            "id": option_id, "text": text,
+                            "is_correct": False,
+                        })
+                selected = _selected_option_ids(qtype, answer.answer_data)
+                if not selected:
+                    row["unanswered"] += 1
+                for option_id in selected:
+                    if option_id not in row["option_counts"]:
+                        # Chosen but not on the frozen paper (option
+                        # edited away): count it, labelled by its id,
+                        # rather than silently dropping the response.
+                        row["option_counts"][option_id] = 0
+                        row["options"].append({
+                            "id": option_id, "text": option_id,
+                            "is_correct": False,
+                        })
+                    row["option_counts"][option_id] += 1
+            elif answer.status == "unanswered" or not answer.answer_data:
+                row["unanswered"] += 1
+
+    keys = {
+        key.question_version_id: key.correct_answer
+        for key in ObjectiveAnswerKey.objects.filter(
+            question_version_id__in=list(question_rows))
+    }
 
     rows = []
     for qid, row in question_rows.items():
@@ -381,6 +489,22 @@ def question_analysis(assessment) -> dict:
             else:
                 label = "poor"
 
+        if row["question_type"] in DISTRIBUTION_TYPES:
+            correct_ids = _correct_option_ids(
+                row["question_type"], keys.get(qid), row["options"])
+            distribution = [{
+                "option_id": option["id"],
+                "text": option["text"],
+                "count": row["option_counts"][option["id"]],
+                "pct": round(
+                    100 * row["option_counts"][option["id"]] / n, 1),
+                "is_correct": (
+                    None if correct_ids is None
+                    else option["id"] in correct_ids),
+            } for option in row["options"]]
+        else:
+            distribution = None
+
         rows.append({
             "question_id": qid,
             "question_type": row["question_type"],
@@ -392,6 +516,8 @@ def question_analysis(assessment) -> dict:
                 round(discrimination, 3)
                 if discrimination is not None else None),
             "discrimination_label": label,
+            "response_distribution": distribution,
+            "unanswered": row["unanswered"],
         })
 
     rows.sort(key=lambda r: r["question_id"])

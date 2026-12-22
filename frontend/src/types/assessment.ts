@@ -109,6 +109,10 @@ export interface Assessment {
   anonymous_grading?: 'none' | 'blind' | 'double';
   peer_review_enabled?: boolean;
   peer_review_count?: number;
+  class_conversations_enabled?: boolean;
+  /** P0c: requester's own accommodations (detail serializer only). */
+  my_accommodations?: Array<{ accommodation_type: string; value: string }>;
+  effective_time_limit_minutes?: number | null;
   // Sprint 27 — gradebook category and shared group attempts (row #5).
   assignment_type:
     | 'knowledge' | 'flight_training' | 'simulator_session'
