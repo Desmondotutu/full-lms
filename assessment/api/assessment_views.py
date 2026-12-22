@@ -6,10 +6,13 @@ Assessment CRUD, sections, accommodations, attempts, autosave, and submission.
 from uuid import uuid4
 
 from django.db import models, transaction
+from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from assessment.api.assessment_serializers import (
@@ -948,6 +951,87 @@ class AttemptAnswerViewSet(viewsets.ModelViewSet):
 # ── Submission Receipts ──────────────────────────────────────────────────────
 
 class SubmissionReceiptViewSet(viewsets.ReadOnlyModelViewSet):
-    """Read-only access to submission receipts."""
-    queryset = SubmissionReceipt.objects.select_related("attempt")
+    """Read-only access to submission receipts (assessment + assignment).
+
+    Scoping (P0a): staff roles see every receipt and may filter with
+    ``?student=<id>&assignment=<id>`` (``student_id``/``assignment_id``
+    also accepted); everyone else sees only their own receipts.
+    """
+
+    queryset = SubmissionReceipt.objects.select_related(
+        "attempt__assessment", "attempt__student",
+        "assignment_submission__assignment",
+        "assignment_submission__student",
+    )
     serializer_class = SubmissionReceiptSerializer
+    permission_classes = [IsAuthenticated]
+
+    STAFF_ROLES = ("instructor", "institution_admin", "platform_admin")
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if user.role not in self.STAFF_ROLES:
+            qs = qs.filter(
+                Q(attempt__student=user)
+                | Q(assignment_submission__student=user)
+            )
+        student_id = (
+            self.request.query_params.get("student")
+            or self.request.query_params.get("student_id")
+        )
+        if student_id:
+            qs = qs.filter(
+                Q(attempt__student_id=student_id)
+                | Q(assignment_submission__student_id=student_id)
+            )
+        assignment_id = (
+            self.request.query_params.get("assignment")
+            or self.request.query_params.get("assignment_id")
+        )
+        if assignment_id:
+            qs = qs.filter(
+                assignment_submission__assignment_id=assignment_id,
+            )
+        return qs.order_by("-submitted_at", "-id")
+
+    @action(detail=True, methods=["get"], url_path="pdf")
+    def pdf(self, request, pk=None):
+        """GET /api/receipts/{id}/pdf/ — printable proof of submission.
+
+        Works for both receipt kinds. (This router action is matched
+        before the legacy explicit path in flexicash.urls, which only
+        understood assessment-attempt receipts.)
+        """
+        from assessment.services.receipt_service import generate_receipt_pdf
+
+        receipt = get_object_or_404(
+            SubmissionReceipt.objects.select_related(
+                "attempt__assessment__course_offering__course",
+                "attempt__student",
+                "assignment_submission__assignment__offering__course",
+                "assignment_submission__student",
+            ),
+            pk=pk,
+        )
+        student = receipt.student
+        is_owner = student is not None and student.id == request.user.id
+        if not (is_owner or request.user.role in self.STAFF_ROLES):
+            return Response(
+                {"detail": "Not allowed."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        try:
+            pdf = generate_receipt_pdf(receipt)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("receipt pdf failed")
+            return Response(
+                {"detail": "PDF generation failed."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        response = HttpResponse(pdf, content_type="application/pdf")
+        response["Content-Disposition"] = (
+            f'attachment; filename="receipt_{receipt.receipt_id[:12]}.pdf"'
+        )
+        return response

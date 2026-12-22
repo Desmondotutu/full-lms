@@ -31,6 +31,11 @@ def _run_model_clean(serializer, attrs):
 
 
 class AssignmentSerializer(serializers.ModelSerializer):
+    # P0a: attached rubric(s) — ``rubric`` is the first attached rubric
+    # ({"id", "title"} or null), ``rubrics`` lists all attached.
+    rubric = serializers.SerializerMethodField()
+    rubrics = serializers.SerializerMethodField()
+
     class Meta:
         model = Assignment
         fields = [
@@ -41,9 +46,25 @@ class AssignmentSerializer(serializers.ModelSerializer):
             "submission_statement_enabled", "statement_text",
             "group_submission", "group_set", "require_all_members_submit",
             "blind_marking", "hide_grader", "marking_workflow",
+            "rubric", "rubrics",
             "created_by", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_by", "created_at", "updated_at"]
+
+    def _attached_rubrics(self, obj):
+        if obj.pk is None:
+            return []
+        return [
+            {"id": r.id, "title": r.title}
+            for r in obj.rubrics.filter(is_active=True).order_by("id")
+        ]
+
+    def get_rubric(self, obj):
+        rubrics = self._attached_rubrics(obj)
+        return rubrics[0] if rubrics else None
+
+    def get_rubrics(self, obj):
+        return self._attached_rubrics(obj)
 
     def validate(self, attrs):
         _run_model_clean(self, attrs)
@@ -73,6 +94,7 @@ class AssignmentSubmissionSerializer(serializers.ModelSerializer):
     awaiting_members = serializers.SerializerMethodField()
     anonymous_id = serializers.SerializerMethodField()
     attachments = AssignmentFileSerializer(many=True, read_only=True)
+    receipt = serializers.SerializerMethodField()
 
     class Meta:
         model = AssignmentSubmission
@@ -80,6 +102,7 @@ class AssignmentSubmissionSerializer(serializers.ModelSerializer):
             "id", "assignment", "student", "student_name", "group",
             "anonymous_id", "attempt_number", "status", "is_latest",
             "text_content", "files", "attachments", "submitted_at", "is_late",
+            "receipt",
             "awaiting_members", "reopened_at",
             "created_at", "updated_at",
         ]
@@ -121,6 +144,16 @@ class AssignmentSubmissionSerializer(serializers.ModelSerializer):
     def get_anonymous_id(self, obj):
         return f"Anon #{obj.id}" if self._is_blind_for_request(obj) else None
 
+    def get_receipt(self, obj):
+        receipt = getattr(obj, "receipt", None)
+        if receipt is None:
+            return None
+        return {
+            "id": receipt.id,
+            "receipt_id": receipt.receipt_id,
+            "submitted_at": receipt.submitted_at,
+        }
+
     def get_awaiting_members(self, obj):
         if obj.group_id:
             return obj.members.filter(submitted=False).count()
@@ -140,6 +173,7 @@ class AssignmentGradeSerializer(serializers.ModelSerializer):
             "id", "assignment", "submission", "student", "student_name",
             "grader", "grader_name", "raw_grade", "penalty_pct",
             "final_grade", "feedback_comment", "feedback_files",
+            "rubric_scores",
             "feedback_attachments",
             "workflow_state", "marked_at", "released_at",
             "created_at", "updated_at",

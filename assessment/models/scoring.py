@@ -68,6 +68,12 @@ class Rubric(models.Model):
         "QuestionVersion", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="rubrics",
     )
+    # P0a: a rubric may be attached directly to an academic Assignment
+    # (the assignment grading surface), not only to an Assessment.
+    assignment = models.ForeignKey(
+        "academic.Assignment", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="rubrics",
+    )
 
     total_max_score = models.DecimalField(max_digits=7, decimal_places=2, default=0)
 

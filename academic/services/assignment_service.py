@@ -189,6 +189,16 @@ def submit_assignment(assignment, student, text_content=None, files=None,
     due = effective_due_at(assignment, student)
     submission.is_late = bool(due and now > due)
     submission.save(update_fields=["status", "submitted_at", "is_late", "updated_at"])
+    # P0a: issue (or refresh, after a reopen/resubmit) the submission
+    # receipt — the student's confirmation number for this submission.
+    from assessment.models import SubmissionReceipt
+    receipt, _created = SubmissionReceipt.objects.get_or_create(
+        assignment_submission=submission,
+        defaults={"submitted_at": now},
+    )
+    if not _created and receipt.submitted_at != now:
+        receipt.submitted_at = now
+        receipt.save(update_fields=["submitted_at"])
     from academic.services import completion_service
     completion_service.sync_assignment_submission(submission)
     return submission
@@ -215,13 +225,54 @@ def _grade_subjects(submission):
     return [submission.student]
 
 
-def grade_submission(submission, grader, raw_grade, *, penalty_pct=0,
-                     feedback_comment="", feedback_files=None, release=False):
+def _validate_rubric_scores(rubric_scores):
+    """Normalise rubric_scores to [{criterion_id, level_label, points}].
+
+    Points must be numeric and >= 0. Returns (normalised, total).
+    """
+    if rubric_scores is None:
+        return [], None
+    if not isinstance(rubric_scores, list):
+        raise ValueError("rubric_scores must be a list.")
+    normalised = []
+    total = Decimal("0")
+    for item in rubric_scores:
+        if not isinstance(item, dict):
+            raise ValueError("Each rubric score must be an object.")
+        points = item.get("points")
+        if isinstance(points, bool) or points is None:
+            raise ValueError("Each rubric score needs numeric points.")
+        try:
+            points_dec = Decimal(str(points))
+        except Exception:
+            raise ValueError("Rubric points must be numeric.")
+        if points_dec < 0:
+            raise ValueError("Rubric points cannot be negative.")
+        total += points_dec
+        normalised.append({
+            "criterion_id": item.get("criterion_id"),
+            "level_label": item.get("level_label", ""),
+            # Keep ints as ints in the stored JSON for a clean payload.
+            "points": int(points_dec) if points_dec == points_dec.to_integral_value()
+                      else float(points_dec),
+        })
+    return normalised, total
+
+
+def grade_submission(submission, grader, raw_grade=None, *, penalty_pct=0,
+                     feedback_comment="", feedback_files=None, release=False,
+                     rubric_scores=None):
     assignment = submission.assignment
     if not is_assignment_staff(grader, assignment):
         raise PermissionError("Only staff can grade submissions.")
     if submission.status != "submitted":
         raise ValueError("Only submitted work can be graded.")
+    normalised_scores, rubric_total = _validate_rubric_scores(rubric_scores)
+    if raw_grade is None:
+        if rubric_total is None:
+            raise ValueError("raw_grade or rubric_scores is required.")
+        # Rubric drives the grade when no explicit raw grade is given.
+        raw_grade = rubric_total
     raw = Decimal(str(raw_grade))
     if raw < 0 or raw > assignment.max_grade:
         raise ValueError(f"Grade must be between 0 and {assignment.max_grade}.")
@@ -245,6 +296,7 @@ def grade_submission(submission, grader, raw_grade, *, penalty_pct=0,
         grade.penalty_pct = penalty
         grade.final_grade = final
         grade.feedback_comment = feedback_comment
+        grade.rubric_scores = normalised_scores
         if feedback_files is not None:
             grade.feedback_files = feedback_files
         grade.marked_at = now

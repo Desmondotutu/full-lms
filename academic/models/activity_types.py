@@ -198,6 +198,9 @@ class AssignmentGrade(models.Model):
     )
     feedback_comment = models.TextField(blank=True)
     feedback_files = models.JSONField(default=list, blank=True)
+    # P0a: per-criterion rubric scores as graded:
+    # [{"criterion_id": int, "level_label": str, "points": number}, ...]
+    rubric_scores = models.JSONField(default=list, blank=True)
     workflow_state = models.CharField(
         max_length=20, choices=WORKFLOW_CHOICES, default="notmarked",
     )

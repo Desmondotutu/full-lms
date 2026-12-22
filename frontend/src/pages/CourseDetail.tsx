@@ -49,6 +49,7 @@ import { CourseCalendarTab } from '@/components/CourseCalendarTab';
 import { CourseDiscussionsTab } from '@/components/CourseDiscussionsTab';
 import { ChoiceTab } from '@/components/ChoiceTab';
 import { FeedbackTab } from '@/components/FeedbackTab';
+import { AssignmentsTab } from '@/components/AssignmentsTab';
 import { CourseAnalyticsTab } from '@/components/CourseAnalyticsTab';
 import { CourseAchievementsTab } from '@/components/CourseAchievementsTab';
 import { Gradebook } from '@/pages/Gradebook';
@@ -83,6 +84,7 @@ type CourseTab =
   | 'discussions'
   | 'choices'
   | 'feedback'
+  | 'assignments'
   | 'gradebook'
   | 'messages'
   | 'analytics'
@@ -104,6 +106,7 @@ const BASE_TABS: CourseTab[] = [
   'discussions',
   'choices',
   'feedback',
+  'assignments',
   'gradebook',
   'messages',
   'groups',
@@ -116,6 +119,7 @@ const INSTRUCTOR_TABS: CourseTab[] = [
   'discussions',
   'choices',
   'feedback',
+  'assignments',
   'gradebook',
   'messages',
   'analytics',
@@ -258,7 +262,13 @@ export function CourseDetail() {
     () =>
       (canEdit ? INSTRUCTOR_TABS : BASE_TABS)
         .filter((key) => key !== 'analytics' || analyticsEnabled)
-        .map((key) => ({ key, label: t(tabLabelKey(key)) })),
+        .map((key) => ({
+          key,
+          label:
+            key === 'assignments'
+              ? t(tabLabelKey(key), { defaultValue: 'Assignments' })
+              : t(tabLabelKey(key)),
+        })),
     [analyticsEnabled, canEdit, t],
   );
   // A tab from the URL that the viewer's tab set does not contain (a
@@ -576,6 +586,13 @@ export function CourseDetail() {
                   offeringIds={(offerings ?? []).map((o) => o.id)}
                   offerings={offerings}
                   canManage={canEdit}
+                />
+              )}
+              {tab === 'assignments' && (
+                <AssignmentsTab
+                  offeringId={primaryOffering?.id ?? 0}
+                  courseId={courseId}
+                  isStaff={canEdit}
                 />
               )}
               {tab === 'gradebook' && (

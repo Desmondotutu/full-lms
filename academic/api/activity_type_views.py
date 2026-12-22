@@ -72,7 +72,9 @@ def _can_manage_offering(user, offering):
 
 
 class AssignmentViewSet(viewsets.ModelViewSet):
-    queryset = Assignment.objects.select_related("offering", "offering__course").all()
+    queryset = Assignment.objects.select_related(
+        "offering", "offering__course",
+    ).prefetch_related("rubrics").all()
     serializer_class = AssignmentSerializer
     permission_classes = [IsAuthenticated]
 
@@ -243,9 +245,9 @@ class AssignmentViewSet(viewsets.ModelViewSet):
             return Response(
                 {"detail": "submission not found."}, status=status.HTTP_404_NOT_FOUND,
             )
-        if "raw_grade" not in request.data:
+        if "raw_grade" not in request.data and not request.data.get("rubric_scores"):
             return Response(
-                {"detail": "raw_grade is required."},
+                {"detail": "raw_grade or rubric_scores is required."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
@@ -256,6 +258,7 @@ class AssignmentViewSet(viewsets.ModelViewSet):
                 feedback_comment=request.data.get("feedback_comment", ""),
                 feedback_files=request.data.get("feedback_files"),
                 release=bool(request.data.get("release", False)),
+                rubric_scores=request.data.get("rubric_scores"),
             )
         except Exception as exc:
             return _error(exc)

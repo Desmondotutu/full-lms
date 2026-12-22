@@ -48,7 +48,7 @@ class RubricListSerializer(serializers.ModelSerializer):
         model = Rubric
         fields = [
             "id", "title", "description", "assessment",
-            "question_version", "total_max_score", "is_active",
+            "question_version", "assignment", "total_max_score", "is_active",
             "criteria_count", "created_by", "created_by_name",
             "created_at", "updated_at",
         ]
@@ -58,20 +58,79 @@ class RubricListSerializer(serializers.ModelSerializer):
         return obj.criteria.count()
 
 
+class RubricCriterionNestedSerializer(serializers.ModelSerializer):
+    """Criterion as nested inside a rubric payload (writable).
+
+    ``rubric`` is read-only here: the parent rubric owns the link, so a
+    client creating a rubric with criteria does not (and cannot) point
+    a criterion at a different rubric.
+    """
+
+    rubric = serializers.PrimaryKeyRelatedField(read_only=True)
+
+    class Meta:
+        model = RubricCriterion
+        fields = [
+            "id", "rubric", "name", "description",
+            "max_score", "weight", "sort_order", "levels",
+        ]
+        read_only_fields = ["id"]
+
+
 class RubricSerializer(serializers.ModelSerializer):
-    criteria = RubricCriterionSerializer(many=True, read_only=True)
+    # Writable nested criteria (P0a): POST/PATCH a rubric together with
+    # its criteria (incl. levels JSON) in one payload. On update, a
+    # supplied ``criteria`` list is the full desired set: items with a
+    # matching ``id`` are updated in place, new items are created, and
+    # omitted existing criteria are deleted. Omitting ``criteria``
+    # entirely leaves existing criteria untouched.
+    criteria = RubricCriterionNestedSerializer(many=True, required=False)
     created_by_name = serializers.CharField(source="created_by.get_full_name", read_only=True)
 
     class Meta:
         model = Rubric
         fields = [
             "id", "title", "description", "assessment",
-            "question_version", "total_max_score", "is_active",
+            "question_version", "assignment", "total_max_score", "is_active",
             "criteria",
             "created_by", "created_by_name",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def create(self, validated_data):
+        criteria = validated_data.pop("criteria", [])
+        rubric = Rubric.objects.create(**validated_data)
+        for criterion in criteria:
+            RubricCriterion.objects.create(rubric=rubric, **criterion)
+        return rubric
+
+    def update(self, instance, validated_data):
+        criteria = validated_data.pop("criteria", None)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+        if criteria is not None:
+            existing = {c.id: c for c in instance.criteria.all()}
+            kept_ids = set()
+            # Raw payload carries ids (nested serializer marks id
+            # read-only, so validated_data drops them).
+            raw_criteria = self.initial_data.get("criteria") or []
+            for raw, criterion in zip(raw_criteria, criteria):
+                criterion_id = raw.get("id") if isinstance(raw, dict) else None
+                if criterion_id in existing:
+                    obj = existing[criterion_id]
+                    for attr, value in criterion.items():
+                        setattr(obj, attr, value)
+                    obj.save()
+                    kept_ids.add(obj.id)
+                else:
+                    obj = RubricCriterion.objects.create(
+                        rubric=instance, **criterion,
+                    )
+                    kept_ids.add(obj.id)
+            instance.criteria.exclude(id__in=kept_ids).delete()
+        return instance
 
 
 # ── Manual Marking ────────────────────────────────────────────────────────────

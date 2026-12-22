@@ -267,16 +267,64 @@ class AttemptSnapshotSerializer(serializers.ModelSerializer):
 
 
 class SubmissionReceiptSerializer(serializers.ModelSerializer):
+    # P0a: one receipt shape for both kinds — assessment attempts and
+    # assignment submissions. Fields for the other kind are null.
+    kind = serializers.SerializerMethodField()
+    assignment_submission = serializers.PrimaryKeyRelatedField(read_only=True)
+    assignment = serializers.SerializerMethodField()
+    assignment_title = serializers.SerializerMethodField()
+    assessment = serializers.SerializerMethodField()
+    assessment_title = serializers.SerializerMethodField()
+    student = serializers.SerializerMethodField()
+    student_name = serializers.SerializerMethodField()
+
     class Meta:
         model = SubmissionReceipt
         fields = [
-            "id", "attempt", "receipt_id", "submitted_at",
+            "id", "attempt", "assignment_submission", "receipt_id",
+            "submitted_at", "kind",
+            "assignment", "assignment_title",
+            "assessment", "assessment_title",
+            "student", "student_name",
             "sections_completed", "total_questions",
             "questions_answered", "questions_flagged",
             "time_spent_total_seconds",
             "email_sent", "email_sent_at",
         ]
-        read_only_fields = ["id", "receipt_id", "submitted_at"]
+        read_only_fields = fields
+
+    def get_kind(self, obj):
+        return obj.kind
+
+    def get_assignment(self, obj):
+        if obj.assignment_submission_id:
+            return obj.assignment_submission.assignment_id
+        return None
+
+    def get_assignment_title(self, obj):
+        if obj.assignment_submission_id:
+            return obj.assignment_submission.assignment.title
+        return None
+
+    def get_assessment(self, obj):
+        if obj.attempt_id:
+            return obj.attempt.assessment_id
+        return None
+
+    def get_assessment_title(self, obj):
+        if obj.attempt_id:
+            return obj.attempt.assessment.title
+        return None
+
+    def get_student(self, obj):
+        student = obj.student
+        return student.id if student else None
+
+    def get_student_name(self, obj):
+        student = obj.student
+        if student is None:
+            return None
+        return student.get_full_name() or student.email
 
 
 class AssessmentAttemptListSerializer(serializers.ModelSerializer):

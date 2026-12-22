@@ -121,6 +121,12 @@ class RubricViewSet(viewsets.ModelViewSet):
         assessment_id = self.request.query_params.get("assessment_id")
         if assessment_id:
             qs = qs.filter(assessment_id=assessment_id)
+        assignment_id = (
+            self.request.query_params.get("assignment_id")
+            or self.request.query_params.get("assignment")
+        )
+        if assignment_id:
+            qs = qs.filter(assignment_id=assignment_id)
         return qs
 
     def perform_create(self, serializer):

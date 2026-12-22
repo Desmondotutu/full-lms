@@ -282,6 +282,13 @@ class SubmissionReceipt(models.Model):
 
     attempt = models.OneToOneField(
         AssessmentAttempt, on_delete=models.CASCADE, related_name="receipt",
+        null=True, blank=True,
+    )
+    # P0a: receipts also cover academic Assignment submissions. Exactly
+    # one of ``attempt`` / ``assignment_submission`` is set per row.
+    assignment_submission = models.OneToOneField(
+        "academic.AssignmentSubmission", on_delete=models.CASCADE,
+        related_name="receipt", null=True, blank=True,
     )
     # Named callable rather than ``default=uuid4().hex``: the latter evaluates
     # ONCE at import, so every ``makemigrations`` run saw a brand-new literal
@@ -307,8 +314,21 @@ class SubmissionReceipt(models.Model):
     class Meta:
         ordering = ["-submitted_at"]
 
+    @property
+    def kind(self) -> str:
+        return "assignment" if self.assignment_submission_id else "assessment"
+
+    @property
+    def student(self):
+        if self.assignment_submission_id:
+            return self.assignment_submission.student
+        if self.attempt_id:
+            return self.attempt.student
+        return None
+
     def __str__(self):
-        return f"Receipt {self.receipt_id[:8]}... for {self.attempt}"
+        target = self.assignment_submission if self.assignment_submission_id else self.attempt
+        return f"Receipt {self.receipt_id[:8]}... for {target}"
 
     def save(self, *args, **kwargs):
         # Belt-and-braces for a row explicitly constructed with
