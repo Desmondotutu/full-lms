@@ -241,6 +241,7 @@ INSTALLED_APPS = [
     'language.apps.LanguageConfig',
     'ai.apps.AIConfig',                    # Phase 5: AI-assisted evaluation (feature-flagged)
     'operations.apps.OperationsConfig',    # Phase 3 Sprint 13: classrooms, instructors, simulators
+    'hospitality.apps.HospitalityConfig',  # Phase 6: guests, bookings, property assets
     'inventory.apps.InventoryConfig',      # Phase 7: immutable stock ledger, internal issuance
     'collaboration.apps.CollaborationConfig',  # Phase 4 Sprint 19: unified calendar, comms suite
     'standards.apps.StandardsConfig',    # Phase 4 Sprint 20: SCORM 1.2/2004, cmi5, AICC, xAPI

@@ -1,0 +1,8 @@
+slug: hospitality
+name: Hospitality & Property
+version: 1.0.0
+description: Guest inquiries, bookings, front desk and property assets.
+nav:
+  - key: hospitality
+    label: Hospitality
+    path: /hospitality

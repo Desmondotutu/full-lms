@@ -20,6 +20,7 @@ import CompetencyDashboard from '@/pages/CompetencyDashboard';
 import Scheduling from '@/pages/Scheduling';
 import Compliance from '@/pages/Compliance';
 import Classrooms from '@/pages/Classrooms';
+import Hospitality from '@/pages/Hospitality';
 import Inventory from '@/pages/Inventory';
 import Instructors from '@/pages/Instructors';
 import Simulators from '@/pages/Simulators';
@@ -146,6 +147,7 @@ function AppRoutes() {
                   schedule.manage, enforced by the API (409 with alternatives
                   when the room is already held). */}
               <Route path="classrooms" element={<RoleGuard roles={ROUTE_ROLES['/classrooms']}><Classrooms /></RoleGuard>} />
+              <Route path="hospitality" element={<RoleGuard roles={ROUTE_ROLES['/hospitality']}><Hospitality /></RoleGuard>} />
               <Route path="inventory" element={<RoleGuard roles={ROUTE_ROLES['/inventory']}><Inventory /></RoleGuard>} />
               {/* Phase 3 Sprint 14: instructor availability. An instructor
                   may declare their own hours and read their own board; the
