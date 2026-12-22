@@ -11,6 +11,9 @@ const apiClient = axios.create({
 // Fetch a CSRF token before the first POST request.
 // The Vite proxy forwards this to Django which sets the cookie.
 apiClient.interceptors.request.use(async (config) => {
+  if (config.data instanceof FormData) {
+    delete config.headers['Content-Type'];
+  }
   if (config.method === 'post' || config.method === 'put' || config.method === 'patch' || config.method === 'delete') {
     await ensureCsrf();
   }

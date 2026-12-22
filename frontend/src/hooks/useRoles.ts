@@ -80,6 +80,8 @@ export const ROUTE_ROLES: Record<string, readonly string[]> = {
   // estate (a student needs to find their room); booking needs SCHEDULE_MANAGE.
   '/classrooms': ['institution_admin', 'platform_admin', 'course_admin',
     'training_coordinator', 'instructor', 'chief_flight_instructor', 'student'],
+  '/inventory': ['institution_admin', 'platform_admin', 'course_admin',
+    'training_coordinator', 'instructor', 'chief_flight_instructor'],
   // Phase 4 Sprint 19: the unified calendar and the communications suite are
   // for everyone — a student's own schedule and their course conversations are
   // not staff-only surfaces. Access inside them is decided server-side per row.

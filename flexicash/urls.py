@@ -82,6 +82,7 @@ urlpatterns = [
     path('api/', include('communications.api.urls')),
     path('api/', include('ai.urls')),  # Sprint 1: AI provider registry + feature flags
     path('api/operations/', include('operations.urls')),
+    path('api/inventory/', include('inventory.urls')),      # Phase 7 inventory plugin
     path('api/collaboration/', include('collaboration.urls')),
     path('api/workflows/', include('workflow_engine.urls')),  # T-WF-06: workflow authoring API
     path('api/standards/', include('standards.urls')),

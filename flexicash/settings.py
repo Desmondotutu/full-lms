@@ -241,6 +241,7 @@ INSTALLED_APPS = [
     'language.apps.LanguageConfig',
     'ai.apps.AIConfig',                    # Phase 5: AI-assisted evaluation (feature-flagged)
     'operations.apps.OperationsConfig',    # Phase 3 Sprint 13: classrooms, instructors, simulators
+    'inventory.apps.InventoryConfig',      # Phase 7: immutable stock ledger, internal issuance
     'collaboration.apps.CollaborationConfig',  # Phase 4 Sprint 19: unified calendar, comms suite
     'standards.apps.StandardsConfig',    # Phase 4 Sprint 20: SCORM 1.2/2004, cmi5, AICC, xAPI
     'mcp.apps.MCPConfig',                # Phase 4 Sprint 21: MCP server & agent exposure
@@ -824,6 +825,9 @@ AI_CACHE_TTL_MINUTES = int(os.getenv("AI_CACHE_TTL_MINUTES", "60"))
 AI_MAX_RETRIES = int(os.getenv("AI_MAX_RETRIES", "3"))
 AI_REQUEST_TIMEOUT = int(os.getenv("AI_REQUEST_TIMEOUT", "120"))
 AI_REQUEST_TIMEOUT_CONNECT = int(os.getenv("AI_REQUEST_TIMEOUT_CONNECT", "30"))
+
+# Inventory PO escalation threshold in XAF (None = disabled until N-26 ruled).
+INVENTORY_PO_ESCALATION_THRESHOLD_XAF = None
 
 # ── DEC-16: Initialize Sentry (after all settings are loaded) ─────────────────
 # Called at module bottom so env vars and settings are fully resolved.
