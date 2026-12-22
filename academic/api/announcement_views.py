@@ -85,7 +85,7 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
     def retrieve(self, request, *args, **kwargs):
         return super().retrieve(request, *args, **kwargs)
 
-    @require_perm(Permission.COURSE_CREATE)
+    @require_perm(Permission.COURSE_EDIT)
     def create(self, request, *args, **kwargs):
         return super().create(request, *args, **kwargs)
 
