@@ -60,7 +60,10 @@ class ProductViewSet(viewsets.ModelViewSet):
         if params.get("active") in ("1", "true", "True"):
             qs = qs.filter(is_active=True)
         if params.get("low_stock") in ("1", "true", "True"):
-            qs = qs.filter(current_stock__lte=models.F("reorder_point"))
+            qs = qs.filter(
+                reorder_point__gt=0,
+                current_stock__lte=models.F("reorder_point"),
+            )
         search = params.get("search")
         if search:
             qs = qs.filter(Q(sku__icontains=search) | Q(name__icontains=search))
@@ -202,6 +205,7 @@ class ReorderSummaryView(APIView):
     def get(self, request):
         products = Product.objects.filter(
             is_active=True,
+            reorder_point__gt=0,
             current_stock__lte=models.F("reorder_point"),
         ).order_by("sku")
         return Response(ProductSerializer(products, many=True).data)

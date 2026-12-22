@@ -197,6 +197,26 @@ class TestReorderSummary:
         rows = r.data if isinstance(r.data, list) else r.data.get("results", [])
         assert any(x["sku"] == "LOW-1" for x in rows)
 
+    def test_zero_reorder_point_is_not_low_stock(self, staff):
+        c = _client(staff)
+        p = _product(c, sku="NO-RP-1", reorder_point=0)
+        assert p["current_stock"] == 0
+        r = c.get("/api/inventory/reorder-summary/")
+        assert r.status_code == 200, r.content
+        rows = r.data if isinstance(r.data, list) else r.data.get("results", [])
+        assert not any(x["sku"] == "NO-RP-1" for x in rows)
+        r = c.get(f"{PRODUCTS}?low_stock=true")
+        rows = r.data if isinstance(r.data, list) else r.data.get("results", [])
+        assert not any(x["sku"] == "NO-RP-1" for x in rows)
+
+    def test_zero_reorder_point_with_stock_is_not_low_stock(self, staff):
+        c = _client(staff)
+        p = _product(c, sku="NO-RP-2", reorder_point=0)
+        c.post(f"{PRODUCTS}{p['id']}/receipt/", {"quantity": 3, "unit_cost": "1.00"}, format="json")
+        r = c.get("/api/inventory/reorder-summary/")
+        rows = r.data if isinstance(r.data, list) else r.data.get("results", [])
+        assert not any(x["sku"] == "NO-RP-2" for x in rows)
+
 
 class TestImmutability:
     def test_ledger_entry_cannot_be_updated(self, staff):
@@ -228,6 +248,75 @@ class TestImmutabilityService:
         assert r1.data["id"] == r2.data["id"]
         r = c.get(f"{PRODUCTS}{p['id']}/")
         assert r.data["current_stock"] == 8
+
+
+class TestIdempotencyUnderLock:
+    def test_retry_key_checked_inside_atomic_after_lock(self, staff):
+        from unittest.mock import patch
+
+        from django.db import connection
+
+        from inventory import services
+
+        product = Product.objects.create(sku="LOCK-1", name="Lock product")
+        receipt = services.post_receipt(product, quantity=10, unit_cost="5.00")
+        product.refresh_from_db()
+        calls = []
+        orig_idem = services._idempotent
+        orig_lock = services._lock_product
+
+        def wrapped_idem(key):
+            calls.append(("idempotent", connection.in_atomic_block))
+            return orig_idem(key)
+
+        def wrapped_lock(obj):
+            calls.append(("lock", connection.in_atomic_block))
+            return orig_lock(obj)
+
+        with patch.object(services, "_idempotent", side_effect=wrapped_idem), patch.object(
+            services, "_lock_product", side_effect=wrapped_lock
+        ):
+            services.post_receipt(product, quantity=1, unit_cost="5.00", idempotency_key="k-receipt")
+        assert calls[0] == ("lock", True)
+        assert calls[1] == ("idempotent", True)
+
+        # A retry with the same key returns the first entry and adds no stock.
+        entry = services.post_receipt(
+            product, quantity=1, unit_cost="5.00", idempotency_key="k-receipt"
+        )
+        product.refresh_from_db()
+        assert product.current_stock == 11
+        assert entry.quantity == 1
+
+        calls.clear()
+        with patch.object(services, "_idempotent", side_effect=wrapped_idem), patch.object(
+            services, "_lock_product", side_effect=wrapped_lock
+        ):
+            services.post_issue(product, quantity=1, idempotency_key="k-issue")
+        assert calls[0] == ("lock", True)
+        assert calls[1] == ("idempotent", True)
+
+        calls.clear()
+        with patch.object(services, "_idempotent", side_effect=wrapped_idem), patch.object(
+            services, "_lock_product", side_effect=wrapped_lock
+        ):
+            services.post_adjustment(product, quantity=1, idempotency_key="k-adj")
+        assert calls[0] == ("lock", True)
+        assert calls[1] == ("idempotent", True)
+
+        calls.clear()
+        with patch.object(services, "_idempotent", side_effect=wrapped_idem), patch.object(
+            services, "_lock_product", side_effect=wrapped_lock
+        ):
+            services.reverse_entry(receipt, idempotency_key="k-rev")
+        assert calls[0] == ("lock", True)
+        assert calls[1] == ("idempotent", True)
+
+        # Retrying the reversal returns the same reversal, not an error.
+        reversal = services.reverse_entry(receipt, idempotency_key="k-rev")
+        assert reversal.txn_type == "reversal"
+        product.refresh_from_db()
+        assert product.current_stock == 1
 
 
 CSV_IMPORT = "/api/inventory/products/import_csv/"
@@ -342,6 +431,34 @@ class TestCsvImport:
         assert r.data["success_count"] == 1
         assert r.data["error_count"] == 1
         assert r.data["errors"][0].get("error") == "duplicate sku"
+
+    def test_preview_and_commit_apply_same_validation(self, staff):
+        c = _client(staff)
+        csv_text = (
+            "sku,name,category,unit,reorder_point,notes\n"
+            "BADCAT,Bad Category,widget,each,1,\n"
+            "BADUNIT,Bad Unit,spare,box,1,\n"
+            "BADRP,Negative,spare,each,-2,\n"
+            "GOODROW,Good,spare,each,1,\n"
+        )
+        preview = SimpleUploadedFile("bad.csv", csv_text.encode("utf-8"), content_type="text/csv")
+        r = c.post(f"{CSV_IMPORT}?dry_run=true", {"file": preview}, format="multipart")
+        assert r.status_code == 200, r.content
+        preview_data = r.data
+        commit = SimpleUploadedFile("bad.csv", csv_text.encode("utf-8"), content_type="text/csv")
+        r = c.post(CSV_IMPORT, {"file": commit}, format="multipart")
+        assert r.status_code in (200, 201), r.content
+        assert r.data["total_rows"] == preview_data["total_rows"] == 4
+        assert r.data["success_count"] == preview_data["success_count"] == 1
+        assert r.data["error_count"] == preview_data["error_count"] == 3
+        assert r.data["errors"] == preview_data["errors"]
+        r = c.get(PRODUCTS)
+        rows = r.data if isinstance(r.data, list) else r.data.get("results", [])
+        skus = {p["sku"] for p in rows}
+        assert "GOODROW" in skus
+        assert "BADCAT" not in skus
+        assert "BADUNIT" not in skus
+        assert "BADRP" not in skus
 
 
 class TestProductEditDeactivate:

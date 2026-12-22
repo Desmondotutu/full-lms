@@ -58,11 +58,11 @@ def post_receipt(
     unit_cost = Decimal(str(unit_cost))
     if unit_cost < 0:
         raise ValueError("Unit cost cannot be negative.")
-    existing = _idempotent(idempotency_key)
-    if existing is not None:
-        return existing
     with transaction.atomic():
         product = _lock_product(product)
+        existing = _idempotent(idempotency_key)
+        if existing is not None:
+            return existing
         if not product.is_active:
             raise ValueError("This product is not active.")
         qty_before = product.current_stock
@@ -114,11 +114,11 @@ def post_issue(
 ):
     if quantity <= 0:
         raise ValueError("Issue quantity must be positive.")
-    existing = _idempotent(idempotency_key)
-    if existing is not None:
-        return existing
     with transaction.atomic():
         product = _lock_product(product)
+        existing = _idempotent(idempotency_key)
+        if existing is not None:
+            return existing
         if not product.is_active:
             raise ValueError("This product is not active.")
         qty_before = product.current_stock
@@ -167,11 +167,11 @@ def post_adjustment(
     # quantity may be positive or negative.
     if quantity == 0:
         raise ValueError("Adjustment quantity cannot be zero.")
-    existing = _idempotent(idempotency_key)
-    if existing is not None:
-        return existing
     with transaction.atomic():
         product = _lock_product(product)
+        existing = _idempotent(idempotency_key)
+        if existing is not None:
+            return existing
         if not product.is_active:
             raise ValueError("This product is not active.")
         qty_before = product.current_stock
@@ -205,15 +205,15 @@ def post_adjustment(
 
 
 def reverse_entry(entry, *, reason="", actor=None, idempotency_key=None):
-    if entry.reversals.exists():
-        raise ValueError("This entry has already been reversed.")
     if entry.txn_type == "reversal":
         raise ValueError("A reversal cannot be reversed.")
-    existing = _idempotent(idempotency_key)
-    if existing is not None:
-        return existing
     with transaction.atomic():
         product = _lock_product(entry.product)
+        existing = _idempotent(idempotency_key)
+        if existing is not None:
+            return existing
+        if entry.reversals.exists():
+            raise ValueError("This entry has already been reversed.")
         qty_before = product.current_stock
         qty_after = qty_before - entry.quantity
         if qty_after < 0:
@@ -453,19 +453,20 @@ def import_products_csv(file_obj, *, actor=None, dry_run=False):
         except ValueError:
             reorder_point = 0
         notes = (raw.get("notes") or "").strip()
+        # Run the same checks for preview and commit.
+        valid_category = category in {c[0] for c in Product.CATEGORY_CHOICES}
+        valid_unit = unit in {u[0] for u in Product.UNIT_CHOICES}
+        if not valid_category:
+            errors.append({"row": i, "sku": sku, "error": "invalid category"})
+            continue
+        if not valid_unit:
+            errors.append({"row": i, "sku": sku, "error": "invalid unit"})
+            continue
+        if reorder_point < 0:
+            errors.append({"row": i, "sku": sku, "error": "reorder_point cannot be negative"})
+            continue
         if dry_run:
-            # Validate only; do not write.
-            valid_category = category in {c[0] for c in Product.CATEGORY_CHOICES}
-            valid_unit = unit in {u[0] for u in Product.UNIT_CHOICES}
-            if not valid_category:
-                errors.append({"row": i, "sku": sku, "error": "invalid category"})
-                continue
-            if not valid_unit:
-                errors.append({"row": i, "sku": sku, "error": "invalid unit"})
-                continue
-            if reorder_point < 0:
-                errors.append({"row": i, "sku": sku, "error": "reorder_point cannot be negative"})
-                continue
+            # Valid row; do not write.
             created += 1
             continue
         try:
