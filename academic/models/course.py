@@ -71,6 +71,14 @@ class Course(models.Model):
     )
 
     is_active = models.BooleanField(default=True)
+    # Course-level progress-tracking switch (B12): when off, learners see no
+    # mark-complete controls or progress bars anywhere in the course, even
+    # if individual learning modules enable tracking. Default on preserves
+    # the pre-existing student experience.
+    progress_tracking_enabled = models.BooleanField(
+        default=True,
+        help_text="Master switch for learner progress tracking in this course.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -274,8 +282,12 @@ class CourseOffering(models.Model):
 class CourseModule(models.Model):
     """
     A module/unit within a course. Modules contain ordered content items.
-    Folders may nest arbitrarily deep via ``parent``.
+    Folders nest via ``parent`` up to the Blackboard Ultra maximum depth
+    (``MAX_DEPTH`` ancestors; root module = depth 0, so Module > Folder >
+    Folder > Folder > Folder is the deepest legal chain).
     """
+
+    MAX_DEPTH = 4
 
     course = models.ForeignKey(
         Course, on_delete=models.CASCADE, related_name="modules"
@@ -336,8 +348,26 @@ class CourseModule(models.Model):
 
     def save(self, *args, **kwargs):
         if self.parent is not None:
-            self.validate_parent(self.parent)
+            # Validate on create / reparent only: a legacy chain deeper than
+            # MAX_DEPTH must stay editable (title fixes) even though it can
+            # no longer be extended or moved deeper.
+            parent_changed = True
+            if self.pk:
+                parent_changed = (
+                    CourseModule.objects.filter(pk=self.pk)
+                    .values_list("parent_id", flat=True).first()
+                    != self.parent_id
+                )
+            if parent_changed:
+                self.validate_parent(self.parent)
         super().save(*args, **kwargs)
+
+    def subtree_height(self) -> int:
+        """Deepest descendant distance below this module (leaf = 0)."""
+        children = list(self.children.all()) if self.pk else []
+        if not children:
+            return 0
+        return 1 + max(child.subtree_height() for child in children)
 
     def depth(self) -> int:
         """Number of ancestors (root = 0). Unbounded."""
@@ -386,18 +416,16 @@ class CourseModule(models.Model):
         if target.course_id != self.course_id:
             raise ValidationError("A parent module must belong to the same course.")
 
-        # Nesting depth limit (§2.4.1 CON-06):
-        # – by default (ALLOW_LEVEL_4_NESTING = False) nesting is unbounded,
-        #   preserving existing behaviour and test expectations.
-        # – when ALLOW_LEVEL_4_NESTING = True a hard limit of 4 nesting levels
-        #   (depth ≤ 4, root = depth 0) is enforced on parent assignment.
-        _max_depth = 4 if settings.ALLOW_LEVEL_4_NESTING else None
-        if _max_depth is not None and self.depth() > _max_depth:
+        # Blackboard Ultra nesting cap: depth (ancestors, root = 0) may not
+        # exceed MAX_DEPTH. The proposed depth counts the new parent's own
+        # depth plus this module's whole subtree, so reparenting a tree
+        # cannot smuggle its leaves past the cap.
+        proposed_depth = target.depth() + 1 + self.subtree_height()
+        if proposed_depth > self.MAX_DEPTH:
             raise ValidationError(
-                f"Nested modules exceed the maximum depth of {_max_depth} "
-                f"(current depth {self.depth()} — root is depth 0)."
+                f"Folders may nest at most {self.MAX_DEPTH} levels deep "
+                f"(this move would reach depth {proposed_depth})."
             )
-
 
 class ContentItem(models.Model):
     """
@@ -414,6 +442,11 @@ class ContentItem(models.Model):
         ("document", "Document Upload"),
         ("link", "External Link"),
         ("activity", "Embedded Activity"),
+        # C12: a placeable AI Conversation (Blackboard parity). ``body``
+        # carries the instructor's focus/prompt for the conversation;
+        # student threads are ai.TutorConversation rows linked back here.
+        ("ai_conversation", "AI Conversation"),
+        ("ultra_document", "Document (blocks)"),
     ]
 
     module = models.ForeignKey(
@@ -442,6 +475,24 @@ class ContentItem(models.Model):
     activity_reference = models.CharField(
         max_length=255, blank=True,
         help_text="Placeholder for activity/assessment reference (Phase 3)",
+    )
+
+    # Provenance for externally-sourced items (cloud-storage picker,
+    # mashup embeds): e.g. source_provider="google_drive"/"youtube".
+    source_provider = models.CharField(max_length=40, blank=True, default="")
+    source_mime_type = models.CharField(max_length=120, blank=True, default="")
+
+    # LOR link (B14): when set, this item renders live from the learning
+    # object, so repository edits reflect here. A copy insert leaves it null
+    # and materialises its own blocks/body instead.
+    learning_object = models.ForeignKey(
+        "academic.LearningObject", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="linked_items",
+    )
+    # Content Collection provenance (B13) for items inserted from the library.
+    source_collection_file = models.ForeignKey(
+        "academic.ContentCollectionFile", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="inserted_items",
     )
 
     is_published = models.BooleanField(default=False)
@@ -481,6 +532,7 @@ class ContentBlock(models.Model):
         ("cloud-upload", "Cloud Upload"),
         ("image", "Image"),
         ("divider", "Divider"),
+        ("link", "Link"),
     ]
 
     content_item = models.ForeignKey(
@@ -579,3 +631,120 @@ class CourseVersion(models.Model):
             self.review_notes = notes
 
         self.save()
+
+
+# ---------------------------------------------------------------------------
+# Knowledge Check attempts (C14)
+# ---------------------------------------------------------------------------
+
+class KnowledgeCheckAttempt(models.Model):
+    """One learner submission against a knowledge-check block.
+
+    Completion = every question answered correctly in a single attempt;
+    learners may retry, and every attempt is kept so instructors see both
+    attempt volume and distinct completers.
+    """
+
+    block = models.ForeignKey(
+        ContentBlock, on_delete=models.CASCADE, related_name="kc_attempts",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="knowledge_check_attempts",
+    )
+    # {question_id: selected_option_index}
+    answers = models.JSONField(default=dict)
+    score = models.PositiveSmallIntegerField(default=0)
+    total = models.PositiveSmallIntegerField(default=0)
+    completed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["block", "user"])]
+
+    def __str__(self):
+        return f"KC attempt by {self.user} on block {self.block_id}: {self.score}/{self.total}"
+
+
+# ---------------------------------------------------------------------------
+# Learning Object Repository (B14) + Content Collection (B13)
+# ---------------------------------------------------------------------------
+
+class LearningObject(models.Model):
+    """A reusable learning object in the repository.
+
+    Payload is any combination of block document (``blocks`` JSON, same shape
+    as ContentBlock.content_json entries), rich-text ``body``, an uploaded
+    ``file`` and/or an ``external_url``. Inserting into a course either
+    copies the payload into a new ContentItem or links the item to this
+    object so later edits (each bumping ``version``) reflect in the course.
+    """
+
+    VISIBILITY_CHOICES = [
+        ("private", "Private (owner only)"),
+        ("institution", "Institution"),
+        ("public", "Public"),
+    ]
+
+    title = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    body = models.TextField(blank=True, help_text="Rich-text HTML payload")
+    blocks = models.JSONField(
+        default=list, blank=True,
+        help_text="[{block_type, content_json}] document payload",
+    )
+    external_url = models.URLField(blank=True)
+    file = models.FileField(upload_to="learning_objects/", null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="learning_objects",
+    )
+    institution = models.ForeignKey(
+        "academic.Institution", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="learning_objects",
+    )
+    tags = models.JSONField(default=list, blank=True)
+    visibility = models.CharField(
+        max_length=20, choices=VISIBILITY_CHOICES, default="institution",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return f"{self.title} (v{self.version})"
+
+
+class ContentCollectionFile(models.Model):
+    """One file in a course's Content Collection library (B13).
+
+    ``folder`` is a slash path (e.g. "Week 1/Slides"); empty = collection
+    root. Inserting a file into content creates a document ContentItem that
+    shares the stored file and records provenance via
+    ``ContentItem.source_collection_file``.
+    """
+
+    course = models.ForeignKey(
+        Course, on_delete=models.CASCADE, related_name="collection_files",
+    )
+    file = models.FileField(upload_to="content_collection/")
+    original_name = models.CharField(max_length=255)
+    folder = models.CharField(max_length=255, blank=True, default="")
+    tags = models.JSONField(default=list, blank=True)
+    size_bytes = models.PositiveBigIntegerField(default=0)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        related_name="collection_uploads",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["folder", "original_name"]
+
+    def __str__(self):
+        return f"{self.course.code} collection: {self.folder}/{self.original_name}"

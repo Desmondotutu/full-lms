@@ -149,6 +149,11 @@ def record_runtime(
         except (TypeError, ValueError) as exc:
             raise ValidationError("session_seconds must be an integer.") from exc
     attempt.save()
+    # C6: same gradebook sync as the standards runtime commit.
+    from academic.services.scorm_gradebook_service import (
+        sync_attempt_to_gradebook,
+    )
+    sync_attempt_to_gradebook(attempt)
     return attempt
 
 

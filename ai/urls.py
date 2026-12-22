@@ -33,6 +33,7 @@ from .ops_api import (
     BudgetViewSet,
     DesignCourseView,
     DraftViewSet,
+    GenerateAnnouncementView,
     FeatureRouteViewSet,
     GenerateAssessmentView,
     IncidentViewSet,
@@ -73,8 +74,18 @@ urlpatterns = [
         TutorTranscriptView.as_view(),
         name="ai-tutor-thread",
     ),
+    path(
+        "ai/tutor/threads/<int:pk>/review/",
+        TutorTranscriptView.as_view(),
+        name="ai-tutor-thread-review",
+    ),
     # Generators and the model selector
     path("ai/design/course/", DesignCourseView.as_view(), name="ai-design-course"),
+    path(
+        "ai/generate/announcement/",
+        GenerateAnnouncementView.as_view(),
+        name="ai-generate-announcement",
+    ),
     path(
         "ai/generate/assessment/",
         GenerateAssessmentView.as_view(),
@@ -135,4 +146,4 @@ urlpatterns = [
         ComplianceDocumentListView.as_view(),
         name="ai-compliance-list",
     ),
-] + router.urls
+] + router.urls

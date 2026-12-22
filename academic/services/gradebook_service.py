@@ -252,6 +252,11 @@ def _item_node(component, entry, *, student_view=False):
         "score_id": entry.id if entry is not None else None,
         "is_overridden": bool(entry and entry.is_overridden),
         "is_locked": bool(entry and entry.is_locked),
+        # C6: SCORM columns identify themselves; the entry notes carry
+        # the completion/success status from the last commit.
+        "source": "scorm" if getattr(component, "scorm_package_id", None) else None,
+        "scorm_package_id": getattr(component, "scorm_package_id", None),
+        "notes": entry.notes if entry is not None else "",
     }
 
 
@@ -695,6 +700,8 @@ def _student_node(node, hidden_category_id_set):
         "name": node["name"],
         "percentage": node["percentage"],
         "status": node["status"],
+        "source": node.get("source"),
+        "notes": node.get("notes", ""),
     }
 
 

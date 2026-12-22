@@ -475,6 +475,9 @@ def _learner_view_for_preview(course, user=None, enrollment=None) -> list:
             "order": mod.order,
             "description": mod.description or "",
             "container_type": getattr(mod, "container_type", "folder"),
+            "parent": mod.parent_id,
+            "forced_sequence": mod.forced_sequence,
+            "progress_tracking_enabled": mod.progress_tracking_enabled,
             "content_items": items_out,
         })
     return out

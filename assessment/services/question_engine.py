@@ -36,7 +36,7 @@ def _clamp(value: Decimal, low: Decimal = ZERO, high: Decimal = ONE) -> Decimal:
     return max(low, min(high, value))
 
 
-def _legacy_fraction(version, answer_data) -> tuple[Decimal, bool, str] | None:
+def _legacy_fraction(version, answer_data, seed=None) -> tuple[Decimal, bool, str] | None:
     from assessment.services.auto_grader import score_answer
 
     try:
@@ -46,9 +46,21 @@ def _legacy_fraction(version, answer_data) -> tuple[Decimal, bool, str] | None:
     if key is None:
         return None
     qtype = version.question.question_type
+    variable_values = None
+    if qtype == "calculated_formula":
+        # Rebuild the exact values delivery substituted into the stem:
+        # render_question seeds sanitization with
+        # f"{attempt_seed}:{version.id}" (or the version id alone when
+        # there is no attempt, e.g. staff preview).
+        from assessment.services.question_types import generate_variable_values
+
+        render_seed = f"{seed}:{version.id}" if seed else version.id
+        variable_values = generate_variable_values(
+            (key.correct_answer or {}).get("variables"), render_seed)
     result = score_answer(
         qtype, answer_data or {}, key.correct_answer or {},
         partial_credit=bool(version.partial_credit),
+        variable_values=variable_values,
     )
     if result is None:
         return None
@@ -116,25 +128,33 @@ def _answer_rows_ratio(version, answer_data) -> tuple[Decimal, bool, str] | None
     return ZERO, False, feedback
 
 
-def evaluate_answer(version, answer_data) -> tuple[Decimal, bool, str] | None:
-    """Return (fraction 0..1, correct, feedback) or None when manual."""
+def evaluate_answer(version, answer_data, seed=None) -> tuple[Decimal, bool, str] | None:
+    """Return (fraction 0..1, correct, feedback) or None when manual.
+
+    ``seed`` is the per-attempt randomization seed (see
+    quiz_delivery_service.attempt_seed); calculated-formula grading
+    needs it to regenerate the variable values the student was shown.
+    """
     qtype = version.question.question_type
     if qtype == "informationitem":
         return ZERO, True, version.general_feedback or ""
     if qtype in MANUAL_TYPES:
         return None
-    if qtype in ("matching", "ordering", "fill_blank"):
+    if qtype in ("matching", "ordering", "fill_blank",
+                 "calculated_formula", "calculated_numeric",
+                 "hotspot", "jumbled_sentence"):
         # QuestionAnswer rows cannot express pair/order/multi-blank
         # answers (the row scorer falls through to single-select logic
         # and marks correct work wrong); the ObjectiveAnswerKey shape
-        # mirrors the answer shape for these types, so it wins.
-        legacy = _legacy_fraction(version, answer_data)
+        # mirrors the answer shape for these types, so it wins. The
+        # P2 types likewise only grade through their key.
+        legacy = _legacy_fraction(version, answer_data, seed=seed)
         if legacy is not None:
             return legacy
     rows_result = _answer_rows_ratio(version, answer_data)
     if rows_result is not None:
         return rows_result
-    legacy = _legacy_fraction(version, answer_data)
+    legacy = _legacy_fraction(version, answer_data, seed=seed)
     if legacy is not None:
         return legacy
     return None
@@ -236,14 +256,18 @@ def process_step(
             fraction = attempt.final_fraction
             response = {"state": state, "action": action, "flagged": attempt.flagged}
         elif action == "save":
-            response = _handle_save(attempt, version, behaviour, data)
+            response = _handle_save(
+                attempt, version, behaviour, data,
+                seed=_attempt_seed_for(attempt))
             state = response["state"]
             fraction = (
                 Decimal(response["fraction"])
                 if response.get("fraction") not in (None, "") else None
             )
         elif action in ("submit", "finish", "check"):
-            response = _handle_submit(attempt, version, behaviour, data)
+            response = _handle_submit(
+                attempt, version, behaviour, data,
+                seed=_attempt_seed_for(attempt))
             state = response["state"]
             fraction = (
                 Decimal(response["fraction"])
@@ -293,7 +317,28 @@ def process_step(
         return step
 
 
-def _handle_save(attempt, version, behaviour, data):
+def _attempt_seed_for(question_attempt):
+    """The assessment attempt's seed for a question attempt, if any.
+
+    Immediate/adaptive behaviours grade inside process_step, where the
+    only link back to the assessment attempt is the usage context.
+    Standalone engine use (no assessment attempt) returns None and
+    calculated-formula values fall back to the version-seeded sample
+    delivery also uses without an attempt.
+    """
+    usage = question_attempt.usage
+    if usage is None or usage.context_type != "assessment_attempt" \
+            or not usage.context_id:
+        return None
+    from assessment.models import AssessmentAttempt
+    from assessment.services.quiz_delivery_service import attempt_seed
+
+    attempt = AssessmentAttempt.objects.filter(
+        id=usage.context_id).select_related("snapshot").first()
+    return attempt_seed(attempt) if attempt is not None else None
+
+
+def _handle_save(attempt, version, behaviour, data, seed=None):
     if behaviour in ("deferredfeedback",):
         return {
             "state": "complete", "fraction": None,
@@ -304,7 +349,7 @@ def _handle_save(attempt, version, behaviour, data):
             "state": "complete", "fraction": None,
             "answer_saved": True, "feedback": "",
         }
-    result = evaluate_answer(version, data)
+    result = evaluate_answer(version, data, seed=seed)
     if result is None:
         return {
             "state": "needsgrading", "fraction": None,
@@ -328,13 +373,13 @@ def _handle_save(attempt, version, behaviour, data):
     return payload
 
 
-def _handle_submit(attempt, version, behaviour, data):
+def _handle_submit(attempt, version, behaviour, data, seed=None):
     if behaviour == "manualgraded":
         return {
             "state": "needsgrading", "fraction": None,
             "feedback": "",
         }
-    result = evaluate_answer(version, data)
+    result = evaluate_answer(version, data, seed=seed)
     if result is None:
         return {"state": "needsgrading", "fraction": None, "feedback": ""}
     ratio, correct, feedback = result
@@ -458,6 +503,65 @@ def _sanitize_content(content, question_type, *, seed="",
         stem = content.get("stem_with_blanks") or content.get("stem") or ""
         placeholders = stem.count("{{") or stem.count("____")
         content["blank_count"] = max(placeholders, 1)
+    if question_type == "calculated_formula":
+        # The formula, ranges and tolerance are the key; the student
+        # sees only the stem with this attempt's values substituted
+        # (seed already carries attempt seed + version id) plus the
+        # values themselves.
+        from assessment.services.question_types import (
+            generate_variable_values,
+            substitute_variables,
+        )
+
+        variables = content.get("variables") or []
+        values = generate_variable_values(variables, seed)
+        stem = content.get("stem", "")
+        content = {
+            "stem": substitute_variables(stem, variables, values),
+            "variable_values": values,
+            **({"unit": content["unit"]} if content.get("unit") else {}),
+        }
+    if question_type == "calculated_numeric":
+        # Answer and tolerance live only in the key; keep stem + unit.
+        content = {
+            "stem": content.get("stem", ""),
+            **({"unit": content["unit"]} if content.get("unit") else {}),
+        }
+    if question_type == "hotspot":
+        # Regions (and which are correct) are the key. A stored
+        # file_key resolves to a fresh URL at delivery time, so a
+        # signed/expiring storage URL frozen at authoring never
+        # strands the image mid-attempt.
+        image_url = content.get("image_url", "")
+        file_key = content.get("image_file_key")
+        if file_key:
+            try:
+                from django.core.files.storage import default_storage
+
+                image_url = default_storage.url(file_key)
+            except Exception:
+                pass
+        content = {
+            "stem": content.get("stem", ""),
+            "image_url": image_url,
+            "image_alt": content.get("image_alt", ""),
+        }
+    if question_type == "jumbled_sentence":
+        blanks = []
+        for blank in content.get("blanks") or []:
+            if not isinstance(blank, dict):
+                continue
+            options = [
+                {"id": option.get("id", str(index)),
+                 "text": option.get("text", "")}
+                for index, option in enumerate(blank.get("options") or [])
+                if isinstance(option, dict)
+            ]
+            if shuffle_options and len(options) > 1:
+                options = _shuffled(
+                    options, f"jumbled:{seed}:{blank.get('name', '')}")
+            blanks.append({"name": blank.get("name", ""), "options": options})
+        content = {"stem": content.get("stem", ""), "blanks": blanks}
     if question_type == "passage_based":
         content["sub_questions"] = [
             _sanitize_content(

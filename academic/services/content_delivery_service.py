@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.utils import timezone
 
 from academic.models import (
@@ -304,8 +305,24 @@ def item_state(item: ContentItem, user, enrollment, at=None) -> AvailabilityStat
     if not satisfied:
         for reason in failures:
             state.add_reason(reason)
-    else:
-        state.available = True
+        return state
+    # Forced sequence (B9): in a learning module with the toggle on, an item
+    # unlocks only once every earlier published item is marked complete.
+    if item.module.forced_sequence and enrollment is not None:
+        earlier = ContentItem.objects.filter(
+            module=item.module, is_published=True,
+        ).exclude(pk=item.pk).filter(
+            Q(order__lt=item.order) | Q(order=item.order, id__lt=item.id)
+        )
+        completed_ids = set(ContentProgress.objects.filter(
+            enrollment=enrollment, completed_at__isnull=False,
+        ).values_list("content_item_id", flat=True))
+        if any(e.id not in completed_ids for e in earlier):
+            state.add_reason(
+                "Complete the earlier items in this module first "
+                "(forced sequence).")
+            return state
+    state.available = True
     return state
 
 
@@ -397,6 +414,10 @@ def visible_content_for_user(course, user) -> dict:
             "title": mod.title,
             "order": mod.order,
             "description": mod.description,
+            "parent": mod.parent_id,
+            "container_type": mod.container_type,
+            "forced_sequence": mod.forced_sequence,
+            "progress_tracking_enabled": mod.progress_tracking_enabled,
             "appearance": mod.appearance or "",
             "is_required": mod.is_required,
             "locked": False,

@@ -565,6 +565,22 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
 
 # ── Tutor (task 4) ───────────────────────────────────────────────────────────
 
+def _content_item(raw):
+    """Resolve an optional AI Conversation content item id."""
+    if not raw:
+        return None, None
+    from academic.models import ContentItem
+
+    try:
+        return ContentItem.objects.select_related("module").get(pk=raw), None
+    except (ContentItem.DoesNotExist, ValueError, TypeError):
+        return None, Response(
+            {"code": "no_such_content_item",
+             "detail": "That content item does not exist.",
+             "remediation": {}},
+            status=status.HTTP_404_NOT_FOUND)
+
+
 class TutorAskView(APIView):
     """Ask one grounded question. The only write path into the tutor."""
 
@@ -601,14 +617,19 @@ class TutorAskView(APIView):
                      "remediation": {}},
                     status=status.HTTP_404_NOT_FOUND)
 
+        content_item, error = _content_item(request.data.get("content_item"))
+        if error:
+            return error
         try:
             answer = tutor.ask(actor=request.user, course_offering=offering,
-                               question=question, conversation=conversation)
+                               question=question, conversation=conversation,
+                               content_item=content_item)
         except tutor.TutorRefused as exc:
             return refusal(exc)
 
         return Response({
             "conversation_id": answer.conversation_id,
+            "content_item_id": answer.conversation.content_item_id,
             "answer": TutorMessageSerializer(answer).data,
         }, status=status.HTTP_201_CREATED)
 
@@ -636,15 +657,21 @@ class TutorThreadListView(APIView):
                  "remediation": {}},
                 status=status.HTTP_404_NOT_FOUND)
 
+        content_item, error = _content_item(
+            request.query_params.get("content_item"))
+        if error:
+            return error
         try:
-            rows = tutor.threads_for_instructor(actor=request.user,
-                                                course_offering=offering)
+            rows = tutor.threads_for_instructor(
+                actor=request.user, course_offering=offering,
+                content_item=content_item)
         except tutor.TutorRefused as exc:
             return refusal(exc)
 
         return Response({
             "threads": [{
                 "conversation_id": row["conversation"].pk,
+                "content_item_id": row.get("content_item_id"),
                 "student_name": row["student_name"],
                 "title": row["title"],
                 "message_count": row["message_count"],
@@ -661,6 +688,32 @@ class TutorThreadListView(APIView):
 
 class TutorTranscriptView(APIView):
     permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        """POST .../threads/{id}/review/ is routed here with action=review
+        via TutorThreadReviewView; see ai.urls."""
+        return self._review(request, pk)
+
+    def _review(self, request, pk):
+        try:
+            conversation = TutorConversation.objects.select_related(
+                "course_offering").get(pk=pk)
+        except TutorConversation.DoesNotExist:
+            return Response(
+                {"code": "no_such_conversation",
+                 "detail": "That conversation does not exist.",
+                 "remediation": {}},
+                status=status.HTTP_404_NOT_FOUND)
+        try:
+            conversation = tutor.mark_reviewed(
+                actor=request.user, conversation=conversation)
+        except tutor.TutorRefused as exc:
+            return refusal(exc)
+        return Response({
+            "conversation_id": conversation.pk,
+            "reviewed": True,
+            "reviewed_at": conversation.reviewed_at,
+        })
 
     def get(self, request, pk):
         try:
@@ -772,6 +825,33 @@ class GenerateAssessmentView(APIView):
                      "detail": "'count' must be a whole number.",
                      "remediation": {}},
                     status=status.HTTP_400_BAD_REQUEST)
+            return _generator_failure(exc)
+        return Response({
+            "draft": DraftSerializer(result.draft).data,
+            "model_name": result.model_name,
+            "provider": result.provider,
+            "degraded": result.degraded,
+            "estimated_cost_usd": str(result.cost),
+        }, status=status.HTTP_201_CREATED)
+
+
+class GenerateAnnouncementView(APIView):
+    """Propose a course announcement. Returns a draft; never posts it.
+    Publishing the approved draft materialises the Announcement."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        offering, error = _offering(request)
+        if error:
+            return error
+        try:
+            result = design.generate_announcement(
+                actor=request.user, course_offering=offering,
+                brief=request.data.get("brief", ""),
+                title=request.data.get("title", ""),
+            )
+        except (design.GenerationRefused, ops.AIRefused) as exc:
             return _generator_failure(exc)
         return Response({
             "draft": DraftSerializer(result.draft).data,

@@ -832,7 +832,13 @@ class FeedbackQuestion(models.Model):
         ("checkbox", "Checkboxes"),
         ("dropdown", "Drop-down"),
         ("yesno", "Yes / No"),
+        ("likert", "Likert scale"),
     ]
+
+    LIKERT_MIN_POINTS = 2
+    LIKERT_MAX_POINTS = 10
+    LIKERT_DEFAULT_MIN_LABEL = "Strongly disagree"
+    LIKERT_DEFAULT_MAX_LABEL = "Strongly agree"
 
     feedback = models.ForeignKey(
         Feedback, on_delete=models.CASCADE, related_name="questions",
@@ -843,6 +849,15 @@ class FeedbackQuestion(models.Model):
     )
     required = models.BooleanField(default=False)
     sort_order = models.PositiveIntegerField(default=0)
+    # Likert scale config (question_type="likert"); answers store the
+    # chosen point (1..likert_points) in FeedbackAnswer.number_value.
+    likert_points = models.PositiveSmallIntegerField(default=5)
+    likert_min_label = models.CharField(
+        max_length=100, default="Strongly disagree", blank=True,
+    )
+    likert_max_label = models.CharField(
+        max_length=100, default="Strongly agree", blank=True,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -856,6 +871,21 @@ class FeedbackQuestion(models.Model):
         errors = {}
         if not (self.text or "").strip():
             errors["text"] = "Question text is required."
+        if self.question_type == "likert":
+            points = self.likert_points
+            if (not isinstance(points, int) or isinstance(points, bool)
+                    or not self.LIKERT_MIN_POINTS <= points
+                    <= self.LIKERT_MAX_POINTS):
+                errors["likert_points"] = (
+                    f"Likert scale needs {self.LIKERT_MIN_POINTS}–"
+                    f"{self.LIKERT_MAX_POINTS} points."
+                )
+            # Blank endpoint labels fall back to the defaults rather
+            # than erroring: authoring UIs may clear them.
+            if not (self.likert_min_label or "").strip():
+                self.likert_min_label = self.LIKERT_DEFAULT_MIN_LABEL
+            if not (self.likert_max_label or "").strip():
+                self.likert_max_label = self.LIKERT_DEFAULT_MAX_LABEL
         if errors:
             raise ValidationError(errors)
 

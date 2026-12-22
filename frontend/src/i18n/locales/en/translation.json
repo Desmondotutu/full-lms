@@ -981,8 +981,13 @@
       "multichoice": "Single choice",
       "checkbox": "Checkboxes",
       "dropdown": "Drop-down",
-      "yesno": "Yes / No"
-    }
+      "yesno": "Yes / No",
+      "likert": "Likert scale"
+    },
+    "likertPoints": "Scale points",
+    "likertMinLabel": "Low-end label (1)",
+    "likertMaxLabel": "High-end label",
+    "likertMean": "Mean {{mean}} of {{points}} · {{count}} answers"
   },
   "hospitality": {
     "title": "Hospitality & property",

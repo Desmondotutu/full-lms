@@ -40,7 +40,8 @@ class FeedbackQuestionSerializer(serializers.ModelSerializer):
         model = FeedbackQuestion
         fields = [
             "id", "feedback", "text", "question_type", "required",
-            "sort_order", "options", "created_at", "updated_at",
+            "sort_order", "likert_points", "likert_min_label",
+            "likert_max_label", "options", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
@@ -121,6 +122,9 @@ class FeedbackSerializer(serializers.ModelSerializer):
                 "question_type": question.question_type,
                 "required": question.required,
                 "sort_order": question.sort_order,
+                "likert_points": question.likert_points,
+                "likert_min_label": question.likert_min_label,
+                "likert_max_label": question.likert_max_label,
                 "options": [
                     {
                         "id": option.id,

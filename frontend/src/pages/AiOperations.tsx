@@ -135,9 +135,16 @@ export default function AiOperations() {
     onSuccess: (draft) => {
       setRefusal(null);
       setSelectedDraft(draft);
+      const materialised = (draft.target as { materialised?: {
+        kind?: string; module_ids?: number[]; announcement_id?: number;
+      } })?.materialised;
       toast(
         draft.status === 'published'
-          ? 'Published. Students can see it now, still labelled as AI-assisted.'
+          ? materialised?.kind === 'course_design'
+            ? `Published — ${materialised.module_ids?.length ?? 0} module(s) created in the course, still labelled as AI-assisted.`
+            : materialised?.kind === 'announcement'
+              ? 'Published — the announcement is live for enrolled students.'
+              : 'Published. Students can see it now, still labelled as AI-assisted.'
           : `Draft is now ${draft.status.replace('_', ' ')}.`,
         'success',
       );
@@ -375,10 +382,15 @@ function Generators({
   const { toast } = useToast();
 
   const generate = useMutation({
-    mutationFn: async (kind: 'course' | 'assessment') => {
+    mutationFn: async (kind: 'course' | 'assessment' | 'announcement') => {
       if (kind === 'course') {
         return (
           await aiOperationsApi.designCourse(Number(offering), brief, weeks)
+        ).data;
+      }
+      if (kind === 'announcement') {
+        return (
+          await aiOperationsApi.generateAnnouncement(Number(offering), brief)
         ).data;
       }
       return (
@@ -413,7 +425,7 @@ function Generators({
         Generators
       </h2>
       <p className="text-sm text-neutral-600">
-        Both produce a <strong>draft</strong>, never a course or a question bank. Anything the model
+        All three produce a <strong>draft</strong>, never a course, question bank or posted announcement. Publishing an approved course design creates its modules and content in the course; publishing an announcement posts it. Anything the model
         returns that does not meet the rules — the wrong number of modules, a Bloom level that is not
         a Bloom level, a rubric whose weights do not add up — is refused and nothing is saved.
       </p>
@@ -519,6 +531,13 @@ function Generators({
           Design a course
         </button>
         <button
+          disabled={generate.isPending || !offering || !brief}
+          onClick={() => generate.mutate('announcement')}
+          className="rounded border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+        >
+          Draft an announcement
+        </button>
+        <button
           disabled={generate.isPending || !offering || !outcomes.trim()}
           onClick={() => generate.mutate('assessment')}
           className="rounded border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
@@ -566,7 +585,7 @@ function ModelPicker({
           onChange={(e) => onChange(e.target.value)}
           className="rounded border px-2 py-1 text-xs"
         >
-          {['course_design', 'assessment_generation', 'tutor', 'grading_feedback'].map((f) => (
+          {['course_design', 'assessment_generation', 'announcement_generation', 'tutor', 'grading_feedback'].map((f) => (
             <option key={f} value={f}>{f}</option>
           ))}
         </select>

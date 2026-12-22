@@ -54,6 +54,7 @@ AI_FEATURE_CHOICES = [
     ("grading_feedback", "AI-drafted feedback on a graded submission"),
     ("summarisation", "Summarisation of long material"),
     # Sprint 30 — aviation training features (Mapping doc rows #35–36).
+    ("announcement_generation", "AI announcement generator — course announcements"),
     ("flight_briefing", "AI pre-flight briefing drafted from a pilot's training record"),
     ("flight_debrief", "AI post-flight debrief of one logged session"),
 ]
@@ -331,6 +332,9 @@ class AIContentDraft(models.Model):
         # grounded in the Sprint 8 regulatory engine. Per-pilot like the
         # flight documents; the ``target`` JSON also names the authority.
         ("compliance_check", "AI regulatory compliance check for a pilot"),
+        # C11 completion: AI-drafted course announcement; publishing
+        # materialises an academic.Announcement (see ai.materialise).
+        ("announcement", "Course announcement"),
     ]
 
     kind = models.CharField(max_length=40, choices=KIND_CHOICES)
@@ -471,6 +475,13 @@ class TutorConversation(models.Model):
     course_offering = models.ForeignKey(
         "academic.CourseOffering", on_delete=models.CASCADE,
         related_name="tutor_conversations",
+    )
+    #: C12: the placeable AI Conversation content item this thread belongs
+    #: to. Null for the standalone tutor page. SET_NULL so removing the
+    #: item keeps the thread readable in instructor review.
+    content_item = models.ForeignKey(
+        "academic.ContentItem", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="ai_conversations",
     )
     title = models.CharField(max_length=200, blank=True)
     is_closed = models.BooleanField(default=False)

@@ -127,6 +127,47 @@ def summary_for(feedback) -> dict:
                 }
                 for value in ("yes", "no")
             ]
+        elif question.question_type == "likert":
+            points = question.likert_points or 5
+            values = [
+                int(answer.number_value) for answer in q_answers
+                if answer.number_value is not None
+                and 1 <= int(answer.number_value) <= points
+            ]
+            counts = {point: values.count(point)
+                      for point in range(1, points + 1)}
+            row["likert"] = {
+                "points": points,
+                "min_label": question.likert_min_label,
+                "max_label": question.likert_max_label,
+                "mean": (round(sum(values) / len(values), 2)
+                         if values else None),
+                "distribution": [
+                    {
+                        "point": point,
+                        "count": counts[point],
+                        "percent": (round(counts[point] * 100 / len(values), 1)
+                                    if values else 0.0),
+                    }
+                    for point in range(1, points + 1)
+                ],
+            }
+            # Mirror into options/average so generic result renderers work.
+            row["average"] = row["likert"]["mean"]
+            row["options"] = [
+                {
+                    "option_id": d["point"],
+                    "text": (
+                        f"{d['point']} — {question.likert_min_label}"
+                        if d["point"] == 1 else
+                        f"{d['point']} — {question.likert_max_label}"
+                        if d["point"] == points else str(d["point"])
+                    ),
+                    "count": d["count"],
+                    "percent": d["percent"],
+                }
+                for d in row["likert"]["distribution"]
+            ]
         elif question.question_type == "numeric":
             values = [
                 answer.number_value for answer in q_answers
@@ -201,6 +242,28 @@ def _validate_answer(question, item):
             return "", Decimal(str(raw).strip()), []
         except InvalidOperation:
             raise ValueError(f"Enter a number for: {question.text[:60]}")
+
+    if qtype == "likert":
+        raw = item.get("number")
+        if raw is None:
+            raw = item.get("value")
+        if raw is None:
+            raw = item.get("option")
+        if raw is None or str(raw).strip() == "":
+            return "", None, []
+        try:
+            point = int(Decimal(str(raw).strip()))
+            if Decimal(str(raw).strip()) != point:
+                raise InvalidOperation
+        except (InvalidOperation, ValueError):
+            raise ValueError(
+                f"Choose a scale point for: {question.text[:60]}")
+        points = question.likert_points or 5
+        if not 1 <= point <= points:
+            raise ValueError(
+                f"Choose a point between 1 and {points} "
+                f"for: {question.text[:60]}")
+        return "", Decimal(point), []
 
     if qtype == "yesno":
         raw = item.get("text") or item.get("value") or item.get("option")

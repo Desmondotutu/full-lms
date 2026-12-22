@@ -10,6 +10,7 @@ import {
 } from '@/api/assessment';
 import { unpackList } from '@/api/pagination';
 import { Modal } from '@/components/Modal';
+import { AssessmentStudentActivity } from '@/components/AssessmentStudentActivity';
 import { useToast } from '@/hooks/useToast';
 import type {
   Assessment,
@@ -306,6 +307,7 @@ export function TestResults({
             </table>
           </div>
         )}
+        <AssessmentStudentActivity assessmentId={assessment.id} />
       </div>
     </Modal>
   );

@@ -505,7 +505,8 @@ def grade_attempt_engine(attempt, *, regrade=False):
             continue
         if qa.final_fraction is None and answer_data is not None:
             # Deferred feedback stores the answer on save and grades here.
-            result = question_engine.evaluate_answer(version, answer_data)
+            result = question_engine.evaluate_answer(
+                version, answer_data, seed=attempt_seed(attempt))
             if result is None:
                 pending_manual += 1
                 continue
@@ -514,7 +515,8 @@ def grade_attempt_engine(attempt, *, regrade=False):
             qa.final_fraction = ratio.quantize(Decimal("0.0001"))
             qa.save(update_fields=["current_state", "final_fraction", "updated_at"])
         if regrade and answer_data is not None:
-            result = question_engine.evaluate_answer(version, answer_data)
+            result = question_engine.evaluate_answer(
+                version, answer_data, seed=attempt_seed(attempt))
             if result is None:
                 pending_manual += 1
                 continue
@@ -592,7 +594,9 @@ def regrade_attempt(attempt):
                     answer_data = steps[-1].response.get("answer")
             if answer_data is None:
                 continue
-            result = question_engine.evaluate_answer(slot.question_version, answer_data)
+            result = question_engine.evaluate_answer(
+                slot.question_version, answer_data,
+                seed=attempt_seed(attempt))
             if result is None:
                 continue
             ratio, correct, _ = result

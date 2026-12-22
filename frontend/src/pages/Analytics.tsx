@@ -4,12 +4,15 @@ import { useAuth } from '@/hooks/useAuth';
 import { performanceSnapshotsApi, cohortPerformanceApi, instructorAnalyticsApi } from '@/api/phase5';
 import type { CohortPerformance, InstructorAnalytics } from '@/types/phase5';
 import { PageSkeleton } from '@/components/Skeletons';
+import { advancedAnalyticsApi } from '@/api/advancedAnalytics';
+import { offeringsApi } from '@/api/courses';
 
-type Tab = 'performance' | 'cohorts' | 'instructor';
+type Tab = 'performance' | 'cohorts' | 'instructor' | 'advanced' | 'institution';
 
 export function Analytics() {
   const { user } = useAuth();
   const isInstructor = user?.role === 'instructor' || user?.role === 'institution_admin';
+  const isAdmin = user?.role === 'institution_admin' || user?.role === 'platform_admin';
 
   const [tab, setTab] = useState<Tab>(isInstructor ? 'cohorts' : 'performance');
 
@@ -33,13 +36,23 @@ export function Analytics() {
             <TabButton active={tab === 'instructor'} onClick={() => setTab('instructor')}>
               Instructor
             </TabButton>
+            <TabButton active={tab === 'advanced'} onClick={() => setTab('advanced')}>
+              Course Analytics
+            </TabButton>
           </>
+        )}
+        {isAdmin && (
+          <TabButton active={tab === 'institution'} onClick={() => setTab('institution')}>
+            Institution
+          </TabButton>
         )}
       </div>
 
       {tab === 'performance' && <PerformanceTab />}
       {tab === 'cohorts' && <CohortTab />}
       {tab === 'instructor' && <InstructorTab />}
+      {tab === 'advanced' && <AdvancedTab />}
+      {tab === 'institution' && isAdmin && <InstitutionTab />}
     </div>
   );
 }
@@ -319,5 +332,204 @@ function CEFRBadge({ level }: { level: string }) {
     <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${colors[level] ?? 'bg-neutral-100 text-neutral-600'}`}>
       {level}
     </span>
+  );
+}
+
+// ── Advanced course analytics tab (P2 item 9) ─────────────────────────────
+// Wires the previously dead advancedAnalytics client: grade-vs-completion
+// scatter + per-assessment submission summary for a chosen offering.
+// Both endpoints are course-staff-only server-side.
+
+function AdvancedTab() {
+  const [offeringId, setOfferingId] = useState<number | undefined>(undefined);
+
+  const offerings = useQuery({
+    queryKey: ['offerings-for-analytics'],
+    queryFn: async () => (await offeringsApi.list()).data.results,
+  });
+  const selectedId = offeringId ?? offerings.data?.[0]?.id;
+
+  const scatter = useQuery({
+    queryKey: ['advanced-scatter', selectedId],
+    queryFn: async () => (await advancedAnalyticsApi.scatter(selectedId!)).data,
+    enabled: !!selectedId,
+  });
+  const submissions = useQuery({
+    queryKey: ['advanced-submissions', selectedId],
+    queryFn: async () => (await advancedAnalyticsApi.submissions(selectedId!)).data,
+    enabled: !!selectedId,
+  });
+
+  if (offerings.isLoading) return <PageSkeleton />;
+  if (!offerings.data || offerings.data.length === 0) {
+    return (
+      <div className="text-center py-16">
+        <p className="text-neutral-500 text-lg">No course offerings available.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <label className="block text-sm text-neutral-700">
+        Course offering
+        <select
+          value={selectedId ?? ''}
+          onChange={(e) => setOfferingId(Number(e.target.value))}
+          className="ml-2 rounded border border-neutral-300 px-2 py-1.5 text-sm"
+        >
+          {offerings.data.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.course_code} — {o.course_title} (section {o.section})
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div className="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+        <div className="bg-neutral-50 border-b border-neutral-200 px-4 py-3">
+          <h3 className="text-sm font-semibold text-neutral-700">
+            Grade vs Content Completion
+          </h3>
+        </div>
+        {scatter.isLoading ? (
+          <p className="px-4 py-3 text-sm text-neutral-500">Loading…</p>
+        ) : scatter.isError ? (
+          <p className="px-4 py-3 text-sm text-danger-700">
+            Only course staff can view this offering's analytics.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-neutral-100 text-left">
+                  <th className="px-4 py-2 text-xs font-medium text-neutral-500">Student</th>
+                  <th className="px-4 py-2 text-xs font-medium text-neutral-500">Completion</th>
+                  <th className="px-4 py-2 text-xs font-medium text-neutral-500">Grade</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {(scatter.data?.points ?? []).map((point) => (
+                  <tr key={point.student_id} className="hover:bg-neutral-50">
+                    <td className="px-4 py-3 text-neutral-700">{point.student_name}</td>
+                    <td className="px-4 py-3 text-neutral-500">
+                      {point.completion === null
+                        ? '—'
+                        : `${Math.round(point.completion * 100)}%`}
+                    </td>
+                    <td className="px-4 py-3 text-neutral-500">
+                      {point.grade_pct === null ? '—' : `${point.grade_pct}%`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+        <div className="bg-neutral-50 border-b border-neutral-200 px-4 py-3">
+          <h3 className="text-sm font-semibold text-neutral-700">Submission Summary</h3>
+        </div>
+        {submissions.isLoading ? (
+          <p className="px-4 py-3 text-sm text-neutral-500">Loading…</p>
+        ) : submissions.isError ? (
+          <p className="px-4 py-3 text-sm text-danger-700">
+            Only course staff can view this offering's analytics.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-neutral-100 text-left">
+                  <th className="px-4 py-2 text-xs font-medium text-neutral-500">Component</th>
+                  <th className="px-4 py-2 text-xs font-medium text-neutral-500">Graded</th>
+                  <th className="px-4 py-2 text-xs font-medium text-neutral-500">Late</th>
+                  <th className="px-4 py-2 text-xs font-medium text-neutral-500">Pending</th>
+                  <th className="px-4 py-2 text-xs font-medium text-neutral-500">Missing</th>
+                  <th className="px-4 py-2 text-xs font-medium text-neutral-500">Excused</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-100">
+                {(submissions.data?.components ?? []).map((component) => (
+                  <tr key={component.component_id} className="hover:bg-neutral-50">
+                    <td className="px-4 py-3 text-neutral-700">{component.name}</td>
+                    <td className="px-4 py-3 text-neutral-500">{component.graded}</td>
+                    <td className="px-4 py-3 text-neutral-500">{component.late}</td>
+                    <td className="px-4 py-3 text-neutral-500">{component.pending}</td>
+                    <td className="px-4 py-3 text-neutral-500">{component.missing}</td>
+                    <td className="px-4 py-3 text-neutral-500">{component.excused}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Institution roll-up tab (P2 item 9, admins only) ──────────────────────
+
+function InstitutionTab() {
+  const rollup = useQuery({
+    queryKey: ['institution-rollup'],
+    queryFn: async () => (await advancedAnalyticsApi.rollup()).data,
+  });
+
+  if (rollup.isLoading) return <PageSkeleton />;
+  if (rollup.isError || !rollup.data) {
+    return (
+      <div className="text-center py-16">
+        <p className="text-neutral-500 text-lg">Institution roll-up unavailable.</p>
+        <p className="text-neutral-500 text-sm mt-1">
+          This view is restricted to institution administrators.
+        </p>
+      </div>
+    );
+  }
+
+  const offerings = rollup.data.offerings;
+  return (
+    <div className="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+      <div className="bg-neutral-50 border-b border-neutral-200 px-4 py-3">
+        <h3 className="text-sm font-semibold text-neutral-700">
+          Institution Roll-up — {offerings.length} offering
+          {offerings.length === 1 ? '' : 's'}
+        </h3>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-neutral-100 text-left">
+              <th className="px-4 py-2 text-xs font-medium text-neutral-500">Course</th>
+              <th className="px-4 py-2 text-xs font-medium text-neutral-500">Section</th>
+              <th className="px-4 py-2 text-xs font-medium text-neutral-500">Status</th>
+              <th className="px-4 py-2 text-xs font-medium text-neutral-500">Students</th>
+              <th className="px-4 py-2 text-xs font-medium text-neutral-500">Completed</th>
+              <th className="px-4 py-2 text-xs font-medium text-neutral-500">Avg grade</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-neutral-100">
+            {offerings.map((offering) => (
+              <tr key={offering.offering_id} className="hover:bg-neutral-50">
+                <td className="px-4 py-3 text-neutral-700">
+                  {offering.course_code} — {offering.course_title}
+                </td>
+                <td className="px-4 py-3 text-neutral-500">{offering.section}</td>
+                <td className="px-4 py-3 text-neutral-500">{offering.status}</td>
+                <td className="px-4 py-3 text-neutral-500">{offering.total_students}</td>
+                <td className="px-4 py-3 text-neutral-500">{offering.completed_students}</td>
+                <td className="px-4 py-3 text-neutral-500">
+                  {offering.avg_grade === null ? '—' : `${offering.avg_grade}%`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

@@ -5,6 +5,7 @@ import { studentApi } from '@/api/student';
 import { contentItemsApi } from '@/api/courses';
 import { contentProgressApi } from '@/api/contentDelivery';
 import { studentPreviewApi } from '@/api/preview';
+import { BlockRenderer } from '@/components/BlockRenderer';
 import { useAuth } from '@/hooks/useAuth';
 import type { StudentCourse, StudentPreviewCourse } from '@/types/models';
 
@@ -173,8 +174,63 @@ function PreviewItemRow({
   );
 }
 
+type StudentModule = StudentCourse['modules'][number];
+
+function NestedModules({
+  modules,
+  parentId,
+  progressEnabled,
+}: {
+  modules: StudentModule[];
+  parentId: number | null;
+  progressEnabled: boolean;
+}) {
+  const level = modules
+    .filter((m) => (m.parent ?? null) === parentId)
+    .sort((a, b) => a.order - b.order);
+  return (
+    <div className="space-y-3">
+      {level.map((mod) => (
+        <div key={mod.id} className={parentId ? 'ml-5' : undefined}>
+          <h4 className="text-sm font-semibold text-neutral-800 mb-2">
+            {mod.container_type === 'folder'
+              ? `📁 ${mod.title}`
+              : `Module ${mod.order}: ${mod.title}`}
+            {mod.forced_sequence && (
+              <span className="ml-2 text-[11px] font-normal px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
+                Complete in order
+              </span>
+            )}
+          </h4>
+          {mod.description && (
+            <p className="text-xs text-neutral-500 mb-2">{mod.description}</p>
+          )}
+          <ul className="space-y-1">
+            {mod.content_items.map((item) => (
+              <ContentItemRow
+                key={item.id}
+                item={item}
+                progressEnabled={progressEnabled}
+              />
+            ))}
+          </ul>
+          <div className="mt-2">
+            <NestedModules
+              modules={modules}
+              parentId={mod.id}
+              progressEnabled={progressEnabled}
+            />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function CourseCard({ course }: { course: StudentCourse }) {
   const [expanded, setExpanded] = useState(false);
+  // B12 — course-level switch off hides all progress UI in the course.
+  const progressEnabled = course.progress_tracking_enabled !== false;
 
   const allItems = course.modules.flatMap((m) => m.content_items);
   const completedCount = allItems.filter(
@@ -202,7 +258,7 @@ function CourseCard({ course }: { course: StudentCourse }) {
             {course.instructor_name && <span>Instructor: {course.instructor_name}</span>}
             {course.schedule && <span>{course.schedule}</span>}
           </div>
-          {allItems.length > 0 && (
+          {progressEnabled && allItems.length > 0 && (
             <div className="mt-2 flex items-center gap-2 max-w-md">
               <div className="flex-1 h-1.5 bg-neutral-100 rounded-full overflow-hidden">
                 <div
@@ -230,23 +286,11 @@ function CourseCard({ course }: { course: StudentCourse }) {
           {course.modules.length === 0 ? (
             <p className="text-sm text-neutral-500">No content available yet.</p>
           ) : (
-            <div className="space-y-3">
-              {course.modules.map((mod) => (
-                <div key={mod.id}>
-                  <h4 className="text-sm font-semibold text-neutral-800 mb-2">
-                    Module {mod.order}: {mod.title}
-                  </h4>
-                  {mod.description && (
-                    <p className="text-xs text-neutral-500 mb-2">{mod.description}</p>
-                  )}
-                  <ul className="space-y-1">
-                    {mod.content_items.map((item) => (
-                      <ContentItemRow key={item.id} item={item} />
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
+            <NestedModules
+              modules={course.modules}
+              parentId={null}
+              progressEnabled={progressEnabled}
+            />
           )}
         </div>
       )}
@@ -256,7 +300,9 @@ function CourseCard({ course }: { course: StudentCourse }) {
 
 function ContentItemRow({
   item,
+  progressEnabled = true,
 }: {
+  progressEnabled?: boolean;
   item: {
     id: number;
     title: string;
@@ -281,6 +327,7 @@ function ContentItemRow({
 
   const typeIcons: Record<string, string> = {
     rich_text: '📄',
+    ultra_document: '📄',
     video_embed: '🎬',
     video_link: '🔗',
     document: '📎',
@@ -332,6 +379,7 @@ function ContentItemRow({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
           </svg>
         </button>
+        {progressEnabled && (
         <button
           onClick={() => markCompleted.mutate()}
           disabled={item.progress_status === 'completed' || markCompleted.isPending}
@@ -361,6 +409,7 @@ function ContentItemRow({
             <span className="w-2 h-2 rounded-full bg-primary-400" />
           ) : null}
         </button>
+        )}
       </div>
 
       {open && <ContentViewer item={item} />}
@@ -394,7 +443,10 @@ function ContentViewer({
         <div className="text-sm text-neutral-500 animate-pulse">Loading content...</div>
       ) : (
         <>
-          {(content as any).content_text && (
+          {(content as any).blocks?.length > 0 && (
+            <BlockRenderer itemId={item.id} blocks={(content as any).blocks} />
+          )}
+          {(content as any).content_text && !(content as any).blocks?.length && (
             <div
               className="text-sm text-neutral-700 prose prose-sm max-w-none"
               dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize((content as any).content_text) }}
@@ -438,7 +490,8 @@ function ContentViewer({
               )}
             </div>
           )}
-          {!(content as any).content_text && !(content as any).content_url && (
+          {!(content as any).content_text && !(content as any).content_url &&
+            !(content as any).blocks?.length && (
             <p className="text-sm text-neutral-500 italic">No content available for preview.</p>
           )}
         </>

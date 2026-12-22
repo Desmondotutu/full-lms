@@ -237,12 +237,25 @@ def publish(*, actor, draft: AIContentDraft) -> AIContentDraft:
         raise _refused(draft, "This version has been superseded.",
                        code="superseded_version", actor=actor)
 
+    # C11: publishing a course design / announcement writes the thing
+    # into the course (ai.materialise). Validate outside the transaction
+    # so a refusal is audited; materialise inside it so a failure rolls
+    # the status flip back with the content — never one without the other.
+    from . import materialise as materialise_mod
+
+    try:
+        materialise_mod.validate(draft)
+    except materialise_mod.MaterialiseRefused as exc:
+        raise _refused(draft, exc.detail, code=exc.code, actor=actor)
+
     with transaction.atomic():
+        record = materialise_mod.materialise(draft=draft, actor=actor)
         draft.status = "published"
         draft.published_at = _now()
         draft.save(update_fields=["status", "published_at", "updated_at"])
         _event(draft=draft, action="published", actor=actor,
-               from_status="approved", to_status="published")
+               from_status="approved", to_status="published",
+               detail=(f"materialised {record['kind']}" if record else ""))
     return draft
 
 

@@ -19,7 +19,10 @@ from .content_types import (
 )
 from .course import (
     ContentBlock,
+    ContentCollectionFile,
     ContentItem,
+    KnowledgeCheckAttempt,
+    LearningObject,
     Course,
     CourseFavorite,  # noqa: F401 - re-exported for app imports
     CourseModule,
@@ -59,6 +62,12 @@ from .integrations import (
     SCORMPackage,
 )
 from .teaching import TeachingAssignment
+from .activity_tracking import (  # noqa: F401 - re-exported for app imports
+    CourseAccessRecord,
+    RetentionAlert,
+    RetentionSettings,
+    UserActivity,
+)
 
 __all__ = [
     # Institution
@@ -68,6 +77,7 @@ __all__ = [
     # Courses
     "Course", "CourseOffering",
     "CourseModule", "ContentItem", "ContentBlock",
+    "KnowledgeCheckAttempt", "LearningObject", "ContentCollectionFile",
     "CourseVersion",
     # Enrollment
     "Enrollment", "EnrollmentAudit",

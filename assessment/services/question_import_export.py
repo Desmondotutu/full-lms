@@ -25,7 +25,11 @@ TYPE_MAP_XML_TO_AVIATO = {
     "essay": "essay",
     "matching": "matching",
     "cloze": "fill_blank",
-    "numerical": "fill_blank",
+    # P2: Moodle numerical is our calculated_numeric (answer +
+    # tolerance). Moodle "calculated" needs dataset definitions this
+    # importer does not parse, so it is deliberately unmapped rather
+    # than imported as a broken formula question.
+    "numerical": "calculated_numeric",
 }
 TYPE_MAP_AVIATO_TO_GIFT = {
     "mcq_single": "multichoice",
@@ -39,6 +43,12 @@ TYPE_MAP_AVIATO_TO_GIFT = {
     "ordering": "ordering",
     "matching": "matching",
     "passage_based": "essay",
+    # P2 types. GIFT has a numeric syntax ({#value:tolerance});
+    # hotspot/formula/jumbled have no GIFT equivalent.
+    "calculated_numeric": "numerical",
+    "calculated_formula": "calculated",
+    "hotspot": "hotspot",
+    "jumbled_sentence": "cloze",
 }
 
 
@@ -146,7 +156,48 @@ def _version_key(version) -> dict:
         if not items:
             items = [i.get("id") for i in sorted(content_items, key=lambda x: x.get("correct_position", 0))]
         return {"ordered": items, "feedback": key.explanation if key else ""}
+    if qtype == "calculated_numeric":
+        return {
+            "value": key_data.get("value"),
+            "tolerance": key_data.get("tolerance", 0),
+            "tolerance_type": key_data.get("tolerance_type", "absolute"),
+            "feedback": key.explanation if key else "",
+        }
+    if qtype == "jumbled_sentence":
+        return {
+            "blanks": content.get("blanks", []) or [],
+            "feedback": key.explanation if key else "",
+        }
+    # calculated_formula / hotspot have no faithful Moodle XML or GIFT
+    # shape in this exporter (datasets / image regions); they export
+    # stem-only rather than as a silently wrong question.
     return {"options": [], "single": True, "feedback": ""}
+
+
+def _jumbled_to_cloze(stem: str, blanks: list[dict]) -> str:
+    """Jumbled sentence as Moodle cloze embedded multichoice.
+
+    ``The [animal] sat`` becomes
+    ``The {1:MULTICHOICE:=cat~dog} sat`` — the closest Moodle shape.
+    """
+    by_name = {str(b.get("name")): b for b in blanks if isinstance(b, dict)}
+
+    def escape(text):
+        return re.sub(r"([~=#{}:])", r"\\\1", str(text))
+
+    def replace(match):
+        blank = by_name.get(match.group(1))
+        if blank is None:
+            return match.group(0)
+        parts = []
+        for option in blank.get("options", []) or []:
+            prefix = "=" if option.get("is_correct") else "~"
+            parts.append(prefix + escape(option.get("text", "")))
+        return "{1:MULTICHOICE:" + "".join(parts) + "}"
+
+    from assessment.services.question_types import PLACEHOLDER_RE
+
+    return PLACEHOLDER_RE.sub(replace, stem or "")
 
 
 def export_moodle_xml(category: QuestionCategory | None = None,
@@ -174,12 +225,16 @@ def export_moodle_xml(category: QuestionCategory | None = None,
             "essay": "essay",
             "matching": "matching",
             "ordering": "matching",
+            "calculated_numeric": "numerical",
+            "jumbled_sentence": "cloze",
         }.get(qtype, "shortanswer")
         q_el = ET.SubElement(root, "question", {"type": xml_type})
         name = ET.SubElement(q_el, "name")
         ET.SubElement(name, "text").text = question.title
         content = version.content or {}
         stem = content.get("stem") or content.get("prompt") or content.get("stem_with_blanks") or ""
+        if xml_type == "cloze":
+            stem = _jumbled_to_cloze(stem, key.get("blanks", []))
         qtext = ET.SubElement(q_el, "questiontext", {"format": "html"})
         ET.SubElement(qtext, "text").text = str(stem)
         if key.get("feedback"):
@@ -217,6 +272,15 @@ def export_moodle_xml(category: QuestionCategory | None = None,
                 ET.SubElement(q_el, "subquestion").text = str(pair.get("left", ""))
                 ans = ET.SubElement(q_el, "answer")
                 ET.SubElement(ans, "text").text = str(pair.get("right", ""))
+        elif xml_type == "numerical":
+            # Moodle tolerance is absolute; convert a percent tolerance.
+            value = key.get("value")
+            tolerance = key.get("tolerance", 0) or 0
+            if key.get("tolerance_type") == "percent" and value is not None:
+                tolerance = abs(float(value)) * float(tolerance) / 100.0
+            ans = ET.SubElement(q_el, "answer", {"fraction": "100"})
+            ET.SubElement(ans, "text").text = str(value)
+            ET.SubElement(ans, "tolerance").text = str(tolerance)
     ET.indent(root, space="  ")
     return ET.tostring(root, encoding="unicode")
 
@@ -260,6 +324,13 @@ def export_gift(category: QuestionCategory | None = None,
         elif qtype == "matching":
             parts = [f"={p.get('left', '')} -> {p.get('right', '')}" for p in key.get("pairs", [])]
             line = f"{stem} {{ {' '.join(parts)} }}"
+        elif qtype == "calculated_numeric":
+            # GIFT numeric: {#value:tolerance} (absolute tolerance).
+            value = key.get("value")
+            tolerance = key.get("tolerance", 0) or 0
+            if key.get("tolerance_type") == "percent" and value is not None:
+                tolerance = abs(float(value)) * float(tolerance) / 100.0
+            line = f"{stem} {{#{value}:{tolerance}}}"
         else:
             line = f"{stem} {{}}"
         if feedback:
@@ -316,7 +387,16 @@ def parse_gift(text: str) -> list[dict]:
         stem = body[:brace.start()].strip()
         block = brace.group(1).strip()
         feedback = (brace.group(2) or "").strip()
-        if block in ("T", "TRUE", "t", "true"):
+        numeric = re.match(
+            r"#\s*(-?\d+(?:\.\d+)?)\s*(?::\s*(-?\d+(?:\.\d+)?))?\s*$", block)
+        if numeric:
+            # GIFT numeric answer {#value:tolerance}.
+            qtype = "calculated_numeric"
+            options = [{
+                "text": numeric.group(1), "fraction": 1.0, "feedback": "",
+                "tolerance": float(numeric.group(2) or 0),
+            }]
+        elif block in ("T", "TRUE", "t", "true"):
             qtype = "true_false"
             options = [
                 {"text": "True", "fraction": 1.0, "feedback": ""},
@@ -386,7 +466,8 @@ def _create_from_record(record: dict, category: QuestionCategory | None, owner=N
     if record.get("feedback"):
         version.general_feedback = record["feedback"]
         version.save(update_fields=["general_feedback"])
-    for index, option in enumerate(options):
+    for index, option in enumerate(
+            [] if qtype == "calculated_numeric" else options):
         QuestionAnswer.objects.create(
             question_version=version,
             answer=(
@@ -414,6 +495,19 @@ def _create_from_record(record: dict, category: QuestionCategory | None, owner=N
         key_data = {"answers": [
             {"blank_index": 0, "text": o["text"]} for o in options
         ]}
+    elif qtype == "calculated_numeric":
+        correct = next(
+            (o for o in options if o.get("fraction", 0) >= 0.9999),
+            options[0] if options else {"text": "0"})
+        try:
+            value = float(correct["text"])
+        except (TypeError, ValueError):
+            value = 0.0
+        key_data = {
+            "value": value,
+            "tolerance": float(correct.get("tolerance", 0) or 0),
+            "tolerance_type": "absolute",
+        }
     else:
         key_data = {}
     ObjectiveAnswerKey.objects.create(
@@ -465,6 +559,20 @@ def _parse_moodle_xml(text: str) -> list[dict]:
                 options.append({
                     "text": text_el.text if text_el is not None else "",
                     "fraction": fraction, "feedback": "",
+                })
+        elif xml_type == "numerical":
+            for ans in q_el.findall("answer"):
+                fraction = float(ans.get("fraction", 0)) / 100.0
+                text_el = ans.find("text")
+                tol_el = ans.find("tolerance")
+                try:
+                    tolerance = float(tol_el.text) if tol_el is not None else 0.0
+                except (TypeError, ValueError):
+                    tolerance = 0.0
+                options.append({
+                    "text": text_el.text if text_el is not None else "",
+                    "fraction": fraction, "feedback": "",
+                    "tolerance": tolerance,
                 })
         elif xml_type == "matching":
             for sub in q_el.findall("subquestion"):

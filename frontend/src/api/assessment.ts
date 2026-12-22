@@ -22,6 +22,7 @@ import type {
   AttemptLayout,
   AttemptReview,
   AttemptWithGrading,
+  QuestionMediaUpload,
 } from '@/types/assessment';
 
 // ── TG-3.1: Question Bank ─────────────────────────────────────────────────
@@ -94,6 +95,17 @@ export const questionMediaApi = {
     return apiClient.post<unknown>('/question-media/', data, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+  },
+  /** P2 hotspot: upload an image before the question exists; the
+   * returned file_key/url go into the question content and the media
+   * row is linked when the question is saved. */
+  upload(file: File) {
+    const data = new FormData();
+    data.append('file', file);
+    return apiClient.post<QuestionMediaUpload>(
+      '/question-media/upload/', data, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
   },
   delete(id: number) {
     return apiClient.delete(`/question-media/${id}/`);

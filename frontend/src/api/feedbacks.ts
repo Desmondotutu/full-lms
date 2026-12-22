@@ -16,7 +16,8 @@ export type FeedbackQuestionType =
   | 'multichoice'
   | 'checkbox'
   | 'dropdown'
-  | 'yesno';
+  | 'yesno'
+  | 'likert';
 
 export interface FeedbackOption {
   id: number;
@@ -30,6 +31,9 @@ export interface FeedbackQuestion {
   question_type: FeedbackQuestionType;
   required: boolean;
   sort_order: number;
+  likert_points: number;
+  likert_min_label: string;
+  likert_max_label: string;
   options: FeedbackOption[];
 }
 
@@ -51,6 +55,13 @@ export interface FeedbackResultQuestion {
   min?: number | null;
   max?: number | null;
   answers?: { value: string; student_name: string | null }[];
+  likert?: {
+    points: number;
+    min_label: string;
+    max_label: string;
+    mean: number | null;
+    distribution: { point: number; count: number; percent: number }[];
+  };
 }
 
 export interface FeedbackResults {
@@ -103,6 +114,9 @@ export interface FeedbackQuestionDraft {
   question_type?: FeedbackQuestionType;
   required?: boolean;
   sort_order?: number;
+  likert_points?: number;
+  likert_min_label?: string;
+  likert_max_label?: string;
 }
 
 export interface FeedbackAnswerDraft {

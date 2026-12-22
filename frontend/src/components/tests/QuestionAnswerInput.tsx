@@ -16,6 +16,9 @@ import type { RenderedQuestion } from '@/types/assessment';
  *   essay / passage_based        { text }
  *   ordering                     { ordered_item_ids: [...] }
  *   matching                     { pairs: [{ left_id, right_id }] }
+ *   calculated_numeric/formula   { value: string } (parsed server-side)
+ *   hotspot                      { x, y } percentages of the image
+ *   jumbled_sentence             { selections: { blank_name: option_id } }
  *   informationitem              display only, no answer
  */
 
@@ -134,6 +137,23 @@ function matchingPairs(
   return pairs;
 }
 
+interface JumbledBlankInput {
+  name: string;
+  options: ChoiceItem[];
+}
+
+function jumbledBlanks(question: RenderedQuestion): JumbledBlankInput[] {
+  const raw = (question.content ?? {}).blanks;
+  if (!Array.isArray(raw)) return [];
+  const blanks: JumbledBlankInput[] = [];
+  for (const entry of raw) {
+    const record = asRecord(entry);
+    if (!record || typeof record.name !== 'string' || !record.name) continue;
+    blanks.push({ name: record.name, options: parseItems(record.options) });
+  }
+  return blanks;
+}
+
 /**
  * Whether the current answer_data counts as answered. Information items
  * need no answer and always count; fill-blank / matching require every
@@ -179,6 +199,24 @@ export function isAnswered(
       const pairs = matchingPairs(value);
       const leftItems = parseItems((question.content ?? {}).left_items);
       return pairs.length > 0 && (leftItems.length === 0 || pairs.length >= leftItems.length);
+    }
+    case 'calculated_numeric':
+    case 'calculated_formula': {
+      const raw = value.value;
+      const text = typeof raw === 'number' ? String(raw) : asString(raw);
+      return text.trim() !== '' && Number.isFinite(Number(text));
+    }
+    case 'hotspot':
+      return (
+        typeof value.x === 'number' && typeof value.y === 'number' &&
+        value.x >= 0 && value.x <= 100 && value.y >= 0 && value.y <= 100
+      );
+    case 'jumbled_sentence': {
+      const blanks = jumbledBlanks(question);
+      const selections = asRecord(value.selections) ?? {};
+      return blanks.length > 0 && blanks.every(
+        (blank) => asId(selections[blank.name]) !== null,
+      );
     }
     default:
       return Object.keys(value).length > 0;
@@ -575,6 +613,176 @@ export function QuestionAnswerInput({
             </div>
           ))}
         </div>
+      </div>
+    );
+  }
+
+  if (type === 'calculated_numeric' || type === 'calculated_formula') {
+    const raw = value?.value;
+    const text = typeof raw === 'number' ? String(raw) : asString(raw);
+    const unit = asString(content.unit);
+    return (
+      <div className="space-y-3">
+        {stemBlock}
+        <label className="flex max-w-xs items-center gap-2 text-sm">
+          <input
+            type="number"
+            step="any"
+            inputMode="decimal"
+            value={text}
+            disabled={disabled}
+            onChange={(event) => onChange({ value: event.target.value })}
+            aria-label={t('tests.numericAnswer', {
+              defaultValue: 'Your answer',
+            })}
+            className="input min-w-0 flex-1"
+          />
+          {unit ? <span className="shrink-0 text-neutral-600">{unit}</span> : null}
+        </label>
+      </div>
+    );
+  }
+
+  if (type === 'hotspot') {
+    const imageUrl = asString(content.image_url);
+    const imageAlt = asString(content.image_alt);
+    const point =
+      typeof value?.x === 'number' && typeof value?.y === 'number'
+        ? { x: value.x, y: value.y }
+        : null;
+    const setPoint = (x: number, y: number) =>
+      onChange({
+        x: Math.round(Math.max(0, Math.min(100, x)) * 10) / 10,
+        y: Math.round(Math.max(0, Math.min(100, y)) * 10) / 10,
+      });
+    return (
+      <div className="space-y-3">
+        {stemBlock}
+        <p className="text-xs text-neutral-500">
+          {t('tests.hotspotHint', {
+            defaultValue: 'Click the point on the image that answers the question.',
+          })}
+        </p>
+        {imageUrl ? (
+          <div
+            className={`relative inline-block max-w-full select-none ${
+              disabled ? 'cursor-not-allowed' : 'cursor-crosshair'
+            }`}
+            onClick={(event) => {
+              if (disabled) return;
+              const rect = event.currentTarget.getBoundingClientRect();
+              if (rect.width === 0 || rect.height === 0) return;
+              setPoint(
+                ((event.clientX - rect.left) / rect.width) * 100,
+                ((event.clientY - rect.top) / rect.height) * 100,
+              );
+            }}
+          >
+            <img
+              src={imageUrl}
+              alt={imageAlt}
+              draggable={false}
+              className="block max-w-full rounded-lg border border-neutral-200"
+            />
+            {point ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-primary-600 shadow"
+                style={{ left: `${point.x}%`, top: `${point.y}%` }}
+              />
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-sm text-neutral-500">
+            {t('tests.hotspotNoImage', {
+              defaultValue: 'No image was provided for this question.',
+            })}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-600">
+          <label className="flex items-center gap-1">
+            X %
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="any"
+              value={point ? point.x : ''}
+              disabled={disabled}
+              onChange={(event) =>
+                setPoint(Number(event.target.value), point?.y ?? 0)}
+              aria-label={t('tests.hotspotX', { defaultValue: 'X position (%)' })}
+              className="input w-20"
+            />
+          </label>
+          <label className="flex items-center gap-1">
+            Y %
+            <input
+              type="number"
+              min="0"
+              max="100"
+              step="any"
+              value={point ? point.y : ''}
+              disabled={disabled}
+              onChange={(event) =>
+                setPoint(point?.x ?? 0, Number(event.target.value))}
+              aria-label={t('tests.hotspotY', { defaultValue: 'Y position (%)' })}
+              className="input w-20"
+            />
+          </label>
+        </div>
+      </div>
+    );
+  }
+
+  if (type === 'jumbled_sentence') {
+    const blanks = jumbledBlanks(question);
+    const byName = new Map(blanks.map((blank) => [blank.name, blank]));
+    const selections = asRecord(value?.selections) ?? {};
+    const setSelection = (name: string, optionValue: string) => {
+      const next: Record<string, unknown> = { ...selections };
+      if (!optionValue) {
+        delete next[name];
+      } else {
+        const option = byName.get(name)?.options.find(
+          (entry) => String(entry.id) === optionValue);
+        next[name] = option ? option.id : optionValue;
+      }
+      onChange({ selections: next });
+    };
+    const parts = stem.split(/(\[[A-Za-z][A-Za-z0-9_]*\])/g);
+    return (
+      <div className="space-y-3">
+        <p className="text-sm leading-loose text-neutral-900">
+          {parts.map((part, partIndex) => {
+            const match = /^\[([A-Za-z][A-Za-z0-9_]*)\]$/.exec(part);
+            const blank = match ? byName.get(match[1]) : undefined;
+            if (!blank) return <span key={`part-${partIndex}`}>{part}</span>;
+            const selected = asId(selections[blank.name]);
+            return (
+              <select
+                key={`blank-${blank.name}`}
+                value={selected === null ? '' : String(selected)}
+                disabled={disabled}
+                onChange={(event) => setSelection(blank.name, event.target.value)}
+                aria-label={t('tests.jumbledBlankLabel', {
+                  defaultValue: 'Choose for: {{name}}',
+                  name: blank.name,
+                })}
+                className="input mx-1 inline-block w-auto align-middle"
+              >
+                <option value="">
+                  {t('tests.selectOption', { defaultValue: 'Select…' })}
+                </option>
+                {blank.options.map((option) => (
+                  <option key={String(option.id)} value={String(option.id)}>
+                    {option.text}
+                  </option>
+                ))}
+              </select>
+            );
+          })}
+        </p>
       </div>
     );
   }

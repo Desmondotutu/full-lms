@@ -235,3 +235,27 @@ class QuestionSerializer(serializers.ModelSerializer):
             "id", "current_version_number", "owner", "owner_name",
             "times_used", "average_score_pct", "created_at", "updated_at",
         ]
+
+    def validate(self, attrs):
+        """P2 types validate their content/key pair at authoring time.
+
+        A calculated formula with an unsafe expression, a hotspot with
+        no correct region, or a jumbled blank with two correct options
+        would otherwise freeze into a version that can never grade
+        fairly. Pre-existing types and metadata-only edits (no content
+        supplied) keep their current behaviour.
+        """
+        from assessment.services.question_types import (
+            NEW_QUESTION_TYPES,
+            validate_new_question_type,
+        )
+
+        question_type = attrs.get("question_type") or (
+            self.instance.question_type if self.instance else None)
+        if question_type in NEW_QUESTION_TYPES and "content" in attrs:
+            errors = validate_new_question_type(
+                question_type, attrs.get("content"),
+                attrs.get("correct_answer"))
+            if errors:
+                raise serializers.ValidationError(errors)
+        return attrs

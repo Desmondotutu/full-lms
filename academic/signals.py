@@ -116,3 +116,32 @@ def section_cleanup(sender, instance, **kwargs):
     AvailabilityNode.objects.filter(
         owner_type="section", owner_id=instance.pk,
     ).delete()
+
+
+# ── SCORM -> gradebook columns (P2 item 7, audit C6) ─────────────────────────
+# A package lives on a Course, columns on its Offerings: whichever side is
+# created second ensures the column. Idempotent (see scorm_gradebook_service).
+
+def _scorm_package_gradebook_columns(sender, instance, **kwargs):
+    from academic.services.scorm_gradebook_service import (
+        ensure_components_for_package,
+    )
+    ensure_components_for_package(instance)
+
+
+def _offering_scorm_gradebook_columns(sender, instance, created, **kwargs):
+    if not created:
+        return
+    from academic.services.scorm_gradebook_service import (
+        ensure_components_for_offering,
+    )
+    ensure_components_for_offering(instance)
+
+
+from academic.models import CourseOffering as _CourseOffering  # noqa: E402
+from academic.models.integrations import SCORMPackage as _SCORMPackage  # noqa: E402
+
+post_save.connect(_scorm_package_gradebook_columns, sender=_SCORMPackage,
+                  weak=False, dispatch_uid="scorm-gradebook-package")
+post_save.connect(_offering_scorm_gradebook_columns, sender=_CourseOffering,
+                  weak=False, dispatch_uid="scorm-gradebook-offering")

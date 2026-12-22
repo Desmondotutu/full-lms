@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/Modal';
 import { contentItemsApi } from '@/api/courses';
 import { unpackList } from '@/api/pagination';
+import DOMPurify from 'dompurify';
+import { BlockRenderer } from '@/components/BlockRenderer';
 
 interface Props {
   open: boolean;
@@ -10,6 +12,24 @@ interface Props {
   itemId: number | null;
   /** Navigates to an adjacent item in the module (ITM-06 prev/next). */
   onNavigate?: (itemId: number) => void;
+}
+
+const CLOUD_PROVIDER_LABELS: Record<string, string> = {
+  google_drive: 'Google Drive',
+  onedrive: 'OneDrive',
+  dropbox: 'Dropbox',
+};
+
+/** Player iframe URL for YouTube/Vimeo items; null for anything else. */
+function embedUrlFor(item: any): string | null {
+  const url = item?.video_url || '';
+  const yt = url.match(
+    /(?:youtube\.com\/(?:watch\?[^#]*v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/,
+  );
+  if (yt) return `https://www.youtube-nocookie.com/embed/${yt[1]}`;
+  const vimeo = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+  if (vimeo) return `https://player.vimeo.com/video/${vimeo[1]}`;
+  return null;
 }
 
 /**
@@ -61,17 +81,32 @@ export function ContentItemViewer({ open, onClose, itemId, onNavigate }: Props) 
         {!isLoading && item && (
           <>
             <div className="text-xs text-neutral-500 uppercase tracking-wide">{item.content_type}</div>
-            {item.body && (
-              <div className="prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: item.body }} />
+            {(item as any).blocks?.length > 0 && (
+              <BlockRenderer itemId={item.id} blocks={(item as any).blocks} />
             )}
-            {item.video_url && (
+            {item.body && !(item as any).blocks?.length && (
+              <div className="prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(item.body) }} />
+            )}
+            {embedUrlFor(item) ? (
+              <div className="aspect-video w-full overflow-hidden rounded bg-black">
+                <iframe
+                  src={embedUrlFor(item) as string}
+                  title={item.title || 'Embedded video'}
+                  className="h-full w-full"
+                  allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
+                  allowFullScreen
+                />
+              </div>
+            ) : item.video_url ? (
               <a href={item.video_url} target="_blank" rel="noreferrer" className="text-primary-600 underline">
                 Open video
               </a>
-            )}
+            ) : null}
             {item.external_url && (
               <a href={item.external_url} target="_blank" rel="noreferrer" className="text-primary-600 underline">
-                Open link
+                {item.source_provider && CLOUD_PROVIDER_LABELS[item.source_provider]
+                  ? `Open in ${CLOUD_PROVIDER_LABELS[item.source_provider]}`
+                  : 'Open link'}
               </a>
             )}
             {item.document && (

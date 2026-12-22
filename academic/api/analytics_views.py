@@ -92,12 +92,29 @@ class CourseAnalyticsView(APIView):
         return Response(payload)
 
 
-class AdvancedAnalyticsView(APIView):
-    """Advanced analytics (T-AN-01).
+#: Roles that may read the institution roll-up. The user model carries no
+#: institution FK (single-tenant deployment), so admin standing is the
+#: scope; a non-admin never reaches another institution's numbers because
+#: there is no second institution to reach.
+ROLLUP_ADMIN_ROLES = frozenset({"institution_admin", "platform_admin"})
 
-    - GET /api/analytics/scatter/?offering_id=   grade vs completion scatter
-    - GET /api/analytics/submissions/?offering_id=  per-assessment submission summary
-    - GET /api/analytics/rollup/?institution_id=    institution-level roll-up
+
+class AdvancedAnalyticsView(APIView):
+    """Advanced analytics (T-AN-01), routed at ``GET /api/analytics/``.
+
+    - ?kind=scatter&offering_id=      grade vs completion scatter (course staff)
+    - ?kind=submissions&offering_id=  per-assessment submission summary (course staff)
+    - ?kind=rollup[&institution_id=]  institution roll-up (admins only;
+      institution_id optional when exactly one institution exists)
+
+    This view + ``frontend/src/api/advancedAnalytics.ts`` were dead code
+    (unrouted/unimported) until P2 item 9. Kept rather than removed:
+    the underlying service functions are tested
+    (``tests/api/test_advanced_analytics.py``), the scatter/submission
+    payloads are not duplicated by the aggregates tab, and the roll-up
+    is the only institution-level view (G9). Scatter names students, so
+    it draws the FERPA bulk-read budget and is audited like the
+    per-student activity table.
     """
 
     permission_classes = [IsAuthenticated]
@@ -122,6 +139,19 @@ class AdvancedAnalyticsView(APIView):
             if offering is None:
                 return Response({"detail": "Staff access required."},
                                 status=status.HTTP_403_FORBIDDEN)
+            frequency = guard_record_bulk_access(request.user, request)
+            _audit(
+                actor=request.user,
+                action=AuditEventAction.USER_RECORD_ACCESSED,
+                target_type="course_offering",
+                target_id=offering.id,
+                metadata={
+                    "record_type": "advanced_analytics_scatter",
+                    "scope": "offering",
+                    "offering_id": offering.id,
+                    "access_frequency": frequency,
+                },
+            )
             return Response(offering_scatter(offering))
         if kind == "submissions":
             offering_id = request.query_params.get("offering_id")
@@ -134,14 +164,23 @@ class AdvancedAnalyticsView(APIView):
                                 status=status.HTTP_403_FORBIDDEN)
             return Response(offering_submission_summary(offering))
         if kind == "rollup":
-            institution_id = request.query_params.get("institution_id")
-            if not institution_id:
-                return Response({"detail": "institution_id required."},
-                                status=status.HTTP_400_BAD_REQUEST)
-            institution = get_object_or_404(Institution, pk=institution_id)
-            if request.user.role != "institution_admin":
+            if not (
+                getattr(request.user, "is_superuser", False)
+                or request.user.role in ROLLUP_ADMIN_ROLES
+            ):
                 return Response({"detail": "Admin access required."},
                                 status=status.HTTP_403_FORBIDDEN)
+            institution_id = request.query_params.get("institution_id")
+            if institution_id:
+                institution = get_object_or_404(Institution, pk=institution_id)
+            else:
+                institutions = list(Institution.objects.all()[:2])
+                if len(institutions) != 1:
+                    return Response(
+                        {"detail": "institution_id required."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                institution = institutions[0]
             return Response(institution_rollup(institution))
         return Response({"detail": "kind must be scatter|submissions|rollup."},
                         status=status.HTTP_400_BAD_REQUEST)

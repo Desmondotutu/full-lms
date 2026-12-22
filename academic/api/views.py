@@ -716,6 +716,11 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                     "title": mod["title"],
                     "order": mod["order"],
                     "description": mod["description"],
+                    "parent": mod.get("parent"),
+                    "container_type": mod.get("container_type"),
+                    "forced_sequence": mod.get("forced_sequence", False),
+                    "progress_tracking_enabled": mod.get(
+                        "progress_tracking_enabled", False),
                     "content_items": [
                         {
                             "id": item["id"],
@@ -745,6 +750,7 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                 ),
                 "schedule": f"{offering.schedule_days} {offering.schedule_start_time}-{offering.schedule_end_time}" if offering.schedule_days else "",
                 "location": offering.location,
+                "progress_tracking_enabled": course.progress_tracking_enabled,
                 "modules": modules_data,
             })
 
@@ -839,6 +845,42 @@ class ContentItemViewSet(viewsets.ModelViewSet):
     @require_course_perm(Permission.COURSE_EDIT, Permission.CONTENT_BUILD)
     def destroy(self, request, *args, **kwargs):
         return super().destroy(request, *args, **kwargs)
+
+    @action(detail=True, methods=["post"], url_path="move")
+    @require_course_perm(Permission.COURSE_EDIT, Permission.CONTENT_BUILD)
+    def move(self, request, pk=None):
+        """Move/reorder an item between modules/folders of the same course.
+
+        Body: {module_id, order?}. Siblings in the target container are
+        renumbered around the inserted position; the source container keeps
+        its remaining order values (gaps are harmless — ordering is relative).
+        """
+        item = self.get_object()
+        target_id = request.data.get("module_id") or request.data.get("module")
+        target = CourseModule.objects.filter(pk=target_id).first()
+        if target is None:
+            return Response({"detail": "Target module not found."}, status=404)
+        if target.course_id != item.module.course_id:
+            return Response(
+                {"detail": "Items can only move within their course."},
+                status=400)
+        siblings = list(
+            target.content_items.exclude(pk=item.pk).order_by("order", "id"))
+        order = request.data.get("order")
+        position = len(siblings) if order is None else max(
+            0, min(int(order) - 1, len(siblings)))
+        siblings.insert(position, item)
+        with transaction.atomic():
+            for index, sibling in enumerate(siblings, start=1):
+                if sibling.pk == item.pk:
+                    sibling.module = target
+                sibling.order = index
+                sibling.save(update_fields=["module", "order", "updated_at"]
+                             if sibling.pk == item.pk
+                             else ["order", "updated_at"])
+        item.refresh_from_db()
+        return Response(ContentItemSerializer(
+            item, context={"request": request}).data)
 
     def perform_create(self, serializer):
         item = serializer.save()
@@ -1576,6 +1618,8 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
                     "status": entry.status if visible else "pending",
                     "is_posted": bool(entry and entry.is_posted),
                     "is_excluded": bool(entry and entry.is_excluded),
+                    # C6: SCORM completion/success ride in entry notes.
+                    "notes": entry.notes if visible else "",
                 })
             student_rows.append({
                 "id": stu.id,
@@ -1619,6 +1663,8 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
                     "hidden": c.hidden,
                     "is_extra_credit": c.is_extra_credit,
                     "due_at": c.due_at.isoformat() if c.due_at else None,
+                    "scorm_package_id": c.scorm_package_id,
+                    "source": "scorm" if c.scorm_package_id else None,
                 }
                 for c in components
             ],

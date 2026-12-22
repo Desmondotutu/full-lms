@@ -39,9 +39,13 @@ export const advancedAnalyticsApi = {
       params: { kind: 'submissions', offering_id: offeringId },
     });
   },
-  rollup(institutionId: number) {
+  rollup(institutionId?: number) {
+    // institution_id is optional server-side when exactly one
+    // institution exists (single-tenant deployment); admins only.
     return apiClient.get<{ institution_id: number; offerings: RollupOffering[] }>('/analytics/', {
-      params: { kind: 'rollup', institution_id: institutionId },
+      params: institutionId
+        ? { kind: 'rollup', institution_id: institutionId }
+        : { kind: 'rollup' },
     });
   },
 };

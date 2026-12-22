@@ -17,9 +17,10 @@ class AssessmentComponentSerializer(serializers.ModelSerializer):
             "id", "course_offering", "name", "description",
             "max_score", "weight", "order",
             "category", "hidden", "is_extra_credit", "is_offline", "due_at",
+            "scorm_package",
             "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = ["id", "scorm_package", "created_at", "updated_at"]
 
 
 class ScoreEntrySerializer(serializers.ModelSerializer):

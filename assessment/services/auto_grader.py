@@ -27,6 +27,14 @@ Answer shapes (mirrored between key and answer, per attempt.py docs):
   fill_blank:                  {"answers": [{"blank_index": 0, "text": "…"}]}
   ordering:                    {"ordered_item_ids": [...]}
   matching:                    {"pairs": [{"left_id":…, "right_id":…}]}
+  calculated_numeric/formula:  {"value": number}
+  hotspot:                     {"x": pct, "y": pct}
+  jumbled_sentence:            {"selections": {blank_name: option_id}}
+
+Calculated-formula expected answers depend on the per-attempt variable
+values, so ``score_answer`` takes them explicitly (``variable_values``);
+callers that know the attempt seed generate them deterministically
+(see question_types.generate_variable_values).
 """
 
 from __future__ import annotations
@@ -42,6 +50,9 @@ AUTOGRADABLE_TYPES = frozenset({
     "ordering", "matching",
     # The three aviation types (Sprint 27) are single-correct by design.
     "flight_scenario", "simulator_scenario", "regulatory_interpretation",
+    # P2 Blackboard parity types (audit E4/E5).
+    "calculated_formula", "calculated_numeric",
+    "hotspot", "jumbled_sentence",
 })
 
 SINGLE_SELECT_TYPES = frozenset({
@@ -141,8 +152,79 @@ def _ratio_matching(answer: dict | None, key: dict) -> tuple[Decimal, bool]:
     return (Decimal(1) if ok else ZERO), ok
 
 
+def _ratio_calculated_numeric(answer, key):
+    from assessment.services.question_types import within_tolerance
+
+    ok = within_tolerance(
+        (answer or {}).get("value"), key.get("value"),
+        key.get("tolerance"), key.get("tolerance_type", "absolute"))
+    return (Decimal(1) if ok else ZERO), ok
+
+
+def _ratio_calculated_formula(answer, key, variable_values):
+    from assessment.services.question_types import (
+        FormulaError,
+        evaluate_formula,
+        within_tolerance,
+    )
+
+    # Without the attempt's generated values there is no expected
+    # answer to grade against; every real caller passes them.
+    if not variable_values:
+        return ZERO, False
+    try:
+        expected = evaluate_formula(key.get("formula") or "", variable_values)
+    except FormulaError:
+        # A formula that cannot evaluate for this attempt's values is
+        # a broken key; like the other broken keys above it scores
+        # zero rather than inventing a manual mark.
+        return ZERO, False
+    ok = within_tolerance(
+        (answer or {}).get("value"), expected,
+        key.get("tolerance"), key.get("tolerance_type", "absolute"))
+    return (Decimal(1) if ok else ZERO), ok
+
+
+def _ratio_hotspot(answer, key):
+    from assessment.services.question_types import to_float
+
+    x = to_float((answer or {}).get("x"))
+    y = to_float((answer or {}).get("y"))
+    if x is None or y is None:
+        return ZERO, False
+    for region in key.get("regions", []) or []:
+        if not isinstance(region, dict) or not region.get("is_correct"):
+            continue
+        rx, ry = to_float(region.get("x")), to_float(region.get("y"))
+        width = to_float(region.get("width"))
+        height = to_float(region.get("height"))
+        if None in (rx, ry, width, height):
+            continue
+        if rx <= x <= rx + width and ry <= y <= ry + height:
+            return Decimal(1), True
+    return ZERO, False
+
+
+def _ratio_jumbled_sentence(answer, key):
+    expected = key.get("selections") or {}
+    if not isinstance(expected, dict) or not expected:
+        return ZERO, False
+    given = (answer or {}).get("selections") or {}
+    if not isinstance(given, dict):
+        given = {}
+    # Partial credit per blank, like fill_blank.
+    hits = sum(
+        1 for name, option_id in expected.items()
+        if given.get(name) is not None
+        and str(given[name]) == str(option_id)
+    )
+    ratio = Decimal(hits) / Decimal(len(expected))
+    return ratio, hits == len(expected)
+
+
 def score_answer(question_type: str, answer_data: dict | None,
                  key: dict | None, *, partial_credit: bool = False,
+                 variable_values: dict | None = None,
                  ) -> tuple[Decimal, bool] | None:
     """Score one answer as a (ratio 0..1, correct) pair, or None when the
     type is a human's job or the question has no key."""
@@ -160,6 +242,15 @@ def score_answer(question_type: str, answer_data: dict | None,
         ratio, ok = _ratio_ordering(answer_data, key)
     elif question_type == "matching":
         ratio, ok = _ratio_matching(answer_data, key)
+    elif question_type == "calculated_numeric":
+        ratio, ok = _ratio_calculated_numeric(answer_data, key)
+    elif question_type == "calculated_formula":
+        ratio, ok = _ratio_calculated_formula(
+            answer_data, key, variable_values)
+    elif question_type == "hotspot":
+        ratio, ok = _ratio_hotspot(answer_data, key)
+    elif question_type == "jumbled_sentence":
+        ratio, ok = _ratio_jumbled_sentence(answer_data, key)
     else:  # SINGLE_SELECT_TYPES
         ratio, ok = _ratio_single_select(answer_data, key)
 
@@ -269,10 +360,24 @@ def grade_attempt(attempt) -> dict:
                 or bool(getattr(version, "partial_credit", False))
             )
 
+        variable_values = None
+        if qtype == "calculated_formula" and key is not None:
+            # Same seed delivery rendered with (attempt seed + version
+            # id), so the expected answer matches the values shown.
+            from assessment.services.question_types import (
+                generate_variable_values,
+            )
+            from assessment.services.quiz_delivery_service import attempt_seed
+
+            variable_values = generate_variable_values(
+                (key.correct_answer or {}).get("variables"),
+                f"{attempt_seed(attempt)}:{qid}",
+            )
         result = score_answer(
             qtype, answer.answer_data,
             key.correct_answer if key is not None else None,
             partial_credit=proportional,
+            variable_values=variable_values,
         )
         if result is None:
             # Gradable type but no key yet — a human must decide.

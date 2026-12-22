@@ -85,6 +85,8 @@ export function ScormManager({
         <h3 className="text-sm font-semibold text-neutral-900">SCORM packages</h3>
         <p className="text-xs text-neutral-500">
           Import SCORM 1.2 / 2004 zips; manifest metadata is parsed automatically.
+          Each package gets a gradebook column (max 100, weight 0 until you
+          set one) and each learner&apos;s best-attempt score syncs into it.
         </p>
       </div>
 

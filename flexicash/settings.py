@@ -392,6 +392,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'academic.middleware.ActivityTrackingMiddleware',  # P2-9: last-access instrumentation (throttled)
     'flexicash.middleware.PreferredLanguageMiddleware',  # i18n: per-user language
     'django_otp.middleware.OTPMiddleware',               # MFA: exposes request.user.is_verified()
     'accounts.api.mfa_views.MFAEnforcementMiddleware',   # MFA: block API until verify()

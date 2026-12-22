@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
-import { questionsApi } from '@/api/assessment';
+import { questionMediaApi, questionsApi } from '@/api/assessment';
 import { Modal } from '@/components/Modal';
 import { useToast } from '@/hooks/useToast';
 import type {
@@ -10,6 +10,7 @@ import type {
   QuestionType,
   QuestionVersion,
   QuestionWritePayload,
+  ToleranceType,
 } from '@/types/assessment';
 
 /**
@@ -48,6 +49,10 @@ export const QUESTION_TYPE_OPTIONS: Array<{
   { value: 'flight_scenario', labelKey: 'questionBank.typeFlightScenario', defaultLabel: 'Flight scenario' },
   { value: 'simulator_scenario', labelKey: 'questionBank.typeSimulatorScenario', defaultLabel: 'Simulator scenario' },
   { value: 'regulatory_interpretation', labelKey: 'questionBank.typeRegulatory', defaultLabel: 'Regulatory interpretation' },
+  { value: 'calculated_formula', labelKey: 'questionBank.typeCalculatedFormula', defaultLabel: 'Calculated formula' },
+  { value: 'calculated_numeric', labelKey: 'questionBank.typeCalculatedNumeric', defaultLabel: 'Calculated numeric' },
+  { value: 'hotspot', labelKey: 'questionBank.typeHotspot', defaultLabel: 'Hotspot' },
+  { value: 'jumbled_sentence', labelKey: 'questionBank.typeJumbledSentence', defaultLabel: 'Jumbled sentence' },
   { value: 'informationitem', labelKey: 'questionBank.typeInformation', defaultLabel: 'Information item (no marks)' },
 ];
 
@@ -126,6 +131,23 @@ interface MatchingRow {
   right: string;
 }
 
+interface VariableRow {
+  name: string;
+  min: string;
+  max: string;
+  decimals: string;
+}
+
+interface RegionRow {
+  id: string;
+  x: string;
+  y: string;
+  width: string;
+  height: string;
+  isCorrect: boolean;
+  label: string;
+}
+
 interface FormState {
   title: string;
   questionType: QuestionType;
@@ -150,6 +172,19 @@ interface FormState {
   orderingItems: OrderingRow[];
   matchingPairs: MatchingRow[];
   infoBody: string;
+  // P2 types. Numeric/formula share tolerance + unit.
+  numericValue: string;
+  tolerance: string;
+  toleranceType: ToleranceType;
+  unit: string;
+  formulaVariables: VariableRow[];
+  formula: string;
+  hotspotImageUrl: string;
+  hotspotImageFileKey: string;
+  hotspotImageAlt: string;
+  hotspotRegions: RegionRow[];
+  /** Dropdown options per [blank] name (jumbled_sentence). */
+  jumbledOptions: Record<string, OptionRow[]>;
 }
 
 function blankOption(): OptionRow {
@@ -185,6 +220,17 @@ function blankForm(): FormState {
       { leftId: uid('left'), left: '', rightId: uid('right'), right: '' },
     ],
     infoBody: '',
+    numericValue: '',
+    tolerance: '0',
+    toleranceType: 'absolute',
+    unit: '',
+    formulaVariables: [{ name: 'x', min: '1', max: '10', decimals: '0' }],
+    formula: '',
+    hotspotImageUrl: '',
+    hotspotImageFileKey: '',
+    hotspotImageAlt: '',
+    hotspotRegions: [],
+    jumbledOptions: {},
   };
 }
 
@@ -289,7 +335,75 @@ function formFromQuestion(question: Question): FormState {
   if (pairs.length > 0) form.matchingPairs = pairs;
 
   form.infoBody = asString(content.body);
+
+  // P2 types: definition from content, answer/tolerance from the key.
+  form.unit = asString(content.unit);
+  form.numericValue = key.value != null ? String(key.value) : '';
+  form.tolerance = key.tolerance != null ? String(key.tolerance) : '0';
+  form.toleranceType =
+    key.tolerance_type === 'percent' ? 'percent' : 'absolute';
+  form.formula = asString(content.formula) || asString(key.formula);
+  const variables = asArray(content.variables).map((raw) => {
+    const variable = asRecord(raw);
+    return {
+      name: asString(variable.name),
+      min: variable.min != null ? String(variable.min) : '',
+      max: variable.max != null ? String(variable.max) : '',
+      decimals: variable.decimals != null ? String(variable.decimals) : '0',
+    };
+  });
+  if (variables.length > 0) form.formulaVariables = variables;
+
+  form.hotspotImageUrl = asString(content.image_url);
+  form.hotspotImageFileKey = asString(content.image_file_key);
+  form.hotspotImageAlt = asString(content.image_alt);
+  form.hotspotRegions = asArray(content.regions).map((raw) => {
+    const region = asRecord(raw);
+    return {
+      id: asString(region.id) || uid('region'),
+      x: region.x != null ? String(region.x) : '0',
+      y: region.y != null ? String(region.y) : '0',
+      width: region.width != null ? String(region.width) : '10',
+      height: region.height != null ? String(region.height) : '10',
+      isCorrect: region.is_correct === true,
+      label: asString(region.label),
+    };
+  });
+
+  const selections = asRecord(key.selections);
+  const jumbled: Record<string, OptionRow[]> = {};
+  for (const raw of asArray(content.blanks)) {
+    const blank = asRecord(raw);
+    const name = asString(blank.name);
+    if (!name) continue;
+    jumbled[name] = asArray(blank.options).map((rawOption) => {
+      const option = asRecord(rawOption);
+      const id = asString(option.id) || uid('opt');
+      return {
+        id,
+        text: asString(option.text),
+        isCorrect:
+          option.is_correct === true ||
+          String(selections[name] ?? '') === id,
+        regulationRef: '',
+      };
+    });
+  }
+  form.jumbledOptions = jumbled;
   return form;
+}
+
+/** [name] placeholders in a calculated-formula / jumbled stem, in order. */
+function placeholderNames(stem: string): string[] {
+  const names: string[] = [];
+  for (const match of stem.matchAll(/\[([A-Za-z][A-Za-z0-9_]*)\]/g)) {
+    if (!names.includes(match[1])) names.push(match[1]);
+  }
+  return names;
+}
+
+function isFiniteNumberText(text: string): boolean {
+  return text.trim() !== '' && Number.isFinite(Number(text));
 }
 
 /** Blank indices referenced by {{n}} placeholders, ascending. */
@@ -409,6 +523,136 @@ function validate(form: FormState, t: Translate): Record<string, string> {
         defaultValue: 'Both sides of every pair need text (or remove the pair).',
       });
     }
+  } else if (type === 'calculated_numeric') {
+    if (!form.stem.trim()) errors.stem = required;
+    if (!isFiniteNumberText(form.numericValue)) {
+      errors.numeric = t('questionBank.numericValueInvalid', {
+        defaultValue: 'Enter the correct numeric answer.',
+      });
+    }
+    if (!isFiniteNumberText(form.tolerance) || Number(form.tolerance) < 0) {
+      errors.tolerance = t('questionBank.toleranceInvalid', {
+        defaultValue: 'Tolerance must be a number of 0 or more.',
+      });
+    }
+  } else if (type === 'calculated_formula') {
+    if (!form.stem.trim()) errors.stem = required;
+    const names = form.formulaVariables.map((v) => v.name.trim());
+    const placeholders = placeholderNames(form.stem);
+    if (
+      form.formulaVariables.length === 0 ||
+      names.some((name) => !/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) ||
+      new Set(names).size !== names.length
+    ) {
+      errors.variables = t('questionBank.variablesInvalid', {
+        defaultValue:
+          'Each variable needs a unique name (letters, digits, underscores).',
+      });
+    } else if (
+      form.formulaVariables.some(
+        (v) =>
+          !isFiniteNumberText(v.min) ||
+          !isFiniteNumberText(v.max) ||
+          Number(v.max) < Number(v.min) ||
+          !Number.isInteger(Number(v.decimals)) ||
+          Number(v.decimals) < 0 ||
+          Number(v.decimals) > 10,
+      )
+    ) {
+      errors.variables = t('questionBank.variableRangeInvalid', {
+        defaultValue:
+          'Each variable needs a minimum no greater than its maximum and 0–10 decimals.',
+      });
+    } else if (names.some((name) => !placeholders.includes(name))) {
+      errors.variables = t('questionBank.variableNotInStem', {
+        defaultValue:
+          'Every variable must appear in the question text as [name] so learners see its value.',
+      });
+    } else if (placeholders.some((name) => !names.includes(name))) {
+      errors.stem = t('questionBank.placeholderUndefined', {
+        defaultValue: 'A [placeholder] in the question text is not a defined variable.',
+      });
+    }
+    if (!form.formula.trim()) {
+      errors.formula = required;
+    } else {
+      // Mirror of the backend whitelist for names; the server remains
+      // authoritative for syntax and safety.
+      const functions = new Set([
+        'sqrt', 'abs', 'min', 'max', 'round', 'log', 'log10', 'exp',
+        'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'floor', 'ceil',
+        'pi', 'e',
+      ]);
+      const used = new Set(
+        [...form.formula.matchAll(/[A-Za-z][A-Za-z0-9_]*/g)].map((m) => m[0]),
+      );
+      const undefinedName = [...used].find(
+        (name) => !functions.has(name) && !names.includes(name),
+      );
+      if (undefinedName) {
+        errors.formula = t('questionBank.formulaUndefinedVariable', {
+          name: undefinedName,
+          defaultValue: 'Formula uses undefined variable "{{name}}".',
+        });
+      }
+    }
+    if (!isFiniteNumberText(form.tolerance) || Number(form.tolerance) < 0) {
+      errors.tolerance = t('questionBank.toleranceInvalid', {
+        defaultValue: 'Tolerance must be a number of 0 or more.',
+      });
+    }
+  } else if (type === 'hotspot') {
+    if (!form.stem.trim()) errors.stem = required;
+    if (!form.hotspotImageUrl.trim() && !form.hotspotImageFileKey) {
+      errors.hotspot = t('questionBank.hotspotImageRequired', {
+        defaultValue: 'Upload an image (or paste an image URL).',
+      });
+    } else if (form.hotspotRegions.length === 0) {
+      errors.regions = t('questionBank.hotspotRegionsRequired', {
+        defaultValue: 'Draw at least one region on the image.',
+      });
+    } else if (!form.hotspotRegions.some((r) => r.isCorrect)) {
+      errors.regions = t('questionBank.hotspotCorrectRequired', {
+        defaultValue: 'Mark at least one region as correct.',
+      });
+    } else if (
+      form.hotspotRegions.some((r) => {
+        const [x, y, w, h] = [r.x, r.y, r.width, r.height].map(Number);
+        return (
+          ![r.x, r.y, r.width, r.height].every(isFiniteNumberText) ||
+          w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 100.001 || y + h > 100.001
+        );
+      })
+    ) {
+      errors.regions = t('questionBank.hotspotRegionBounds', {
+        defaultValue: 'Regions must fit inside the image (percentages 0–100).',
+      });
+    }
+  } else if (type === 'jumbled_sentence') {
+    if (!form.stem.trim()) {
+      errors.stem = required;
+    } else {
+      const blanks = placeholderNames(form.stem);
+      if (blanks.length === 0) {
+        errors.stem = t('questionBank.jumbledBlanksMissing', {
+          defaultValue: 'Mark each blank in the sentence as [name], e.g. [animal].',
+        });
+      } else if (
+        blanks.some((name) => {
+          const options = form.jumbledOptions[name] ?? [];
+          return (
+            options.length < 2 ||
+            options.some((o) => !o.text.trim()) ||
+            options.filter((o) => o.isCorrect).length !== 1
+          );
+        })
+      ) {
+        errors.jumbled = t('questionBank.jumbledOptionsInvalid', {
+          defaultValue:
+            'Every blank needs at least two options with text and exactly one marked correct.',
+        });
+      }
+    }
   } else if (type === 'informationitem') {
     if (!form.stem.trim()) errors.stem = required;
     if (!form.infoBody.trim()) errors.body = required;
@@ -501,6 +745,75 @@ function buildPayload(
         right_id: pair.rightId,
       })),
     };
+  } else if (type === 'calculated_numeric') {
+    content = {
+      stem: form.stem.trim(),
+      ...(form.unit.trim() ? { unit: form.unit.trim() } : {}),
+    };
+    correctAnswer = {
+      value: Number(form.numericValue),
+      tolerance: Number(form.tolerance),
+      tolerance_type: form.toleranceType,
+    };
+  } else if (type === 'calculated_formula') {
+    const variables = form.formulaVariables.map((v) => ({
+      name: v.name.trim(),
+      min: Number(v.min),
+      max: Number(v.max),
+      decimals: Number(v.decimals),
+    }));
+    content = {
+      stem: form.stem.trim(),
+      variables,
+      formula: form.formula.trim(),
+      ...(form.unit.trim() ? { unit: form.unit.trim() } : {}),
+    };
+    // Key mirrors the definition (matching/ordering precedent) plus
+    // the tolerance grading needs.
+    correctAnswer = {
+      formula: form.formula.trim(),
+      variables,
+      tolerance: Number(form.tolerance),
+      tolerance_type: form.toleranceType,
+    };
+  } else if (type === 'hotspot') {
+    const regions = form.hotspotRegions.map((r) => ({
+      id: r.id,
+      x: Number(r.x),
+      y: Number(r.y),
+      width: Number(r.width),
+      height: Number(r.height),
+      is_correct: r.isCorrect,
+      ...(r.label.trim() ? { label: r.label.trim() } : {}),
+    }));
+    content = {
+      stem: form.stem.trim(),
+      image_url: form.hotspotImageUrl.trim(),
+      ...(form.hotspotImageFileKey
+        ? { image_file_key: form.hotspotImageFileKey }
+        : {}),
+      image_alt: form.hotspotImageAlt.trim(),
+      regions,
+    };
+    correctAnswer = { regions };
+  } else if (type === 'jumbled_sentence') {
+    const blanks = placeholderNames(form.stem).map((name) => ({
+      name,
+      options: (form.jumbledOptions[name] ?? []).map((o) => ({
+        id: o.id,
+        text: o.text.trim(),
+        is_correct: o.isCorrect,
+      })),
+    }));
+    content = { stem: form.stem.trim(), blanks };
+    correctAnswer = {
+      selections: Object.fromEntries(
+        blanks.map((blank) => [
+          blank.name,
+          blank.options.find((o) => o.is_correct)?.id,
+        ]),
+      ),
+    };
   } else if (type === 'informationitem') {
     content = { stem: form.stem.trim(), body: form.infoBody.trim() };
   }
@@ -545,6 +858,13 @@ export function QuestionEditor({
   const [form, setForm] = useState<FormState>(blankForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const hydratedFor = useRef<string | null>(null);
+  // Hotspot region drawing: draft rectangle (percentages) while the
+  // pointer is down, plus image-upload progress.
+  const [regionDraft, setRegionDraft] = useState<{
+    x: number; y: number; width: number; height: number;
+  } | null>(null);
+  const regionStart = useRef<{ x: number; y: number } | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['question', questionId],
@@ -652,11 +972,108 @@ export function QuestionEditor({
       ? t('questionBank.stemWithBlanksLabel', {
           defaultValue: 'Question text — mark blanks as {{0}}, {{1}}, …',
         })
-      : type === 'flight_scenario' || type === 'simulator_scenario'
-        ? t('questionBank.scenarioStemLabel', {
-            defaultValue: 'Scenario and question',
+      : type === 'calculated_formula'
+        ? t('questionBank.formulaStemLabel', {
+            defaultValue:
+              'Question text — insert each variable as [name]; learners see their own generated values',
           })
-        : t('questionBank.stemLabel', { defaultValue: 'Question text' });
+        : type === 'jumbled_sentence'
+          ? t('questionBank.jumbledStemLabel', {
+              defaultValue:
+                'Sentence — mark each dropdown blank as [name], e.g. The [animal] sat.',
+            })
+          : type === 'flight_scenario' || type === 'simulator_scenario'
+            ? t('questionBank.scenarioStemLabel', {
+                defaultValue: 'Scenario and question',
+              })
+            : t('questionBank.stemLabel', { defaultValue: 'Question text' });
+
+  const jumbledBlanks =
+    type === 'jumbled_sentence' ? placeholderNames(form.stem) : [];
+
+  const toleranceFields = (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <label className="block text-xs text-neutral-600">
+        {t('questionBank.toleranceLabel', { defaultValue: 'Tolerance' })}
+        <input
+          type="number"
+          min="0"
+          step="any"
+          value={form.tolerance}
+          onChange={(e) => update({ tolerance: e.target.value })}
+          className="input mt-1 w-full text-sm"
+        />
+        {fieldError('tolerance')}
+      </label>
+      <label className="block text-xs text-neutral-600">
+        {t('questionBank.toleranceTypeLabel', {
+          defaultValue: 'Tolerance type',
+        })}
+        <select
+          value={form.toleranceType}
+          onChange={(e) =>
+            update({ toleranceType: e.target.value as ToleranceType })}
+          className="input mt-1 w-full text-sm"
+        >
+          <option value="absolute">
+            {t('questionBank.toleranceAbsolute', {
+              defaultValue: 'Absolute (± value)',
+            })}
+          </option>
+          <option value="percent">
+            {t('questionBank.tolerancePercent', {
+              defaultValue: 'Percent (± % of answer)',
+            })}
+          </option>
+        </select>
+      </label>
+      <label className="block text-xs text-neutral-600">
+        {t('questionBank.unitLabel', { defaultValue: 'Unit (optional)' })}
+        <input
+          value={form.unit}
+          onChange={(e) => update({ unit: e.target.value })}
+          placeholder="km/h"
+          className="input mt-1 w-full text-sm"
+        />
+      </label>
+    </div>
+  );
+
+  const handleHotspotUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingImage(true);
+    try {
+      const { data } = await questionMediaApi.upload(file);
+      update({
+        hotspotImageUrl: data.url,
+        hotspotImageFileKey: data.file_key,
+        hotspotImageAlt:
+          form.hotspotImageAlt || data.original_filename.replace(/\.[^.]+$/, ''),
+      });
+    } catch (error) {
+      toast(
+        errorDetail(
+          error,
+          t('questionBank.hotspotUploadFailed', {
+            defaultValue: 'Could not upload the image.',
+          }),
+        ),
+        'error',
+      );
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const hotspotPoint = (event: React.PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    return {
+      x: Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100)),
+      y: Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100)),
+    };
+  };
+  const round1 = (value: number) => Math.round(value * 10) / 10;
 
   return (
     <Modal
@@ -791,6 +1208,8 @@ export function QuestionEditor({
           {/* ── Type-specific editors ── */}
           {isOptionType || type === 'true_false' || type === 'fill_blank' ||
           type === 'ordering' || type === 'matching' ||
+          type === 'calculated_formula' || type === 'calculated_numeric' ||
+          type === 'hotspot' || type === 'jumbled_sentence' ||
           type === 'informationitem' ? (
             <label className="block text-xs text-neutral-600">
               {stemLabel}
@@ -1275,6 +1694,449 @@ export function QuestionEditor({
                 {t('questionBank.addPair', { defaultValue: 'Add pair' })}
               </button>
             </fieldset>
+          ) : null}
+
+          {type === 'calculated_numeric' ? (
+            <div className="space-y-3">
+              <label className="block max-w-xs text-xs text-neutral-600">
+                {t('questionBank.numericValueLabel', {
+                  defaultValue: 'Correct answer',
+                })}
+                <input
+                  type="number"
+                  step="any"
+                  value={form.numericValue}
+                  onChange={(e) => update({ numericValue: e.target.value })}
+                  className="input mt-1 w-full text-sm"
+                />
+                {fieldError('numeric')}
+              </label>
+              {toleranceFields}
+            </div>
+          ) : null}
+
+          {type === 'calculated_formula' ? (
+            <div className="space-y-3">
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-medium text-neutral-700">
+                  {t('questionBank.variablesLabel', {
+                    defaultValue:
+                      'Variables — each learner gets a generated value in range',
+                  })}
+                </legend>
+                {form.formulaVariables.map((variable, index) => {
+                  const setVariable = (patch: Partial<VariableRow>) =>
+                    update({
+                      formulaVariables: form.formulaVariables.map((v, i) =>
+                        i === index ? { ...v, ...patch } : v),
+                    });
+                  return (
+                    <div key={index} className="flex flex-wrap items-end gap-2">
+                      <label className="block text-xs text-neutral-600">
+                        {t('questionBank.variableName', { defaultValue: 'Name' })}
+                        <input
+                          value={variable.name}
+                          onChange={(e) => setVariable({ name: e.target.value })}
+                          className="input mt-1 w-24 text-sm"
+                        />
+                      </label>
+                      <label className="block text-xs text-neutral-600">
+                        {t('questionBank.variableMin', { defaultValue: 'Min' })}
+                        <input
+                          type="number"
+                          step="any"
+                          value={variable.min}
+                          onChange={(e) => setVariable({ min: e.target.value })}
+                          className="input mt-1 w-24 text-sm"
+                        />
+                      </label>
+                      <label className="block text-xs text-neutral-600">
+                        {t('questionBank.variableMax', { defaultValue: 'Max' })}
+                        <input
+                          type="number"
+                          step="any"
+                          value={variable.max}
+                          onChange={(e) => setVariable({ max: e.target.value })}
+                          className="input mt-1 w-24 text-sm"
+                        />
+                      </label>
+                      <label className="block text-xs text-neutral-600">
+                        {t('questionBank.variableDecimals', {
+                          defaultValue: 'Decimals',
+                        })}
+                        <input
+                          type="number"
+                          min="0"
+                          max="10"
+                          step="1"
+                          value={variable.decimals}
+                          onChange={(e) =>
+                            setVariable({ decimals: e.target.value })}
+                          className="input mt-1 w-20 text-sm"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={form.formulaVariables.length <= 1}
+                        onClick={() =>
+                          update({
+                            formulaVariables: form.formulaVariables.filter(
+                              (_, i) => i !== index),
+                          })}
+                        className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100 disabled:opacity-40"
+                      >
+                        {t('common.remove', { defaultValue: 'Remove' })}
+                      </button>
+                    </div>
+                  );
+                })}
+                {fieldError('variables')}
+                <button
+                  type="button"
+                  onClick={() =>
+                    update({
+                      formulaVariables: [
+                        ...form.formulaVariables,
+                        { name: '', min: '1', max: '10', decimals: '0' },
+                      ],
+                    })}
+                  className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100"
+                >
+                  {t('questionBank.addVariable', { defaultValue: 'Add variable' })}
+                </button>
+              </fieldset>
+              <label className="block text-xs text-neutral-600">
+                {t('questionBank.formulaLabel', {
+                  defaultValue:
+                    'Formula (e.g. distance / time; functions: sqrt, abs, min, max, round, log, exp, sin, cos, tan)',
+                })}
+                <input
+                  value={form.formula}
+                  onChange={(e) => update({ formula: e.target.value })}
+                  placeholder="distance / time"
+                  className="input mt-1 w-full font-mono text-sm"
+                />
+                {fieldError('formula')}
+              </label>
+              {toleranceFields}
+            </div>
+          ) : null}
+
+          {type === 'hotspot' ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="block text-xs text-neutral-600">
+                  {t('questionBank.hotspotImageLabel', {
+                    defaultValue: 'Image (JPG, PNG, GIF or WebP, max 10 MB)',
+                  })}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/gif,image/webp"
+                    disabled={uploadingImage}
+                    onChange={(e) => {
+                      void handleHotspotUpload(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                    className="mt-1 block text-sm"
+                  />
+                </label>
+                {uploadingImage ? (
+                  <span className="pb-1 text-xs text-neutral-500">
+                    {t('questionBank.hotspotUploading', {
+                      defaultValue: 'Uploading…',
+                    })}
+                  </span>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block text-xs text-neutral-600">
+                  {t('questionBank.hotspotImageUrlLabel', {
+                    defaultValue: '…or image URL',
+                  })}
+                  <input
+                    value={form.hotspotImageUrl}
+                    onChange={(e) =>
+                      update({
+                        hotspotImageUrl: e.target.value,
+                        hotspotImageFileKey: '',
+                      })}
+                    className="input mt-1 w-full text-sm"
+                  />
+                </label>
+                <label className="block text-xs text-neutral-600">
+                  {t('questionBank.hotspotAltLabel', {
+                    defaultValue: 'Image description (alt text)',
+                  })}
+                  <input
+                    value={form.hotspotImageAlt}
+                    onChange={(e) =>
+                      update({ hotspotImageAlt: e.target.value })}
+                    className="input mt-1 w-full text-sm"
+                  />
+                </label>
+              </div>
+              {fieldError('hotspot')}
+              {form.hotspotImageUrl.trim() ? (
+                <>
+                  <p className="text-xs text-neutral-500">
+                    {t('questionBank.hotspotDrawHint', {
+                      defaultValue:
+                        'Drag on the image to draw a region, then tick the region(s) that count as correct.',
+                    })}
+                  </p>
+                  <div
+                    className="relative inline-block max-w-full cursor-crosshair touch-none select-none"
+                    onPointerDown={(event) => {
+                      const point = hotspotPoint(event);
+                      if (!point) return;
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                      regionStart.current = point;
+                      setRegionDraft({ ...point, width: 0, height: 0 });
+                    }}
+                    onPointerMove={(event) => {
+                      if (!regionStart.current) return;
+                      const point = hotspotPoint(event);
+                      if (!point) return;
+                      const start = regionStart.current;
+                      setRegionDraft({
+                        x: Math.min(start.x, point.x),
+                        y: Math.min(start.y, point.y),
+                        width: Math.abs(point.x - start.x),
+                        height: Math.abs(point.y - start.y),
+                      });
+                    }}
+                    onPointerUp={() => {
+                      const draft = regionDraft;
+                      regionStart.current = null;
+                      setRegionDraft(null);
+                      if (!draft || draft.width < 1 || draft.height < 1) return;
+                      update({
+                        hotspotRegions: [
+                          ...form.hotspotRegions,
+                          {
+                            id: uid('region'),
+                            x: String(round1(draft.x)),
+                            y: String(round1(draft.y)),
+                            width: String(round1(draft.width)),
+                            height: String(round1(draft.height)),
+                            isCorrect: form.hotspotRegions.length === 0,
+                            label: '',
+                          },
+                        ],
+                      });
+                    }}
+                  >
+                    <img
+                      src={form.hotspotImageUrl}
+                      alt={form.hotspotImageAlt}
+                      draggable={false}
+                      className="block max-w-full rounded-lg border border-neutral-200"
+                    />
+                    {form.hotspotRegions.map((region) => (
+                      <span
+                        key={region.id}
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute border-2 ${
+                          region.isCorrect
+                            ? 'border-green-600 bg-green-500/20'
+                            : 'border-red-500 bg-red-500/20'
+                        }`}
+                        style={{
+                          left: `${Number(region.x) || 0}%`,
+                          top: `${Number(region.y) || 0}%`,
+                          width: `${Number(region.width) || 0}%`,
+                          height: `${Number(region.height) || 0}%`,
+                        }}
+                      />
+                    ))}
+                    {regionDraft ? (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute border-2 border-dashed border-primary-600 bg-primary-500/20"
+                        style={{
+                          left: `${regionDraft.x}%`,
+                          top: `${regionDraft.y}%`,
+                          width: `${regionDraft.width}%`,
+                          height: `${regionDraft.height}%`,
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                </>
+              ) : null}
+              {form.hotspotRegions.length > 0 ? (
+                <fieldset className="space-y-2">
+                  <legend className="text-xs font-medium text-neutral-700">
+                    {t('questionBank.hotspotRegionsLabel', {
+                      defaultValue: 'Regions (% of image)',
+                    })}
+                  </legend>
+                  {form.hotspotRegions.map((region, index) => {
+                    const setRegion = (patch: Partial<RegionRow>) =>
+                      update({
+                        hotspotRegions: form.hotspotRegions.map((r) =>
+                          r.id === region.id ? { ...r, ...patch } : r),
+                      });
+                    const numberField = (
+                      label: string,
+                      field: 'x' | 'y' | 'width' | 'height',
+                    ) => (
+                      <label className="block text-xs text-neutral-600">
+                        {label}
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="any"
+                          value={region[field]}
+                          onChange={(e) => setRegion({ [field]: e.target.value })}
+                          className="input mt-1 w-20 text-sm"
+                        />
+                      </label>
+                    );
+                    return (
+                      <div
+                        key={region.id}
+                        className="flex flex-wrap items-end gap-2 rounded border border-neutral-200 p-2"
+                      >
+                        <span className="pb-2 text-xs font-medium text-neutral-700">
+                          {index + 1}.
+                        </span>
+                        {numberField('X %', 'x')}
+                        {numberField('Y %', 'y')}
+                        {numberField(
+                          t('questionBank.regionWidth', { defaultValue: 'Width %' }),
+                          'width',
+                        )}
+                        {numberField(
+                          t('questionBank.regionHeight', { defaultValue: 'Height %' }),
+                          'height',
+                        )}
+                        <label className="block text-xs text-neutral-600">
+                          {t('questionBank.regionLabel', {
+                            defaultValue: 'Label (optional)',
+                          })}
+                          <input
+                            value={region.label}
+                            onChange={(e) => setRegion({ label: e.target.value })}
+                            className="input mt-1 w-32 text-sm"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1 pb-2 text-xs text-neutral-700">
+                          <input
+                            type="checkbox"
+                            checked={region.isCorrect}
+                            onChange={(e) =>
+                              setRegion({ isCorrect: e.target.checked })}
+                          />
+                          {t('questionBank.regionCorrect', {
+                            defaultValue: 'Correct',
+                          })}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            update({
+                              hotspotRegions: form.hotspotRegions.filter(
+                                (r) => r.id !== region.id),
+                            })}
+                          className="mb-1 rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100"
+                        >
+                          {t('common.remove', { defaultValue: 'Remove' })}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </fieldset>
+              ) : null}
+              {fieldError('regions')}
+            </div>
+          ) : null}
+
+          {type === 'jumbled_sentence' ? (
+            <div className="space-y-3">
+              {jumbledBlanks.length === 0 ? (
+                <p className="text-xs text-neutral-500">
+                  {t('questionBank.jumbledHint', {
+                    defaultValue:
+                      'Add blanks such as [animal] and [place] to the sentence; a dropdown-options box appears for each blank. Partial credit is awarded per blank.',
+                  })}
+                </p>
+              ) : (
+                jumbledBlanks.map((name) => {
+                  const options = form.jumbledOptions[name] ?? [
+                    blankOption(),
+                    blankOption(),
+                  ];
+                  const setOptions = (next: OptionRow[]) =>
+                    update({
+                      jumbledOptions: { ...form.jumbledOptions, [name]: next },
+                    });
+                  return (
+                    <fieldset key={name} className="space-y-2">
+                      <legend className="text-xs font-medium text-neutral-700">
+                        {t('questionBank.jumbledBlankLabel', {
+                          name,
+                          defaultValue:
+                            'Blank [{{name}}] — select the correct option',
+                        })}
+                      </legend>
+                      {options.map((option, index) => (
+                        <div key={option.id} className="flex items-center gap-2">
+                          <input
+                            type="radio"
+                            name={`jumbled-correct-${name}`}
+                            checked={option.isCorrect}
+                            aria-label={t('questionBank.markCorrect', {
+                              defaultValue: 'Mark as correct',
+                            })}
+                            onChange={() =>
+                              setOptions(
+                                options.map((o) => ({
+                                  ...o,
+                                  isCorrect: o.id === option.id,
+                                })),
+                              )}
+                          />
+                          <input
+                            value={option.text}
+                            placeholder={t('questionBank.optionPlaceholder', {
+                              count: index + 1,
+                              defaultValue: 'Option {{count}}',
+                            })}
+                            onChange={(e) =>
+                              setOptions(
+                                options.map((o) =>
+                                  o.id === option.id
+                                    ? { ...o, text: e.target.value }
+                                    : o),
+                              )}
+                            className="input min-w-0 flex-1 text-sm"
+                          />
+                          <button
+                            type="button"
+                            disabled={options.length <= 2}
+                            onClick={() =>
+                              setOptions(options.filter((o) => o.id !== option.id))}
+                            className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100 disabled:opacity-40"
+                          >
+                            {t('common.remove', { defaultValue: 'Remove' })}
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setOptions([...options, blankOption()])}
+                        className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100"
+                      >
+                        {t('questionBank.addOption', { defaultValue: 'Add option' })}
+                      </button>
+                    </fieldset>
+                  );
+                })
+              )}
+              {fieldError('jumbled')}
+            </div>
           ) : null}
 
           {type === 'informationitem' ? (

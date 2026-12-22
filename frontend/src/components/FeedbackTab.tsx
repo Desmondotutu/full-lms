@@ -31,6 +31,7 @@ const QUESTION_TYPES: FeedbackQuestionType[] = [
   'checkbox',
   'dropdown',
   'yesno',
+  'likert',
 ];
 
 const CHOICE_TYPES: FeedbackQuestionType[] = ['multichoice', 'checkbox', 'dropdown'];
@@ -109,6 +110,13 @@ export function FeedbackTab({
               question_type: question.questionType,
               required: question.required,
               sort_order: index,
+              ...(question.questionType === 'likert'
+                ? {
+                    likert_points: question.likertPoints,
+                    likert_min_label: question.likertMinLabel.trim(),
+                    likert_max_label: question.likertMaxLabel.trim(),
+                  }
+                : {}),
             })
           ).data;
           if (CHOICE_TYPES.includes(question.questionType)) {
@@ -253,6 +261,9 @@ interface QuestionFormValue {
   questionType: FeedbackQuestionType;
   required: boolean;
   options: string[];
+  likertPoints: number;
+  likertMinLabel: string;
+  likertMaxLabel: string;
 }
 
 interface FeedbackFormValues {
@@ -273,6 +284,9 @@ const BLANK_QUESTION: QuestionFormValue = {
   questionType: 'text',
   required: true,
   options: ['', ''],
+  likertPoints: 5,
+  likertMinLabel: 'Strongly disagree',
+  likertMaxLabel: 'Strongly agree',
 };
 
 const BLANK_FORM: FeedbackFormValues = {
@@ -399,6 +413,50 @@ function FeedbackForm({
                 </button>
               ) : null}
             </div>
+            {question.questionType === 'likert' ? (
+              <div className="flex flex-wrap items-end gap-2 pl-2">
+                <label className="text-xs text-neutral-600">
+                  {t('feedback.likertPoints')}
+                  <input
+                    type="number"
+                    min={2}
+                    max={10}
+                    value={question.likertPoints}
+                    onChange={(event) =>
+                      setQuestion(index, {
+                        likertPoints: Math.min(
+                          10,
+                          Math.max(2, Number(event.target.value) || 5),
+                        ),
+                      })
+                    }
+                    className="mt-1 block w-20 rounded border border-neutral-300 px-2 py-1 text-sm"
+                  />
+                </label>
+                <label className="min-w-0 flex-1 text-xs text-neutral-600">
+                  {t('feedback.likertMinLabel')}
+                  <input
+                    value={question.likertMinLabel}
+                    maxLength={100}
+                    onChange={(event) =>
+                      setQuestion(index, { likertMinLabel: event.target.value })
+                    }
+                    className="mt-1 w-full rounded border border-neutral-300 px-2 py-1 text-sm"
+                  />
+                </label>
+                <label className="min-w-0 flex-1 text-xs text-neutral-600">
+                  {t('feedback.likertMaxLabel')}
+                  <input
+                    value={question.likertMaxLabel}
+                    maxLength={100}
+                    onChange={(event) =>
+                      setQuestion(index, { likertMaxLabel: event.target.value })
+                    }
+                    className="mt-1 w-full rounded border border-neutral-300 px-2 py-1 text-sm"
+                  />
+                </label>
+              </div>
+            ) : null}
             {CHOICE_TYPES.includes(question.questionType) ? (
               <div className="space-y-1 pl-2">
                 {question.options.map((option, optionIndex) => (
@@ -599,7 +657,7 @@ function FeedbackCard({
       }
       const text = typeof value === 'string' ? value.trim() : '';
       if (!text) continue;
-      if (question.question_type === 'numeric') {
+      if (question.question_type === 'numeric' || question.question_type === 'likert') {
         answers.push({ question: question.id, number: text });
       } else if (question.question_type === 'multichoice' || question.question_type === 'dropdown') {
         answers.push({ question: question.id, option: Number(text) });
@@ -819,6 +877,37 @@ function QuestionInput({
       </fieldset>
     );
   }
+  if (question.question_type === 'likert') {
+    const points = question.likert_points || 5;
+    return (
+      <fieldset className="space-y-1">
+        {label}
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs text-neutral-500">
+            {question.likert_min_label || 'Strongly disagree'}
+          </span>
+          {Array.from({ length: points }, (_, i) => i + 1).map((point) => (
+            <label
+              key={point}
+              className="flex flex-col items-center gap-0.5 text-xs text-neutral-700"
+            >
+              <input
+                type="radio"
+                name={`feedback-${question.id}`}
+                checked={text === String(point)}
+                required={question.required}
+                onChange={() => onChange(String(point))}
+              />
+              {point}
+            </label>
+          ))}
+          <span className="text-xs text-neutral-500">
+            {question.likert_max_label || 'Strongly agree'}
+          </span>
+        </div>
+      </fieldset>
+    );
+  }
   if (question.question_type === 'dropdown') {
     return (
       <label className="block space-y-1">
@@ -902,6 +991,15 @@ function ResultsSummary({ results }: { results: FeedbackResults | null }) {
       {results.questions.map((question) => (
         <div key={question.id} className="rounded border border-neutral-200 p-2">
           <p className="text-xs font-medium text-neutral-800">{question.text}</p>
+          {question.likert ? (
+            <p className="mt-0.5 text-xs text-neutral-600">
+              {t('feedback.likertMean', {
+                mean: question.likert.mean ?? '—',
+                points: question.likert.points,
+                count: question.response_count,
+              })}
+            </p>
+          ) : null}
           {question.options ? (
             <ul className="mt-1.5 space-y-1">
               {question.options.map((row) => (

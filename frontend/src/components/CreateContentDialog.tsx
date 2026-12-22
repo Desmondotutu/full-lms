@@ -20,6 +20,7 @@ type ContentType =
   | 'assessment'
   | 'lti-connection'
   | 'scorm-package'
+  | 'ai-conversation'
 
 interface ContentTypeItem {
   id: ContentType
@@ -48,6 +49,7 @@ const ASSESSMENT_TYPES: ContentTypeItem[] = [
 
 const PARTICIPATION_TYPES: ContentTypeItem[] = [
   { id: 'link', name: 'Discussion', icon: '💬', category: 'participation' },
+  { id: 'ai-conversation', name: 'AI Conversation', icon: '🤖', category: 'participation' },
 ]
 
 function CreateContentDialog({ isOpen, onClose, context, onContentTypeSelect }: CreateContentDialogProps) {

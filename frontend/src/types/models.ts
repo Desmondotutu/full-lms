@@ -10,6 +10,7 @@ export interface Course {
   level: string;
   grading_scale: number | null;
   is_active: boolean;
+  progress_tracking_enabled?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -104,6 +105,8 @@ export interface GroupSet {
 export interface CourseModule {
   id: number;
   course: number;
+  parent?: number | null;
+  depth?: number;
   title: string;
   description: string;
   order: number;
@@ -130,7 +133,17 @@ export interface ContentItem {
   video_url?: string;
   external_url?: string;
   document?: string | null;
+  source_provider?: string;
+  source_mime_type?: string;
   blocks?: any[];
+  learning_object?: number | null;
+  learning_object_title?: string | null;
+  learning_object_version?: number | null;
+  source_collection_file?: number | null;
+  knowledge_check_stats?: Record<
+    string,
+    { attempts: number; students_attempted: number; students_completed: number }
+  > | null;
   order: number;
   duration_minutes: number | null;
   is_published: boolean;
@@ -489,11 +502,16 @@ export interface StudentCourse {
   instructor_name: string | null;
   schedule: string;
   location: string;
+  progress_tracking_enabled?: boolean;
   modules: Array<{
     id: number;
     title: string;
     description?: string;
     order: number;
+    parent?: number | null;
+    container_type?: 'folder' | 'learning_module';
+    forced_sequence?: boolean;
+    progress_tracking_enabled?: boolean;
     content_items: Array<{
       id: number;
       title: string;

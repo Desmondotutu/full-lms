@@ -64,6 +64,10 @@ const QUESTION_TYPES: QuestionType[] = [
   'simulator_scenario',
   'regulatory_interpretation',
   'informationitem',
+  'calculated_formula',
+  'calculated_numeric',
+  'hotspot',
+  'jumbled_sentence',
 ];
 
 export function TestStructureBuilder({

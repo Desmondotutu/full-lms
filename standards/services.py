@@ -93,7 +93,7 @@ def _write_through(runtime: ScormRuntime) -> None:
     if best is None:
         best = runtime
 
-    SCORMAttempt.objects.update_or_create(
+    attempt, _ = SCORMAttempt.objects.update_or_create(
         package=runtime.package, student=runtime.student,
         defaults={
             "completion_status": _TO_COMPLETION.get(
@@ -103,6 +103,7 @@ def _write_through(runtime: ScormRuntime) -> None:
             "session_seconds": scorm_api.parse_duration(best.total_time or "PT0S"),
         },
     )
+    _sync_gradebook(attempt)
 
 
 def _best_attempt(runtime: ScormRuntime) -> ScormRuntime | None:
@@ -251,7 +252,7 @@ def commit_aicc(attempt: AiccAttempt) -> AiccAttempt:
                                 "updated_at"])
 
     status = (attempt.lesson_status or "").upper()
-    SCORMAttempt.objects.update_or_create(
+    summary, _ = SCORMAttempt.objects.update_or_create(
         package=attempt.package, student=attempt.student,
         defaults={
             "completion_status": {
@@ -264,6 +265,7 @@ def commit_aicc(attempt: AiccAttempt) -> AiccAttempt:
             "session_seconds": scorm_api.parse_duration(attempt.total_time or "PT0S"),
         },
     )
+    _sync_gradebook(summary)
     return attempt
 
 
@@ -305,3 +307,16 @@ def active_offerings_for(student) -> list:
             student=student, status__in=("active", "completed"),
         ).values_list("course_offering_id", flat=True)
     )
+
+def _sync_gradebook(attempt) -> None:
+    """C6: the committed (best-attempt) score becomes a gradebook entry.
+
+    Imported lazily: academic.services.scorm_gradebook_service is the
+    gradebook side of the seam and standards must not import it at
+    module load (academic imports standards-adjacent services too).
+    """
+    from academic.services.scorm_gradebook_service import (
+        sync_attempt_to_gradebook,
+    )
+
+    sync_attempt_to_gradebook(attempt)

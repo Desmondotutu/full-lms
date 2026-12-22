@@ -29,7 +29,9 @@ export type DraftKind =
   // the flight-specific desk (FlightReviewDesk) filters this union down.
   | 'flight_briefing'
   | 'flight_debrief'
-  | 'compliance_check';
+  | 'compliance_check'
+  // C11 completion: publishing materialises an Announcement.
+  | 'announcement';
 
 export interface FeatureRoute {
   id: number;
@@ -161,6 +163,8 @@ export interface TutorMessage {
 
 export interface TutorThread {
   conversation_id: number;
+  /** C12: set when the thread belongs to a placeable AI Conversation item. */
+  content_item_id?: number | null;
   student_name: string;
   title: string;
   message_count: number;
@@ -265,16 +269,30 @@ export const aiOperationsApi = {
     apiClient.post<Draft>(`/ai/drafts/${id}/revise/`, { body, title }),
 
   // Tutor (task 4)
-  askTutor: (courseOffering: number, question: string, conversation?: number) =>
-    apiClient.post<{ conversation_id: number; answer: TutorMessage }>('/ai/tutor/ask/', {
+  askTutor: (
+    courseOffering: number,
+    question: string,
+    conversation?: number,
+    contentItem?: number,
+  ) =>
+    apiClient.post<{
+      conversation_id: number;
+      content_item_id?: number | null;
+      answer: TutorMessage;
+    }>('/ai/tutor/ask/', {
       course_offering: courseOffering,
       question,
       conversation,
+      content_item: contentItem,
     }),
-  tutorThreads: (courseOffering: number) =>
+  tutorThreads: (courseOffering: number, contentItem?: number) =>
     apiClient.get<TutorThreadsResponse>('/ai/tutor/threads/', {
-      params: { course_offering: courseOffering },
+      params: { course_offering: courseOffering, content_item: contentItem },
     }),
+  reviewTutorThread: (id: number) =>
+    apiClient.post<{ conversation_id: number; reviewed: boolean }>(
+      `/ai/tutor/threads/${id}/review/`,
+    ),
   tutorTranscript: (id: number) =>
     apiClient.get<{ messages: TutorMessage[] }>(`/ai/tutor/threads/${id}/`),
 
@@ -285,6 +303,11 @@ export const aiOperationsApi = {
       brief,
       weeks,
     }),
+  generateAnnouncement: (courseOffering: number, brief: string) =>
+    apiClient.post<{ draft: Draft; model_name: string; degraded: boolean }>(
+      '/ai/generate/announcement/',
+      { course_offering: courseOffering, brief },
+    ),
   generateAssessment: (payload: {
     course_offering: number;
     outcomes: string[];

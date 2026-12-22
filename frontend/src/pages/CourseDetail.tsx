@@ -44,6 +44,20 @@ import { ExceptionsPanel } from '@/components/ExceptionsPanel';
 import { ScormManager } from '@/components/ScormManager';
 import { DisplaySettingsPanel } from '@/components/DisplaySettingsPanel';
 import { QuestionBanksPanel } from '@/components/QuestionBanksPanel';
+import { DocumentEditor } from '@/components/DocumentEditor';
+import { CloudStoragePicker } from '@/components/CloudStoragePicker';
+import { MashupPicker } from '@/components/MashupPicker';
+import {
+  AiConversationChat,
+  AiConversationCreateForm,
+  AiConversationReviewPanel,
+} from '@/components/AiConversationItem';
+import { BlockRenderer } from '@/components/BlockRenderer';
+import {
+  ContentCollectionBrowser,
+  LearningObjectBrowser,
+} from '@/components/RepositoryBrowsers';
+import { contentItemMoveApi } from '@/api/documents';
 import { CourseGoalsTab } from '@/components/CourseGoalsTab';
 import { CourseCalendarTab } from '@/components/CourseCalendarTab';
 import { CourseDiscussionsTab } from '@/components/CourseDiscussionsTab';
@@ -254,6 +268,7 @@ export function CourseDetail() {
   // `viewer` is a detail-only field the shared Course type does not carry.
   const course = courseData as typeof courseData & {
     viewer?: CourseViewer;
+    progress_tracking_enabled?: boolean;
   } | undefined;
 
   // Capability comes from the course, not from user.role — see CourseViewer.
@@ -353,11 +368,15 @@ export function CourseDetail() {
   });
 
   /** Put module `moduleId` into slot `targetIndex` of the shown order. */
+  const rootModules = useMemo(
+    () => sortedModules.filter((m) => !m.parent),
+    [sortedModules],
+  );
   const moveModule = (moduleId: number, targetIndex: number) => {
-    const from = sortedModules.findIndex((m) => m.id === moduleId);
-    if (from < 0 || targetIndex < 0 || targetIndex >= sortedModules.length || from === targetIndex) return;
-    const ordered = arrayMove(sortedModules, from, targetIndex).map((m, i) => ({ ...m, order: i + 1 }));
-    const before = new Map(sortedModules.map((m) => [m.id, m.order]));
+    const from = rootModules.findIndex((m) => m.id === moduleId);
+    if (from < 0 || targetIndex < 0 || targetIndex >= rootModules.length || from === targetIndex) return;
+    const ordered = arrayMove(rootModules, from, targetIndex).map((m, i) => ({ ...m, order: i + 1 }));
+    const before = new Map(rootModules.map((m) => [m.id, m.order]));
     const updates = ordered
       .filter((m) => before.get(m.id) !== m.order)
       .map((m) => ({ id: m.id, order: m.order }));
@@ -366,7 +385,7 @@ export function CourseDetail() {
 
   /** `-1` is up, `1` is down: both the menu items and Alt+Arrow call this. */
   const stepModule = (moduleId: number, direction: -1 | 1) => {
-    const idx = sortedModules.findIndex((m) => m.id === moduleId);
+    const idx = rootModules.findIndex((m) => m.id === moduleId);
     if (idx >= 0) moveModule(moduleId, idx + direction);
   };
 
@@ -545,6 +564,7 @@ export function CourseDetail() {
               {tab === 'content' && (
                 <ContentTab
                   courseId={courseId}
+                  courseProgressEnabled={course.progress_tracking_enabled !== false}
                   modules={sortedModules}
                   isLoading={modulesLoading}
                   isError={modulesError}
@@ -753,6 +773,7 @@ function TabBar({
 
 function ContentTab({
   courseId,
+  courseProgressEnabled,
   modules,
   isLoading,
   isError,
@@ -767,6 +788,7 @@ function ContentTab({
   onMove,
 }: {
   courseId: number;
+  courseProgressEnabled: boolean;
   modules: any[];
   isLoading: boolean;
   isError: boolean;
@@ -782,6 +804,16 @@ function ContentTab({
 }) {
   const [search, setSearch] = useState('');
   const [showOfferings, setShowOfferings] = useState(false);
+  const [browser, setBrowser] = useState<'lor' | 'collection' | null>(null);
+  const queryClient = useQueryClient();
+  // B12 — course-level progress-tracking switch (course settings).
+  const toggleCourseProgress = useMutation({
+    mutationFn: (enabled: boolean) =>
+      coursesApi.update(courseId, { progress_tracking_enabled: enabled } as any),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ['course', courseId] }),
+    meta: { toast: { success: 'Course progress tracking updated.' } },
+  });
   const [exportScope, setExportScope] = useState<'content' | 'archive'>('content');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -811,15 +843,28 @@ function ContentTab({
     }
   };
 
+  const childrenByParent = useMemo(() => {
+    const map = new Map<number, any[]>();
+    for (const m of modules) {
+      if (m.parent) {
+        const list = map.get(m.parent) ?? [];
+        list.push(m);
+        map.set(m.parent, list);
+      }
+    }
+    for (const list of map.values()) list.sort((a, b) => a.order - b.order);
+    return map;
+  }, [modules]);
+  const rootModules = useMemo(() => modules.filter((m) => !m.parent), [modules]);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return modules;
-    return modules.filter(
-      (m) =>
-        (m.title ?? '').toLowerCase().includes(q) ||
-        (m.description ?? '').toLowerCase().includes(q),
-    );
-  }, [modules, search]);
+    if (!q) return rootModules;
+    const matches = (m: any): boolean =>
+      (m.title ?? '').toLowerCase().includes(q) ||
+      (m.description ?? '').toLowerCase().includes(q) ||
+      (childrenByParent.get(m.id) ?? []).some(matches);
+    return rootModules.filter(matches);
+  }, [rootModules, childrenByParent, search]);
 
   /**
    * Drag reorders the whole list, so it is off while a search narrows that
@@ -880,12 +925,35 @@ function ContentTab({
             className="input h-9 w-56"
           />
           {canEdit && (
-            <button
-              onClick={onAddModule}
-              className="text-sm px-3 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
-            >
-              + Add Module
-            </button>
+            <>
+              <label className="flex items-center gap-1.5 text-xs text-neutral-600">
+                <input
+                  type="checkbox"
+                  checked={courseProgressEnabled}
+                  disabled={toggleCourseProgress.isPending}
+                  onChange={(e) => toggleCourseProgress.mutate(e.target.checked)}
+                />
+                Progress tracking
+              </label>
+              <button
+                onClick={() => setBrowser('collection')}
+                className="text-sm px-3 py-1.5 border border-neutral-300 rounded-md hover:bg-neutral-50 transition-colors"
+              >
+                Content Collection
+              </button>
+              <button
+                onClick={() => setBrowser('lor')}
+                className="text-sm px-3 py-1.5 border border-neutral-300 rounded-md hover:bg-neutral-50 transition-colors"
+              >
+                Learning Objects
+              </button>
+              <button
+                onClick={onAddModule}
+                className="text-sm px-3 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
+              >
+                + Add Module
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -924,7 +992,13 @@ function ContentTab({
         <div>
           {/* §2.1 — "+" add-divider above the first module and between every
               module; opens the Create menu (instructor only). */}
-          {canEdit && <AddDivider onOpen={onAddModule} label="first" />}
+          {canEdit && (
+            <AddDivider
+              onOpen={onAddModule}
+              label="first"
+              onOpenBrowser={setBrowser}
+            />
+          )}
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
             <SortableContext
               items={filtered.map((m) => m.id)}
@@ -935,11 +1009,15 @@ function ContentTab({
                   <SortableModule
                     key={mod.id}
                     mod={mod}
+                    allModules={modules}
+                    childrenByParent={childrenByParent}
                     canEdit={canEdit}
+                    offeringId={offerings[0]?.id ?? 0}
                     sortable={canDrag}
                     onDelete={onDeleteModule}
                     onReorder={onReorder}
                     onAddModule={onAddModule}
+                    onOpenBrowser={setBrowser}
                   />
                         ))}
     </div>
@@ -947,6 +1025,22 @@ function ContentTab({
 </SortableContext>
           </DndContext>
         </div>
+      )}
+
+      {canEdit && browser === 'lor' && (
+        <LearningObjectBrowser
+          open
+          onClose={() => setBrowser(null)}
+          modules={modules}
+        />
+      )}
+      {canEdit && browser === 'collection' && (
+        <ContentCollectionBrowser
+          open
+          onClose={() => setBrowser(null)}
+          courseId={courseId}
+          modules={modules}
+        />
       )}
 
       {/* Staff-only: offerings & course tools (authoring surfaces). The
@@ -1046,18 +1140,26 @@ function ContentTab({
  */
 function SortableModule({
   mod,
+  allModules,
+  childrenByParent,
   canEdit,
+  offeringId,
   sortable,
   onDelete,
   onReorder,
   onAddModule,
+  onOpenBrowser,
 }: {
   mod: any;
+  allModules: any[];
+  childrenByParent: Map<number, any[]>;
   canEdit: boolean;
+  offeringId: number;
   sortable: boolean;
   onDelete: (id: number) => void;
   onReorder: (id: number, direction: -1 | 1) => void;
   onAddModule: () => void;
+  onOpenBrowser: (browser: 'lor' | 'collection') => void;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: mod.id, disabled: !sortable });
@@ -1072,31 +1174,49 @@ function SortableModule({
     >
       <ModuleCard
         mod={mod}
+        allModules={allModules}
+        childrenByParent={childrenByParent}
         canEdit={canEdit}
+        offeringId={offeringId}
         onDelete={onDelete}
         onReorder={onReorder}
         dragHandle={sortable ? { ref: setActivatorNodeRef, attributes, listeners } : undefined}
       />
-      {canEdit && <AddDivider onOpen={onAddModule} label={mod.title} />}
+      {canEdit && (
+        <AddDivider onOpen={onAddModule} label={mod.title} onOpenBrowser={onOpenBrowser} />
+      )}
     </div>
   );
 }
 
 function ModuleCard({
   mod,
+  allModules,
+  childrenByParent,
   canEdit,
+  offeringId,
   onDelete,
   onReorder,
   dragHandle,
 }: {
   mod: any;
+  allModules: any[];
+  childrenByParent: Map<number, any[]>;
   canEdit: boolean;
+  offeringId: number;
   onDelete: (id: number) => void;
   onReorder?: (id: number, direction: -1 | 1) => void;
   dragHandle?: { ref: (node: HTMLElement | null) => void; attributes: any; listeners?: any };
 }) {
   const [expanded, setExpanded] = useState(false);
   const [showContentForm, setShowContentForm] = useState(false);
+  const [showDocumentEditor, setShowDocumentEditor] = useState(false);
+  const [showFolderForm, setShowFolderForm] = useState(false);
+  const [showAiConversationForm, setShowAiConversationForm] = useState(false);
+  const [showModuleOptions, setShowModuleOptions] = useState(false);
+  const childModules = childrenByParent.get(mod.id) ?? [];
+  const depth = mod.depth ?? 0;
+  const isFolder = mod.container_type === 'folder';
   const [rulesItemId, setRulesItemId] = useState<number | null>(null);
   const [a11yItemId, setA11yItemId] = useState<number | null>(null);
   // A disabled add-on removes its button and dialog (ADR-004).
@@ -1191,7 +1311,23 @@ function ModuleCard({
             className="min-w-0 flex-1 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
           >
             <span className="text-sm font-medium text-neutral-900">
-              Module {mod.order}: {mod.title}
+              {isFolder ? '📁 ' : `Module ${mod.order}: `}
+              {mod.title}
+              {isFolder && (
+                <span className="ml-2 text-[11px] px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-500">
+                  Folder
+                </span>
+              )}
+              {!isFolder && mod.forced_sequence && (
+                <span className="ml-2 text-[11px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">
+                  Forced sequence
+                </span>
+              )}
+              {!isFolder && mod.progress_tracking_enabled && (
+                <span className="ml-2 text-[11px] px-1.5 py-0.5 rounded bg-primary-50 text-primary-700">
+                  Progress tracked
+                </span>
+              )}
             </span>
             {mod.description && (
               <p className="text-xs text-neutral-500 mt-0.5 truncate">{mod.description}</p>
@@ -1248,6 +1384,39 @@ function ModuleCard({
               >
                 + Content
               </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowDocumentEditor(true);
+                }}
+                className="text-xs px-2 py-1 text-primary-600 hover:bg-primary-50 rounded transition-colors"
+              >
+                + Document
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowFolderForm(true);
+                }}
+                disabled={depth >= 4}
+                title={
+                  depth >= 4
+                    ? 'Maximum folder nesting depth reached'
+                    : 'Create a folder inside this module'
+                }
+                className="text-xs px-2 py-1 text-primary-600 hover:bg-primary-50 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                + Folder
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowAiConversationForm((v) => !v);
+                }}
+                className="text-xs px-2 py-1 text-primary-600 hover:bg-primary-50 rounded transition-colors"
+              >
+                + AI Conversation
+              </button>
               {/* §2.2.2 — "..." menu: Edit · Copy · Move · Delete */}
               <div className="relative">
                 <button
@@ -1264,11 +1433,11 @@ function ModuleCard({
                 {menuOpen && (
                   <div className="absolute end-0 top-full mt-1 w-44 bg-white border border-neutral-200 rounded-lg shadow-lg py-1 z-10" role="menu">
                     <button
-                      onClick={(e) => { e.stopPropagation(); setMenuOpen(false); setExpanded(true); }}
+                      onClick={(e) => { e.stopPropagation(); setMenuOpen(false); setShowModuleOptions(true); }}
                       className="w-full text-start px-3 py-2 text-sm hover:bg-neutral-50"
                       role="menuitem"
                     >
-                      Edit
+                      Edit / module options
                     </button>
                     <button
                       disabled
@@ -1316,18 +1485,83 @@ function ModuleCard({
       </div>
 
       {expanded && (
-        <div className="border-t border-neutral-100 px-4 py-3">
-                      <ContentItemList
+        <div className="border-t border-neutral-100 px-4 py-3 space-y-2">
+          {childModules.map((child) => (
+            <div key={child.id} className="ml-4">
+              <ModuleCard
+                mod={child}
+                allModules={allModules}
+                childrenByParent={childrenByParent}
+                canEdit={canEdit}
+                offeringId={offeringId}
+                onDelete={onDelete}
+              />
+            </div>
+          ))}
+          <ContentItemList
             courseId={mod.course}
+            moduleId={mod.id}
+            allModules={allModules}
             items={contentItems ?? []}
             canEdit={canEdit}
+            offeringId={offeringId}
             onEditRules={(itemId) => setRulesItemId(itemId)}
             onCheckAccessibility={
               accessibilityEnabled ? (itemId: number) => setA11yItemId(itemId) : undefined
             }
           />
+          {canEdit && showAiConversationForm && (
+            <AiConversationCreateForm
+              moduleId={mod.id}
+              onCreated={() => {
+                setShowAiConversationForm(false);
+                queryClient.invalidateQueries({ queryKey: ['content-items'] });
+                queryClient.invalidateQueries({ queryKey: ['modules'] });
+              }}
+              onCancel={() => setShowAiConversationForm(false)}
+            />
+          )}
+          {canEdit && (
+            <>
+              <CloudStoragePicker
+                moduleId={mod.id}
+                onAttached={() => {
+                  queryClient.invalidateQueries({ queryKey: ['content-items'] });
+                  queryClient.invalidateQueries({ queryKey: ['modules'] });
+                }}
+              />
+              <MashupPicker
+                moduleId={mod.id}
+                onCreated={() => {
+                  queryClient.invalidateQueries({ queryKey: ['content-items'] });
+                  queryClient.invalidateQueries({ queryKey: ['modules'] });
+                }}
+              />
+            </>
+          )}
         </div>
       )}
+      {showDocumentEditor && (
+        <DocumentEditor
+          open
+          onClose={() => setShowDocumentEditor(false)}
+          courseId={mod.course}
+          moduleId={mod.id}
+        />
+      )}
+      <ModuleForm
+        open={showFolderForm}
+        onClose={() => setShowFolderForm(false)}
+        courseId={mod.course}
+        parentId={mod.id}
+        containerType="folder"
+      />
+      <ModuleForm
+        open={showModuleOptions}
+        onClose={() => setShowModuleOptions(false)}
+        courseId={mod.course}
+        editing={mod}
+      />
 
       <ContentItemForm
         open={showContentForm}
@@ -1365,7 +1599,15 @@ function ModuleCard({
  * content item), Link. The remaining Blackboard sources have no backing
  * capability here and render disabled — omitted state, never faked.
  */
-function AddDivider({ onOpen, label }: { onOpen: () => void; label: string }) {
+function AddDivider({
+  onOpen,
+  label,
+  onOpenBrowser,
+}: {
+  onOpen: () => void;
+  label: string;
+  onOpenBrowser?: (browser: 'lor' | 'collection') => void;
+}) {
   const [menuOpen, setMenuOpen] = useState(false);
   void label;
   return (
@@ -1421,18 +1663,18 @@ function AddDivider({ onOpen, label }: { onOpen: () => void; label: string }) {
             Cloud Storage (not available)
           </button>
           <button
-            disabled
-            className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
+            onClick={() => { setMenuOpen(false); onOpenBrowser?.('collection'); }}
+            className="w-full text-start px-3 py-2 text-sm hover:bg-neutral-50"
             role="menuitem"
           >
-            Content Collection (not available)
+            Content Collection
           </button>
           <button
-            disabled
-            className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
+            onClick={() => { setMenuOpen(false); onOpenBrowser?.('lor'); }}
+            className="w-full text-start px-3 py-2 text-sm hover:bg-neutral-50"
             role="menuitem"
           >
-            Learning Object Repository (not available)
+            Learning Object Repository
           </button>
         </div>
       )}
@@ -1442,17 +1684,35 @@ function AddDivider({ onOpen, label }: { onOpen: () => void; label: string }) {
 
 function ContentItemList({
   courseId,
+  moduleId,
+  allModules,
   items,
   canEdit,
+  offeringId,
   onEditRules,
   onCheckAccessibility,
 }: {
   courseId: number;
+  moduleId: number;
+  allModules: any[];
   items: any[];
   canEdit: boolean;
+  offeringId: number;
   onEditRules: (itemId: number) => void;
   onCheckAccessibility?: (itemId: number) => void;
 }) {
+  const [editingDocument, setEditingDocument] = useState<any | null>(null);
+  const [viewingItem, setViewingItem] = useState<any | null>(null);
+  const [moveTargets, setMoveTargets] = useState<Record<number, number>>({});
+  const moveItem = useMutation({
+    mutationFn: ({ itemId, targetId }: { itemId: number; targetId: number }) =>
+      contentItemMoveApi.move(itemId, targetId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['content-items'] });
+      queryClient.invalidateQueries({ queryKey: ['modules'] });
+    },
+    meta: { toast: { success: 'Item moved.' } },
+  });
   const queryClient = useQueryClient();
 
   const [selected, setSelected] = useState<number[]>([]);
@@ -1578,7 +1838,8 @@ function ContentItemList({
         </div>
       )}
       {items.map((item) => (
-        <div key={item.id} className="flex items-center justify-between py-1.5">
+        <div key={item.id}>
+        <div className="flex items-center justify-between py-1.5">
           <div className="flex items-center gap-2 min-w-0">
             {canEdit && (
               <input
@@ -1593,8 +1854,80 @@ function ContentItemList({
             <span className="text-xs px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-500 shrink-0">
               {item.content_type}
             </span>
+            {item.learning_object && (
+              <span
+                className="text-xs px-1.5 py-0.5 rounded bg-primary-50 text-primary-700 shrink-0"
+                title={`Linked to learning object "${item.learning_object_title ?? ''}" v${item.learning_object_version ?? ''} — updates reflect here`}
+              >
+                LOR link
+              </span>
+            )}
+            {item.knowledge_check_stats &&
+              Object.values(item.knowledge_check_stats).map(
+                (stats: any, i: number) => (
+                  <span
+                    key={i}
+                    className="text-xs px-1.5 py-0.5 rounded bg-green-50 text-green-700 shrink-0"
+                    title="Knowledge check completion"
+                  >
+                    KC: {stats.students_completed}/{stats.students_attempted}{' '}
+                    completed ({stats.attempts} attempts)
+                  </span>
+                ),
+              )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            {(item.blocks?.length > 0 || item.content_type === 'ultra_document') && (
+              <button
+                onClick={() => setViewingItem(item)}
+                className="text-xs text-primary-600 hover:text-primary-700 transition-colors"
+                aria-label={`View ${item.title}`}
+              >
+                View
+              </button>
+            )}
+            {canEdit && item.content_type === 'ultra_document' && !item.learning_object && (
+              <button
+                onClick={() => setEditingDocument(item)}
+                className="text-xs text-primary-600 hover:text-primary-700 transition-colors"
+                aria-label={`Edit document ${item.title}`}
+              >
+                Edit document
+              </button>
+            )}
+            {canEdit && allModules.length > 1 && (
+              <span className="flex items-center gap-1">
+                <select
+                  className="input h-7 w-32 text-xs py-0"
+                  aria-label={`Move ${item.title} to`}
+                  value={moveTargets[item.id] ?? ''}
+                  onChange={(e) =>
+                    setMoveTargets((t) => ({ ...t, [item.id]: Number(e.target.value) }))
+                  }
+                >
+                  <option value="">Move to…</option>
+                  {allModules
+                    .filter((m) => m.id !== moduleId)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {'— '.repeat(m.depth ?? 0)}
+                        {m.container_type === 'folder' ? '📁 ' : ''}
+                        {m.title}
+                      </option>
+                    ))}
+                </select>
+                <button
+                  onClick={() =>
+                    moveTargets[item.id] &&
+                    moveItem.mutate({ itemId: item.id, targetId: moveTargets[item.id] })
+                  }
+                  disabled={!moveTargets[item.id] || moveItem.isPending}
+                  className="text-xs text-primary-600 hover:text-primary-700 disabled:opacity-40 transition-colors"
+                >
+                  Move
+                </button>
+              </span>
+            )}
             {onCheckAccessibility && (
               <button
                 onClick={() => onCheckAccessibility(item.id)}
@@ -1623,6 +1956,15 @@ function ContentItemList({
               </>
             )}
           </div>
+        </div>
+        {item.content_type === 'ai_conversation' && offeringId > 0 && (
+          <div className="ml-6 mb-2 space-y-2">
+            <AiConversationChat offeringId={offeringId} itemId={item.id} title={item.title} />
+            {canEdit && (
+              <AiConversationReviewPanel offeringId={offeringId} itemId={item.id} />
+            )}
+          </div>
+        )}
         </div>
       ))}
       <Modal
@@ -1664,6 +2006,26 @@ function ContentItemList({
           </button>
         </div>
       </Modal>
+      {editingDocument && (
+        <DocumentEditor
+          open
+          onClose={() => setEditingDocument(null)}
+          courseId={courseId}
+          moduleId={moduleId}
+          item={editingDocument}
+        />
+      )}
+      {viewingItem && (
+        <Modal open onClose={() => setViewingItem(null)} title={viewingItem.title} wide>
+          <div className="max-h-[70vh] overflow-y-auto">
+            {viewingItem.blocks?.length ? (
+              <BlockRenderer itemId={viewingItem.id} blocks={viewingItem.blocks} />
+            ) : (
+              <p className="text-sm text-neutral-500">No blocks in this document yet.</p>
+            )}
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -2453,35 +2815,175 @@ function ModuleCardSkeleton() {
 
 // ── Forms (unchanged behavior; Modals now show ✕ top-left) ──────────
 
-function ModuleForm({ open, onClose, courseId }: { open: boolean; onClose: () => void; courseId: number }) {
+function ModuleForm({
+  open,
+  onClose,
+  courseId,
+  parentId,
+  containerType: initialContainerType,
+  editing,
+}: {
+  open: boolean;
+  onClose: () => void;
+  courseId: number;
+  /** Create inside this module/folder (folder creation, B10). */
+  parentId?: number;
+  containerType?: 'folder' | 'learning_module';
+  /** Existing module to edit, incl. module options (B9/B12). */
+  editing?: any | null;
+}) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [order, setOrder] = useState(1);
+  const [containerType, setContainerType] = useState<'folder' | 'learning_module'>(
+    initialContainerType ?? 'learning_module',
+  );
+  const [forcedSequence, setForcedSequence] = useState(false);
+  const [progressTracking, setProgressTracking] = useState(false);
+  const [isPublished, setIsPublished] = useState(false);
   const queryClient = useQueryClient();
 
-  const createMutation = useMutation({
-    mutationFn: () => modulesApi.create({ course: courseId, title, description, order }),
+  // Seed the form each time it opens (create vs edit vs folder).
+  const [seededFor, setSeededFor] = useState<string>('');
+  const seedKey = open ? `${editing?.id ?? 'new'}-${parentId ?? ''}` : '';
+  if (open && seededFor !== seedKey) {
+    setSeededFor(seedKey);
+    setTitle(editing?.title ?? '');
+    setDescription(editing?.description ?? '');
+    setOrder(editing?.order ?? 1);
+    setContainerType(
+      editing?.container_type ?? initialContainerType ?? 'learning_module',
+    );
+    setForcedSequence(editing?.forced_sequence ?? false);
+    setProgressTracking(editing?.progress_tracking_enabled ?? false);
+    setIsPublished(editing?.is_published ?? false);
+  }
+
+  const payload = {
+    title,
+    description,
+    order,
+    container_type: containerType,
+    // Folders carry no sequence/progress options (Blackboard behaviour).
+    forced_sequence: containerType === 'learning_module' ? forcedSequence : false,
+    progress_tracking_enabled:
+      containerType === 'learning_module' ? progressTracking : false,
+    is_published: isPublished,
+  };
+  const saveMutation = useMutation({
+    mutationFn: () =>
+      editing
+        ? modulesApi.update(editing.id, payload as any)
+        : modulesApi.create({
+            course: courseId,
+            parent: parentId ?? null,
+            ...payload,
+          } as any),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['modules', courseId] });
+      queryClient.invalidateQueries({ queryKey: ['modules'] });
       onClose();
     },
-    meta: { toast: { success: 'Module created.' } },
+    meta: {
+      toast: {
+        success: editing
+          ? 'Module updated.'
+          : containerType === 'folder'
+            ? 'Folder created.'
+            : 'Module created.',
+      },
+    },
   });
 
+  const formTitle = editing
+    ? 'Edit module / module options'
+    : containerType === 'folder'
+      ? 'Add Folder'
+      : 'Add Module';
+
   return (
-    <Modal open={open} onClose={onClose} title="Add Module">
+    <Modal open={open} onClose={onClose} title={formTitle}>
       <div className="space-y-4">
         <Field label="Title *">
-          <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Module title" />
+          <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={containerType === 'folder' ? 'Folder title' : 'Module title'} />
         </Field>
         <Field label="Description">
           <textarea className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
-        <Field label="Order">
-          <input className="input" type="number" min={1} value={order} onChange={(e) => setOrder(Number(e.target.value))} />
-        </Field>
-        {createMutation.isError && <ErrorBanner message="Failed to create module." />}
-        <Actions onCancel={onClose} onSave={() => createMutation.mutate()} disabled={!title} pending={createMutation.isPending} />
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Type">
+            <select
+              className="input"
+              value={containerType}
+              onChange={(e) => setContainerType(e.target.value as 'folder' | 'learning_module')}
+            >
+              <option value="learning_module">Learning Module</option>
+              <option value="folder">Folder</option>
+            </select>
+          </Field>
+          <Field label="Order">
+            <input className="input" type="number" min={1} value={order} onChange={(e) => setOrder(Number(e.target.value))} />
+          </Field>
+        </div>
+        {containerType === 'learning_module' && (
+          <fieldset className="border border-neutral-200 rounded-lg p-3 space-y-2">
+            <legend className="text-sm font-medium text-neutral-700 px-1">
+              Module options
+            </legend>
+            <label className="flex items-start gap-2 text-sm text-neutral-700">
+              <input
+                type="checkbox"
+                checked={forcedSequence}
+                onChange={(e) => setForcedSequence(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Forced sequence
+                <span className="block text-xs text-neutral-500">
+                  Learners must complete items in order.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-neutral-700">
+              <input
+                type="checkbox"
+                checked={progressTracking}
+                onChange={(e) => setProgressTracking(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Progress tracking
+                <span className="block text-xs text-neutral-500">
+                  Track per-item completion for learners in this module.
+                </span>
+              </span>
+            </label>
+          </fieldset>
+        )}
+        <label className="flex items-center gap-2 text-sm text-neutral-700">
+          <input
+            type="checkbox"
+            checked={isPublished}
+            onChange={(e) => setIsPublished(e.target.checked)}
+          />
+          Visible to students
+        </label>
+        {saveMutation.isError && (
+          <ErrorBanner
+            message={String(
+              (saveMutation.error as any)?.response?.data?.detail ??
+                (saveMutation.error as any)?.response?.data?.parent?.[0] ??
+                'Failed to save module.',
+            )}
+          />
+        )}
+        <Actions
+          onCancel={onClose}
+          onSave={() => saveMutation.mutate()}
+          disabled={!title}
+          pending={saveMutation.isPending}
+          saveLabel={editing ? 'Save' : 'Create'}
+        />
       </div>
     </Modal>
   );

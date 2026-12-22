@@ -21,7 +21,95 @@ export type QuestionType =
   | 'essay' | 'passage_based' | 'ordering' | 'matching'
   // Sprint 27 aviation scenario types (mapping rows #11–13).
   | 'flight_scenario' | 'simulator_scenario' | 'regulatory_interpretation'
+  // P2 Blackboard parity types (audit E4/E5).
+  | 'calculated_formula' | 'calculated_numeric'
+  | 'hotspot' | 'jumbled_sentence'
   | 'informationitem';
+
+// ── P2 question-type content shapes ─────────────────────────────────────
+// Authored content / answer key / answer_data per type; the backend
+// definitions live in assessment/services/question_types.py. Delivery
+// (RenderedQuestion.content) is sanitized: formula + ranges, hotspot
+// regions and correct flags never reach the learner.
+
+export type ToleranceType = 'absolute' | 'percent';
+
+export interface CalculatedVariable {
+  name: string;
+  min: number;
+  max: number;
+  decimals: number;
+}
+
+export interface CalculatedFormulaContent {
+  stem: string;
+  variables: CalculatedVariable[];
+  formula: string;
+  unit?: string;
+}
+
+export interface CalculatedNumericContent {
+  stem: string;
+  unit?: string;
+}
+
+export interface HotspotRegion {
+  id: string;
+  /** Percentages of the image dimensions, 0–100. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  is_correct: boolean;
+  label?: string;
+}
+
+export interface HotspotContent {
+  stem: string;
+  image_url: string;
+  image_file_key?: string;
+  image_alt?: string;
+  regions: HotspotRegion[];
+}
+
+export interface JumbledBlank {
+  name: string;
+  options: Array<{ id: string; text: string; is_correct: boolean }>;
+}
+
+export interface JumbledSentenceContent {
+  stem: string;
+  blanks: JumbledBlank[];
+}
+
+/** Sanitized calculated-formula delivery: substituted stem + values. */
+export interface CalculatedFormulaDelivery {
+  stem: string;
+  variable_values: Record<string, number>;
+  unit?: string;
+}
+
+export interface HotspotDelivery {
+  stem: string;
+  image_url: string;
+  image_alt: string;
+}
+
+export interface JumbledSentenceDelivery {
+  stem: string;
+  blanks: Array<{
+    name: string;
+    options: Array<{ id: string; text: string }>;
+  }>;
+}
+
+export interface QuestionMediaUpload {
+  file_key: string;
+  url: string;
+  original_filename: string;
+  id?: number;
+  question?: number;
+}
 
 export interface Question {
   id: number;

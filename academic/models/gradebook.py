@@ -175,6 +175,15 @@ class AssessmentComponent(models.Model):
         null=True, blank=True,
         help_text="When this item is due; drives automatic zeros.",
     )
+    # SCORM -> gradebook (C6): the package whose best-attempt score feeds
+    # this column. SET_NULL (not CASCADE) so deleting a package preserves
+    # the grades already earned in its column. One column per
+    # (offering, package) — see Meta constraint below.
+    scorm_package = models.ForeignKey(
+        "academic.SCORMPackage", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="grade_components",
+        help_text="SCORM package whose score feeds this column, if any.",
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -182,6 +191,13 @@ class AssessmentComponent(models.Model):
     class Meta:
         ordering = ["course_offering", "order"]
         unique_together = [("course_offering", "name")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["course_offering", "scorm_package"],
+                condition=models.Q(scorm_package__isnull=False),
+                name="uniq_scorm_component_per_offering",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.course_offering} — {self.name} ({self.weight}%)"

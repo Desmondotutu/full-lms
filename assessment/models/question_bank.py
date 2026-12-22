@@ -94,6 +94,12 @@ class Question(models.Model):
         ("flight_scenario", "Flight Scenario"),
         ("simulator_scenario", "Simulator Scenario"),
         ("regulatory_interpretation", "Regulatory Interpretation"),
+        # P2 — Blackboard parity types (audit E4/E5). Content/key/answer
+        # shapes live in assessment/services/question_types.py.
+        ("calculated_formula", "Calculated Formula"),
+        ("calculated_numeric", "Calculated Numeric"),
+        ("hotspot", "Hotspot"),
+        ("jumbled_sentence", "Jumbled Sentence"),
         # Phase 1: information item (content only, no answer/grading).
         ("informationitem", "Information item"),
     ]
@@ -217,6 +223,10 @@ class QuestionVersion(models.Model):
     #   passage_based: {passage, sub_questions: [...]}
     #   ordering: {stem, items: [{id, text, correct_position}]}
     #   matching: {stem, pairs: [{left, right}]}
+    #   calculated_formula: {stem with [var], variables, formula, unit?}
+    #   calculated_numeric: {stem, unit?} (answer/tolerance in the key)
+    #   hotspot: {stem, image_url, image_file_key?, regions: [...]}
+    #   jumbled_sentence: {stem with [blank], blanks: [{name, options}]}
     content = models.JSONField()
 
     # Phase 1 question-engine fields (optional; legacy rows keep defaults).

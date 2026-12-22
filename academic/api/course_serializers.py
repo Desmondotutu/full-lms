@@ -7,6 +7,39 @@ from academic.models import (
 )
 
 
+def strip_kc_answers(content_json):
+    """Copy of a block payload with knowledge-check answers removed.
+
+    Learners must never receive ``correct_index``/``explanation`` before
+    answering — feedback comes from the answer endpoint after submission.
+    """
+    import copy
+
+    cleaned = copy.deepcopy(content_json or {})
+    for question in cleaned.get("questions") or []:
+        if isinstance(question, dict):
+            question.pop("correct_index", None)
+            question.pop("explanation", None)
+    return cleaned
+
+
+def _viewer_is_course_staff(context, course_id) -> bool:
+    """Staff check cached on the serializer context (one query per request)."""
+    cache = context.setdefault("_kc_staff_cache", {})
+    if course_id not in cache:
+        request = context.get("request")
+        user = getattr(request, "user", None)
+        if user is None or not getattr(user, "is_authenticated", False):
+            cache[course_id] = False
+        else:
+            from academic.models.course import Course
+            from academic.services.content_delivery_service import is_course_staff
+
+            course = Course.objects.filter(pk=course_id).first()
+            cache[course_id] = bool(course and is_course_staff(user, course))
+    return cache[course_id]
+
+
 class ContentBlockSerializer(serializers.ModelSerializer):
     """Serializer for ContentBlock (block-based document editing)."""
 
@@ -17,6 +50,22 @@ class ContentBlockSerializer(serializers.ModelSerializer):
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate_content_json(self, value):
+        from academic.services.html_sanitize import sanitize_block_content
+
+        block_type = self.initial_data.get("block_type") or getattr(
+            self.instance, "block_type", "",
+        )
+        return sanitize_block_content(block_type, value or {})
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.block_type == "knowledge-check":
+            course_id = instance.content_item.module.course_id
+            if not _viewer_is_course_staff(self.context, course_id):
+                data["content_json"] = strip_kc_answers(data["content_json"])
+        return data
 
 
 class CourseSerializer(serializers.ModelSerializer):
@@ -38,7 +87,8 @@ class CourseSerializer(serializers.ModelSerializer):
         fields = [
             "id", "institution", "department", "program", "code", "title",
             "description", "learning_objectives", "credits", "level",
-            "grading_scale", "is_active", "created_at", "updated_at",
+            "grading_scale", "is_active", "progress_tracking_enabled",
+            "created_at", "updated_at",
             "viewer",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
@@ -351,7 +401,15 @@ class CourseModuleSerializer(serializers.ModelSerializer):
 class ContentItemSerializer(serializers.ModelSerializer):
     content_url = serializers.SerializerMethodField()
     content_text = serializers.SerializerMethodField()
-    blocks = ContentBlockSerializer(many=True, read_only=True)
+    blocks = serializers.SerializerMethodField()
+    learning_object_title = serializers.CharField(
+        source="learning_object.title", read_only=True, default=None,
+    )
+    learning_object_version = serializers.IntegerField(
+        source="learning_object.version", read_only=True, default=None,
+    )
+    # Instructor-only KC completion counts, keyed by block id (C14).
+    knowledge_check_stats = serializers.SerializerMethodField()
 
     class Meta:
         model = ContentItem
@@ -360,10 +418,66 @@ class ContentItemSerializer(serializers.ModelSerializer):
             "content_text", "order", "duration_minutes",
             "is_published", "release_at", "hide_at", "is_formative",
             "body", "video_url", "external_url", "document",
+            "source_provider", "source_mime_type",
             "activity_reference", "blocks",
+            "learning_object", "learning_object_title",
+            "learning_object_version", "source_collection_file",
+            "knowledge_check_stats",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate_body(self, value):
+        from academic.services.html_sanitize import sanitize_html
+
+        return sanitize_html(value or "")
+
+    def get_blocks(self, obj):
+        """Own blocks, or — for an LOR-linked item with none of its own — the
+        learning object's current blocks, so repository edits reflect live."""
+        own = list(obj.blocks.all())
+        if own:
+            return ContentBlockSerializer(
+                own, many=True, context=self.context,
+            ).data
+        if obj.learning_object_id and obj.learning_object.blocks:
+            staff = _viewer_is_course_staff(self.context, obj.module.course_id)
+            rendered = []
+            for index, entry in enumerate(obj.learning_object.blocks):
+                content = entry.get("content_json") or {}
+                if entry.get("block_type") == "knowledge-check" and not staff:
+                    content = strip_kc_answers(content)
+                rendered.append({
+                    "id": None,
+                    "content_item": obj.id,
+                    "block_type": entry.get("block_type"),
+                    "order": index,
+                    "content_json": content,
+                    "created_at": None,
+                    "updated_at": None,
+                })
+            return rendered
+        return []
+
+    def get_knowledge_check_stats(self, obj):
+        kc_blocks = [b for b in obj.blocks.all()
+                     if b.block_type == "knowledge-check"]
+        if not kc_blocks:
+            return None
+        if not _viewer_is_course_staff(self.context, obj.module.course_id):
+            return None
+        from academic.models.course import KnowledgeCheckAttempt
+
+        stats = {}
+        for block in kc_blocks:
+            attempts = KnowledgeCheckAttempt.objects.filter(block=block)
+            stats[str(block.id)] = {
+                "attempts": attempts.count(),
+                "students_attempted": attempts.values("user").distinct().count(),
+                "students_completed": attempts.filter(completed=True)
+                .values("user").distinct().count(),
+            }
+        return stats
 
     def get_content_url(self, obj):
         if obj.content_type == "video_embed" or obj.content_type == "video_link":
@@ -375,10 +489,21 @@ class ContentItemSerializer(serializers.ModelSerializer):
                 return obj.document.url
             except Exception:
                 return ""
+        if obj.learning_object_id:
+            if obj.learning_object.external_url:
+                return obj.learning_object.external_url
+            if obj.learning_object.file:
+                try:
+                    return obj.learning_object.file.url
+                except Exception:
+                    return ""
         return ""
 
     def get_content_text(self, obj):
-        if obj.content_type in ("rich_text", "document", "activity"):
+        if obj.learning_object_id and not obj.body:
+            return obj.learning_object.body or ""
+        if obj.content_type in ("rich_text", "document", "activity",
+                                "ultra_document"):
             return obj.body or ""
         return ""
 

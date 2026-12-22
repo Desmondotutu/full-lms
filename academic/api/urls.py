@@ -21,7 +21,15 @@ from .activity_type_views import (
     LessonPageViewSet,
     LessonViewSet,
 )
-from .analytics_views import CourseAnalyticsView
+from .activity_analytics_views import (
+    AssessmentStudentActivityView,
+    CourseReportRunView,
+    CourseReportsCatalogueView,
+    RetentionAlertActionView,
+    RetentionView,
+    StudentActivityView,
+)
+from .analytics_views import AdvancedAnalyticsView, CourseAnalyticsView
 from .choice_views import ChoiceOptionViewSet, ChoiceViewSet
 from .feedback_views import (
     FeedbackOptionViewSet,
@@ -51,6 +59,12 @@ from .content_delivery_views import (
     ProgressReportViewSet,
 )
 from .course_copy_views import CourseCopyViewSet
+from .document_views import (
+    ContentCollectionViewSet,
+    DocumentViewSet,
+    KnowledgeCheckViewSet,
+    LearningObjectViewSet,
+)
 from .content_type_views import (
     BookChapterViewSet,
     CourseBookViewSet,
@@ -73,6 +87,13 @@ from .course_delivery_views import (
 from .course_export_views import CourseExportView
 from .course_map_views import CourseMapViewSet
 from .dashboard_views import DashboardViewSet
+from .external_content_views import (
+    CloudAttachView,
+    CloudProvidersView,
+    MashupEmbedView,
+    OEmbedPreviewView,
+    YouTubeSearchView,
+)
 from .education_record_views import (
     EducationRecordBatchPdfView,
     EducationRecordSelfView,
@@ -131,6 +152,11 @@ router.register(r"offerings", CourseOfferingViewSet, basename="offering")
 router.register(r"modules", CourseModuleViewSet, basename="module")
 router.register(r"content-items", ContentItemViewSet, basename="content-item")
 router.register(r"blocks", ContentBlockViewSet, basename="block")
+# P2: Ultra Documents / Knowledge Checks (C1/C2/C14), LOR (B14), Collection (B13)
+router.register(r"documents", DocumentViewSet, basename="document")
+router.register(r"knowledge-checks", KnowledgeCheckViewSet, basename="knowledge-check")
+router.register(r"learning-objects", LearningObjectViewSet, basename="learning-object")
+router.register(r"content-collection", ContentCollectionViewSet, basename="content-collection")
 
 # Attendance (Phase B — Blackboard row #66)
 router.register(r"attendance-meetings", AttendanceMeetingViewSet, basename="attendance-meeting")
@@ -254,6 +280,17 @@ dashboard_router = DefaultRouter()
 dashboard_router.register(r"dashboard", DashboardViewSet, basename="dashboard")
 
 urlpatterns = [
+    # Cloud-storage picker (C4) + mashups (C10) — P2.
+    path("cloud-storage/providers/", CloudProvidersView.as_view(),
+         name="cloud-storage-providers"),
+    path("cloud-storage/attach/", CloudAttachView.as_view(),
+         name="cloud-storage-attach"),
+    path("mashups/youtube/search/", YouTubeSearchView.as_view(),
+         name="mashup-youtube-search"),
+    path("mashups/oembed/", OEmbedPreviewView.as_view(),
+         name="mashup-oembed"),
+    path("mashups/embed/", MashupEmbedView.as_view(),
+         name="mashup-embed"),
     path("content/search/", ContentSearchView.as_view(), name="content-search"),
     path("course-map/", CourseMapView.as_view(), name="course-map"),
     path(
@@ -363,6 +400,42 @@ urlpatterns += [
         "offerings/<int:offering_id>/analytics/",
         CourseAnalyticsView.as_view(),
         name="offering-analytics",
+    ),
+    # P2 item 9 — activity instrumentation surfaces (instructor-only).
+    path(
+        "analytics/",
+        AdvancedAnalyticsView.as_view(),
+        name="advanced-analytics",
+    ),
+    path(
+        "offerings/<int:offering_id>/analytics/students/",
+        StudentActivityView.as_view(),
+        name="offering-student-activity",
+    ),
+    path(
+        "assessments/<int:assessment_id>/student-activity/",
+        AssessmentStudentActivityView.as_view(),
+        name="assessment-student-activity",
+    ),
+    path(
+        "offerings/<int:offering_id>/analytics/retention/",
+        RetentionView.as_view(),
+        name="offering-retention",
+    ),
+    path(
+        "offerings/<int:offering_id>/analytics/retention/alerts/<int:alert_id>/",
+        RetentionAlertActionView.as_view(),
+        name="offering-retention-alert-action",
+    ),
+    path(
+        "offerings/<int:offering_id>/analytics/reports/",
+        CourseReportsCatalogueView.as_view(),
+        name="offering-course-reports",
+    ),
+    path(
+        "offerings/<int:offering_id>/analytics/reports/<slug:slug>/",
+        CourseReportRunView.as_view(),
+        name="offering-course-report-run",
     ),
     path(
         "courses/<int:offering_id>/attendance/settings/",

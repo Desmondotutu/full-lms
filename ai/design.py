@@ -458,6 +458,65 @@ def generate_assessment(*, actor, course_offering, outcomes: list[str],
                              cost=result.cost, raw=result.raw)
 
 
+# ── Announcement generator (C11 completion, optional-but-cheap) ─────────────
+# Same pipeline as the course designer: structured output or refusal, lands
+# as a draft, and publishing materialises an academic.Announcement
+# (ai.materialise). Feature route: ``announcement_generation`` — an admin
+# must assign a model to it, exactly like every other feature.
+
+_ANNOUNCEMENT_SCHEMA = """\
+{
+  "title": "string",
+  "body": "string"
+}"""
+
+
+def announcement_prompt(*, brief: str) -> str:
+    return (
+        "You are helping an instructor write a course announcement. "
+        "Produce JSON — nothing else, no prose outside the JSON.\n\n"
+        + _ANNOUNCEMENT_SCHEMA + "\n\n"
+        + "The title is one short line. The body is plain text, two to "
+          "four short paragraphs at most, addressed to the students.\n\nBRIEF\n"
+        + brief.strip() + "\n"
+    )
+
+
+def generate_announcement(*, actor, course_offering, brief: str,
+                          title: str = "", model=None) -> "AIContentDraftRef":
+    """Propose a course announcement. Returns a draft, never posts it."""
+    _require_designer(actor, course_offering)
+    if not (brief or "").strip():
+        raise GenerationRefused("Describe what the announcement should say.",
+                                code="brief_required")
+    result = _structured(
+        feature="announcement_generation",
+        prompt=announcement_prompt(brief=brief), actor=actor,
+        course_offering=course_offering, model=model,
+        require_keys=("title", "body"),
+    )
+    if not str(result.data.get("title") or "").strip() or not str(
+        result.data.get("body") or ""
+    ).strip():
+        raise GenerationRefused(
+            "The proposed announcement has no title or no body. "
+            "Nothing has been saved.",
+            code="invalid_announcement", raw=result.raw,
+            remediation={"action": "revise_the_brief_and_retry"},
+        )
+    draft = create_draft(
+        kind="announcement", actor=actor,
+        title=title or result.data.get("title") or "Announcement",
+        feature="announcement_generation", course_offering=course_offering,
+        target={"target": "announcement"},
+        body=result.data, model=None, provider=result.provider,
+        model_name=result.model_name,
+    )
+    return AIContentDraftRef(draft=draft, model_name=result.model_name,
+                             provider=result.provider, degraded=result.degraded,
+                             cost=result.cost, raw=result.raw)
+
+
 # ── Return value ─────────────────────────────────────────────────────────────
 
 @dataclass

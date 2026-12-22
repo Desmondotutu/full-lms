@@ -89,6 +89,11 @@ export interface GradebookReportNode {
   id: number;
   name: string;
   percentage: number | null;
+  /** C6: 'scorm' when the column is fed by a SCORM package. */
+  source?: 'scorm' | null;
+  /** Entry notes; for SCORM columns, completion/success status. */
+  notes?: string;
+  status?: string;
   children?: GradebookReportNode[];
 }
 
@@ -176,6 +181,8 @@ export interface GridComponent {
   hidden: boolean;
   is_extra_credit: boolean;
   due_at: string | null;
+  scorm_package_id?: number | null;
+  source?: 'scorm' | null;
 }
 
 export interface GridCategory {
@@ -202,6 +209,7 @@ export interface GridStudentScore {
   status: string;
   is_posted: boolean;
   is_excluded: boolean;
+  notes?: string;
 }
 
 export interface ScoringGridPayload {

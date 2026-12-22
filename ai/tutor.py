@@ -173,6 +173,10 @@ def _published_material(offering) -> list:
         module__course=offering.course,
         module__is_published=True,
         is_published=True,
+    ).exclude(
+        # C12: an AI Conversation item's body is the instructor's focus
+        # prompt, not course material to quote back as a citation.
+        content_type="ai_conversation",
     ).select_related("module")
     visible = [
         item for item in items
@@ -230,18 +234,24 @@ def retrieve(question: str, offering, *, limit: int = 4,
     return scored[:limit]
 
 
-def _grounded_prompt(question: str, hits: Iterable[Retrieved]) -> str:
+def _grounded_prompt(question: str, hits: Iterable[Retrieved],
+                     focus: str = "") -> str:
     """The instruction that makes grounding a property of the call."""
     blocks = []
     for index, hit in enumerate(hits, start=1):
         blocks.append(f"[{index}] {hit.title}\n{hit.body.strip()}")
     material = "\n\n".join(blocks) or "(no course material matched)"
+    focus_block = (
+        f"CONVERSATION FOCUS (set by the instructor)\n{focus.strip()}\n\n"
+        if (focus or "").strip() else ""
+    )
     return (
         "You are a tutor for one course. Answer ONLY from the numbered course "
         "material below, and cite the numbers you used as [1], [2]. If the "
         "material does not answer the question, say so plainly. Do not use "
         "general knowledge and do not give away graded work.\n\n"
-        f"COURSE MATERIAL\n{material}\n\nSTUDENT QUESTION\n{question}\n\nANSWER"
+        + focus_block
+        + f"COURSE MATERIAL\n{material}\n\nSTUDENT QUESTION\n{question}\n\nANSWER"
     )
 
 
@@ -285,14 +295,42 @@ def _teaches(actor, offering) -> bool:
     ).exists()
 
 
-def start_conversation(*, actor, course_offering, title: str = "") -> TutorConversation:
+def _validate_content_item(actor, course_offering, content_item):
+    """C12: the item must be an AI Conversation in this offering's course,
+    published (staff may preview an unpublished one)."""
+    if content_item is None:
+        return None
+    if content_item.content_type != "ai_conversation":
+        raise TutorRefused(
+            "That content item is not an AI Conversation.",
+            code="not_ai_conversation", status=403,
+        )
+    if content_item.module.course_id != course_offering.course_id:
+        raise TutorRefused(
+            "That AI Conversation belongs to another course.",
+            code="wrong_course", status=403,
+        )
+    if not (content_item.is_published and content_item.module.is_published):
+        if not _teaches(actor, course_offering):
+            raise TutorRefused(
+                "That AI Conversation is not published yet.",
+                code="not_published", status=403,
+            )
+    return content_item
+
+
+def start_conversation(*, actor, course_offering, title: str = "",
+                       content_item=None) -> TutorConversation:
     if not _may_ask(actor, course_offering):
         raise TutorRefused(
             "The tutor is only available to students enrolled in this course.",
             code="not_enrolled", status=403,
         )
+    content_item = _validate_content_item(actor, course_offering, content_item)
     return TutorConversation.objects.create(
-        student=actor, course_offering=course_offering, title=title or "",
+        student=actor, course_offering=course_offering,
+        content_item=content_item,
+        title=title or (content_item.title if content_item else ""),
     )
 
 
@@ -300,7 +338,7 @@ def start_conversation(*, actor, course_offering, title: str = "") -> TutorConve
 
 def ask(*, actor, course_offering, question: str,
         conversation: Optional[TutorConversation] = None,
-        model=None) -> TutorMessage:
+        content_item=None, model=None) -> TutorMessage:
     """
     One question, one grounded answer.
 
@@ -322,9 +360,18 @@ def ask(*, actor, course_offering, question: str,
             code="not_enrolled", status=403,
         )
 
+    content_item = _validate_content_item(actor, course_offering, content_item)
     conversation = conversation or start_conversation(
         actor=actor, course_offering=course_offering,
+        content_item=content_item,
     )
+    if content_item is not None and conversation.content_item_id not in (
+        None, content_item.pk,
+    ):
+        raise TutorRefused(
+            "That conversation belongs to a different AI Conversation item.",
+            code="wrong_content_item", status=403,
+        )
     if conversation.student_id != actor.pk:
         raise TutorRefused(
             "That conversation belongs to another student.",
@@ -359,7 +406,11 @@ def ask(*, actor, course_offering, question: str,
     try:
         result = ops.generate(
             feature="tutor",
-            prompt=_grounded_prompt(clean_question, hits),
+            prompt=_grounded_prompt(
+                clean_question, hits,
+                focus=(conversation.content_item.body
+                       if conversation.content_item_id else ""),
+            ),
             input_content=clean_question,
             context={"citations": [h.citation() for h in hits],
                      "actor": actor, "feature": "tutor"},
@@ -429,7 +480,8 @@ def _store_blocked(*, conversation, actor, question: str,
 
 # ── Instructor visibility (the S9 half of task 4) ────────────────────────────
 
-def threads_for_instructor(*, actor, course_offering) -> list[dict]:
+def threads_for_instructor(*, actor, course_offering,
+                           content_item=None) -> list[dict]:
     """
     Every thread in this offering, with a summary the instructor can act on.
 
@@ -446,9 +498,13 @@ def threads_for_instructor(*, actor, course_offering) -> list[dict]:
             code="not_staff", status=403,
         )
 
+    conversations = TutorConversation.objects.filter(
+        course_offering=course_offering,
+    )
+    if content_item is not None:
+        conversations = conversations.filter(content_item=content_item)
     conversations = (
-        TutorConversation.objects
-        .filter(course_offering=course_offering)
+        conversations
         .annotate(
             message_count=Count("messages", distinct=True),
             blocked_count=Count("messages", filter=Q(messages__blocked=True),
@@ -466,6 +522,7 @@ def threads_for_instructor(*, actor, course_offering) -> list[dict]:
         "title": c.title,
         "message_count": c.message_count,
         "blocked_count": c.blocked_count,
+        "content_item_id": c.content_item_id,
         "reviewed": c.reviewed_at is not None,
         "reviewed_by": c.reviewed_by,
     } for c in conversations]

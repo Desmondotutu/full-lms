@@ -3,6 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
 import { courseAnalyticsApi, type CourseAnalyticsPayload } from '@/api/courseTabs';
+import { CourseReportsPanel } from '@/components/CourseReportsPanel';
+import { RetentionCenterPanel } from '@/components/RetentionCenterPanel';
+import { StudentActivityTable } from '@/components/StudentActivityTable';
 
 /**
  * The Analytics tab: one course's numbers, for its staff.
@@ -13,10 +16,11 @@ import { courseAnalyticsApi, type CourseAnalyticsPayload } from '@/api/courseTab
  * different moments is how a reader ends up comparing numbers from two
  * different points in time.
  *
- * Everything here is an aggregate. There is deliberately no "students at
- * risk" list: naming a struggling learner is a per-student record read, it is
- * audited as one, and it belongs on the progress report rather than on a
- * dashboard somebody leaves open on a second monitor.
+ * The aggregate blocks come first. Below them (P2 item 9) sit the
+ * per-student surfaces Blackboard instructors expect on this tab —
+ * Course Activity table, Retention Center and Course Reports. Those
+ * name students, so each is its own instructor-only, FERPA-audited API
+ * read; the aggregate payload above still names nobody.
  *
  * A figure with nothing behind it shows as "—", not 0 %: a course with no
  * sessions held has no attendance rate, and printing 0 % would say the class
@@ -384,6 +388,10 @@ export function CourseAnalyticsTab({
           </>
         )}
       </section>
+      {/* ── Per-student activity, retention, reports (P2 item 9) ────── */}
+      <StudentActivityTable offeringId={activeOfferingId} />
+      <RetentionCenterPanel offeringId={activeOfferingId} />
+      <CourseReportsPanel offeringId={activeOfferingId} />
     </section>
   );
 }

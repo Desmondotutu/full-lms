@@ -162,6 +162,21 @@ class QuestionViewSet(viewsets.ModelViewSet):
                     "explanation": authoring.get("explanation") or "",
                 },
             )
+        # P2 hotspot: the image was uploaded before the question
+        # existed; link its QuestionMedia row now that it does.
+        file_key = (content or {}).get("image_file_key")
+        if file_key:
+            import os
+
+            QuestionMedia.objects.get_or_create(
+                question=question, file_key=file_key,
+                defaults={
+                    "media_type": "image",
+                    "original_filename": os.path.basename(file_key),
+                    "alt_text": (content or {}).get("image_alt", ""),
+                    "uploaded_by": self.request.user,
+                },
+            )
         question.current_version_number = number
         question.status = "published" if publish else "draft"
         question.save(update_fields=["current_version_number", "status", "updated_at"])
@@ -314,3 +329,70 @@ class QuestionVersionViewSet(viewsets.ReadOnlyModelViewSet):
 class QuestionMediaViewSet(viewsets.ModelViewSet):
     queryset = QuestionMedia.objects.all()
     serializer_class = QuestionMediaSerializer
+
+    @action(detail=False, methods=["post"], url_path="upload")
+    @require_perm(Permission.ASSESSMENT_CREATE)
+    def upload(self, request):
+        """POST /api/question-media/upload/ — hotspot image upload.
+
+        The editor uploads before the question exists, so this stores
+        the file (default storage, like every other upload) and
+        returns its key + URL for the question content; the
+        QuestionMedia row is linked when the question is saved (or
+        immediately when ``question`` is supplied). Validation mirrors
+        the assignment-file rules: image extensions only, 10 MB cap,
+        and the bytes must actually decode as an image.
+        """
+        import os
+        from uuid import uuid4
+
+        from django.core.files.storage import default_storage
+
+        upload = request.FILES.get("file")
+        if upload is None:
+            return Response(
+                {"error": "A file is required."},
+                status=status.HTTP_400_BAD_REQUEST)
+        name = os.path.basename(upload.name or "")
+        ext = os.path.splitext(name)[1].lower().lstrip(".")
+        if ext not in ("jpg", "jpeg", "png", "gif", "webp"):
+            return Response(
+                {"error": f"File type '.{ext}' is not allowed; "
+                          "upload a JPG, PNG, GIF or WebP image."},
+                status=status.HTTP_400_BAD_REQUEST)
+        if not (upload.content_type or "").startswith("image/"):
+            return Response(
+                {"error": "The uploaded file is not an image."},
+                status=status.HTTP_400_BAD_REQUEST)
+        if not upload.size or upload.size > 10 * 1024 * 1024:
+            return Response(
+                {"error": "File is empty or larger than 10 MB."},
+                status=status.HTTP_400_BAD_REQUEST)
+        try:
+            from PIL import Image
+
+            Image.open(upload).verify()
+            upload.seek(0)
+        except Exception:
+            return Response(
+                {"error": "The uploaded file could not be read as an image."},
+                status=status.HTTP_400_BAD_REQUEST)
+        file_key = default_storage.save(
+            f"question_media/{uuid4().hex}/{name}", upload)
+        payload = {
+            "file_key": file_key,
+            "url": default_storage.url(file_key),
+            "original_filename": name,
+        }
+        question_id = request.data.get("question")
+        if question_id:
+            question = get_object_or_404(Question, id=question_id)
+            media = QuestionMedia.objects.create(
+                question=question, media_type="image", file_key=file_key,
+                original_filename=name,
+                alt_text=request.data.get("alt_text", ""),
+                uploaded_by=request.user,
+            )
+            payload["id"] = media.id
+            payload["question"] = question.id
+        return Response(payload, status=status.HTTP_201_CREATED)
