@@ -388,7 +388,8 @@ def _shuffled(items, seed):
     return result
 
 
-def _sanitize_content(content, question_type, *, seed=""):
+def _sanitize_content(content, question_type, *, seed="",
+                      shuffle_options=False):
     """Client-safe projection of question content (P0b).
 
     The authored content blob carries the key for several types
@@ -396,6 +397,13 @@ def _sanitize_content(content, question_type, *, seed=""):
     ``correct_position``); shipping it verbatim — as the layout endpoint
     did — handed students the answers. Each type is projected to only
     what its answer input needs.
+
+    ``shuffle_options`` (P1/E2) presents the options in a per-attempt
+    order derived from ``seed``: the same seed always yields the same
+    order (stable across autosave/resume/layout calls), a different
+    attempt seed yields a different order. Answers reference options
+    by id (``selected_option_id``), never by position, so shuffling
+    cannot change what a stored answer means or how it grades.
     """
     content = dict(content or {})
     for key in (
@@ -404,7 +412,7 @@ def _sanitize_content(content, question_type, *, seed=""):
     ):
         content.pop(key, None)
     if "options" in content:
-        content["options"] = [
+        options = [
             {
                 "id": option.get("id", str(index)),
                 "text": option.get("text", ""),
@@ -416,6 +424,9 @@ def _sanitize_content(content, question_type, *, seed=""):
             for index, option in enumerate(content.get("options") or [])
             if isinstance(option, dict)
         ]
+        if shuffle_options and len(options) > 1:
+            options = _shuffled(options, f"options:{seed}")
+        content["options"] = options
     if question_type == "ordering":
         items = [
             {"id": item.get("id", str(index)), "text": item.get("text", "")}
@@ -449,15 +460,27 @@ def _sanitize_content(content, question_type, *, seed=""):
         content["blank_count"] = max(placeholders, 1)
     if question_type == "passage_based":
         content["sub_questions"] = [
-            _sanitize_content(sub, sub.get("question_type", "essay"), seed=seed)
+            _sanitize_content(
+                sub, sub.get("question_type", "essay"),
+                seed=f"{seed}:sub{index}",
+                shuffle_options=shuffle_options)
             if isinstance(sub, dict) else sub
-            for sub in (content.get("sub_questions") or [])
+            for index, sub in enumerate(content.get("sub_questions") or [])
         ]
     return content
 
 
-def render_question(version, *, include_answers: bool = False) -> dict:
-    """Return a client-safe question shape (answers stripped by default)."""
+def render_question(version, *, include_answers: bool = False,
+                    seed=None, shuffle_options: bool = False) -> dict:
+    """Return a client-safe question shape (answers stripped by default).
+
+    ``seed`` is the per-attempt randomization seed (the attempt
+    snapshot's ``randomization_seed``) when rendering for a specific
+    attempt; combined with the question version id it makes option
+    order (and ordering/matching presentation) deterministic for that
+    attempt and different across attempts. Without a seed the version
+    id alone seeds presentation, as before.
+    """
     raw_content = dict(version.content or {})
     question_type = version.question.question_type
     if include_answers:
@@ -470,7 +493,10 @@ def render_question(version, *, include_answers: bool = False) -> dict:
             for row in version.answers.all()
         ]
     else:
-        content = _sanitize_content(raw_content, question_type, seed=version.id)
+        content = _sanitize_content(
+            raw_content, question_type,
+            seed=f"{seed}:{version.id}" if seed else version.id,
+            shuffle_options=shuffle_options)
     return {
         "id": version.id,
         "question_type": question_type,

@@ -17,6 +17,10 @@ class AnnouncementSerializer(serializers.ModelSerializer):
             "id", "tenant_wide", "course_offering", "course_code",
             "title", "body", "author", "author_name",
             "is_pinned", "is_published", "published_at",
+            "publish_at", "send_email_copy", "notifications_sent_at",
             "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "author", "published_at", "created_at", "updated_at"]
+        read_only_fields = [
+            "id", "author", "published_at", "notifications_sent_at",
+            "created_at", "updated_at",
+        ]

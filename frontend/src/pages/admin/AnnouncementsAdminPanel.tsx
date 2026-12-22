@@ -79,7 +79,7 @@ export function AnnouncementsAdminPanel() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-medium text-neutral-900">{a.title}</p>
                     <span className={`text-xs px-2 py-0.5 rounded-full ${a.is_published ? 'bg-green-50 text-green-700' : 'bg-neutral-100 text-neutral-600'}`}>
-                      {a.is_published ? 'Published' : 'Draft'}
+                      {a.is_published && a.publish_at && new Date(a.publish_at) > new Date() ? `Scheduled ${new Date(a.publish_at).toLocaleString()}` : a.is_published ? 'Published' : 'Draft'}
                     </span>
                     {a.is_pinned && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">Pinned</span>}
                   </div>

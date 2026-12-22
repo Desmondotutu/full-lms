@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, useEffect } from 'react';
 import { coursesApi } from '@/api/courses';
 import { institutionsApi, departmentsApi } from '@/api/reference';
+import { gradingScalesApi } from '@/api/gradebook';
 import { Modal } from '@/components/Modal';
 import { unpackList } from '@/api/pagination';
 import type { Course } from '@/types/models';
@@ -55,6 +56,21 @@ export function CourseForm({ open, onClose, course }: CourseFormProps) {
     staleTime: 5 * 60_000,
   });
   const departments = unpackList(departmentsResp);
+
+  // Grading scales for the selected institution, so a course can be
+  // attached to (or cleared from) a schema — letter, CBTA/DG 80%,
+  // competence, etc. Clearing falls back to the institution default.
+  const { data: gradingScalesResp } = useQuery({
+    queryKey: ['grading-scales', form.institution],
+    queryFn: async () => {
+      const res = await gradingScalesApi.list({
+        institution_id: String(form.institution),
+      });
+      return res.data;
+    },
+    staleTime: 5 * 60_000,
+  });
+  const gradingScales = unpackList(gradingScalesResp);
 
   const queryClient = useQueryClient();
 
@@ -158,6 +174,22 @@ export function CourseForm({ open, onClose, course }: CourseFormProps) {
             <option value="graduate">Graduate</option>
             <option value="doctoral">Doctoral</option>
             <option value="professional">Professional</option>
+          </select>
+        </Field>
+
+        {/* Grading scale */}
+        <Field label="Grading Scale">
+          <select
+            className="input"
+            value={form.grading_scale}
+            onChange={(e) => set('grading_scale', e.target.value)}
+          >
+            <option value="">— Institution default —</option>
+            {gradingScales?.map((scale) => (
+              <option key={scale.id} value={scale.id}>
+                {scale.name} ({scale.scale_type}){scale.is_default ? ' — default' : ''}
+              </option>
+            ))}
           </select>
         </Field>
 

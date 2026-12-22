@@ -135,46 +135,88 @@ class RubricSerializer(serializers.ModelSerializer):
 
 # ── Manual Marking ────────────────────────────────────────────────────────────
 
-class ManualMarkingListSerializer(serializers.ModelSerializer):
+class _MarkingIdentityMixin:
+    """P1 (E18): a marking payload must not unmask the student.
+
+    Masking follows the assessment's anonymous-grading mode and the
+    release state (grading_modes.identity_masked), not just this row's
+    is_blind flag — a marking recorded before blind mode was switched
+    on is still blind once the mode is on.
+    """
+
+    def _identity(self, obj):
+        from assessment.services.grading_modes import student_identity
+
+        attempt = obj.attempt_answer.attempt
+        request = self.context.get("request")
+        viewer = getattr(request, "user", None)
+        return student_identity(attempt.assessment, viewer, attempt)
+
+    def get_student(self, obj):
+        return self._identity(obj)["student"]
+
+    def get_student_name(self, obj) -> str:
+        return self._identity(obj)["student_name"]
+
+    def get_anonymous(self, obj) -> bool:
+        return self._identity(obj)["anonymous"]
+
+
+class ManualMarkingListSerializer(
+        _MarkingIdentityMixin, serializers.ModelSerializer):
     marker_name = serializers.CharField(source="marker.get_full_name", read_only=True)
+    student = serializers.SerializerMethodField()
     student_name = serializers.SerializerMethodField()
+    anonymous = serializers.SerializerMethodField()
+    attempt = serializers.IntegerField(
+        source="attempt_answer.attempt_id", read_only=True)
+    assessment = serializers.IntegerField(
+        source="attempt_answer.attempt.assessment_id", read_only=True)
 
     class Meta:
         model = ManualMarking
         fields = [
-            "id", "attempt_answer", "marker", "marker_name",
-            "student_name", "score", "max_score",
+            "id", "attempt_answer", "attempt", "assessment",
+            "marker", "marker_name",
+            "student", "student_name", "anonymous",
+            "score", "max_score",
             "is_blind", "is_secondary", "discrepancy_flagged",
+            "reconciliation_status", "final_score",
             "marked_at",
         ]
         read_only_fields = ["id", "marked_at"]
 
-    def get_student_name(self, obj) -> str:
-        # Blind marking means what the field says: the marker must not
-        # see who they are marking (mapping gap row #3 — anonymous
-        # grading editing/enforcement). The placeholder keeps the shape
-        # of the payload stable for clients that render the column.
-        if obj.is_blind:
-            return "(blind marking)"
-        return obj.attempt_answer.attempt.student.get_full_name()
 
-
-class ManualMarkingSerializer(serializers.ModelSerializer):
+class ManualMarkingSerializer(
+        _MarkingIdentityMixin, serializers.ModelSerializer):
     marker_name = serializers.CharField(source="marker.get_full_name", read_only=True)
     moderation_actions = serializers.SerializerMethodField()
+    student = serializers.SerializerMethodField()
+    student_name = serializers.SerializerMethodField()
+    anonymous = serializers.SerializerMethodField()
+    attempt = serializers.IntegerField(
+        source="attempt_answer.attempt_id", read_only=True)
+    assessment = serializers.IntegerField(
+        source="attempt_answer.attempt.assessment_id", read_only=True)
 
     class Meta:
         model = ManualMarking
         fields = [
-            "id", "attempt_answer", "marker", "marker_name",
+            "id", "attempt_answer", "attempt", "assessment",
+            "marker", "marker_name",
+            "student", "student_name", "anonymous",
             "score", "max_score", "rubric_scores",
             "general_comment", "inline_comments",
             "is_blind", "is_secondary",
             "discrepancy_flagged", "discrepancy_threshold_pct",
+            "reconciliation_status", "final_score",
             "moderation_actions",
             "marked_at", "created_at",
         ]
-        read_only_fields = ["id", "marked_at", "created_at"]
+        read_only_fields = [
+            "id", "marked_at", "created_at",
+            "reconciliation_status", "final_score", "discrepancy_flagged",
+        ]
 
     def get_moderation_actions(self, obj):
         return ModerationActionSerializer(

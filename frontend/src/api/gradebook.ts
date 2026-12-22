@@ -12,8 +12,14 @@ export const componentsApi = {
   list(params?: Record<string, string>) {
     return apiClient.get<PaginatedResponse<AssessmentComponent>>('/assessment-components/', { params });
   },
-  create(data: Partial<AssessmentComponent>) {
+  create(data: Partial<AssessmentComponent> & Record<string, unknown>) {
     return apiClient.post<AssessmentComponent>('/assessment-components/', data);
+  },
+  update(id: number, data: Record<string, unknown>) {
+    return apiClient.patch<AssessmentComponent>(`/assessment-components/${id}/`, data);
+  },
+  remove(id: number) {
+    return apiClient.delete(`/assessment-components/${id}/`);
   },
 };
 
@@ -29,6 +35,21 @@ export const scoresApi = {
   },
   moderate(id: number) {
     return apiClient.post<ScoreEntry>(`/score-entries/${id}/moderate/`);
+  },
+  post(id: number) {
+    return apiClient.post<ScoreEntry>(`/score-entries/${id}/post/`, {});
+  },
+  unpost(id: number) {
+    return apiClient.post<ScoreEntry>(`/score-entries/${id}/unpost/`, {});
+  },
+  bulkPost(componentId: number, posted: boolean) {
+    return apiClient.post<{ component_id: number; posted: boolean; changed: number }>(
+      '/score-entries/bulk_post/',
+      { component_id: componentId, posted },
+    );
+  },
+  exempt(id: number, exempt: boolean) {
+    return apiClient.post<ScoreEntry>(`/score-entries/${id}/exempt/`, { exempt });
   },
 };
 
@@ -64,17 +85,33 @@ export const gradePointsApi = {
 
 // ── Gradebook report (Phase 4 report API) ────────────────────────
 export interface GradebookReportNode {
-  kind: 'item' | 'category';
+  kind: 'item' | 'category' | 'calculation';
   id: number;
   name: string;
   percentage: number | null;
   children?: GradebookReportNode[];
 }
 
+export interface CalculationColumnInfo {
+  id: number;
+  name: string;
+  formula: string;
+  is_published: boolean;
+  weight: number;
+  value: number | null;
+  percentage: number | null;
+  error: string | null;
+}
+
 export interface GradebookReport {
   offering: number;
   student: number;
   aggregation: string;
+  overall_grade_mode?: OverallGradeMode;
+  auto_zero_enabled?: boolean;
+  calculation_columns?: CalculationColumnInfo[];
+  points_earned?: number | null;
+  points_possible?: number | null;
   total: number;
   letter_grade: string | null;
   grade_point: string | null;
@@ -86,6 +123,9 @@ export interface GradebookReportRow {
   student: number;
   student_name: string;
   total: number;
+  points_earned?: number | null;
+  points_possible?: number | null;
+  calculation_values?: Record<string, number | null>;
   letter_grade: string | null;
   grade_point: string | null;
   grading_scale_name: string | null;
@@ -94,6 +134,10 @@ export interface GradebookReportRow {
 export interface GradebookReportRoster {
   offering: number;
   aggregation: string;
+  overall_grade_mode?: OverallGradeMode;
+  overall_grade_formula?: string;
+  auto_zero_enabled?: boolean;
+  calculation_columns?: CalculationColumnInfo[];
   students: GradebookReportRow[];
 }
 
@@ -121,9 +165,71 @@ export interface ScoringGridEntry {
   }>;
 }
 
+export type OverallGradeMode = 'weighted' | 'points' | 'advanced';
+
+export interface GridComponent {
+  id: number;
+  name: string;
+  max_score: string;
+  weight: string;
+  category_id: number | null;
+  hidden: boolean;
+  is_extra_credit: boolean;
+  due_at: string | null;
+}
+
+export interface GridCategory {
+  id: number;
+  name: string;
+  parent_id: number | null;
+  weight: string;
+  aggregation: string;
+  hidden: boolean;
+}
+
+export interface GridCalculationColumn {
+  id: number;
+  name: string;
+  formula: string;
+  is_published: boolean;
+  weight: string;
+}
+
+export interface GridStudentScore {
+  component_id: number;
+  score_id: number | null;
+  earned_score: string | null;
+  status: string;
+  is_posted: boolean;
+  is_excluded: boolean;
+}
+
+export interface ScoringGridPayload {
+  offering_id: number;
+  overall_grade_mode: OverallGradeMode;
+  overall_grade_formula: string;
+  auto_zero_enabled: boolean;
+  aggregation: string;
+  components: GridComponent[];
+  categories: GridCategory[];
+  calculation_columns: GridCalculationColumn[];
+  students: Array<{
+    id: number;
+    name: string;
+    staff_id: string;
+    avatar_url?: string | null;
+    scores: GridStudentScore[];
+    total: number;
+    letter_grade: string | null;
+    points_earned: number | null;
+    points_possible: number | null;
+    calculation_values: Record<string, number | null>;
+  }>;
+}
+
 export const scoringApi = {
   grid(offeringId: number) {
-    return apiClient.get<ScoringGridEntry[]>(`/score-entries/scoring_grid/?offering_id=${offeringId}`);
+    return apiClient.get<ScoringGridPayload>(`/score-entries/scoring_grid/?offering_id=${offeringId}`);
   },
   bulkScores(data: { offering_id: number; scores: Array<{ student_id: number; component_id: number; earned_score: string }> }) {
     return apiClient.post('/score-entries/bulk_scores/', data);
@@ -196,3 +302,96 @@ export interface LockStatus {
   lock_holder: string | null;
   mine: boolean;
 }
+
+
+// ── Gradebook settings / categories / calculation columns (P1) ────
+
+export interface GradebookSettings {
+  id: number;
+  course_offering: number;
+  aggregation: string;
+  auto_zero_enabled: boolean;
+  overall_grade_mode: OverallGradeMode;
+  overall_grade_formula: string;
+  show_overall_grade_to_students: boolean;
+  updated_at: string;
+}
+
+export const gradebookSettingsApi = {
+  list(offeringId: number) {
+    return apiClient.get<PaginatedResponse<GradebookSettings>>(
+      '/gradebook-settings/',
+      { params: { offering_id: String(offeringId) } },
+    );
+  },
+  create(data: Partial<GradebookSettings> & { course_offering: number }) {
+    return apiClient.post<GradebookSettings>('/gradebook-settings/', data);
+  },
+  update(id: number, data: Partial<GradebookSettings>) {
+    return apiClient.patch<GradebookSettings>(`/gradebook-settings/${id}/`, data);
+  },
+};
+
+export interface GradeCategory {
+  id: number;
+  course_offering: number;
+  parent: number | null;
+  name: string;
+  aggregation: string;
+  weight: string;
+  keep_highest: number;
+  drop_lowest: number;
+  aggregate_only_graded: boolean;
+  hidden: boolean;
+  order: number;
+}
+
+export const gradeCategoriesApi = {
+  list(offeringId: number) {
+    return apiClient.get<PaginatedResponse<GradeCategory>>('/grade-categories/', {
+      params: { offering_id: String(offeringId) },
+    });
+  },
+  create(data: Partial<GradeCategory> & { course_offering: number; name: string }) {
+    return apiClient.post<GradeCategory>('/grade-categories/', data);
+  },
+  update(id: number, data: Partial<GradeCategory>) {
+    return apiClient.patch<GradeCategory>(`/grade-categories/${id}/`, data);
+  },
+  remove(id: number) {
+    return apiClient.delete(`/grade-categories/${id}/`);
+  },
+};
+
+export interface CalculationColumn {
+  id: number;
+  offering: number;
+  name: string;
+  formula: string;
+  is_published: boolean;
+  weight: string;
+}
+
+export const calculationColumnsApi = {
+  list(offeringId: number) {
+    return apiClient.get<PaginatedResponse<CalculationColumn>>(
+      '/calculation-columns/',
+      { params: { offering: String(offeringId) } },
+    );
+  },
+  create(data: {
+    offering: number;
+    name: string;
+    formula: string;
+    is_published?: boolean;
+    weight?: string;
+  }) {
+    return apiClient.post<CalculationColumn>('/calculation-columns/', data);
+  },
+  update(id: number, data: Partial<CalculationColumn>) {
+    return apiClient.patch<CalculationColumn>(`/calculation-columns/${id}/`, data);
+  },
+  remove(id: number) {
+    return apiClient.delete(`/calculation-columns/${id}/`);
+  },
+};

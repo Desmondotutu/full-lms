@@ -179,7 +179,13 @@ class TestModerationAudit:
         rows = response.data["results"] if isinstance(
             response.data, dict) else response.data
         assert rows, "expected the marking to be listed"
+        # P1 (E18): the masked name is the stable anonymous label for
+        # the attempt, so graders can reference the script without
+        # learning whose it is.
+        attempt_id = marking.attempt_answer.attempt_id
         assert all(
-            row["student_name"] == "(blind marking)" for row in rows
+            row["student_name"] == f"Anonymous #{attempt_id}"
+            and row["student"] is None
+            for row in rows
             if row["id"] == marking.id
         )

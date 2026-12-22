@@ -1,6 +1,13 @@
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { notificationPrefsApi } from '@/api/phaseF';
+import {
+  currentWebPushStatus,
+  subscribeWebPush,
+  unsubscribeWebPush,
+  type WebPushStatus,
+} from '@/lib/webPush';
 
 const EVENT_KEYS: Record<string, string> = {
   grade_posted: 'notifications.eventGradePosted',
@@ -132,6 +139,8 @@ export function NotificationPreferences() {
         ))}
       </div>
 
+      <WebPushToggle />
+
       {digest && (
         <div className="px-5 py-3 border-t border-neutral-100">
           <h4 className="text-xs font-semibold text-neutral-500 uppercase tracking-wide">
@@ -148,6 +157,53 @@ export function NotificationPreferences() {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+
+/** Browser push opt-in. Hidden entirely when push is unsupported,
+ * unconfigured on the server, or the notifications.push flag is off —
+ * never offer a button that cannot work. */
+function WebPushToggle() {
+  const [status, setStatus] = useState<WebPushStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    currentWebPushStatus().then(setStatus).catch(() => setStatus('unsupported'));
+  }, []);
+
+  if (!status || status === 'unsupported' || status === 'unconfigured' || status === 'disabled') {
+    return null;
+  }
+  const subscribed = status === 'subscribed';
+  return (
+    <div className="px-4 py-3 border-t border-neutral-100 flex items-center justify-between gap-4">
+      <div>
+        <p className="text-sm text-neutral-700">Browser push notifications</p>
+        <p className="text-xs text-neutral-500">
+          {status === 'denied'
+            ? 'Blocked in your browser settings for this site.'
+            : subscribed
+              ? 'This browser will receive push notifications.'
+              : 'Get notified in this browser even when UTOP is closed.'}
+        </p>
+      </div>
+      <button
+        type="button"
+        disabled={busy || status === 'denied'}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            setStatus(subscribed ? await unsubscribeWebPush() : await subscribeWebPush());
+          } finally {
+            setBusy(false);
+          }
+        }}
+        className="text-xs px-3 py-1.5 rounded-md font-medium bg-primary-50 text-primary-700 hover:bg-primary-100 disabled:opacity-50"
+      >
+        {busy ? 'Working…' : subscribed ? 'Turn off' : 'Turn on'}
+      </button>
     </div>
   );
 }

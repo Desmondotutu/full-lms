@@ -85,12 +85,13 @@ class AssessmentListSerializer(serializers.ModelSerializer):
             "show_results_after", "show_correct_answers",
             "shuffle_questions", "shuffle_options", "requires_access_code",
             "anonymous_grading", "class_conversations_enabled",
+            "grades_released_at",
             "peer_review_enabled", "peer_review_count",
             "assignment_type", "group_assignment", "group_set",
             "group_max_attempts",
             "section_count", "deadline", "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = ["id", "grades_released_at", "created_at", "updated_at"]
 
     def get_section_count(self, obj) -> int:
         return obj.sections.count()
@@ -127,6 +128,7 @@ class AssessmentSerializer(serializers.ModelSerializer):
             "shuffle_questions", "shuffle_options",
             "access_code", "requires_access_code",
             "anonymous_grading", "class_conversations_enabled",
+            "grades_released_at",
             "peer_review_enabled", "peer_review_count",
             "assignment_type", "group_assignment", "group_set",
             "group_max_attempts",
@@ -139,6 +141,7 @@ class AssessmentSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "id", "total_points", "created_by", "created_by_name",
+            "grades_released_at",
             "created_at", "updated_at",
         ]
 
@@ -397,26 +400,71 @@ class SubmissionReceiptSerializer(serializers.ModelSerializer):
             return obj.attempt.assessment.title
         return None
 
+    def _masked(self, obj) -> bool:
+        # P1 (E18): a receipt must not unmask a blind-graded student —
+        # it rides inside the attempt payload graders read. The student
+        # themselves and released+permitted staff are never masked.
+        if not obj.attempt_id:
+            return False
+        from assessment.services.grading_modes import identity_masked
+
+        request = self.context.get("request")
+        viewer = getattr(request, "user", None)
+        return identity_masked(
+            obj.attempt.assessment, viewer, obj.attempt.student_id)
+
     def get_student(self, obj):
+        if self._masked(obj):
+            return None
         student = obj.student
         return student.id if student else None
 
     def get_student_name(self, obj):
+        if self._masked(obj):
+            from assessment.services.grading_modes import anon_label
+
+            return anon_label(obj.attempt_id)
         student = obj.student
         if student is None:
             return None
         return student.get_full_name() or student.email
 
 
-class AssessmentAttemptListSerializer(serializers.ModelSerializer):
+class _AttemptIdentityMixin:
+    """P1 (E18): blind/parallel grading masks student identity in
+    attempt payloads until grades are released. The student reading
+    their own attempt is never masked."""
+
+    def _identity(self, obj):
+        from assessment.services.grading_modes import student_identity
+
+        request = self.context.get("request")
+        viewer = getattr(request, "user", None)
+        return student_identity(obj.assessment, viewer, obj)
+
+    def get_student(self, obj):
+        return self._identity(obj)["student"]
+
+    def get_student_name(self, obj):
+        return self._identity(obj)["student_name"]
+
+    def get_anonymous(self, obj) -> bool:
+        return self._identity(obj)["anonymous"]
+
+
+class AssessmentAttemptListSerializer(
+        _AttemptIdentityMixin, serializers.ModelSerializer):
     assessment_title = serializers.CharField(source="assessment.title", read_only=True)
+    student = serializers.SerializerMethodField()
     student_name = serializers.SerializerMethodField()
+    anonymous = serializers.SerializerMethodField()
     answers_count = serializers.SerializerMethodField()
 
     class Meta:
         model = AssessmentAttempt
         fields = [
             "id", "assessment", "assessment_title", "student", "student_name",
+            "anonymous",
             "group",
             "attempt_number", "status",
             "started_at", "deadline_at", "last_activity_at",
@@ -428,21 +476,24 @@ class AssessmentAttemptListSerializer(serializers.ModelSerializer):
     def get_answers_count(self, obj) -> int:
         return obj.answers.count()
 
-    def get_student_name(self, obj) -> str:
-        return obj.student.get_full_name() or obj.student.email
 
-
-class AssessmentAttemptSerializer(serializers.ModelSerializer):
+class AssessmentAttemptSerializer(
+        _AttemptIdentityMixin, serializers.ModelSerializer):
     answers = AttemptAnswerSerializer(many=True, read_only=True)
     snapshot = AttemptSnapshotSerializer(read_only=True)
     receipt = SubmissionReceiptSerializer(read_only=True)
     remaining_seconds = serializers.IntegerField(read_only=True)
     is_timed_out = serializers.BooleanField(read_only=True)
+    # student stays a writable PK (staff create attempts directly);
+    # masking happens in to_representation below.
+    student_name = serializers.SerializerMethodField()
+    anonymous = serializers.SerializerMethodField()
 
     class Meta:
         model = AssessmentAttempt
         fields = [
-            "id", "assessment", "student", "group", "attempt_number",
+            "id", "assessment", "student", "student_name", "anonymous",
+            "group", "attempt_number",
             "started_at", "deadline_at", "last_activity_at",
             "accumulated_time_seconds", "grace_period_minutes",
             "current_section_order", "current_question_order",
@@ -458,6 +509,13 @@ class AssessmentAttemptSerializer(serializers.ModelSerializer):
             "remaining_seconds", "is_timed_out",
             "created_at", "updated_at",
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # P1 (E18): mask the student id itself under anonymous
+        # grading; student_name/anonymous already carry the label.
+        data["student"] = self._identity(instance)["student"]
+        return data
 
 
 class AttemptAutosaveSerializer(serializers.ModelSerializer):

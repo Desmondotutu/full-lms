@@ -192,10 +192,14 @@ const GRADING_STATE_OPTIONS: [string, string][] = [
   ['final', 'Final'],
 ];
 
+// Must mirror GradingScale.SCALE_TYPE_CHOICES on the backend
+// (academic/models/institution.py) — 'numeric' was never a valid value.
 const SCALE_TYPE_OPTIONS: [string, string][] = [
   ['letter', 'Letter'],
-  ['numeric', 'Numeric'],
+  ['percentage', 'Percentage'],
   ['pass_fail', 'Pass/Fail'],
+  ['competence', 'Competence (Competent / Not Yet Competent)'],
+  ['custom', 'Custom'],
 ];
 
 const CONTENT_TYPE_OPTIONS: [string, string][] = [
@@ -695,7 +699,7 @@ export const INSTITUTION_ADMIN_MODELS: ModelConfig[] = [
       { key: 'institution', label: 'Institution', type: 'fk', fkEndpoint: 'institutions', fkLabel: 'name' },
       { key: 'description', label: 'Description', type: 'textarea' },
       { key: 'scale_type', label: 'Type', type: 'select', options: SCALE_TYPE_OPTIONS },
-      { key: 'is_default', label: 'Default', type: 'checkbox' },
+      { key: 'is_default', label: 'Default for institution (clears other defaults)', type: 'checkbox' },
     ],
     displayField: 'name',
   },
@@ -713,14 +717,16 @@ export const INSTITUTION_ADMIN_MODELS: ModelConfig[] = [
       { key: 'min_percentage', label: 'Min %' },
       { key: 'max_percentage', label: 'Max %' },
       { key: 'grading_scale', label: 'Scale', render: (v) => v?.name || v },
+      { key: 'is_passing', label: 'Passing', render: boolRender },
       { key: 'sort_order', label: 'Order' },
     ],
     fields: [
       { key: 'grading_scale', label: 'Grading Scale', type: 'fk', fkEndpoint: 'grading-scales', fkLabel: 'name', required: true },
-      { key: 'letter_grade', label: 'Letter Grade', type: 'text', required: true, placeholder: 'e.g. A+' },
+      { key: 'letter_grade', label: 'Band Label', type: 'text', required: true, placeholder: "e.g. A+, Pass, Competent" },
       { key: 'grade_point', label: 'Grade Point', type: 'number', required: true, placeholder: 'e.g. 4.0' },
       { key: 'min_percentage', label: 'Min %', type: 'number' },
       { key: 'max_percentage', label: 'Max %', type: 'number' },
+      { key: 'is_passing', label: 'Passing band', type: 'checkbox' },
       { key: 'sort_order', label: 'Sort Order', type: 'number', defaultValue: 0 },
     ],
     displayField: 'letter_grade',
@@ -748,6 +754,7 @@ export const INSTITUTION_ADMIN_MODELS: ModelConfig[] = [
       { key: 'department', label: 'Department', type: 'fk', fkEndpoint: 'departments', fkLabel: 'name' },
       { key: 'credits', label: 'Credits', type: 'number', defaultValue: 3 },
       { key: 'level', label: 'Level', type: 'select', options: COURSE_LEVEL_OPTIONS, defaultValue: 'undergraduate' },
+      { key: 'grading_scale', label: 'Grading Scale', type: 'fk', fkEndpoint: 'grading-scales', fkLabel: 'name' },
       { key: 'description', label: 'Description', type: 'textarea' },
       { key: 'learning_objectives', label: 'Learning Objectives', type: 'textarea' },
     ],

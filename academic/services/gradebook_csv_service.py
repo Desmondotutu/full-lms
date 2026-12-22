@@ -85,7 +85,10 @@ def export_gradebook_csv(*, offering: CourseOffering) -> str:
         ]
         for c in components:
             entry = entries.get((student.id, c.id))
-            if entry is None or entry.earned_score is None:
+            if entry is not None and entry.status in ("exempt", "excused"):
+                # Exemptions round-trip through CSV as text markers (E24).
+                row.append(entry.status)
+            elif entry is None or entry.earned_score is None:
                 row.append("")
             else:
                 row.append(str(entry.earned_score))
@@ -95,10 +98,16 @@ def export_gradebook_csv(*, offering: CourseOffering) -> str:
 
 
 def _parse_number(raw: str) -> str | None:
-    """Return the cleaned numeric string, or None for blank/'excused' text."""
+    """Return the cleaned cell, or None for blank cells.
+
+    ``exempt``/``excused`` markers are returned as-is so the diff/apply
+    path can set the exemption status (E24); ``-``/``na`` mean blank.
+    """
     cleaned = (raw or "").strip()
-    if not cleaned or cleaned.lower() in ("excused", "exempt", "-", "na", "n/a"):
+    if not cleaned or cleaned.lower() in ("-", "na", "n/a"):
         return None
+    if cleaned.lower() in ("excused", "exempt"):
+        return cleaned.lower()
     return cleaned
 
 
@@ -158,14 +167,17 @@ def diff_gradebook_csv(
         for header, component in header_to_component.items():
             new_raw = _parse_number(row.get(header, ""))
             if new_raw is None:
-                continue  # blank / excused markers never overwrite
+                continue  # blank cells never overwrite
             key = (student_id, component.id)
             existing = entries.get(key)
-            current = (
-                str(existing.earned_score)
-                if existing is not None and existing.earned_score is not None
-                else None
-            )
+            if existing is not None and existing.status in ("exempt", "excused"):
+                current = existing.status
+            else:
+                current = (
+                    str(existing.earned_score)
+                    if existing is not None and existing.earned_score is not None
+                    else None
+                )
             if current == new_raw:
                 continue  # unchanged cell
             result.cells.append(
@@ -222,6 +234,22 @@ def apply_gradebook_csv(
                 result.errors.append(
                     f"Component {cid} does not belong to this offering."
                 )
+                continue
+            if isinstance(raw, str) and raw.strip().lower() in (
+                "exempt", "excused",
+            ):
+                # Exemption markers set status and clear the score (E24).
+                ScoreEntry.objects.update_or_create(
+                    student_id=sid,
+                    component_id=cid,
+                    defaults={
+                        "earned_score": None,
+                        "status": raw.strip().lower(),
+                        "graded_by": actor,
+                        "graded_at": timezone.now(),
+                    },
+                )
+                result.applied += 1
                 continue
             try:
                 earned = Decimal(str(raw))

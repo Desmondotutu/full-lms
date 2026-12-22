@@ -27,6 +27,9 @@ python-docx>=1.1
 # Database
 psycopg2-binary>=2.9
 
+# Web Push sender (VAPID, P1 item 12)
+pywebpush>=2.0
+
 # Config
 python-dotenv>=1.0
 

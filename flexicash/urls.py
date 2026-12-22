@@ -7,7 +7,7 @@ public_urls.py / tenant_urls.py split).
 from django.urls import path, include, re_path
 from django.conf import settings
 from django.conf.urls.static import static
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 
 from accounts.admin.institution_admin.institution_admin import institution_admin_site
@@ -49,6 +49,28 @@ def health_check_view(request):
     return JsonResponse(health_check())
 
 
+def service_worker_view(request):
+    """Serve the Web Push service worker at the root (P1 F5).
+
+    The Vite build emits it under staticfiles/react/, whose scope would
+    not cover the app; a root /sw.js route gives it scope '/'.
+    """
+    from pathlib import Path
+
+    for candidate in (
+        Path(settings.BASE_DIR) / "staticfiles" / "react" / "sw.js",
+        Path(settings.BASE_DIR) / "frontend" / "public" / "sw.js",
+    ):
+        if candidate.is_file():
+            response = HttpResponse(
+                candidate.read_bytes(), content_type="application/javascript",
+            )
+            response["Service-Worker-Allowed"] = "/"
+            response["Cache-Control"] = "no-cache"
+            return response
+    return HttpResponse("// service worker not built", content_type="application/javascript")
+
+
 def liveness_view(request):
     # No database, cache or broker call: a liveness probe only asks whether the
     # process answers. `/health/` does those checks and can take minutes.
@@ -66,6 +88,7 @@ urlpatterns = [
     path("healthz/", liveness_view),
     # DEC-16: Prometheus metrics endpoint
     path("metrics/", metrics_view, name="prometheus-metrics"),
+    path("sw.js", service_worker_view, name="service-worker"),
 
     # ── Plugin registry (ADR-004): state + navigation for the frontend ─
     path("api/plugins/", plugin_registry_view, name="plugin-registry"),

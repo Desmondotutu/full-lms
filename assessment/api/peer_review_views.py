@@ -40,13 +40,20 @@ class PeerReviewSerializer(serializers.ModelSerializer):
     def get_attempt_student_name(self, obj):
         # Staff-only anonymity mask (row #32): reviewers never receive this
         # field's value through review_payload; the list endpoint masks it.
+        # P1 (E18): blind/parallel grading masks it for staff too, until
+        # grades are released.
+        from assessment.services.grading_modes import identity_masked, anon_label
+
         request = self.context.get("request")
         user = getattr(request, "user", None)
         if user and (
             user.role == "institution_admin"
             or obj.assessment.course_offering.instructor_id == user.id
         ):
-            return obj.reviewee_attempt.student.get_full_name()
+            attempt = obj.reviewee_attempt
+            if identity_masked(obj.assessment, user, attempt.student_id):
+                return anon_label(attempt.id)
+            return attempt.student.get_full_name()
         return None
 
 

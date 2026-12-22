@@ -164,6 +164,7 @@ def dispatch(
     link_url: str = "",
     priority: str = "normal",
     variables: Optional[dict] = None,
+    channels: Optional[Iterable[str]] = None,
 ) -> list:
     """
     Deliver one notification to many recipients, honouring each one's own
@@ -172,6 +173,10 @@ def dispatch(
     Recipients are processed individually and a failure on one does not stop
     the others — a bulk mention notification to 30 students must reach 29 if
     one account is deactivated.
+
+    ``channels`` narrows the category defaults for this send (e.g. an
+    announcement without the email-copy opt-in passes ``["in_app"]``). It
+    can never widen past a user's preference — see :func:`resolve_channels`.
     """
     results = []
     for user in recipients:
@@ -188,6 +193,7 @@ def dispatch(
                     link_url=link_url,
                     priority=priority,
                     variables=variables or {},
+                    channels=channels,
                 )
             )
         except Exception as exc:  # noqa: BLE001 - one bad recipient, not a failed send
@@ -201,11 +207,12 @@ def dispatch(
 
 
 def _deliver_to(
-    *, user, category, notification_type, title, body, link_url, priority, variables,
+    *, user, category, notification_type, title, body, link_url, priority,
+    variables, channels=None,
 ) -> DeliveryResult:
     prefs = preferences_for(user)
     allowed, suppressed = resolve_channels(
-        user=user, category=category, prefs=prefs,
+        user=user, category=category, prefs=prefs, requested=channels,
     )
     result = DeliveryResult(recipient_id=user.pk, category=category)
     result.suppressed = [c for c, _ in suppressed]
@@ -254,6 +261,13 @@ def _deliver_channel(
             user=user, notification_type=notification_type, title=title,
             body=body, link_url=link_url,
         )
+        # Drain immediately (web push only): when VAPID is unconfigured the
+        # delivery is marked skipped with the reason instead of sitting in
+        # the queue pretending it will send. The drain_push_queue command
+        # covers anything queued while a sender was down.
+        from collaboration.push import drain_push_queue
+
+        drain_push_queue(user=user)
     elif channel in ("email", "sms"):
         _deliver_external(
             user=user, channel=channel, notification_type=notification_type,

@@ -285,40 +285,15 @@ class Command(BaseCommand):
         )
 
     def _seed_grading_scale(self):
-        self.stdout.write("Creating grading scale...")
-        self.scale, _ = GradingScale.objects.get_or_create(
-            institution=self.institution,
-            name="Standard 4.0 Scale",
-            defaults={
-                "scale_type": "letter",
-                "is_default": True,
-            },
+        self.stdout.write("Creating grading scales...")
+        # Presets live in one idempotent helper (letter @ TOE 70 passing,
+        # CBTA/DG 80% pass/fail, competence schema) shared with the
+        # standalone seed_grading_scales command.
+        from academic.services.grading_scale_presets import (
+            ensure_grading_scale_presets,
         )
-        grades = [
-            ("A", "4.00", "90.00", "100.00", True, 0),
-            ("A-", "3.67", "87.00", "89.99", True, 1),
-            ("B+", "3.33", "83.00", "86.99", True, 2),
-            ("B", "3.00", "80.00", "82.99", True, 3),
-            ("B-", "2.67", "77.00", "79.99", True, 4),
-            ("C+", "2.33", "73.00", "76.99", True, 5),
-            ("C", "2.00", "70.00", "72.99", True, 6),
-            ("C-", "1.67", "67.00", "69.99", True, 7),
-            ("D+", "1.33", "63.00", "66.99", True, 8),
-            ("D", "1.00", "60.00", "62.99", True, 9),
-            ("F", "0.00", "0.00", "59.99", False, 10),
-        ]
-        for letter, gp, lo, hi, passing, order in grades:
-            GradePoint.objects.get_or_create(
-                grading_scale=self.scale,
-                letter_grade=letter,
-                defaults={
-                    "grade_point": Decimal(gp),
-                    "min_percentage": Decimal(lo),
-                    "max_percentage": Decimal(hi),
-                    "is_passing": passing,
-                    "sort_order": order,
-                },
-            )
+        scales = ensure_grading_scale_presets(self.institution)
+        self.scale = scales["letter"]
 
     def _seed_users(self):
         self.stdout.write("Creating users...")

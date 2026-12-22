@@ -16,7 +16,7 @@ class AssessmentComponentSerializer(serializers.ModelSerializer):
         fields = [
             "id", "course_offering", "name", "description",
             "max_score", "weight", "order",
-            "category", "hidden", "is_extra_credit",
+            "category", "hidden", "is_extra_credit", "is_offline", "due_at",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
@@ -38,11 +38,13 @@ class ScoreEntrySerializer(serializers.ModelSerializer):
             "earned_score", "status", "notes",
             "raw_earned_score", "is_overridden", "override_reason",
             "is_excluded", "is_locked", "is_hidden",
+            "is_posted", "posted_at",
             "is_moderated", "moderated_by", "moderated_at",
             "graded_by", "graded_at", "created_at", "updated_at",
         ]
         read_only_fields = [
             "id", "moderated_at", "graded_at", "created_at", "updated_at",
+            "posted_at",
         ]
 
     def get_avatar_url(self, obj) -> str:
@@ -61,10 +63,94 @@ class GradeCategorySerializer(serializers.ModelSerializer):
 
 
 class GradebookSettingsSerializer(serializers.ModelSerializer):
+    """Gradebook settings plus the offering's overall-grade fields.
+
+    ``overall_grade_mode`` / ``overall_grade_formula`` live on
+    CourseOffering (E11) but are edited from the gradebook, so they are
+    proxied here and validated on save — an Advanced Formula with
+    unknown references is rejected.
+    """
+
+    overall_grade_mode = serializers.ChoiceField(
+        choices=["weighted", "points", "advanced"], required=False,
+    )
+    overall_grade_formula = serializers.CharField(
+        required=False, allow_blank=True,
+    )
+    show_overall_grade_to_students = serializers.BooleanField(required=False)
+
     class Meta:
         model = GradebookSettings
-        fields = ["id", "course_offering", "aggregation", "updated_at"]
+        fields = [
+            "id", "course_offering", "aggregation", "auto_zero_enabled",
+            "overall_grade_mode", "overall_grade_formula",
+            "show_overall_grade_to_students", "updated_at",
+        ]
         read_only_fields = ["id", "updated_at"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        offering = instance.course_offering
+        data["overall_grade_mode"] = offering.overall_grade_mode
+        data["overall_grade_formula"] = offering.overall_grade_formula
+        data["show_overall_grade_to_students"] = (
+            offering.show_overall_grade_to_students
+        )
+        return data
+
+    def validate(self, attrs):
+        offering = attrs.get("course_offering") or (
+            self.instance.course_offering if self.instance else None
+        )
+        mode = attrs.get("overall_grade_mode") or (
+            offering.overall_grade_mode if offering else "weighted"
+        )
+        formula = attrs.get("overall_grade_formula")
+        if formula is None:
+            formula = offering.overall_grade_formula if offering else ""
+        if mode == "advanced":
+            if not (formula or "").strip():
+                raise serializers.ValidationError({
+                    "overall_grade_formula":
+                        "Advanced formula mode needs a formula.",
+                })
+            if offering is not None and offering.pk:
+                from django.core.exceptions import ValidationError as DjangoVE
+
+                from academic.services.gradebook_service import (
+                    validate_overall_formula,
+                )
+                try:
+                    validate_overall_formula(offering, formula)
+                except DjangoVE as exc:
+                    raise serializers.ValidationError({
+                        "overall_grade_formula": exc.messages,
+                    })
+        return attrs
+
+    def _save_offering_fields(self, offering, validated_data):
+        changed = []
+        for field in ("overall_grade_mode", "overall_grade_formula",
+                      "show_overall_grade_to_students"):
+            if field in validated_data:
+                setattr(offering, field, validated_data.pop(field))
+                changed.append(field)
+        if changed:
+            offering.full_clean()
+            offering.save(update_fields=changed + ["updated_at"])
+
+    def create(self, validated_data):
+        offering = validated_data["course_offering"]
+        self._save_offering_fields(offering, validated_data)
+        instance, _created = GradebookSettings.objects.update_or_create(
+            course_offering=offering, defaults=validated_data,
+        )
+        return instance
+
+    def update(self, instance, validated_data):
+        validated_data.pop("course_offering", None)
+        self._save_offering_fields(instance.course_offering, validated_data)
+        return super().update(instance, validated_data)
 
 
 class GradeHistorySerializer(serializers.ModelSerializer):
@@ -115,7 +201,7 @@ class GradePointSerializer(serializers.ModelSerializer):
         model = GradePoint
         fields = [
             "id", "grading_scale", "letter_grade", "grade_point",
-            "min_percentage", "max_percentage", "sort_order",
+            "min_percentage", "max_percentage", "is_passing", "sort_order",
         ]
 
 

@@ -5,17 +5,22 @@ Tenant admins can create tenant-wide announcements. Instructors can create
 course-level announcements for courses they teach. All authenticated users
 can list/view their visible announcements.
 """
-from rest_framework import viewsets, status, filters
+from django.db.models import Q
+from rest_framework import filters, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from django.db.models import Q
-from django.utils import timezone
 
-from academic.models import Announcement
-from core_platform.rbac import require_perm, Permission
-from academic.services.course_access import accessible_course_ids
 from academic.api.course_access_permissions import IsCourseMember
+from academic.models import Announcement
+from academic.services.announcement_service import (
+    promote_due_announcements,
+    publish_now,
+    student_visible_q,
+    sync_after_save,
+)
+from academic.services.course_access import accessible_course_ids
+from core_platform.rbac import Permission, require_perm
 
 from .announcement_serializers import AnnouncementSerializer
 
@@ -31,6 +36,15 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
     ordering = ["-is_pinned", "-created_at"]
 
     def get_queryset(self):
+        # Check-on-read promotion: a scheduled announcement whose time has
+        # arrived goes live (and notifies) even if the cron command has
+        # not run yet. Cheap when nothing is due (one indexed query).
+        try:
+            promote_due_announcements()
+        except Exception:  # noqa: BLE001 - promotion must not break reads
+            import logging
+            logging.getLogger(__name__).exception(
+                "Due-announcement promotion failed on read")
         qs = super().get_queryset()
         # Filter by scope
         scope = self.request.query_params.get("scope", "all")
@@ -48,9 +62,10 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         course_id = self.request.query_params.get("course_id")
         if course_id:
             qs = qs.filter(course_offering__course_id=course_id)
-        # Only published for non-admin users
+        # Students (and other non-staff roles) see only live announcements:
+        # published and not scheduled for a future publish_at.
         if self.request.user.role not in ("institution_admin", "instructor"):
-            qs = qs.filter(is_published=True)
+            qs = qs.filter(student_visible_q())
         # Course announcements are visible only to members of that course.
         # Tenant-wide ones are not course-scoped, so they stay for everyone
         # in the tenant — restrict_to_member_courses would drop them.
@@ -75,7 +90,17 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         return super().create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
-        serializer.save(author=self.request.user)
+        announcement = serializer.save(author=self.request.user)
+        sync_after_save(announcement, was_published=False, old_publish_at=None)
+
+    def perform_update(self, serializer):
+        old = self.get_object()
+        was_published, old_publish_at = old.is_published, old.publish_at
+        announcement = serializer.save()
+        sync_after_save(
+            announcement, was_published=was_published,
+            old_publish_at=old_publish_at,
+        )
 
     @require_perm(Permission.COURSE_EDIT)
     def update(self, request, *args, **kwargs):
@@ -93,10 +118,7 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
     @require_perm(Permission.COURSE_EDIT)
     def publish(self, request, pk=None):
         """POST /announcements/{id}/publish/ — publish the announcement."""
-        announcement = self.get_object()
-        announcement.is_published = True
-        announcement.published_at = timezone.now()
-        announcement.save(update_fields=["is_published", "published_at"])
+        announcement = publish_now(self.get_object())
         serializer = self.get_serializer(announcement)
         return Response(serializer.data)
 
@@ -107,6 +129,8 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         announcement = self.get_object()
         announcement.is_published = False
         announcement.published_at = None
-        announcement.save(update_fields=["is_published", "published_at"])
+        announcement.notifications_sent_at = None
+        announcement.save(update_fields=[
+            "is_published", "published_at", "notifications_sent_at"])
         serializer = self.get_serializer(announcement)
         return Response(serializer.data)

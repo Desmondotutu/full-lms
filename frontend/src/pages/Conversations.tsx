@@ -23,6 +23,7 @@ import {
   type WikiRevision,
 } from '@/api/collaboration';
 import { unpackList } from '@/api/pagination';
+import { ConversationGradingPanel } from '@/components/ConversationGradingPanel';
 import { useToast } from '@/hooks/useToast';
 
 const NO_CONVERSATIONS: Conversation[] = [];
@@ -109,6 +110,15 @@ function ConversationList({ onOpen }: { onOpen: (id: number) => void }) {
                     {conversation.course_code ? ` · ${conversation.course_code}` : ''}
                     {conversation.is_locked ? ' · locked' : ''}
                     {conversation.visibility === 'participants' ? ' · participants only' : ''}
+                    {conversation.is_graded
+                      ? ` · graded · ${conversation.points_possible ?? ''} points`
+                      : ''}
+                    {conversation.my_grade?.score
+                      ? ` · your grade ${conversation.my_grade.score}`
+                      : ''}
+                    {conversation.group_name
+                      ? ` · group journal (${conversation.group_name})`
+                      : ''}
                   </span>
                 </span>
               </button>
@@ -259,6 +269,8 @@ function Thread({ id, onBack }: { id: number; onBack: () => void }) {
           </button>
         ) : null}
       </div>
+
+      <ConversationGradingPanel conversation={conversation} />
 
       <div className="flex flex-col gap-4 lg:flex-row">
         <div className="min-w-0 flex-1 space-y-3">

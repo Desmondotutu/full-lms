@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  componentsApi, gradeRecordsApi, gradebookReportApi, scoringApi,
+  calculationColumnsApi, componentsApi, gradeCategoriesApi, gradeRecordsApi,
+  gradebookReportApi, gradebookSettingsApi, scoresApi, scoringApi,
   type CsvDiffResult,
   type GradebookReport,
   type GradebookReportNode,
   type GradebookReportRoster,
+  type OverallGradeMode,
 } from '@/api/gradebook';
+import { FormulaBuilder } from '@/components/gradebook/FormulaBuilder';
 import { offeringsApi } from '@/api/courses';
 import { Modal } from '@/components/Modal';
 import { useAuth } from '@/hooks/useAuth';
@@ -170,6 +173,12 @@ export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }
                   offeringId={Number(selectedOfferingId)}
                 />
               )}
+              {canGrade && (
+                <GradebookSettingsPanel
+                  key={`settings-${selectedOfferingId}`}
+                  offeringId={Number(selectedOfferingId)}
+                />
+              )}
               <ScoringGrid
                 offeringId={Number(selectedOfferingId)}
                 data={gridData}
@@ -186,11 +195,21 @@ export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }
             />
           )}
           {tab === 'components' && (
-            <ComponentsList
-              offeringId={Number(selectedOfferingId)}
-              components={components ?? []}
-              canGrade={canGrade}
-            />
+            <>
+              <ComponentsList
+                offeringId={Number(selectedOfferingId)}
+                components={components ?? []}
+                canGrade={canGrade}
+              />
+              {canGrade && (
+                <>
+                  <CategoriesPanel offeringId={Number(selectedOfferingId)} />
+                  <CalculationColumnsPanel
+                    offeringId={Number(selectedOfferingId)}
+                  />
+                </>
+              )}
+            </>
           )}
           {tab === 'report' && (
             <GradebookReportPanel
@@ -466,7 +485,7 @@ function GradebookToolbar({ offeringId }: { offeringId: number }) {
 // (or near) the viewport are mounted, so a 500-student roster with dozens
 // of components scrolls smoothly instead of mounting every cell at once.
 const ROW_HEIGHT = 56;
-const COL_WIDTH = 96;
+const COL_WIDTH = 132;
 const STUDENT_COL_WIDTH = 200;
 const GRID_MAX_HEIGHT = 480;
 
@@ -479,7 +498,14 @@ interface GridRow {
     score_id: number | null;
     earned_score: string | null;
     status: string;
+    is_posted?: boolean;
+    is_excluded?: boolean;
   }>;
+  total?: number;
+  letter_grade?: string | null;
+  points_earned?: number | null;
+  points_possible?: number | null;
+  calculation_values?: Record<string, number | null>;
 }
 
 function ScoringGrid({
@@ -550,6 +576,30 @@ function ScoringGrid({
     meta: { toast: { success: 'Scores saved.' } },
   });
 
+  const invalidateGrid = () =>
+    queryClient.invalidateQueries({ queryKey: ['scoring-grid'] });
+  const bulkPostMutation = useMutation({
+    mutationFn: ({ componentId, posted }: { componentId: number; posted: boolean }) =>
+      scoresApi.bulkPost(componentId, posted),
+    onSuccess: invalidateGrid,
+    meta: { toast: { success: 'Column posting updated.' } },
+  });
+  const exemptMutation = useMutation({
+    mutationFn: ({
+      studentId, componentId, scoreId, exempt,
+    }: {
+      studentId: number; componentId: number;
+      scoreId: number | null; exempt: boolean;
+    }) =>
+      scoreId
+        ? scoresApi.exempt(scoreId, exempt)
+        : scoresApi.create({
+            student: studentId, component: componentId, status: 'exempt',
+          } as never),
+    onSuccess: invalidateGrid,
+    meta: { toast: { success: 'Exemption updated.' } },
+  });
+
   // 2.1 — windowing hooks run unconditionally; the grid may be loading or
   // empty, so the scroll container stays mounted for the virtualizers.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -558,7 +608,20 @@ function ScoringGrid({
     name: string;
     max_score: string;
     weight: string;
+    hidden?: boolean;
+    category_id?: number | null;
   }>;
+  const calcColumns = (data?.calculation_columns ?? []) as Array<{
+    id: number;
+    name: string;
+    formula: string;
+    is_published: boolean;
+    weight: string;
+  }>;
+  const overallMode: OverallGradeMode = data?.overall_grade_mode ?? 'weighted';
+  // Virtual columns: assessment items, then calculated columns, then the
+  // overall grade column.
+  const totalColumns = components.length + calcColumns.length + 1;
   const students: GridRow[] = data?.students ?? [];
 
   const rowVirtualizer = useVirtualizer({
@@ -569,7 +632,7 @@ function ScoringGrid({
   });
   const colVirtualizer = useVirtualizer({
     horizontal: true,
-    count: components.length,
+    count: totalColumns,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => COL_WIDTH,
     overscan: 4,
@@ -645,17 +708,74 @@ function ScoringGrid({
                   />
                 )}
                 {virtualCols.map((vc) => {
-                  const comp = components[vc.index];
-                  if (!comp) return null;
+                  const thClass =
+                    'text-center px-3 py-3 text-xs font-medium text-neutral-500 uppercase sticky top-0 z-20 bg-neutral-50 border-b border-neutral-200';
+                  if (vc.index < components.length) {
+                    const comp = components[vc.index];
+                    if (!comp) return null;
+                    const anyUnposted = students.some((stu) =>
+                      stu.scores.some(
+                        (sc) => sc.component_id === comp.id && sc.score_id && !sc.is_posted,
+                      ),
+                    );
+                    return (
+                      <th key={`comp-${comp.id}`} className={thClass} style={{ width: vc.size }}>
+                        <div className="truncate">
+                          {comp.name}
+                          {comp.hidden && (
+                            <span className="ml-1 text-[10px] normal-case text-amber-600">
+                              (hidden)
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-neutral-500 font-normal truncate">
+                          Max: {comp.max_score} · Wt: {comp.weight}
+                        </div>
+                        {canGrade && (
+                          <button
+                            type="button"
+                            className="mt-0.5 text-[10px] font-medium normal-case text-primary-600 hover:text-primary-700"
+                            disabled={bulkPostMutation.isPending}
+                            onClick={() =>
+                              bulkPostMutation.mutate({
+                                componentId: comp.id,
+                                posted: anyUnposted,
+                              })
+                            }
+                            title={
+                              anyUnposted
+                                ? 'Post every grade in this column to students'
+                                : 'Unpost every grade in this column (hide from students)'
+                            }
+                          >
+                            {anyUnposted ? 'Post column' : 'Unpost column'}
+                          </button>
+                        )}
+                      </th>
+                    );
+                  }
+                  const calcIndex = vc.index - components.length;
+                  if (calcIndex < calcColumns.length) {
+                    const calc = calcColumns[calcIndex];
+                    return (
+                      <th key={`calc-${calc.id}`} className={thClass} style={{ width: vc.size }}>
+                        <div className="truncate">{calc.name}</div>
+                        <div className="text-[10px] text-neutral-500 font-normal truncate" title={calc.formula}>
+                          Calculated · Wt: {calc.weight}
+                          {calc.is_published ? '' : ' · unpublished'}
+                        </div>
+                      </th>
+                    );
+                  }
                   return (
-                    <th
-                      key={comp.id}
-                      className="text-center px-3 py-3 text-xs font-medium text-neutral-500 uppercase sticky top-0 z-20 bg-neutral-50 border-b border-neutral-200"
-                      style={{ width: vc.size }}
-                    >
-                      <div className="truncate">{comp.name}</div>
+                    <th key="overall" className={thClass} style={{ width: vc.size }}>
+                      <div className="truncate">Overall</div>
                       <div className="text-[10px] text-neutral-500 font-normal truncate">
-                        Max: {comp.max_score} · Wt: {comp.weight}
+                        {overallMode === 'points'
+                          ? 'Cumulative points'
+                          : overallMode === 'advanced'
+                            ? 'Advanced formula'
+                            : 'Weighted'}
                       </div>
                     </th>
                   );
@@ -699,6 +819,49 @@ function ScoringGrid({
                       <td aria-hidden style={{ width: leadingPad }} />
                     )}
                     {virtualCols.map((vc) => {
+                      if (vc.index >= components.length) {
+                        const calcIndex = vc.index - components.length;
+                        if (calcIndex < calcColumns.length) {
+                          const calc = calcColumns[calcIndex];
+                          const value = student.calculation_values?.[String(calc.id)];
+                          return (
+                            <td
+                              key={`calc-${calc.id}`}
+                              className="px-1 py-3 text-center overflow-hidden text-sm text-neutral-700"
+                              style={{ width: vc.size, height: row.size }}
+                            >
+                              {value === null || value === undefined
+                                ? '—'
+                                : `${Number(value).toFixed(2)}%`}
+                            </td>
+                          );
+                        }
+                        return (
+                          <td
+                            key="overall"
+                            className="px-1 py-3 text-center overflow-hidden"
+                            style={{ width: vc.size, height: row.size }}
+                          >
+                            <span className="text-sm font-semibold text-neutral-900">
+                              {student.total === undefined
+                                ? '—'
+                                : `${Number(student.total).toFixed(2)}%`}
+                            </span>
+                            {student.letter_grade && (
+                              <span className="ml-1 text-xs text-primary-700">
+                                {student.letter_grade}
+                              </span>
+                            )}
+                            {overallMode === 'points' &&
+                              student.points_possible !== null &&
+                              student.points_possible !== undefined && (
+                                <div className="text-[10px] text-neutral-500">
+                                  {student.points_earned}/{student.points_possible} pts
+                                </div>
+                              )}
+                          </td>
+                        );
+                      }
                       const comp = components[vc.index];
                       if (!comp) return null;
                       const score = student.scores.find(
@@ -722,7 +885,30 @@ function ScoringGrid({
                           className="px-1 py-3 text-center overflow-hidden"
                           style={{ width: vc.size, height: row.size }}
                         >
-                          {canGrade ? (
+                          {canGrade && (score.status === 'exempt' || score.status === 'excused') ? (
+                            <span className="inline-flex items-center gap-1">
+                              <span className="text-xs font-medium uppercase text-neutral-500">
+                                {score.status}
+                              </span>
+                              <button
+                                type="button"
+                                className="text-xs text-primary-600 hover:text-primary-700"
+                                title="Clear exemption"
+                                disabled={exemptMutation.isPending}
+                                onClick={() =>
+                                  exemptMutation.mutate({
+                                    studentId: student.id,
+                                    componentId: comp.id,
+                                    scoreId: score.score_id,
+                                    exempt: false,
+                                  })
+                                }
+                              >
+                                Clear
+                              </button>
+                            </span>
+                          ) : canGrade ? (
+                            <span className="inline-flex items-center gap-1">
                             <input
                               type="text"
                               className={`w-16 text-center text-sm border rounded px-1 py-1 ${
@@ -747,11 +933,37 @@ function ScoringGrid({
                               }}
                               placeholder="—"
                             />
+                            <button
+                              type="button"
+                              className="text-xs text-neutral-400 hover:text-neutral-700"
+                              title="Exempt this student from this item"
+                              aria-label={`Exempt ${student.name} from ${comp.name}`}
+                              disabled={exemptMutation.isPending}
+                              onClick={() =>
+                                exemptMutation.mutate({
+                                  studentId: student.id,
+                                  componentId: comp.id,
+                                  scoreId: score.score_id,
+                                  exempt: true,
+                                })
+                              }
+                            >
+                              ⊘
+                            </button>
+                            {score.score_id && !score.is_posted && (
+                              <span
+                                className="inline-block h-2 w-2 rounded-full bg-amber-400"
+                                title="Unposted — hidden from the student"
+                              />
+                            )}
+                            </span>
                           ) : (
                             <span className={`text-sm ${
                               score.status === 'pending' ? 'text-neutral-300' : 'text-neutral-700'
                             }`}>
-                              {score.earned_score ?? '—'}
+                              {score.status === 'exempt' || score.status === 'excused'
+                                ? score.status
+                                : score.earned_score ?? '—'}
                             </span>
                           )}
                         </td>
@@ -834,6 +1046,15 @@ function GradebookReportPanel({
                 <th className="text-left px-4 py-3 text-xs font-medium text-neutral-500 uppercase">Letter Grade</th>
                 <th className="text-left px-4 py-3 text-xs font-medium text-neutral-500 uppercase">Grade Point</th>
                 <th className="text-left px-4 py-3 text-xs font-medium text-neutral-500 uppercase">Grading Scale</th>
+                {(rosterQuery.data?.calculation_columns ?? []).map((col) => (
+                  <th
+                    key={col.id}
+                    className="text-left px-4 py-3 text-xs font-medium text-neutral-500 uppercase"
+                  >
+                    {col.name}
+                    {col.is_published ? '' : ' (unpublished)'}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
@@ -850,6 +1071,16 @@ function GradebookReportPanel({
                   <td className="px-4 py-3 text-sm font-semibold text-primary-700">{row.letter_grade ?? '—'}</td>
                   <td className="px-4 py-3 text-sm text-neutral-700">{row.grade_point ?? '—'}</td>
                   <td className="px-4 py-3 text-sm text-neutral-700">{row.grading_scale_name ?? '—'}</td>
+                  {(rosterQuery.data?.calculation_columns ?? []).map((col) => {
+                    const value = row.calculation_values?.[String(col.id)];
+                    return (
+                      <td key={col.id} className="px-4 py-3 text-sm text-neutral-700">
+                        {value === null || value === undefined
+                          ? '—'
+                          : `${Number(value).toFixed(2)}%`}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -938,6 +1169,9 @@ function BreakdownList({ nodes }: { nodes: GradebookReportNode[] }) {
           <div className="flex items-center justify-between px-3 py-2 text-sm">
             <span className={node.kind === 'category' ? 'font-medium text-neutral-900' : 'text-neutral-700'}>
               {node.name}
+              {node.kind === 'calculation' && (
+                <span className="ml-2 text-xs text-neutral-400">calculated</span>
+              )}
             </span>
             <span className="text-neutral-700">
               {node.percentage === null || node.percentage === undefined
@@ -1132,7 +1366,12 @@ function ComponentsList({
   const [maxScore, setMaxScore] = useState('100');
   const [weight, setWeight] = useState('0');
   const [order, setOrder] = useState(1);
+  const [categoryId, setCategoryId] = useState<string>('');
+  const [hidden, setHidden] = useState(false);
   const queryClient = useQueryClient();
+  const { categories } = useGradebookRefs(offeringId);
+  const categoryName = (id: number | null | undefined) =>
+    categories.find((c) => c.id === id)?.name;
 
   // Actually use the components API properly
   const compCreateMutation = useMutation({
@@ -1143,6 +1382,8 @@ function ComponentsList({
         max_score: maxScore,
         weight,
         order,
+        category: categoryId ? Number(categoryId) : null,
+        hidden,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['assessment-components', String(offeringId)] });
@@ -1177,8 +1418,29 @@ function ComponentsList({
                 <span className="text-sm font-medium text-neutral-900">{comp.order}. {comp.name}</span>
                 <span className="text-xs text-neutral-500 ml-3">
                   Max: {comp.max_score} · Weight: {comp.weight}
+                  {categoryName(comp.category) ? ` · ${categoryName(comp.category)}` : ''}
+                  {comp.hidden ? ' · hidden from students' : ''}
+                  {comp.due_at ? ` · due ${new Date(comp.due_at).toLocaleDateString()}` : ''}
                 </span>
               </div>
+              {canGrade && (
+                <button
+                  type="button"
+                  className="text-xs font-medium text-primary-600 hover:text-primary-700"
+                  onClick={() =>
+                    componentsApi
+                      .update(comp.id, { hidden: !comp.hidden })
+                      .then(() => {
+                        queryClient.invalidateQueries({
+                          queryKey: ['assessment-components', String(offeringId)],
+                        });
+                        queryClient.invalidateQueries({ queryKey: ['scoring-grid'] });
+                      })
+                  }
+                >
+                  {comp.hidden ? 'Show to students' : 'Hide from students'}
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -1204,6 +1466,31 @@ function ComponentsList({
               <input className="input mt-1" type="number" min={1} value={order} onChange={(e) => setOrder(Number(e.target.value))} />
             </label>
           </div>
+          <div className="grid grid-cols-2 gap-4">
+            <label className="block">
+              <span className="text-sm font-medium text-neutral-700">Category</span>
+              <select
+                className="input mt-1"
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+              >
+                <option value="">— None —</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 pt-6 text-sm text-neutral-700">
+              <input
+                type="checkbox"
+                checked={hidden}
+                onChange={(e) => setHidden(e.target.checked)}
+              />
+              Hidden from students
+            </label>
+          </div>
           {compCreateMutation.isError && (
             <div className="p-3 text-sm rounded-md bg-red-50 border border-red-200 text-red-700">
               Failed to create component.
@@ -1226,6 +1513,459 @@ function ComponentsList({
           </div>
         </div>
       </Modal>
+    </div>
+  );
+}
+
+// ── Gradebook settings: overall mode, advanced formula, auto-zero ──
+// E11 (weighted / points / advanced formula) + E14 (automatic zeros).
+
+const AGGREGATIONS = [
+  'weighted', 'mean', 'simple_weighted', 'natural', 'extra_credit',
+  'median', 'min', 'max', 'mode',
+];
+
+function useGradebookRefs(offeringId: number) {
+  const componentsQuery = useQuery({
+    queryKey: ['assessment-components', String(offeringId)],
+    queryFn: async () =>
+      unpackList(
+        (await componentsApi.list({ offering_id: String(offeringId) })).data,
+      ),
+  });
+  const categoriesQuery = useQuery({
+    queryKey: ['grade-categories', offeringId],
+    queryFn: async () =>
+      unpackList((await gradeCategoriesApi.list(offeringId)).data),
+  });
+  return {
+    components: componentsQuery.data ?? [],
+    categories: categoriesQuery.data ?? [],
+  };
+}
+
+function GradebookSettingsPanel({ offeringId }: { offeringId: number }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const { components, categories } = useGradebookRefs(offeringId);
+  const settingsQuery = useQuery({
+    queryKey: ['gradebook-settings', offeringId],
+    queryFn: async () =>
+      unpackList((await gradebookSettingsApi.list(offeringId)).data)[0] ?? null,
+  });
+  const settings = settingsQuery.data;
+  const [mode, setMode] = useState<OverallGradeMode>('weighted');
+  const [formula, setFormula] = useState('');
+  const [aggregation, setAggregation] = useState('weighted');
+  const [autoZero, setAutoZero] = useState(false);
+  const [loadedFor, setLoadedFor] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (settings && loadedFor !== settings.id) {
+      setMode(settings.overall_grade_mode);
+      setFormula(settings.overall_grade_formula ?? '');
+      setAggregation(settings.aggregation);
+      setAutoZero(settings.auto_zero_enabled);
+      setLoadedFor(settings.id);
+    }
+  }, [settings, loadedFor]);
+
+  const saveMutation = useMutation({
+    mutationFn: () => {
+      const payload = {
+        aggregation,
+        auto_zero_enabled: autoZero,
+        overall_grade_mode: mode,
+        overall_grade_formula: formula,
+      };
+      return settings
+        ? gradebookSettingsApi.update(settings.id, payload)
+        : gradebookSettingsApi.create({
+            course_offering: offeringId,
+            ...payload,
+          });
+    },
+    onSuccess: () => {
+      toast('Gradebook settings saved.', 'success');
+      queryClient.invalidateQueries({ queryKey: ['gradebook-settings', offeringId] });
+      queryClient.invalidateQueries({ queryKey: ['scoring-grid'] });
+      queryClient.invalidateQueries({ queryKey: ['gradebook-report-roster'] });
+      queryClient.invalidateQueries({ queryKey: ['gradebook-report'] });
+    },
+  });
+
+  return (
+    <div className="mb-3 rounded-lg border border-neutral-200 bg-white p-4">
+      <div className="flex flex-wrap items-end gap-4">
+        <label className="block">
+          <span className="text-sm font-medium text-neutral-700">
+            Overall grade
+          </span>
+          <select
+            className="input mt-1"
+            value={mode}
+            onChange={(e) => setMode(e.target.value as OverallGradeMode)}
+          >
+            <option value="weighted">Weighted percentage</option>
+            <option value="points">Cumulative points</option>
+            <option value="advanced">Advanced formula</option>
+          </select>
+        </label>
+        {mode === 'weighted' && (
+          <label className="block">
+            <span className="text-sm font-medium text-neutral-700">
+              Aggregation
+            </span>
+            <select
+              className="input mt-1"
+              value={aggregation}
+              onChange={(e) => setAggregation(e.target.value)}
+            >
+              {AGGREGATIONS.map((a) => (
+                <option key={a} value={a}>
+                  {a.replace(/_/g, ' ')}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="flex items-center gap-2 pb-2 text-sm text-neutral-700">
+          <input
+            type="checkbox"
+            checked={autoZero}
+            onChange={(e) => setAutoZero(e.target.checked)}
+          />
+          Automatic zeros for past-due unsubmitted items
+        </label>
+        <button
+          type="button"
+          className="mb-0.5 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:opacity-50"
+          disabled={saveMutation.isPending || settingsQuery.isLoading}
+          onClick={() => saveMutation.mutate()}
+        >
+          {saveMutation.isPending ? 'Saving…' : 'Save settings'}
+        </button>
+      </div>
+      {mode === 'advanced' && (
+        <div className="mt-3">
+          <FormulaBuilder
+            label="Advanced formula"
+            value={formula}
+            onChange={setFormula}
+            items={components}
+            categories={categories}
+            hint="References are item/category totals as ratios (0–1); the result is the overall grade. Unknown references are rejected on save."
+          />
+        </div>
+      )}
+      {saveMutation.isError && (
+        <p className="mt-2 text-sm text-red-600">
+          Could not save — check the formula references and try again.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ── Categories CRUD + hidden toggles (E10) ──────────────────────────
+
+function CategoriesPanel({ offeringId }: { offeringId: number }) {
+  const queryClient = useQueryClient();
+  const { categories } = useGradebookRefs(offeringId);
+  const [name, setName] = useState('');
+  const [weight, setWeight] = useState('100');
+  const [aggregation, setAggregation] = useState('weighted');
+  const [parent, setParent] = useState<string>('');
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['grade-categories', offeringId] });
+    queryClient.invalidateQueries({ queryKey: ['scoring-grid'] });
+  };
+  const createMutation = useMutation({
+    mutationFn: () =>
+      gradeCategoriesApi.create({
+        course_offering: offeringId,
+        name,
+        weight,
+        aggregation,
+        parent: parent ? Number(parent) : null,
+      }),
+    onSuccess: () => {
+      setName('');
+      invalidate();
+    },
+    meta: { toast: { success: 'Category created.' } },
+  });
+  const updateMutation = useMutation({
+    mutationFn: ({ id, hidden }: { id: number; hidden: boolean }) =>
+      gradeCategoriesApi.update(id, { hidden }),
+    onSuccess: invalidate,
+  });
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => gradeCategoriesApi.remove(id),
+    onSuccess: invalidate,
+    meta: { toast: { success: 'Category deleted.' } },
+  });
+
+  return (
+    <div className="mt-8">
+      <h2 className="mb-4 text-lg font-semibold text-neutral-900">
+        Grade Categories
+      </h2>
+      <div className="space-y-2">
+        {categories.map((cat) => (
+          <div
+            key={cat.id}
+            className="flex items-center justify-between rounded-lg border border-neutral-200 bg-white px-4 py-3"
+          >
+            <span className="text-sm text-neutral-900">
+              {cat.name}
+              <span className="ml-3 text-xs text-neutral-500">
+                {cat.aggregation.replace(/_/g, ' ')} · Weight: {cat.weight}
+                {cat.hidden ? ' · hidden from students' : ''}
+              </span>
+            </span>
+            <span className="flex items-center gap-3">
+              <button
+                type="button"
+                className="text-xs font-medium text-primary-600 hover:text-primary-700"
+                disabled={updateMutation.isPending}
+                onClick={() =>
+                  updateMutation.mutate({ id: cat.id, hidden: !cat.hidden })
+                }
+              >
+                {cat.hidden ? 'Show to students' : 'Hide from students'}
+              </button>
+              <button
+                type="button"
+                className="text-xs font-medium text-red-500 hover:text-red-700"
+                disabled={deleteMutation.isPending}
+                onClick={() => deleteMutation.mutate(cat.id)}
+              >
+                Delete
+              </button>
+            </span>
+          </div>
+        ))}
+        {categories.length === 0 && (
+          <p className="text-sm text-neutral-500">No categories yet.</p>
+        )}
+      </div>
+      <div className="mt-4 flex flex-wrap items-end gap-3 rounded-lg border border-neutral-200 bg-white p-4">
+        <label className="block">
+          <span className="text-sm font-medium text-neutral-700">Name</span>
+          <input
+            className="input mt-1"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Homework"
+          />
+        </label>
+        <label className="block">
+          <span className="text-sm font-medium text-neutral-700">Weight</span>
+          <input
+            className="input mt-1 w-24"
+            type="number"
+            step="0.01"
+            value={weight}
+            onChange={(e) => setWeight(e.target.value)}
+          />
+        </label>
+        <label className="block">
+          <span className="text-sm font-medium text-neutral-700">Aggregation</span>
+          <select
+            className="input mt-1"
+            value={aggregation}
+            onChange={(e) => setAggregation(e.target.value)}
+          >
+            {AGGREGATIONS.map((a) => (
+              <option key={a} value={a}>
+                {a.replace(/_/g, ' ')}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="text-sm font-medium text-neutral-700">Parent</span>
+          <select
+            className="input mt-1"
+            value={parent}
+            onChange={(e) => setParent(e.target.value)}
+          >
+            <option value="">— Top level —</option>
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:opacity-50"
+          disabled={!name || createMutation.isPending}
+          onClick={() => createMutation.mutate()}
+        >
+          Add category
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Calculation columns (E12) ───────────────────────────────────────
+
+function CalculationColumnsPanel({ offeringId }: { offeringId: number }) {
+  const queryClient = useQueryClient();
+  const { components, categories } = useGradebookRefs(offeringId);
+  const columnsQuery = useQuery({
+    queryKey: ['calculation-columns', offeringId],
+    queryFn: async () =>
+      unpackList((await calculationColumnsApi.list(offeringId)).data),
+  });
+  const columns = columnsQuery.data ?? [];
+  const [name, setName] = useState('');
+  const [formula, setFormula] = useState('');
+  const [weight, setWeight] = useState('0');
+  const [published, setPublished] = useState(false);
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['calculation-columns', offeringId] });
+    queryClient.invalidateQueries({ queryKey: ['scoring-grid'] });
+    queryClient.invalidateQueries({ queryKey: ['gradebook-report-roster'] });
+  };
+  const createMutation = useMutation({
+    mutationFn: () =>
+      calculationColumnsApi.create({
+        offering: offeringId,
+        name,
+        formula,
+        weight,
+        is_published: published,
+      }),
+    onSuccess: () => {
+      setName('');
+      setFormula('');
+      invalidate();
+    },
+    meta: { toast: { success: 'Calculation column created.' } },
+  });
+  const publishMutation = useMutation({
+    mutationFn: ({ id, isPublished }: { id: number; isPublished: boolean }) =>
+      calculationColumnsApi.update(id, { is_published: isPublished }),
+    onSuccess: invalidate,
+  });
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => calculationColumnsApi.remove(id),
+    onSuccess: invalidate,
+    meta: { toast: { success: 'Calculation column deleted.' } },
+  });
+
+  return (
+    <div className="mt-8">
+      <h2 className="mb-4 text-lg font-semibold text-neutral-900">
+        Calculation Columns
+      </h2>
+      <p className="mb-3 text-sm text-neutral-500">
+        Published columns appear in the grid and student report and count in
+        the overall total with their weight. Unpublished columns are
+        staff-only and excluded from totals.
+      </p>
+      <div className="space-y-2">
+        {columns.map((col) => (
+          <div
+            key={col.id}
+            className="flex items-center justify-between rounded-lg border border-neutral-200 bg-white px-4 py-3"
+          >
+            <span className="text-sm text-neutral-900">
+              {col.name}
+              <code className="ml-3 text-xs text-neutral-500">{col.formula}</code>
+              <span className="ml-3 text-xs text-neutral-500">
+                Weight: {col.weight} ·{' '}
+                {col.is_published ? 'published' : 'unpublished'}
+              </span>
+            </span>
+            <span className="flex items-center gap-3">
+              <button
+                type="button"
+                className="text-xs font-medium text-primary-600 hover:text-primary-700"
+                disabled={publishMutation.isPending}
+                onClick={() =>
+                  publishMutation.mutate({
+                    id: col.id,
+                    isPublished: !col.is_published,
+                  })
+                }
+              >
+                {col.is_published ? 'Unpublish' : 'Publish'}
+              </button>
+              <button
+                type="button"
+                className="text-xs font-medium text-red-500 hover:text-red-700"
+                disabled={deleteMutation.isPending}
+                onClick={() => deleteMutation.mutate(col.id)}
+              >
+                Delete
+              </button>
+            </span>
+          </div>
+        ))}
+        {columns.length === 0 && (
+          <p className="text-sm text-neutral-500">No calculation columns yet.</p>
+        )}
+      </div>
+      <div className="mt-4 space-y-3 rounded-lg border border-neutral-200 bg-white p-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block">
+            <span className="text-sm font-medium text-neutral-700">Name</span>
+            <input
+              className="input mt-1"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Best of quizzes"
+            />
+          </label>
+          <label className="block">
+            <span className="text-sm font-medium text-neutral-700">
+              Weight in total
+            </span>
+            <input
+              className="input mt-1 w-28"
+              type="number"
+              step="0.01"
+              value={weight}
+              onChange={(e) => setWeight(e.target.value)}
+            />
+          </label>
+          <label className="flex items-center gap-2 pb-2 text-sm text-neutral-700">
+            <input
+              type="checkbox"
+              checked={published}
+              onChange={(e) => setPublished(e.target.checked)}
+            />
+            Published (visible to students, counts in total)
+          </label>
+        </div>
+        <FormulaBuilder
+          value={formula}
+          onChange={setFormula}
+          items={components}
+          categories={categories}
+        />
+        {createMutation.isError && (
+          <p className="text-sm text-red-600">
+            Invalid formula — references must be existing items or categories.
+          </p>
+        )}
+        <button
+          type="button"
+          className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-primary-700 disabled:opacity-50"
+          disabled={!name || !formula || createMutation.isPending}
+          onClick={() => createMutation.mutate()}
+        >
+          Add calculation column
+        </button>
+      </div>
     </div>
   );
 }

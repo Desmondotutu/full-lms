@@ -34,6 +34,25 @@ class Announcement(models.Model):
     is_pinned = models.BooleanField(default=False)
     is_published = models.BooleanField(default=False)
 
+    # Scheduling (P1 item 11): when set in the future on a published
+    # announcement, students do not see it until that instant; the publish
+    # action sets it to now. ``published_at`` records when it actually went
+    # live, which for a scheduled announcement is the promotion time.
+    publish_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="Scheduled go-live time. Future + published = scheduled, "
+                  "hidden from students until then.",
+    )
+    send_email_copy = models.BooleanField(
+        default=False,
+        help_text="Also email a copy to recipients when this publishes. "
+                  "In-app notification is always sent.",
+    )
+    # Set once publish notifications have been dispatched, so check-on-read
+    # promotion and the management command cannot double-notify. Cleared on
+    # unpublish/reschedule so a later publish notifies again.
+    notifications_sent_at = models.DateTimeField(null=True, blank=True)
+
     published_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

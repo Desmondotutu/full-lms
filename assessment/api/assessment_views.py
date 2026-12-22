@@ -107,7 +107,7 @@ class AssessmentViewSet(viewsets.ModelViewSet):
             )
             attempt = create_preview_attempt(assessment, request.user)
             return Response(
-                AssessmentAttemptSerializer(attempt).data,
+                AssessmentAttemptSerializer(attempt, context={"request": request}).data,
                 status=status.HTTP_201_CREATED,
             )
         serializer = AssessmentSerializer(assessment, context={"request": request})
@@ -151,7 +151,140 @@ class AssessmentViewSet(viewsets.ModelViewSet):
                 {"error": "Unknown report kind."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        return Response(reports(self.get_object(), kind))
+        return Response(reports(self.get_object(), kind, viewer=request.user))
+
+    @action(detail=True, methods=["post"], url_path="release-grades")
+    @require_perm(Permission.GRADEBOOK_EDIT)
+    def release_grades(self, request, pk=None):
+        """POST /api/assessments/{id}/release-grades/ — post the grades.
+
+        P1 (E18): until this is called, blind/parallel grading masks
+        student identity from graders in every grading/results API.
+        Releasing stamps ``grades_released_at``; afterwards staff with
+        the release permission (gradebook.edit) see identities again.
+        Idempotent: releasing twice keeps the first timestamp.
+        """
+        assessment = self.get_object()
+        if assessment.grades_released_at is None:
+            assessment.grades_released_at = timezone.now()
+            assessment.save(update_fields=["grades_released_at"])
+        return Response({
+            "assessment": assessment.id,
+            "anonymous_grading": assessment.anonymous_grading,
+            "grades_released_at": assessment.grades_released_at,
+        })
+
+    @action(detail=True, methods=["post"], url_path="assign-graders")
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def assign_graders(self, request, pk=None):
+        """POST /api/assessments/{id}/assign-graders/ — parallel grading.
+
+        Body: {primary_grader_id, secondary_grader_id, attempt_id?}.
+        Without attempt_id the pair is assigned to every submitted
+        attempt. The two graders must be distinct people (E20).
+        """
+        from accounts.models.custom_user import CustomUser
+        from assessment.services.grading_modes import (
+            assign_parallel_graders,
+            student_identity,
+        )
+
+        assessment = self.get_object()
+        primary_id = request.data.get("primary_grader_id")
+        secondary_id = request.data.get("secondary_grader_id")
+        if not primary_id or not secondary_id:
+            return Response(
+                {"error": "primary_grader_id and secondary_grader_id "
+                          "are required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        primary = CustomUser.objects.filter(pk=primary_id).first()
+        secondary = CustomUser.objects.filter(pk=secondary_id).first()
+        if primary is None or secondary is None:
+            return Response(
+                {"error": "Grader not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        attempt = None
+        attempt_id = request.data.get("attempt_id")
+        if attempt_id:
+            attempt = AssessmentAttempt.objects.filter(
+                pk=attempt_id, assessment=assessment).first()
+            if attempt is None:
+                return Response(
+                    {"error": "Attempt not found for this assessment."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+        try:
+            rows = assign_parallel_graders(
+                assessment, primary, secondary,
+                assigned_by=request.user, attempt=attempt)
+        except ValueError as exc:
+            return Response(
+                {"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({
+            "assessment": assessment.id,
+            "assignments": [
+                {
+                    "attempt": row.attempt_id,
+                    "student_name": student_identity(
+                        assessment, request.user, row.attempt,
+                    )["student_name"],
+                    "grader": row.grader_id,
+                    "grader_name": (
+                        row.grader.get_full_name() or row.grader.email),
+                    "role": row.role,
+                }
+                for row in rows
+            ],
+        }, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"], url_path="grader-assignments")
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def grader_assignments(self, request, pk=None):
+        """GET /api/assessments/{id}/grader-assignments/ — who grades what,
+        with student identity masked under anonymous grading."""
+        from assessment.models import ParallelGradingAssignment
+        from assessment.services.grading_modes import student_identity
+
+        assessment = self.get_object()
+        rows = (
+            ParallelGradingAssignment.objects.filter(
+                attempt__assessment=assessment)
+            .select_related("attempt__student", "grader")
+            .order_by("attempt_id", "role"))
+        return Response({
+            "assessment": assessment.id,
+            "assignments": [
+                {
+                    "attempt": row.attempt_id,
+                    "student_name": student_identity(
+                        assessment, request.user, row.attempt,
+                    )["student_name"],
+                    "grader": row.grader_id,
+                    "grader_name": (
+                        row.grader.get_full_name() or row.grader.email),
+                    "role": row.role,
+                }
+                for row in rows
+            ],
+        })
+
+    @action(detail=True, methods=["get"], url_path="manual-grading-queue")
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def manual_grading_queue(self, request, pk=None):
+        """GET /api/assessments/{id}/manual-grading-queue/ — submitted
+        attempts awaiting/undergoing manual grading, identity masked
+        under blind/parallel grading until grades are released."""
+        from assessment.services.grading_modes import manual_grading_queue
+
+        assessment = self.get_object()
+        return Response({
+            "assessment": assessment.id,
+            "anonymous_grading": assessment.anonymous_grading,
+            "grades_released_at": assessment.grades_released_at,
+            "queue": manual_grading_queue(assessment, request.user),
+        })
 
 
 # ── Assessment Sections ───────────────────────────────────────────────────────
@@ -442,7 +575,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
             live = shared_attempt(assessment, group)
             if live is not None and live.status == "in_progress":
                 return Response(
-                    AssessmentAttemptSerializer(live).data,
+                    AssessmentAttemptSerializer(live, context={"request": request}).data,
                     status=status.HTTP_200_OK,
                 )
             # Number the group's attempts monotonically. Using each
@@ -544,7 +677,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                             continue
 
         return Response(
-            AssessmentAttemptSerializer(attempt).data,
+            AssessmentAttemptSerializer(attempt, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
 
@@ -564,7 +697,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         # first submit succeeded but whose response was lost must be able
         # to retry and get 200 again, not 400 "cannot submit".
         if attempt.idempotency_key == idempotency_key:
-            payload = AssessmentAttemptSerializer(attempt).data
+            payload = AssessmentAttemptSerializer(attempt, context={"request": request}).data
             payload["grading"] = {"replayed": True}
             return Response(payload)
 
@@ -606,7 +739,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
             grading = grade_attempt(attempt)
         attempt.refresh_from_db()
 
-        payload = AssessmentAttemptSerializer(attempt).data
+        payload = AssessmentAttemptSerializer(attempt, context={"request": request}).data
         payload["grading"] = grading
         return Response(payload)
 
@@ -704,7 +837,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
             from assessment.services.auto_grader import grade_attempt
             grading = grade_attempt(attempt)
         attempt.refresh_from_db()
-        payload = AssessmentAttemptSerializer(attempt).data
+        payload = AssessmentAttemptSerializer(attempt, context={"request": request}).data
         payload["grading"] = grading
         return Response(payload)
 
@@ -789,13 +922,15 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         result = check_overdue(attempt)
         attempt.refresh_from_db()
         payload = {"result": result}
-        payload.update(AssessmentAttemptSerializer(attempt).data)
+        payload.update(AssessmentAttemptSerializer(attempt, context={"request": request}).data)
         return Response(payload)
 
     @action(detail=True, methods=["get"])
     def layout(self, request, pk=None):
         """GET /api/attempts/{id}/layout/ — pages and slots without answers."""
         from assessment.services.question_engine import render_question
+        from assessment.services.quiz_delivery_service import attempt_seed
+
         attempt = self.get_object()
         saved = {
             a.question_version_id: a for a in attempt.answers.all()
@@ -804,7 +939,13 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         for slot in attempt.attempt_slots.select_related(
             "question_version__question", "question_attempt",
         ).order_by("page", "sort_order", "slot_number"):
-            rendered = render_question(slot.question_version)
+            # P1 (E2): option order derives from the attempt seed, so
+            # every layout/resume call shows the identical paper.
+            rendered = render_question(
+                slot.question_version,
+                seed=attempt_seed(attempt),
+                shuffle_options=bool(attempt.assessment.shuffle_options),
+            )
             qa = slot.question_attempt
             answer_row = saved.get(slot.question_version_id)
             page = pages.setdefault(slot.page, {"page": slot.page, "slots": []})
@@ -975,7 +1116,7 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                 "fraction": str(step.fraction) if step.fraction is not None else None,
             },
             "grading": grading,
-            "attempt": AssessmentAttemptSerializer(attempt).data,
+            "attempt": AssessmentAttemptSerializer(attempt, context={"request": request}).data,
         })
 
 

@@ -51,6 +51,7 @@ from .scoring import (
     ManualMarkingQueue,
     ModerationAction,
     ObjectiveAnswerKey,
+    ParallelGradingAssignment,
     Rubric,
     RubricCriterion,
 )
@@ -83,6 +84,7 @@ __all__ = [
     "SubmissionReceipt",
     # TG-3.3: Scoring
     "ObjectiveAnswerKey",
+    "ParallelGradingAssignment",
     "Rubric",
     "RubricCriterion",
     "ManualMarking",

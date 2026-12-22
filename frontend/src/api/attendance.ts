@@ -90,7 +90,7 @@ export interface AttendanceGrade {
   display: string;
   scale_id: number | null;
   scale_name: string | null;
-  scale_type: 'letter' | 'percentage' | 'pass_fail' | 'custom';
+  scale_type: 'letter' | 'percentage' | 'pass_fail' | 'competence' | 'custom';
   scale_type_display: string | null;
   letter_grade: string | null;
   grade_point: string | null;
@@ -108,7 +108,7 @@ export interface AttendanceGrid {
 export interface AttendanceGradingScale {
   id: number;
   name: string;
-  scale_type: 'letter' | 'percentage' | 'pass_fail' | 'custom';
+  scale_type: 'letter' | 'percentage' | 'pass_fail' | 'competence' | 'custom';
   scale_type_display: string;
   is_default: boolean;
   /** The bands this scale converts a percentage with (may be empty). */

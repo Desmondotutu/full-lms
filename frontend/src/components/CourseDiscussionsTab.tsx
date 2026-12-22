@@ -9,7 +9,9 @@ import {
   type ConversationKind,
   type Post,
 } from '@/api/collaboration';
+import { groupsApi } from '@/api/groups';
 import { unpackList } from '@/api/pagination';
+import { ConversationGradingPanel } from '@/components/ConversationGradingPanel';
 import { useToast } from '@/hooks/useToast';
 
 /**
@@ -83,12 +85,21 @@ export function CourseDiscussionsTab({
   });
 
   const createThread = useMutation({
-    mutationFn: (data: { title: string; description: string }) =>
+    mutationFn: (data: {
+      title: string;
+      description: string;
+      points_possible?: string | null;
+      grade_weight?: string | null;
+      group_id?: number | null;
+    }) =>
       collaborationApi.createConversation({
         kind,
         title: data.title,
         description: data.description,
         course_offering: activeOfferingId,
+        points_possible: data.points_possible ?? null,
+        grade_weight: data.grade_weight ?? null,
+        group_id: data.group_id ?? null,
       }),
     onSuccess: () => {
       setShowNew(false);
@@ -194,7 +205,10 @@ export function CourseDiscussionsTab({
 
       {showNew && canPost ? (
         <NewThreadForm
+          kind={kind}
           kindLabel={kindLabels[kind]}
+          offeringId={activeOfferingId}
+          canModerate={canModerate}
           pending={createThread.isPending}
           onCancel={() => setShowNew(false)}
           onSubmit={(values) => createThread.mutate(values)}
@@ -250,6 +264,25 @@ export function CourseDiscussionsTab({
                       {t('courseDiscussions.archived')}
                     </span>
                   ) : null}
+                  {thread.is_graded ? (
+                    <span className="shrink-0 rounded bg-blue-100 px-1.5 text-[11px] text-blue-800">
+                      {t('courseDiscussions.gradedPoints', {
+                        defaultValue: 'Graded · {{points}} points',
+                        points: thread.points_possible ?? '',
+                      })}
+                      {thread.my_grade?.score
+                        ? ` · ${t('courseDiscussions.yourScore', {
+                            defaultValue: 'you: {{score}}',
+                            score: thread.my_grade.score,
+                          })}`
+                        : ''}
+                    </span>
+                  ) : null}
+                  {thread.group_name ? (
+                    <span className="shrink-0 rounded bg-purple-100 px-1.5 text-[11px] text-purple-800">
+                      {thread.group_name}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="mt-0.5 block truncate text-xs text-neutral-500">
                   {thread.author_name ?? '—'}
@@ -300,19 +333,48 @@ export function CourseDiscussionsTab({
 }
 
 function NewThreadForm({
+  kind,
   kindLabel,
+  offeringId,
+  canModerate,
   pending,
   onCancel,
   onSubmit,
 }: {
+  kind: ConversationKind;
   kindLabel: string;
+  offeringId: number;
+  /** Staff: may create graded threads and assign a group journal. */
+  canModerate: boolean;
   pending: boolean;
   onCancel: () => void;
-  onSubmit: (values: { title: string; description: string }) => void;
+  onSubmit: (values: {
+    title: string;
+    description: string;
+    points_possible?: string | null;
+    grade_weight?: string | null;
+    group_id?: number | null;
+  }) => void;
 }) {
   const { t } = useTranslation();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [points, setPoints] = useState('');
+  const [weight, setWeight] = useState('');
+  const [groupId, setGroupId] = useState('');
+
+  const gradeable = canModerate && (kind === 'discussion' || kind === 'journal');
+  const groupsQuery = useQuery({
+    queryKey: ['course-groups', offeringId],
+    queryFn: async () => unpackList((await groupsApi.list(offeringId)).data),
+    enabled: gradeable && kind === 'journal',
+  });
+  const groups = (groupsQuery.data ?? []).flatMap((set) =>
+    (set.groups ?? []).map((group) => ({
+      id: group.id,
+      label: `${set.name} / ${group.name}`,
+    })),
+  );
 
   return (
     <form
@@ -320,7 +382,13 @@ function NewThreadForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!title.trim()) return;
-        onSubmit({ title: title.trim(), description: description.trim() });
+        onSubmit({
+          title: title.trim(),
+          description: description.trim(),
+          points_possible: gradeable ? points.trim() || null : null,
+          grade_weight: gradeable ? weight.trim() || null : null,
+          group_id: gradeable && groupId ? Number(groupId) : null,
+        });
       }}
     >
       <h4 className="text-sm font-semibold text-neutral-800">
@@ -345,6 +413,67 @@ function NewThreadForm({
           className="mt-1 w-full rounded border border-neutral-300 px-2 py-1 text-sm"
         />
       </label>
+      {gradeable ? (
+        <div className="flex flex-wrap gap-3">
+          <label className="text-xs text-neutral-600">
+            {t('courseDiscussions.pointsPossible', {
+              defaultValue: 'Points possible',
+            })}
+            <input
+              value={points}
+              onChange={(event) => setPoints(event.target.value)}
+              inputMode="decimal"
+              placeholder={t('courseDiscussions.ungradedHint', {
+                defaultValue: 'Blank = ungraded',
+              })}
+              className="mt-1 block w-36 rounded border border-neutral-300 px-2 py-1 text-sm"
+            />
+          </label>
+          <label className="text-xs text-neutral-600">
+            {t('courseDiscussions.gradeWeight', {
+              defaultValue: 'Gradebook weight %',
+            })}
+            <input
+              value={weight}
+              onChange={(event) => setWeight(event.target.value)}
+              inputMode="decimal"
+              placeholder={t('courseDiscussions.gradeWeightHint', {
+                defaultValue: 'Defaults to points',
+              })}
+              className="mt-1 block w-36 rounded border border-neutral-300 px-2 py-1 text-sm"
+            />
+          </label>
+          {kind === 'journal' ? (
+            <label className="text-xs text-neutral-600">
+              {t('courseDiscussions.assignToGroup', {
+                defaultValue: 'Assign to course group',
+              })}
+              <select
+                value={groupId}
+                onChange={(event) => setGroupId(event.target.value)}
+                className="mt-1 block rounded border border-neutral-300 px-2 py-1 text-sm"
+              >
+                <option value="">
+                  {t('courseDiscussions.noGroup', {
+                    defaultValue: 'No group (private journal)',
+                  })}
+                </option>
+                {groups.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.label}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block max-w-xs text-[11px] text-neutral-500">
+                {t('courseDiscussions.groupJournalHint', {
+                  defaultValue:
+                    'Group members read and post; grades stay per-member and private. For an individual graded journal, open the student\u2019s journal and set points there.',
+                })}
+              </span>
+            </label>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex items-center gap-2">
         <button
           type="submit"
@@ -458,6 +587,10 @@ function Thread({
           ✕
         </button>
       </header>
+
+      <div className="border-b border-neutral-100 p-3 empty:hidden">
+        <ConversationGradingPanel conversation={conversation} />
+      </div>
 
       {conversation.kind === 'wiki' ? (
         <div className="space-y-2 border-b border-neutral-100 p-3">

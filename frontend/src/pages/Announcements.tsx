@@ -110,6 +110,11 @@ export function Announcements() {
                         Draft
                       </span>
                     )}
+                    {ann.is_published && ann.publish_at && new Date(ann.publish_at) > new Date() && (
+                      <span className="text-xs px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">
+                        Scheduled: {new Date(ann.publish_at).toLocaleString()}
+                      </span>
+                    )}
                   </div>
                   <h3 className="text-sm font-semibold text-neutral-900">{ann.title}</h3>
                   <p className="text-sm text-neutral-600 mt-1 line-clamp-2">{ann.body}</p>
@@ -170,6 +175,7 @@ export function Announcements() {
       )}
 
       <AnnouncementForm
+        key={`${editing?.id ?? 'new'}-${showForm}`}
         open={showForm}
         onClose={() => { setShowForm(false); setEditing(null); }}
         announcement={editing}
@@ -195,6 +201,13 @@ function AnnouncementForm({
   const [institutionWide, setInstitutionWide] = useState(announcement?.tenant_wide ?? true);
   const [offeringId, setOfferingId] = useState(announcement?.course_offering ?? '');
   const [isPinned, setIsPinned] = useState(announcement?.is_pinned ?? false);
+  const [sendEmailCopy, setSendEmailCopy] = useState(announcement?.send_email_copy ?? false);
+  // datetime-local value (local time); empty = publish immediately/draft.
+  const [publishAt, setPublishAt] = useState(
+    announcement?.publish_at && new Date(announcement.publish_at) > new Date()
+      ? toLocalInputValue(new Date(announcement.publish_at))
+      : '',
+  );
   const queryClient = useQueryClient();
 
   const resetForm = () => {
@@ -203,6 +216,8 @@ function AnnouncementForm({
     setInstitutionWide(announcement?.tenant_wide ?? true);
     setOfferingId(announcement?.course_offering ?? '');
     setIsPinned(announcement?.is_pinned ?? false);
+    setSendEmailCopy(announcement?.send_email_copy ?? false);
+    setPublishAt('');
   };
 
   const { data: offerings } = useQuery({
@@ -216,12 +231,22 @@ function AnnouncementForm({
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      const scheduled = publishAt ? new Date(publishAt) : null;
       const payload = {
         title,
         body,
         tenant_wide: institutionWide,
         course_offering: !institutionWide && offeringId ? Number(offeringId) : null,
         is_pinned: isPinned,
+        send_email_copy: sendEmailCopy,
+        // A future schedule implies published-but-scheduled; students see
+        // it only from publish_at. Clearing the schedule on an edit keeps
+        // the current publish state.
+        ...(scheduled
+          ? { is_published: true, publish_at: scheduled.toISOString() }
+          : isEdit
+            ? {}
+            : { publish_at: null }),
       };
       if (isEdit) {
         await announcementsApi.update(announcement!.id, payload);
@@ -276,6 +301,30 @@ function AnnouncementForm({
           </label>
         </div>
 
+        <div className="flex flex-wrap items-end gap-6">
+          <label className="block">
+            <span className="text-sm font-medium text-neutral-700">Schedule publish (optional)</span>
+            <input
+              type="datetime-local"
+              className="input mt-1"
+              value={publishAt}
+              onChange={(e) => setPublishAt(e.target.value)}
+            />
+            <span className="block text-xs text-neutral-500 mt-1">
+              Students see it from this time; leave empty to publish manually.
+            </span>
+          </label>
+          <label className="flex items-center gap-2 pb-1">
+            <input
+              type="checkbox"
+              className="rounded border-neutral-300"
+              checked={sendEmailCopy}
+              onChange={(e) => setSendEmailCopy(e.target.checked)}
+            />
+            <span className="text-sm text-neutral-700">Email a copy to students on publish</span>
+          </label>
+        </div>
+
         {!institutionWide && (
           <label className="block">
             <span className="text-sm font-medium text-neutral-700">Course Offering</span>
@@ -314,4 +363,10 @@ function AnnouncementForm({
       </div>
     </Modal>
   );
+}
+
+
+function toLocalInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }

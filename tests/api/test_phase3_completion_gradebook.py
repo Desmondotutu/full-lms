@@ -207,7 +207,7 @@ class TestAssignmentGradebookSync:
             course_offering=offering, name="Assignment col", max_score=100, weight=20,
         )
         c = _client(instructor)
-        data = _assignment(c, offering, title="Gradeable", grade_component=comp.id, max_grade=50)
+        data = _assignment(c, offering, title="Gradeable", grade_component=comp.id, max_grade=50, pass_grade=35)
         s = _client(student)
         r = s.post(f"{ASSIGNMENTS_URL}{data['id']}/submit/", {"text_content": "Answer"}, format="json")
         assert r.status_code == 200

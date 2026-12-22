@@ -19,7 +19,7 @@ import { useToast } from '@/hooks/useToast';
  *   GET  /api/assignments/{id}/submissions/
  *   POST /api/assignments/{id}/grade/  {submission, raw_grade,
  *        feedback_comment, rubric_scores?, release?}
- *   GET  /api/assignment-grades/       (existing grades, matched by submission)
+ *   GET  /api/assignment-grades/?assignment={id}  (this assignment's grades)
  *   POST /api/assignment-grades/{id}/release/
  *   POST /api/assignment-grades/{id}/feedback-files/  (multipart "file")
  * raw_grade is always sent (computed from the rubric when used) because
@@ -84,11 +84,11 @@ const gradingApi = {
       `/assignments/${assignmentId}/submissions/`,
     );
   },
-  /** All grades visible to staff, following DRF pagination (25/page, and
-   * the viewset has no assignment filter, so callers filter client-side). */
-  async listGrades(): Promise<AssignmentGrade[]> {
+  /** This assignment's grades, following DRF pagination (25/page). The
+   * server-side ?assignment= filter scopes the list (13b). */
+  async listGrades(assignmentId: number): Promise<AssignmentGrade[]> {
     const grades: AssignmentGrade[] = [];
-    let url: string | null = '/assignment-grades/';
+    let url: string | null = `/assignment-grades/?assignment=${assignmentId}`;
     for (let page = 0; url && page < 40; page += 1) {
       const response: { data: PaginatedResponse<AssignmentGrade> | AssignmentGrade[] } =
         await client.get(url);
@@ -180,10 +180,7 @@ export default function AssignmentGrading({
   });
   const gradesQuery = useQuery({
     queryKey: gradesKey,
-    queryFn: async () =>
-      (await gradingApi.listGrades()).filter(
-        (grade) => grade.assignment === assignment.id,
-      ),
+    queryFn: async () => gradingApi.listGrades(assignment.id),
   });
   const rubricQuery = useQuery({
     queryKey: ['rubric', assignment.rubric?.id],

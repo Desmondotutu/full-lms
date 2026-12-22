@@ -202,9 +202,22 @@ def _question_rows(attempt, assessment, primary, secondary) -> list[dict]:
             "time_spent_seconds": answer.time_spent_seconds,
             "marked": marking is not None,
             "auto_graded": False,
+            # P1 (E20): under parallel grading the earned score is the
+            # reconciled/moderated final, not the primary mark alone;
+            # both individual marks are still reported alongside.
             "earned_score": (
-                str(marking.score)
-                if marking is not None and marking.score is not None
+                str(marking.final_score)
+                if assessment.anonymous_grading == "double"
+                and marking is not None and marking.final_score is not None
+                else str(marking.score)
+                if assessment.anonymous_grading != "double"
+                and marking is not None and marking.score is not None
+                else None),
+            "reconciliation_status": (
+                marking.reconciliation_status if marking else None),
+            "final_score": (
+                str(marking.final_score)
+                if marking is not None and marking.final_score is not None
                 else None),
             "max_score": str(marking.max_score) if marking else None,
             "marker": (

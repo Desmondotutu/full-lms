@@ -3,7 +3,6 @@ import type { PaginatedResponse } from './pagination';
 import type {
   Assessment,
   AssessmentSection,
-  AssessmentAccommodation,
   AssessmentAttempt,
   AttemptAnswer,
   SubmissionReceipt,
@@ -160,22 +159,46 @@ export const assessmentsApi = {
       }>;
     }>(`/assessments/${id}/regrade/`);
   },
-  questionAnalysis(id: number) {
+  // Question analysis lives in api/questionAnalysis.ts
+  // (questionAnalysisApi, used by QuestionAnalysisPanel); the duplicate
+  // method here only fed the removed TestResults summary.
+  /** P1 (E18): post/release grades — reveals identities to staff with
+   * the release permission after blind/parallel grading. */
+  releaseGrades(id: number) {
+    return apiClient.post<{
+      assessment: number;
+      anonymous_grading: string;
+      grades_released_at: string | null;
+    }>(`/assessments/${id}/release-grades/`);
+  },
+  /** P1 (E20): assign the two distinct parallel graders (one attempt,
+   * or every submitted attempt when attempt_id is omitted). */
+  assignGraders(
+    id: number,
+    data: {
+      primary_grader_id: number;
+      secondary_grader_id: number;
+      attempt_id?: number;
+    },
+  ) {
+    return apiClient.post<{
+      assessment: number;
+      assignments: GraderAssignment[];
+    }>(`/assessments/${id}/assign-graders/`, data);
+  },
+  graderAssignments(id: number) {
     return apiClient.get<{
-      assessment_id: number;
-      graded_attempts: number;
-      status: string;
-      questions: Array<{
-        question_id: number;
-        question_type: string;
-        stem: string;
-        attempts: number;
-        difficulty_pct: number;
-        difficulty: string;
-        discrimination: number | null;
-        discrimination_label: string;
-      }>;
-    }>(`/assessments/${id}/question-analysis/`);
+      assessment: number;
+      assignments: GraderAssignment[];
+    }>(`/assessments/${id}/grader-assignments/`);
+  },
+  manualGradingQueue(id: number) {
+    return apiClient.get<{
+      assessment: number;
+      anonymous_grading: string;
+      grades_released_at: string | null;
+      queue: ManualGradingQueueRow[];
+    }>(`/assessments/${id}/manual-grading-queue/`);
   },
 };
 
@@ -210,23 +233,9 @@ export const sectionsApi = {
   },
 };
 
-export const accommodationsApi = {
-  list(params?: Record<string, string>) {
-    return apiClient.get<PaginatedResponse<AssessmentAccommodation>>('/accommodations/', { params });
-  },
-  get(id: number) {
-    return apiClient.get<AssessmentAccommodation>(`/accommodations/${id}/`);
-  },
-  create(data: Partial<AssessmentAccommodation>) {
-    return apiClient.post<AssessmentAccommodation>('/accommodations/', data);
-  },
-  update(id: number, data: Partial<AssessmentAccommodation>) {
-    return apiClient.patch<AssessmentAccommodation>(`/accommodations/${id}/`, data);
-  },
-  delete(id: number) {
-    return apiClient.delete(`/accommodations/${id}/`);
-  },
-};
+// NOTE (13a cleanup): accommodations live in api/accommodations.ts
+// (accommodationsApi there is the full, imported one); the thinner
+// duplicate that used to sit here had no importers and was removed.
 
 export const attemptsApi = {
   list(params?: Record<string, string>) {
@@ -365,6 +374,24 @@ export const manualMarkingsApi = {
   update(id: number, data: Partial<ManualMarking>) {
     return apiClient.patch<ManualMarking>(`/manual-markings/${id}/`, data);
   },
+  /** P1 (E20): discrepant parallel pairs awaiting a moderator. */
+  moderationQueue(assessmentId?: number) {
+    return apiClient.get<ModerationQueueRow[]>(
+      '/manual-markings/moderation-queue/',
+      {
+        params: assessmentId
+          ? { assessment_id: String(assessmentId) }
+          : undefined,
+      },
+    );
+  },
+  /** P1 (E20): moderator sets the final score for a discrepant pair. */
+  moderate(id: number, data: { final_score: string; reason?: string }) {
+    return apiClient.post<ManualMarking & { reconciliation: Reconciliation }>(
+      `/manual-markings/${id}/moderate/`,
+      data,
+    );
+  },
 };
 
 export const markingQueuesApi = {
@@ -489,3 +516,83 @@ export const questionSetReferencesApi = {
     );
   },
 };
+
+// ── P1: anonymous / parallel grading payloads ─────────────────────────
+
+export interface GraderAssignment {
+  attempt: number;
+  student_name: string;
+  grader: number;
+  grader_name: string;
+  role: 'primary' | 'secondary';
+}
+
+export interface ManualGradingQueueRow {
+  attempt: number;
+  student: number | null;
+  student_name: string;
+  anonymous: boolean;
+  attempt_number: number;
+  status: string;
+  submitted_at: string | null;
+  manual_questions: number;
+  marks_recorded: number;
+  awaiting_second: number;
+  moderation_required: number;
+  assigned_graders: Array<{
+    grader: number;
+    grader_name: string;
+    role: 'primary' | 'secondary';
+  }>;
+}
+
+export interface Reconciliation {
+  reconciliation_status:
+    | 'not_applicable'
+    | 'awaiting_second'
+    | 'reconciled_average'
+    | 'moderation_required'
+    | 'moderated';
+  final_score: string | null;
+  discrepancy_flagged: boolean;
+}
+
+export interface ModerationQueueRow {
+  id: number;
+  attempt_answer: number;
+  attempt: number;
+  assessment: number;
+  marker: number | null;
+  marker_name: string;
+  student: number | null;
+  student_name: string;
+  anonymous: boolean;
+  score: string | null;
+  max_score: string;
+  is_secondary: boolean;
+  discrepancy_flagged: boolean;
+  reconciliation_status: string;
+  final_score: string | null;
+}
+
+/** Per-question parallel-grading state inside the review payload. */
+export interface ParallelMarkingInfo {
+  markings: Array<{
+    id: number;
+    marker: number | null;
+    marker_name: string | null;
+    score: string | null;
+    max_score: string;
+    is_secondary: boolean;
+    discrepancy_flagged: boolean;
+  }>;
+  reconciliation_status: Reconciliation['reconciliation_status'];
+  final_score: string | null;
+  discrepancy_flagged: boolean;
+  tolerance_pct: string;
+  assigned_graders: Array<{
+    grader: number;
+    grader_name: string;
+    role: 'primary' | 'secondary';
+  }>;
+}

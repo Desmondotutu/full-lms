@@ -168,9 +168,35 @@ class ManualMarking(models.Model):
     )
     # If primary and secondary marks differ beyond threshold, flag for moderation
     discrepancy_flagged = models.BooleanField(default=False)
+    # P1 (E20): the tolerance is a percentage OF THE MAXIMUM MARK, not of
+    # the primary mark — 10% of max is the parallel-grading tolerance
+    # (see assessment.services.grading_modes.PARALLEL_TOLERANCE_PCT).
+    # Marks within tolerance reconcile to their average; beyond it the
+    # pair waits in the moderation queue for a moderator's final score.
     discrepancy_threshold_pct = models.DecimalField(
-        max_digits=5, decimal_places=2, default=15,
-        help_text="Percentage difference that triggers discrepancy review.",
+        max_digits=5, decimal_places=2, default=10,
+        help_text="Tolerance as a percentage of the maximum mark; a wider "
+                  "primary/secondary spread triggers moderation.",
+    )
+
+    # Parallel-grading reconciliation state (E20). Mirrored on both rows
+    # of a primary/secondary pair so either row answers "what is the
+    # final grade and how was it reached?".
+    RECONCILIATION_CHOICES = [
+        ("not_applicable", "Not parallel-graded"),
+        ("awaiting_second", "Awaiting the second grader"),
+        ("reconciled_average", "Reconciled — average of both marks"),
+        ("moderation_required", "Discrepancy — moderation required"),
+        ("moderated", "Moderated — moderator set the final score"),
+    ]
+    reconciliation_status = models.CharField(
+        max_length=25, choices=RECONCILIATION_CHOICES,
+        default="not_applicable",
+    )
+    final_score = models.DecimalField(
+        max_digits=7, decimal_places=2, null=True, blank=True,
+        help_text="Reconciled/moderated final score for the answer "
+                  "(parallel grading only).",
     )
 
     marked_at = models.DateTimeField(default=timezone.now)
@@ -181,6 +207,72 @@ class ManualMarking(models.Model):
 
     def __str__(self):
         return f"Manual marking for {self.attempt_answer} by {self.marker}"
+
+
+# ---------------------------------------------------------------------------
+# Parallel Grading Assignment (E20)
+# ---------------------------------------------------------------------------
+
+class ParallelGradingAssignment(models.Model):
+    """
+    One grader's assignment to one attempt in ``double`` mode.
+
+    Exactly two rows per attempt — one ``primary``, one ``secondary`` —
+    and the two graders must be different people. That distinctness is
+    enforced three ways so no write path can sneak the same marker in
+    twice: the (attempt, grader) unique constraint below, ``clean()``,
+    and the assignment service that creates the pair atomically.
+    """
+
+    ROLE_CHOICES = [
+        ("primary", "Primary grader"),
+        ("secondary", "Secondary grader"),
+    ]
+
+    attempt = models.ForeignKey(
+        "AssessmentAttempt", on_delete=models.CASCADE,
+        related_name="parallel_grader_assignments",
+    )
+    grader = models.ForeignKey(
+        "accounts.CustomUser", on_delete=models.CASCADE,
+        related_name="parallel_grading_assignments",
+    )
+    role = models.CharField(max_length=10, choices=ROLE_CHOICES)
+    assigned_by = models.ForeignKey(
+        "accounts.CustomUser", on_delete=models.SET_NULL, null=True,
+        blank=True, related_name="parallel_graders_assigned",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["attempt", "role"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["attempt", "role"],
+                name="parallel_one_grader_per_role",
+            ),
+            models.UniqueConstraint(
+                fields=["attempt", "grader"],
+                name="parallel_distinct_graders_per_attempt",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.role} grader {self.grader} for attempt {self.attempt_id}"
+
+    def clean(self):
+        clash = ParallelGradingAssignment.objects.filter(
+            attempt_id=self.attempt_id, grader_id=self.grader_id,
+        ).exclude(pk=self.pk).exists()
+        if clash:
+            raise ValidationError({
+                "grader": (
+                    "The same grader cannot be both primary and secondary "
+                    "marker for an attempt; parallel grading needs two "
+                    "distinct graders."
+                ),
+            })
 
 
 # ---------------------------------------------------------------------------

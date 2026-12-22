@@ -41,6 +41,10 @@ class Conversation(models.Model):
         Private to its author plus the offering's teaching staff. A journal
         is never a course-wide read — that is the whole point of a journal,
         and the difference is enforced in ``collaboration.conversations``.
+        A *group* journal (``group`` set) is the one widening: the group's
+        members plus teaching staff read and post, nobody else. Grades in
+        a group journal stay per-member (see :class:`ConversationGrade`),
+        so members see each other's posts, never each other's grades.
     ``blog``
         Course-wide entries authored by teaching staff. Members read.
     ``wiki``
@@ -115,6 +119,45 @@ class Conversation(models.Model):
         null=True,
         related_name="conversations_authored",
     )
+    # Graded discussions/journals (P1, audit E8/E9). ``points_possible``
+    # null means ungraded — the pre-P1 behaviour of every conversation.
+    # Only discussion/journal may carry points, only teaching staff may
+    # set them, and the gradebook column (``grade_component``) is created
+    # lazily on the first grade rather than at creation, so a graded
+    # thread nobody has marked yet does not pollute the gradebook. The
+    # rules live in ``collaboration.conversations``; ``clean()`` below
+    # states them for model-level callers too.
+    points_possible = models.DecimalField(
+        max_digits=7, decimal_places=2, null=True, blank=True,
+        help_text="Points possible when graded. Null = ungraded.",
+    )
+    grade_weight = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+        help_text=(
+            "Gradebook weight (percent) of the linked component. "
+            "Defaults to points_possible (capped at 100) when points "
+            "are set without a weight."
+        ),
+    )
+    grade_component = models.ForeignKey(
+        "academic.AssessmentComponent",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="conversations",
+        help_text="Gradebook column created on the first grade.",
+    )
+    # Group journal (P1, audit E9): a journal assigned to one course
+    # group. Group members + teaching staff read/post; grading is
+    # per-member. SET_NULL on group deletion narrows the journal back
+    # to author + staff rather than deleting the writing.
+    group = models.ForeignKey(
+        "academic.CourseGroup",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="journal_conversations",
+    )
     is_pinned = models.BooleanField(default=False)
     is_locked = models.BooleanField(
         default=False,
@@ -174,11 +217,73 @@ class Conversation(models.Model):
                 condition=models.Q(assessment__isnull=False),
                 name="collab_one_class_conversation_per_assessment",
             ),
+            models.CheckConstraint(
+                check=(
+                    models.Q(points_possible__isnull=True)
+                    | models.Q(points_possible__gt=0)
+                ),
+                name="collab_points_possible_positive",
+            ),
+            models.CheckConstraint(
+                check=(
+                    models.Q(grade_weight__isnull=True)
+                    | models.Q(grade_weight__gt=0, grade_weight__lte=100)
+                ),
+                name="collab_grade_weight_range",
+            ),
         ]
 
     def __str__(self):
         scope = self.course_offering_id or "tenant"
         return f"[{self.kind}] {self.title} ({scope})"
+
+    @property
+    def is_graded(self) -> bool:
+        """Points set = graded. Null points = ungraded (the default)."""
+        return self.points_possible is not None
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        errors = {}
+        graded_kinds = (self.Kind.DISCUSSION, self.Kind.JOURNAL)
+        if self.points_possible is not None:
+            if self.kind not in graded_kinds:
+                errors["points_possible"] = (
+                    "Only discussions and journals can be graded."
+                )
+            if self.points_possible <= 0:
+                errors["points_possible"] = "Points possible must be greater than zero."
+            if not self.course_offering_id or self.tenant_wide:
+                errors["points_possible"] = (
+                    "A graded conversation belongs to a course offering."
+                )
+        if self.grade_weight is not None:
+            if self.points_possible is None:
+                errors["grade_weight"] = (
+                    "A grade weight needs points possible — set points first."
+                )
+            elif not (0 < self.grade_weight <= 100):
+                errors["grade_weight"] = "Grade weight must be between 0 and 100."
+        if self.group_id:
+            if self.kind != self.Kind.JOURNAL:
+                errors["group"] = "Only a journal can be assigned to a course group."
+            elif (
+                self.course_offering_id
+                and self.group.group_set.offering_id != self.course_offering_id
+            ):
+                errors["group"] = (
+                    "The group must belong to the journal's course offering."
+                )
+        if (
+            self.grade_component_id and self.course_offering_id
+            and self.grade_component.course_offering_id != self.course_offering_id
+        ):
+            errors["grade_component"] = (
+                "The grade component must belong to the same offering."
+            )
+        if errors:
+            raise ValidationError(errors)
 
 
 class ConversationOfferingShare(models.Model):
@@ -249,6 +354,72 @@ class ConversationParticipant(models.Model):
 
     def __str__(self):
         return f"{self.user} in {self.conversation_id}"
+
+
+class ConversationGrade(models.Model):
+    """
+    One student's grade + feedback in a graded discussion/journal.
+
+    Per-student even in a group journal: the group shares the writing,
+    never the marks — each member is graded on their own contribution
+    and sees only their own row. ``score`` is nullable so feedback can
+    be given (or a grade cleared) without inventing a number; a null
+    score writes no gradebook entry.
+
+    ``score_entry`` is the gradebook row this grade synced to
+    (``academic.ScoreEntry`` under the conversation's
+    ``grade_component``). It is the link, not a second source of truth:
+    re-grading rewrites both, and clearing the score deletes the entry.
+    A gradebook-side override after that is the gradebook's own feature
+    and wins until the next re-grade (see
+    ``collaboration.conversations.grade_participant``).
+    """
+
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.CASCADE, related_name="grades",
+    )
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="conversation_grades",
+    )
+    score = models.DecimalField(
+        max_digits=7, decimal_places=2, null=True, blank=True,
+        help_text="Null = feedback only / grade cleared.",
+    )
+    feedback = models.TextField(blank=True)
+    graded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="conversation_grades_given",
+    )
+    graded_at = models.DateTimeField(null=True, blank=True)
+    score_entry = models.ForeignKey(
+        "academic.ScoreEntry",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="conversation_grades",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "collaboration_conversation_grades"
+        ordering = ["conversation_id", "student__last_name", "student_id"]
+        unique_together = [("conversation", "student")]
+        indexes = [models.Index(fields=["student", "conversation"])]
+        constraints = [
+            models.CheckConstraint(
+                check=models.Q(score__isnull=True) | models.Q(score__gte=0),
+                name="collab_grade_score_non_negative",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.student} in {self.conversation_id}: {self.score}"
 
 
 class Post(models.Model):

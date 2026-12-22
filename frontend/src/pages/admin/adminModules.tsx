@@ -206,7 +206,7 @@ export function buildModules(
       group: 'Grading',
       variants: ['institution'],
       entries: [
-        { key: 'gradingScales', label: 'Grading Scales', hint: 'Letter, numeric, and pass/fail scales' },
+        { key: 'gradingScales', label: 'Grading Scales', hint: 'Letter, percentage, pass/fail and competence scales' },
         { key: 'gradePoints', label: 'Grade Points', hint: 'Point bands inside each scale' },
         { key: 'enrollments', label: 'Enrollments', hint: 'Membership and status records' },
         { key: 'gradeRecords', label: 'Grade Records', hint: 'Published grades and corrections' },

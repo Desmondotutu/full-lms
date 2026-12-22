@@ -1061,6 +1061,16 @@ class AssessmentComponentViewSet(viewsets.ModelViewSet):
         offering_id = self.request.query_params.get("offering_id")
         if offering_id:
             qs = qs.filter(course_offering_id=offering_id)
+        if getattr(self.request.user, "role", None) == "student":
+            # Hidden items and items in hidden categories never leak to
+            # students via list/retrieve (E10); staff are unaffected.
+            from academic.services import gradebook_service
+
+            qs = qs.filter(hidden=False).exclude(
+                category_id__in=gradebook_service.hidden_category_ids(
+                    offering_id,
+                ),
+            )
         return qs
 
     @require_perm(Permission.ASSESSMENT_VIEW)
@@ -1134,6 +1144,22 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
         offering_id = self.request.query_params.get("offering_id")
         if offering_id:
             qs = qs.filter(component__course_offering_id=offering_id)
+        if getattr(self.request.user, "role", None) == "student":
+            # Post grades (E17) + hidden items (E10): a student only ever
+            # reads their own posted grades on visible items, mirroring
+            # assignment grade release. Staff views are unaffected.
+            from academic.services import gradebook_service
+
+            qs = qs.filter(
+                student=self.request.user,
+                is_posted=True,
+                is_hidden=False,
+                component__hidden=False,
+            ).exclude(
+                component__category_id__in=(
+                    gradebook_service.hidden_category_ids(offering_id)
+                ),
+            )
         return qs
 
     @require_perm(Permission.ASSESSMENT_VIEW)
@@ -1333,6 +1359,115 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(entry)
         return Response(serializer.data)
 
+    def _set_posted(self, request, entry, posted):
+        """Post/unpost one grade (E17).
+
+        Posting gates student visibility exactly like assignment grade
+        release: unposted grades are absent from the student report,
+        grid and list APIs and excluded from the student total; staff
+        totals/views never change.
+        """
+        from academic.services import gradebook_service
+
+        if entry.is_posted != posted:
+            entry.is_posted = posted
+            entry.posted_at = timezone.now() if posted else None
+            entry.save(update_fields=["is_posted", "posted_at", "updated_at"])
+            gradebook_service.log_grade_change(
+                entry, "posted" if posted else "unposted",
+                actor=request.user, old_score=entry.earned_score,
+                old_status=entry.status,
+            )
+        return Response(self.get_serializer(entry).data)
+
+    @action(detail=True, methods=["post"])
+    @require_course_perm(Permission.ASSESSMENT_GRADE, Permission.GRADE_MARK)
+    def post(self, request, pk=None):
+        """POST /score-entries/{id}/post/ — make a grade student-visible."""
+        return self._set_posted(request, self.get_object(), True)
+
+    @action(detail=True, methods=["post"])
+    @require_course_perm(Permission.ASSESSMENT_GRADE, Permission.GRADE_MARK)
+    def unpost(self, request, pk=None):
+        """POST /score-entries/{id}/unpost/ — withdraw student visibility."""
+        return self._set_posted(request, self.get_object(), False)
+
+    @action(detail=False, methods=["post"])
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def bulk_post(self, request):
+        """POST /score-entries/bulk_post/ — post/unpost a whole column.
+
+        Body: {"component_id": N, "posted": true|false}. Every entry in
+        the column flips together; returns how many changed.
+        """
+        from academic.services import gradebook_service
+
+        component_id = request.data.get("component_id")
+        if not component_id:
+            return Response(
+                {"detail": "component_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        raw = request.data.get("posted", True)
+        posted = (
+            str(raw).lower() in ("true", "1", "yes")
+            if not isinstance(raw, bool) else raw
+        )
+        entries = ScoreEntry.objects.filter(
+            component_id=component_id,
+        ).select_related("component")
+        changed = 0
+        for entry in entries:
+            if entry.is_posted == posted:
+                continue
+            entry.is_posted = posted
+            entry.posted_at = timezone.now() if posted else None
+            entry.save(update_fields=["is_posted", "posted_at", "updated_at"])
+            gradebook_service.log_grade_change(
+                entry, "posted" if posted else "unposted",
+                actor=request.user, reason="bulk post/unpost column",
+                old_score=entry.earned_score, old_status=entry.status,
+            )
+            changed += 1
+        return Response({
+            "component_id": int(component_id),
+            "posted": posted,
+            "changed": changed,
+        })
+
+    @action(detail=True, methods=["post"])
+    @require_course_perm(Permission.ASSESSMENT_GRADE, Permission.GRADE_MARK)
+    def exempt(self, request, pk=None):
+        """POST /score-entries/{id}/exempt/ — set/clear an exemption (E24).
+
+        Body: {"exempt": true|false}. Exempt entries are excluded from
+        totals and are never auto-zeroed. Clearing restores "graded"
+        when a score exists, otherwise "pending".
+        """
+        from academic.services import gradebook_service
+
+        entry = self.get_object()
+        raw = request.data.get("exempt", True)
+        exempt = (
+            str(raw).lower() in ("true", "1", "yes")
+            if not isinstance(raw, bool) else raw
+        )
+        old_status = entry.status
+        if exempt:
+            entry.status = "exempt"
+        elif entry.status in ("exempt", "excused"):
+            entry.status = (
+                "graded" if entry.earned_score is not None else "pending"
+            )
+        if entry.status != old_status:
+            entry.save(update_fields=["status", "updated_at"])
+            gradebook_service.log_grade_change(
+                entry, "exempted" if exempt else "exemption_cleared",
+                actor=request.user, old_score=entry.earned_score,
+                old_status=old_status,
+            )
+        return Response(self.get_serializer(entry).data)
+
     @action(detail=False, methods=["get"])
     @require_perm(Permission.ASSESSMENT_VIEW)
     def scoring_grid(self, request):
@@ -1375,61 +1510,140 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
                 request.user, request.user, request,
             )
 
-        components = (
-            AssessmentComponent.objects
-            .filter(course_offering_id=offering_id)
-            .order_by("order")
-        )
-        students = (
+        from academic.services import gradebook_service
+
+        offering = CourseOffering.objects.filter(
+            id=offering_id,
+        ).select_related("course").first()
+        if offering is None:
+            return Response(
+                {"detail": "Offering not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        # Automatic zeros materialise before the grid is read (E14).
+        gradebook_service.apply_automatic_zeros(offering)
+
+        students = list(
             CustomUser.objects
             .filter(enrollments__course_offering_id=offering_id, role="student")
             .distinct()
             .order_by("last_name", "first_name")
         )
         if not sees_class:
-            students = students.filter(id=request.user.id)
-        scores = {
-            (s.student_id, s.component_id): s
-            for s in ScoreEntry.objects.filter(
-                component__course_offering_id=offering_id,
-            ).select_related("student", "component")
-        }
+            students = [s for s in students if s.id == request.user.id]
+        data = gradebook_service.load_gradebook_data(
+            offering, student_ids=[s.id for s in students],
+        )
+        scale = gradebook_service.grading_scale_for(offering)
+        hidden_cats = gradebook_service.hidden_category_ids(offering.id)
+
+        components = data["components"]
+        if not sees_class:
+            # Hidden items / hidden-category items never leak (E10).
+            components = [
+                c for c in components
+                if not c.hidden and c.category_id not in hidden_cats
+            ]
+        categories = data["categories"]
+        if not sees_class:
+            categories = [c for c in categories if c.id not in hidden_cats]
+        calc_columns = data["calculation_columns"]
+        if not sees_class:
+            calc_columns = [c for c in calc_columns if c.is_published]
+
+        student_rows = []
+        for stu in students:
+            result = gradebook_service.calculate_student(
+                offering, stu, scale=scale, data=data,
+                student_view=not sees_class,
+            )
+            entries = (data["entries_by_student"] or {}).get(stu.id, {})
+            score_rows = []
+            for comp in components:
+                entry = entries.get(comp.id)
+                # Unposted grades are invisible to students (E17).
+                visible = entry is not None and (
+                    sees_class or (entry.is_posted and not entry.is_hidden)
+                )
+                score_rows.append({
+                    "component_id": comp.id,
+                    "score_id": entry.id if visible else None,
+                    "earned_score": (
+                        str(entry.earned_score)
+                        if visible and entry.earned_score is not None
+                        else None
+                    ),
+                    "status": entry.status if visible else "pending",
+                    "is_posted": bool(entry and entry.is_posted),
+                    "is_excluded": bool(entry and entry.is_excluded),
+                })
+            student_rows.append({
+                "id": stu.id,
+                "name": stu.get_full_name(),
+                "staff_id": stu.staff_id,
+                "avatar_url": avatar_url_for(stu),
+                "scores": score_rows,
+                "total": float(result["total"]),
+                "letter_grade": result["letter_grade"],
+                "points_earned": (
+                    float(result["points_earned"])
+                    if result["points_earned"] is not None else None
+                ),
+                "points_possible": (
+                    float(result["points_possible"])
+                    if result["points_possible"] is not None else None
+                ),
+                "calculation_values": {
+                    str(info["id"]): (
+                        float(info["percentage"])
+                        if info["percentage"] is not None else None
+                    )
+                    for info in result["calculation_columns"]
+                    if sees_class or info["is_published"]
+                },
+            })
 
         payload = {
             "offering_id": int(offering_id),
+            "overall_grade_mode": offering.overall_grade_mode,
+            "overall_grade_formula": offering.overall_grade_formula,
+            "auto_zero_enabled": data["settings"].auto_zero_enabled,
+            "aggregation": data["settings"].aggregation,
             "components": [
                 {
                     "id": c.id,
                     "name": c.name,
                     "max_score": str(c.max_score),
                     "weight": str(c.weight),
+                    "category_id": c.category_id,
+                    "hidden": c.hidden,
+                    "is_extra_credit": c.is_extra_credit,
+                    "due_at": c.due_at.isoformat() if c.due_at else None,
                 }
                 for c in components
             ],
-            "students": [
+            "categories": [
                 {
-                    "id": s.id,
-                    "name": s.get_full_name(),
-                    "staff_id": s.staff_id,
-                    "avatar_url": avatar_url_for(s),
-                    "scores": [
-                        {
-                            "component_id": c.id,
-                            "score_id": scores.get((s.id, c.id), None) and scores[(s.id, c.id)].id,
-                            "earned_score": (
-                                str(scores[(s.id, c.id)].earned_score)
-                                if (s.id, c.id) in scores else None
-                            ),
-                            "status": (
-                                scores[(s.id, c.id)].status
-                                if (s.id, c.id) in scores else "pending"
-                            ),
-                        }
-                        for c in components
-                    ],
+                    "id": c.id,
+                    "name": c.name,
+                    "parent_id": c.parent_id,
+                    "weight": str(c.weight),
+                    "aggregation": c.aggregation,
+                    "hidden": c.hidden,
                 }
-                for s in students
+                for c in categories
             ],
+            "calculation_columns": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "formula": c.formula,
+                    "is_published": c.is_published,
+                    "weight": str(c.weight),
+                }
+                for c in calc_columns
+            ],
+            "students": student_rows,
         }
         _audit_sensitive_read(
             actor=request.user,
@@ -1680,15 +1894,25 @@ class ScoreEntryViewSet(viewsets.ModelViewSet):
                     continue
                 old_score = existing.earned_score if existing else None
                 old_status = existing.status if existing else ""
-                score_obj, was_created = ScoreEntry.objects.update_or_create(
-                    student_id=sid,
-                    component_id=cid,
-                    defaults={
+                requested_status = entry.get("status")
+                if requested_status in ("exempt", "excused"):
+                    defaults = {
+                        "earned_score": None,
+                        "status": requested_status,
+                        "graded_by": request.user,
+                        "graded_at": timezone.now(),
+                    }
+                else:
+                    defaults = {
                         "earned_score": Decimal(earned) if earned is not None else None,
                         "status": "graded" if earned is not None else "pending",
                         "graded_by": request.user,
                         "graded_at": timezone.now(),
-                    },
+                    }
+                score_obj, was_created = ScoreEntry.objects.update_or_create(
+                    student_id=sid,
+                    component_id=cid,
+                    defaults=defaults,
                 )
                 gradebook_service.log_grade_change(
                     score_obj, "created" if was_created else "updated",
@@ -1735,6 +1959,12 @@ class GradeRecordViewSet(viewsets.ModelViewSet):
         state_filter = self.request.query_params.get("state")
         if state_filter:
             qs = qs.filter(state=state_filter)
+        if getattr(self.request.user, "role", None) == "student":
+            # Students only see their own published grade records.
+            qs = qs.filter(
+                student=self.request.user,
+                state__in=("published", "corrected"),
+            )
         return qs
 
     @require_perm(Permission.GRADEBOOK_VIEW)
@@ -1796,9 +2026,13 @@ class GradeRecordViewSet(viewsets.ModelViewSet):
         """
         record = self.get_object()
         try:
+            from academic.services import gradebook_service
+
             record.publish(
                 published_by=request.user,
-                grading_scale=record.course_offering.course.grading_scale,
+                grading_scale=gradebook_service.grading_scale_for(
+                    record.course_offering,
+                ),
             )
         except Exception as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)

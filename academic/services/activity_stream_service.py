@@ -8,6 +8,7 @@ Pure read model: aggregates existing tables, no new state.
 """
 from datetime import timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 
 
@@ -105,6 +106,9 @@ def activity_stream(user, limit: int = 30) -> dict:
         Announcement.objects.filter(
             course_offering_id__in=offering_ids or [],
             is_published=True,
+        ).filter(
+            # Scheduled announcements stay hidden until publish_at.
+            Q(publish_at__isnull=True) | Q(publish_at__lte=now),
         )
         .filter(created_at__gte=now - timedelta(days=14))
         .select_related("course_offering__course")

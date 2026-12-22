@@ -17,7 +17,7 @@ import logging
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.utils import timezone
-from rest_framework import status, viewsets
+from rest_framework import serializers, status, viewsets
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -26,12 +26,17 @@ from rest_framework.views import APIView
 
 from collaboration import agent_tools
 from collaboration.conversations import (
+    can_grade,
     can_moderate,
     can_post,
     can_read,
+    configure_grading,
     create_conversation,
     create_post,
     get_or_create_class_conversation,
+    grade_participant,
+    grading_participants,
+    own_grade,
     delete_post,
     restore_revision,
     revision_history,
@@ -41,6 +46,7 @@ from collaboration.conversations import (
 )
 from collaboration.models import (
     Conversation,
+    ConversationGrade,
     ConversationParticipant,
     NotificationPreference,
     Post,
@@ -66,6 +72,123 @@ from collaboration.serializers import (
 logger = logging.getLogger(__name__)
 
 
+# ── Graded discussions/journals (P1) ────────────────────────────────────────
+#
+# The grading serializers live here, subclassing the Sprint 19 ones, so
+# the conversation payload gains points/group/own-grade without a second
+# definition of the base shape. ``my_grade`` is the caller's own row
+# only — a student never receives another student's grade or feedback
+# in any payload this viewset returns, group journal included.
+
+
+
+class ConversationGradeSerializer(serializers.ModelSerializer):
+    graded_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ConversationGrade
+        fields = [
+            "id", "student", "score", "feedback", "graded_by",
+            "graded_by_name", "graded_at", "score_entry",
+        ]
+        read_only_fields = fields
+
+    def get_graded_by_name(self, obj):
+        if not obj.graded_by_id:
+            return None
+        return obj.graded_by.get_full_name() or obj.graded_by.email
+
+
+class GradedConversationSerializer(ConversationSerializer):
+    group_name = serializers.SerializerMethodField()
+    is_graded = serializers.BooleanField(read_only=True)
+    can_grade = serializers.SerializerMethodField()
+    my_grade = serializers.SerializerMethodField()
+
+    class Meta(ConversationSerializer.Meta):
+        fields = ConversationSerializer.Meta.fields + [
+            "points_possible", "grade_weight", "grade_component",
+            "group", "group_name", "is_graded", "can_grade", "my_grade",
+        ]
+        read_only_fields = ConversationSerializer.Meta.read_only_fields + [
+            "points_possible", "grade_weight", "grade_component",
+            "group", "group_name", "is_graded", "can_grade", "my_grade",
+        ]
+
+    def get_group_name(self, obj):
+        return obj.group.name if obj.group_id else None
+
+    def get_can_grade(self, obj):
+        request = self.context.get("request")
+        return bool(request) and can_grade(request.user, obj)
+
+    def get_my_grade(self, obj):
+        request = self.context.get("request")
+        if not request or not obj.is_graded:
+            return None
+        # Prefetched by the viewset (caller's rows only); fall back to a
+        # query for single-object paths that did not prefetch.
+        prefetched = getattr(obj, "my_grades", None)
+        grade = prefetched[0] if prefetched else (
+            None if prefetched is not None else own_grade(request.user, obj)
+        )
+        if grade is None:
+            return None
+        return ConversationGradeSerializer(grade).data
+
+
+class GradedConversationCreateSerializer(ConversationCreateSerializer):
+    # Null/absent points = ungraded. The engine enforces staff-only,
+    # kind, group and offering rules; shape only here.
+    points_possible = serializers.DecimalField(
+        max_digits=7, decimal_places=2, required=False, allow_null=True,
+    )
+    grade_weight = serializers.DecimalField(
+        max_digits=5, decimal_places=2, required=False, allow_null=True,
+    )
+    group_id = serializers.IntegerField(required=False, allow_null=True)
+    journal_owner_id = serializers.IntegerField(
+        required=False, allow_null=True,
+    )
+
+
+class GradeParticipantSerializer(serializers.Serializer):
+    student_id = serializers.IntegerField()
+    score = serializers.DecimalField(
+        max_digits=7, decimal_places=2, required=False, allow_null=True,
+        default=None,
+    )
+    feedback = serializers.CharField(
+        required=False, allow_blank=True, default="",
+    )
+
+
+class ConfigureGradingSerializer(serializers.Serializer):
+    points_possible = serializers.DecimalField(
+        max_digits=7, decimal_places=2, required=False, allow_null=True,
+        default=None,
+    )
+    grade_weight = serializers.DecimalField(
+        max_digits=5, decimal_places=2, required=False, allow_null=True,
+        default=None,
+    )
+
+
+def _participant_row(row):
+    """One instructor grading-list row (staff payload only)."""
+    student = row["student"]
+    grade = row["grade"]
+    return {
+        "student_id": student.id,
+        "student_name": student.get_full_name() or student.email,
+        "post_count": row["post_count"],
+        "last_post_at": row["last_post_at"],
+        "grade": (
+            ConversationGradeSerializer(grade).data if grade else None
+        ),
+    }
+
+
 def _refusal(exc: ValidationError):
     """ValidationError → 400 with the messages, as Sprint 16/17/18 do."""
     return Response({"detail": "; ".join(exc.messages)},
@@ -82,7 +205,7 @@ class ConversationViewSet(viewsets.ModelViewSet):
     capable of.
     """
 
-    serializer_class = ConversationSerializer
+    serializer_class = GradedConversationSerializer
     permission_classes = [IsAuthenticated, FlagEnabled]
     required_flag = FLAG_CONVERSATIONS
     http_method_names = ["get", "post", "head", "options"]
@@ -100,9 +223,19 @@ class ConversationViewSet(viewsets.ModelViewSet):
     FILTER_PARAMS = ("kind", "course_offering", "visibility", "is_archived")
 
     def get_queryset(self):
+        from django.db.models import Prefetch
+
         qs = visible_conversations(self.request.user).select_related(
-            "course_offering__course", "author",
-        )
+            "course_offering__course", "author", "group",
+        ).prefetch_related(Prefetch(
+            # The caller's own grade rows only — ``my_grade`` must never
+            # become a window into a classmate's mark.
+            "grades",
+            queryset=ConversationGrade.objects.filter(
+                student=self.request.user,
+            ).select_related("graded_by"),
+            to_attr="my_grades",
+        ))
         params = self.request.query_params
 
         kind = (params.get("kind") or "").strip()
@@ -153,7 +286,7 @@ class ConversationViewSet(viewsets.ModelViewSet):
         return ctx
 
     def create(self, request, *args, **kwargs):
-        payload = ConversationCreateSerializer(data=request.data)
+        payload = GradedConversationCreateSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         data = payload.validated_data
 
@@ -197,6 +330,26 @@ class ConversationViewSet(viewsets.ModelViewSet):
                 return Response({"detail": "No such assessment."},
                                 status=status.HTTP_404_NOT_FOUND)
 
+        group = None
+        if data.get("group_id"):
+            from academic.models.course_groups import CourseGroup
+
+            group = CourseGroup.objects.select_related("group_set").filter(
+                pk=data["group_id"]).first()
+            if group is None:
+                return Response({"detail": "No such course group."},
+                                status=status.HTTP_404_NOT_FOUND)
+
+        journal_owner = None
+        if data.get("journal_owner_id"):
+            from accounts.models import CustomUser
+
+            journal_owner = CustomUser.objects.filter(
+                pk=data["journal_owner_id"]).first()
+            if journal_owner is None:
+                return Response({"detail": "No such journal owner."},
+                                status=status.HTTP_404_NOT_FOUND)
+
         try:
             conversation = create_conversation(
                 actor=request.user,
@@ -211,6 +364,10 @@ class ConversationViewSet(viewsets.ModelViewSet):
                 content_item=content_item,
                 assignment=assignment,
                 assessment=assessment,
+                points_possible=data.get("points_possible"),
+                grade_weight=data.get("grade_weight"),
+                group=group,
+                journal_owner=journal_owner,
             )
         except ValidationError as exc:
             return Response({"detail": "; ".join(exc.messages)},
@@ -364,6 +521,113 @@ class ConversationViewSet(viewsets.ModelViewSet):
             ParticipantSerializer(created, many=True).data,
             status=status.HTTP_201_CREATED,
         )
+
+    # ── grading (graded discussions/journals, P1) ───────────────────────────
+
+    @action(detail=True, methods=["get"], url_path="grades")
+    def grades(self, request, pk=None):
+        """
+        GET the grading state. Staff get the participant list with every
+        grade; a student gets only their own grade (group-journal
+        members included — posts are shared, marks are not).
+        """
+        conversation = self.get_object()
+        payload = {
+            "conversation": conversation.id,
+            "kind": conversation.kind,
+            "points_possible": (
+                str(conversation.points_possible)
+                if conversation.points_possible is not None else None
+            ),
+            "grade_weight": (
+                str(conversation.grade_weight)
+                if conversation.grade_weight is not None else None
+            ),
+            "grade_component": conversation.grade_component_id,
+            "group": conversation.group_id,
+            "group_name": (
+                conversation.group.name if conversation.group_id else None
+            ),
+            "is_graded": conversation.is_graded,
+            "can_grade": can_grade(request.user, conversation),
+        }
+        if payload["can_grade"]:
+            payload["participants"] = [
+                _participant_row(row)
+                for row in grading_participants(conversation)
+            ]
+        else:
+            grade = own_grade(request.user, conversation)
+            payload["my_grade"] = (
+                ConversationGradeSerializer(grade).data if grade else None
+            )
+        return Response(payload)
+
+    @action(detail=True, methods=["post"], url_path="grade")
+    def grade(self, request, pk=None):
+        """POST {student_id, score, feedback} — grade one participant.
+
+        ``score: null`` clears the mark and its gradebook entry.
+        """
+        conversation = self.get_object()
+        if not can_grade(request.user, conversation):
+            return Response(
+                {"detail": "Only teaching staff can grade this conversation."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        payload = GradeParticipantSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        data = payload.validated_data
+
+        from accounts.models import CustomUser
+
+        student = CustomUser.objects.filter(pk=data["student_id"]).first()
+        if student is None:
+            return Response({"detail": "No such student."},
+                            status=status.HTTP_404_NOT_FOUND)
+        try:
+            grade = grade_participant(
+                conversation=conversation, actor=request.user,
+                student=student, score=data.get("score"),
+                feedback=data.get("feedback", ""),
+            )
+        except ValidationError as exc:
+            return _refusal(exc)
+        row = next(
+            (r for r in grading_participants(conversation)
+             if r["student"].id == student.id),
+            {"student": student, "post_count": 0, "last_post_at": None,
+             "grade": grade},
+        )
+        return Response({
+            **_participant_row(row),
+            "grade_component": conversation.grade_component_id,
+        })
+
+    @action(detail=True, methods=["post"], url_path="grading")
+    def grading(self, request, pk=None):
+        """POST {points_possible, grade_weight} — set/change/clear points.
+
+        ``points_possible: null`` makes the conversation ungraded again
+        and removes its gradebook column (grade/feedback rows are kept).
+        """
+        conversation = self.get_object()
+        if not can_grade(request.user, conversation):
+            return Response(
+                {"detail": "Only teaching staff can set points on this conversation."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        payload = ConfigureGradingSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        try:
+            updated = configure_grading(
+                conversation=conversation, actor=request.user,
+                points_possible=payload.validated_data.get("points_possible"),
+                grade_weight=payload.validated_data.get("grade_weight"),
+            )
+        except ValidationError as exc:
+            return _refusal(exc)
+        return Response(self.get_serializer(updated).data)
 
     # ── wiki ────────────────────────────────────────────────────────────────
 

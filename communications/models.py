@@ -253,3 +253,36 @@ class AuditEvent(models.Model):
 
     def __str__(self):
         return f"[{self.action}] {self.target_type}/{self.target_id} by {self.actor_email}"
+
+
+class WebPushSubscription(models.Model):
+    """A browser Web Push subscription (P1 item 12, audit F5).
+
+    Lives in communications rather than collaboration (whose models module
+    is owned elsewhere); the sender in ``collaboration.push`` reads it.
+    Each subscription is mirrored by a ``collaboration.PushDevice`` row
+    (platform=web, token=endpoint) so the existing PushDelivery queue —
+    which hangs off PushDevice — covers web push without a second queue.
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="web_push_subscriptions",
+    )
+    endpoint = models.URLField(max_length=512, unique=True)
+    p256dh = models.CharField(max_length=255)
+    auth = models.CharField(max_length=255)
+    user_agent = models.CharField(max_length=255, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "web_push_subscriptions"
+        ordering = ["-updated_at"]
+        indexes = [models.Index(fields=["user", "is_active"])]
+
+    def __str__(self):
+        return f"{self.user_id} web-push {self.endpoint[:48]}…"

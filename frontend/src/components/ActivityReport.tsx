@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { activityApi, calculationsApi } from '@/api/peerReview';
+import { componentsApi, gradeCategoriesApi } from '@/api/gradebook';
+import { FormulaBuilder } from '@/components/gradebook/FormulaBuilder';
 import { unpackList } from '@/api/pagination';
 
 /**
@@ -15,6 +17,9 @@ export function ActivityReport({
   canView: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [showBuilder, setShowBuilder] = useState(false);
+  const [columnName, setColumnName] = useState('');
+  const [columnFormula, setColumnFormula] = useState('');
   const queryClient = useQueryClient();
 
   const { data: report } = useQuery({
@@ -35,13 +40,33 @@ export function ActivityReport({
     enabled: open && canView,
   });
 
+  const { data: components } = useQuery({
+    queryKey: ['assessment-components', String(offeringId)],
+    queryFn: async () =>
+      unpackList(
+        (await componentsApi.list({ offering_id: String(offeringId) })).data,
+      ),
+    enabled: open && canView,
+  });
+  const { data: categories } = useQuery({
+    queryKey: ['grade-categories', offeringId],
+    queryFn: async () =>
+      unpackList((await gradeCategoriesApi.list(offeringId)).data),
+    enabled: open && canView,
+  });
+
   const createColumn = useMutation({
     mutationFn: ({ name, formula }: { name: string; formula: string }) =>
       calculationsApi.create({ offering: offeringId, name, formula }),
-    onSuccess: () =>
+    onSuccess: () => {
+      setShowBuilder(false);
+      setColumnName('');
+      setColumnFormula('');
       queryClient.invalidateQueries({
         queryKey: ['calculation-columns', offeringId],
-      }),
+      });
+      queryClient.invalidateQueries({ queryKey: ['scoring-grid'] });
+    },
   });
 
   if (!canView) return null;
@@ -139,25 +164,60 @@ export function ActivityReport({
                 </button>
               </div>
             ))}
-            <button
-              onClick={() => {
-                const name = window.prompt('Column name?');
-                if (!name) return;
-                const formula = window.prompt(
-                  'Formula (e.g. [Midterm] * 0.4 + [Final] * 0.6)?',
-                );
-                if (!formula) return;
-                createColumn.mutate({ name, formula });
-              }}
-              disabled={createColumn.isPending}
-              className="text-[11px] text-primary-600 hover:text-primary-700 font-medium mt-1"
-            >
-              + New calculation column
-            </button>
+            {!showBuilder ? (
+              <button
+                onClick={() => setShowBuilder(true)}
+                className="text-[11px] text-primary-600 hover:text-primary-700 font-medium mt-1"
+              >
+                + New calculation column
+              </button>
+            ) : (
+              <div className="mt-2 space-y-2 rounded-md border border-neutral-200 p-3">
+                <label className="block">
+                  <span className="text-xs font-medium text-neutral-700">
+                    Column name
+                  </span>
+                  <input
+                    className="input mt-1"
+                    value={columnName}
+                    onChange={(e) => setColumnName(e.target.value)}
+                    placeholder="e.g. Best of quizzes"
+                  />
+                </label>
+                <FormulaBuilder
+                  value={columnFormula}
+                  onChange={setColumnFormula}
+                  items={components ?? []}
+                  categories={categories ?? []}
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() =>
+                      createColumn.mutate({
+                        name: columnName,
+                        formula: columnFormula,
+                      })
+                    }
+                    disabled={
+                      !columnName || !columnFormula || createColumn.isPending
+                    }
+                    className="rounded-md bg-primary-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-700 disabled:opacity-50"
+                  >
+                    {createColumn.isPending ? 'Creating…' : 'Create column'}
+                  </button>
+                  <button
+                    onClick={() => setShowBuilder(false)}
+                    className="text-xs font-medium text-neutral-600 hover:text-neutral-800"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
             {createColumn.isError && (
               <p className="text-[11px] text-red-500 mt-1">
-                Invalid formula — use only numbers, + - * /, parentheses and
-                [Component] references.
+                Invalid formula — references must be existing items or
+                categories; AVG/MIN/MAX/SUM are available.
               </p>
             )}
           </div>

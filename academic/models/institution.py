@@ -288,15 +288,18 @@ class Term(models.Model):
 class GradingScale(models.Model):
     """
     Configurable grading scale supporting letter grades, percentages,
-    pass/fail, and custom schemes.
+    pass/fail, competence (Competent / Not Yet Competent), and custom
+    schemes.
     """
 
     SCALE_TYPE_CHOICES = [
         ("letter", "Letter Grade (A-F)"),
         ("percentage", "Percentage (0-100)"),
         ("pass_fail", "Pass/Fail"),
+        ("competence", "Competence (Competent / Not Yet Competent)"),
         ("custom", "Custom"),
     ]
+    SCALE_TYPES = frozenset(value for value, _label in SCALE_TYPE_CHOICES)
 
     institution = models.ForeignKey(
         Institution, on_delete=models.CASCADE, related_name="grading_scales"
@@ -314,6 +317,23 @@ class GradingScale(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.get_scale_type_display()})"
+
+    def clean(self):
+        if self.scale_type not in self.SCALE_TYPES:
+            raise ValidationError(
+                {"scale_type": f"Invalid scale type: {self.scale_type!r}."}
+            )
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+        if self.is_default:
+            # Single default per institution: setting this scale as the
+            # default clears the flag on every sibling, so the gradebook's
+            # is_default fallback can never be ambiguous.
+            type(self).objects.filter(
+                institution_id=self.institution_id, is_default=True,
+            ).exclude(pk=self.pk).update(is_default=False)
 
     def grade_for_percentage(self, percentage) -> "GradePoint | None":
         """The band a percentage falls in — the scale's actual conversion.
@@ -341,7 +361,12 @@ class GradePoint(models.Model):
     grading_scale = models.ForeignKey(
         GradingScale, on_delete=models.CASCADE, related_name="grade_points"
     )
-    letter_grade = models.CharField(max_length=5, help_text="e.g. 'A', 'A-', 'B+'")
+    # Widened from 5 so competence bands can carry their full verdict
+    # ("Competent" / "Not Yet Competent"), not just letter grades.
+    letter_grade = models.CharField(
+        max_length=32,
+        help_text="e.g. 'A', 'A-', 'B+', 'Competent', 'Not Yet Competent'",
+    )
     grade_point = models.DecimalField(
         max_digits=4, decimal_places=2,
         help_text="Numeric value, e.g. 4.00 for A, 3.67 for A-",
@@ -361,8 +386,53 @@ class GradePoint(models.Model):
         ordering = ["grading_scale", "sort_order"]
         unique_together = [("grading_scale", "letter_grade")]
 
+    #: The only band labels a competence schema may carry, mapped to the
+    #: passing verdict each label means. ``is_passing`` is derived from
+    #: the label for competence (and pass/fail) bands, so a band can
+    #: never be labelled "Not Yet Competent" yet marked passing.
+    COMPETENCE_LABELS = {
+        "competent": True,
+        "not yet competent": False,
+    }
+    PASS_FAIL_LABELS = {
+        "pass": True,
+        "fail": False,
+    }
+
     def __str__(self):
         return f"{self.letter_grade} ({self.grade_point})"
+
+    def clean(self):
+        errors = {}
+        if self.min_percentage is not None and self.max_percentage is not None:
+            if self.min_percentage > self.max_percentage:
+                errors["min_percentage"] = (
+                    "Minimum percentage cannot exceed maximum percentage."
+                )
+            if self.min_percentage < 0 or self.max_percentage > 100:
+                errors["max_percentage"] = (
+                    "Band percentages must lie within 0-100."
+                )
+        scale_type = None
+        if self.grading_scale_id:
+            scale_type = self.grading_scale.scale_type
+        label = (self.letter_grade or "").strip().lower()
+        if scale_type == "competence":
+            if label not in self.COMPETENCE_LABELS:
+                errors["letter_grade"] = (
+                    "Competence bands must be labelled 'Competent' or "
+                    "'Not Yet Competent'."
+                )
+            else:
+                self.is_passing = self.COMPETENCE_LABELS[label]
+        elif scale_type == "pass_fail" and label in self.PASS_FAIL_LABELS:
+            self.is_passing = self.PASS_FAIL_LABELS[label]
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        return super().save(*args, **kwargs)
 
     def percentage_to_grade(self, percentage: float) -> "GradePoint | None":
         """Map a numeric percentage to a grade within this scale."""

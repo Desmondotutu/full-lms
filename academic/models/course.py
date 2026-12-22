@@ -198,9 +198,22 @@ class CourseOffering(models.Model):
     )
     overall_grade_mode = models.CharField(
         max_length=20,
-        choices=[("weighted", "Weighted percentage"), ("points", "Cumulative points")],
+        choices=[
+            ("weighted", "Weighted percentage"),
+            ("points", "Cumulative points"),
+            ("advanced", "Advanced formula"),
+        ],
         default="weighted",
         help_text="How the Overall Grade is computed for this course.",
+    )
+    # Advanced Formula mode (E11): formula over category/item/calculation
+    # totals, e.g. "[Homework] * 0.4 + [Final] * 0.6" where each reference
+    # is a ratio (0-1) and the result is read as a ratio. Validated on
+    # save (clean()) — unknown references are rejected.
+    overall_grade_formula = models.TextField(
+        blank=True, default="",
+        help_text="Advanced-formula overall grade, e.g. "
+                  "'[Homework] * 0.4 + [Final] * 0.6'.",
     )
     show_overall_grade_to_students = models.BooleanField(
         default=False,
@@ -216,6 +229,30 @@ class CourseOffering(models.Model):
 
     def __str__(self):
         return f"{self.course.code}-{self.section} ({self.term.code})"
+
+    def clean(self):
+        super().clean()
+        if self.overall_grade_mode == "advanced":
+            from django.core.exceptions import ValidationError
+
+            if not (self.overall_grade_formula or "").strip():
+                raise ValidationError({
+                    "overall_grade_formula":
+                        "Advanced formula mode needs a formula.",
+                })
+            if self.pk:
+                # Validate references against this offering's items,
+                # categories and calculation columns; unknown refs are
+                # rejected rather than silently counting as 0.
+                from academic.services.gradebook_service import (
+                    validate_overall_formula,
+                )
+                try:
+                    validate_overall_formula(self, self.overall_grade_formula)
+                except ValidationError as exc:
+                    raise ValidationError(
+                        {"overall_grade_formula": exc.messages}
+                    )
 
     @property
     def enrollment_count(self):

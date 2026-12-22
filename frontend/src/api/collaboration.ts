@@ -59,12 +59,63 @@ export interface CalendarSource {
   color: string;
 }
 
+/** One student's grade in a graded discussion/journal (P1). A student
+ *  only ever receives their own row — group-journal members included. */
+export interface ConversationGrade {
+  id: number;
+  student: number;
+  /** Decimal string; null = feedback only / grade cleared. */
+  score: string | null;
+  feedback: string;
+  graded_by: number | null;
+  graded_by_name: string | null;
+  graded_at: string | null;
+  score_entry: number | null;
+}
+
+/** One row of the instructor grading list (staff payload only). */
+export interface GradingParticipant {
+  student_id: number;
+  student_name: string;
+  post_count: number;
+  last_post_at: string | null;
+  grade: ConversationGrade | null;
+}
+
+export interface ConversationGrades {
+  conversation: number;
+  kind: string;
+  points_possible: string | null;
+  grade_weight: string | null;
+  grade_component: number | null;
+  group: number | null;
+  group_name: string | null;
+  is_graded: boolean;
+  can_grade: boolean;
+  /** Staff only. */
+  participants?: GradingParticipant[];
+  /** Student only: their own grade, never a classmate's. */
+  my_grade?: ConversationGrade | null;
+}
+
 export interface Conversation {
   id: number;
   kind: ConversationKind;
   title: string;
   description: string;
   course_offering: number | null;
+  /** Graded discussions/journals (P1): null points = ungraded. */
+  points_possible?: string | null;
+  grade_weight?: string | null;
+  grade_component?: number | null;
+  /** Group journal: the course group it is assigned to. */
+  group?: number | null;
+  group_name?: string | null;
+  is_graded?: boolean;
+  /** Teaching staff of the offering: may set points and grade. */
+  can_grade?: boolean;
+  /** The caller's own grade only. */
+  my_grade?: ConversationGrade | null;
   /** Class-conversation anchors (P0c): exactly one is set on a
    *  class conversation, all null on ordinary threads. */
   content_item?: number | null;
@@ -208,8 +259,43 @@ export const collaborationApi = {
     tenant_wide?: boolean;
     visibility?: 'course' | 'participants';
     participant_ids?: number[];
+    /** Graded discussion/journal (staff only); null/absent = ungraded.
+     *  Weight defaults server-side to the points when omitted. */
+    points_possible?: string | null;
+    grade_weight?: string | null;
+    /** Group journal: assign the journal to this course group. */
+    group_id?: number | null;
+    /** Staff opening a graded journal for one student. */
+    journal_owner_id?: number | null;
   }) {
     return apiClient.post<Conversation>('/collaboration/conversations/', data);
+  },
+  /** Grading state: staff get participants + all grades; a student
+   *  gets only their own grade. */
+  getConversationGrades(conversationId: number) {
+    return apiClient.get<ConversationGrades>(
+      `/collaboration/conversations/${conversationId}/grades/`,
+    );
+  },
+  /** Grade one participant; score null clears the mark + gradebook entry. */
+  gradeParticipant(
+    conversationId: number,
+    data: { student_id: number; score: string | null; feedback?: string },
+  ) {
+    return apiClient.post<GradingParticipant & { grade_component: number | null }>(
+      `/collaboration/conversations/${conversationId}/grade/`,
+      data,
+    );
+  },
+  /** Set/change/clear points possible (null = ungraded again). */
+  configureGrading(
+    conversationId: number,
+    data: { points_possible: string | null; grade_weight?: string | null },
+  ) {
+    return apiClient.post<Conversation>(
+      `/collaboration/conversations/${conversationId}/grading/`,
+      data,
+    );
   },
   /** Get-or-create the assignment's class conversation. 201 when this call
    *  opened it, 200 when it already existed; 403 when the instructor has

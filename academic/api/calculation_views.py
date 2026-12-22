@@ -21,17 +21,23 @@ class CalculationColumnSerializer(serializers.ModelSerializer):
     class Meta:
         model = CalculationColumn
         fields = [
-            "id", "offering", "name", "formula", "is_published",
+            "id", "offering", "name", "formula", "is_published", "weight",
             "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def validate(self, attrs):
+        # Partial updates keep the stored formula/offering when omitted.
         column = CalculationColumn(
             offering=attrs.get("offering") or (
                 self.instance.offering if self.instance else None
             ),
-            formula=attrs.get("formula", ""),
+            formula=attrs.get("formula") or (
+                self.instance.formula if self.instance else ""
+            ),
+            weight=attrs.get("weight") or (
+                self.instance.weight if self.instance else 0
+            ),
         )
         try:
             column.clean()
@@ -71,13 +77,28 @@ class CalculationColumnViewSet(viewsets.ModelViewSet):
         if offering_id:
             qs = qs.filter(offering_id=offering_id)
         if user.role != "institution_admin":
+            from django.db.models import Q
+
+            from academic.models import Enrollment
             from academic.models.teaching import TeachingAssignment
-            ids = set(user.courses_taught.values_list("id", flat=True)) | set(
+            staff_ids = set(
+                user.courses_taught.values_list("id", flat=True)
+            ) | set(
                 TeachingAssignment.objects.filter(user=user).values_list(
                     "offering_id", flat=True,
                 )
             )
-            qs = qs.filter(offering_id__in=ids)
+            # Students may list published columns of offerings they are
+            # enrolled in; unpublished columns are staff-only (E12).
+            enrolled_ids = set(
+                Enrollment.objects.filter(
+                    student=user, status="active",
+                ).values_list("course_offering_id", flat=True)
+            )
+            qs = qs.filter(
+                Q(offering_id__in=staff_ids)
+                | Q(offering_id__in=enrolled_ids, is_published=True)
+            )
         return qs
 
     @require_perm(Permission.GRADEBOOK_VIEW)
@@ -127,8 +148,12 @@ class CalculationColumnViewSet(viewsets.ModelViewSet):
                 value = None
             rows.append({
                 "enrollment_id": enrollment.id,
+                "student_id": enrollment.student_id,
                 "student_name": enrollment.student.get_full_name(),
                 "value": value,
+                "percentage": (
+                    round(value * 100, 2) if value is not None else None
+                ),
             })
         return Response({"column": column.name, "rows": rows})
 

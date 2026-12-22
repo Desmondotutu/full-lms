@@ -165,13 +165,28 @@ def _parse_dt(value):
 # Layout and attempt creation
 # ---------------------------------------------------------------------------
 
-def _question_entry(version, points):
+def attempt_seed(attempt) -> str:
+    """The per-attempt randomization seed every delivery surface uses.
+
+    The snapshot froze it at attempt start; layout/review calls derive
+    the same question/option order from it, so a resumed attempt shows
+    exactly the paper the student started. Legacy attempts without a
+    snapshot fall back to a seed derived from the attempt id — still
+    stable for that attempt, still different across attempts.
+    """
+    snapshot = getattr(attempt, "snapshot", None)
+    seed = getattr(snapshot, "randomization_seed", None)
+    return seed or f"attempt:{attempt.id}"
+
+
+def _question_entry(version, points, *, seed=None, shuffle_options=False):
     # P0b: freeze the sanitized content projection, not just stem/options
     # — matching pairs, ordering items, passages and fill-blank stems
     # live only in content, and the raw blob carries answer keys.
     from assessment.services.question_engine import render_question
 
-    rendered = render_question(version)
+    rendered = render_question(
+        version, seed=seed, shuffle_options=shuffle_options)
     return {
         "id": version.id,
         "stem": rendered["stem"],
@@ -183,8 +198,21 @@ def _question_entry(version, points):
 
 
 def build_snapshot_data(assessment, *, seed=None, include_answers=True):
-    """Freeze the quiz paper.  Random pools are resolved once here."""
+    """Freeze the quiz paper.  Random pools are resolved once here.
+
+    P1 (E2): ``shuffle_questions`` / ``shuffle_options`` are honoured
+    here, driven by the per-attempt ``seed`` (a fresh uuid per attempt
+    start, frozen on the snapshot). The same seed reproduces the same
+    paper — resume/layout derive the identical order — while different
+    attempts get different papers. Question order is shuffled within
+    each section (sections carry their own instructions/timing, so
+    they stay structural); for slot-configured quizzes the questions
+    shuffle globally and page sizes are preserved by reassigning the
+    original page sequence onto the shuffled order.
+    """
     rng = random.Random(seed or "fixed")
+    shuffle_q = bool(assessment.shuffle_questions)
+    shuffle_o = bool(assessment.shuffle_options)
     snapshot = {"title": assessment.title, "sections": []}
     configured = list(assessment.slots.all().order_by("page", "sort_order", "slot_number"))
     if configured:
@@ -195,10 +223,17 @@ def build_snapshot_data(assessment, *, seed=None, include_answers=True):
                 points = slot.max_mark if slot.max_mark is not None else (
                     version.default_mark or version.points
                 )
-                question = _question_entry(version, points)
+                question = _question_entry(
+                    version, points, seed=seed, shuffle_options=shuffle_o)
                 question["page"] = slot.page
                 question["slot_number"] = slot.slot_number
                 section["questions"].append(question)
+        if shuffle_q and len(section["questions"]) > 1:
+            pages = [q["page"] for q in section["questions"]]
+            rng.shuffle(section["questions"])
+            for position, question in enumerate(section["questions"], start=1):
+                question["page"] = pages[position - 1]
+                question["slot_number"] = position
         snapshot["sections"].append(section)
         return snapshot
 
@@ -211,7 +246,7 @@ def build_snapshot_data(assessment, *, seed=None, include_answers=True):
         pool_count = section.pool_count
         if pool_count and pool_count < len(assigned):
             assigned = rng.sample(assigned, pool_count)
-        if section.randomize_questions:
+        if section.randomize_questions or shuffle_q:
             assigned = list(assigned)
             rng.shuffle(assigned)
         sec_data = {
@@ -222,7 +257,9 @@ def build_snapshot_data(assessment, *, seed=None, include_answers=True):
         }
         for sq in assigned:
             qv = sq.question_version
-            q = _question_entry(qv, sq.effective_points)
+            q = _question_entry(
+                qv, sq.effective_points, seed=seed,
+                shuffle_options=shuffle_o)
             q["section_order"] = section.order
             q["question_order"] = sq.order
             sec_data["questions"].append(q)
@@ -450,7 +487,14 @@ def grade_attempt_engine(attempt, *, regrade=False):
             unanswered += 1
             continue
         if question_type in question_engine.MANUAL_TYPES:
-            if answer_data is None and (answer_row is None or not answer_row.answer_data):
+            # A marker's final fraction counts even for a blank answer
+            # (grading a blank script is a decision, not an absence);
+            # without one, a blank is unanswered and an answered essay
+            # is pending manual grading — including parallel grading
+            # awaiting its second mark or a moderation decision (E20),
+            # where the fraction is deliberately withheld.
+            if qa.final_fraction is None and answer_data is None and (
+                    answer_row is None or not answer_row.answer_data):
                 unanswered += 1
                 continue
             if qa.final_fraction is None:
@@ -518,6 +562,14 @@ def grade_attempt_engine(attempt, *, regrade=False):
             "percentage": str(attempt.percentage),
             "passed": attempt.passed,
         })
+    elif pending_manual > 0 and attempt.total_score is not None:
+        # Totals are not final while manual grading is pending (e.g.
+        # parallel grading awaiting the second mark / moderation):
+        # withdraw any earlier total rather than present it as final.
+        attempt.total_score = None
+        attempt.percentage = None
+        attempt.passed = None
+        attempt.save(update_fields=["total_score", "percentage", "passed"])
     return report
 
 
@@ -554,11 +606,83 @@ def regrade_attempt(attempt):
 
 def manual_grade_slot(attempt, slot_number, fraction, *, comment="", grader=None,
                       sequence_number=None):
+    """Grade one slot by hand.
+
+    P1 (E18/E20): the mark is also recorded as a ``ManualMarking`` so
+    blind/parallel state exists for the results UI. In ``double`` mode
+    the grader's fraction is *their* mark, not the final grade: the
+    final grade is applied only when the pair reconciles (average
+    within tolerance) or a moderator decides — until then the slot
+    stays ``needsgrading`` and attempt totals stay pending. In
+    ``none``/``blind`` mode behaviour is unchanged (the mark applies
+    immediately), with ``is_blind`` recorded under blind grading.
+    """
     if grader is not None and not is_staff_user(grader, attempt.assessment):
         raise PermissionError("Only staff can grade attempts.")
     slot = current_slot(attempt, slot_number)
     if slot is None or slot.question_attempt is None:
         raise ValueError("Slot not found for this attempt.")
+    assessment = attempt.assessment
+    mode = assessment.anonymous_grading
+    frac_in = Decimal(str(fraction))
+    if frac_in < 0 or frac_in > 1:
+        raise ValueError("Fraction must be between 0 and 1.")
+    answer_row, _ = AttemptAnswer.objects.get_or_create(
+        attempt=attempt, question_version=slot.question_version,
+        defaults={
+            "section_order": slot.page,
+            "question_order": slot.slot_number,
+            "status": "submitted",
+        },
+    )
+
+    if mode == "double" and grader is not None:
+        from assessment.services.grading_modes import record_manual_mark
+
+        score = (frac_in * slot.max_mark).quantize(
+            ZERO, rounding=ROUND_HALF_UP)
+        marking, reconciliation = record_manual_mark(
+            answer_row, grader, score, slot.max_mark, comment=comment)
+        # Record the grader's step for the audit trail without letting
+        # it set the final fraction: reconciliation owns that. The
+        # engine step is written, then the fraction is restored to
+        # whatever reconciliation decided (final, or None while the
+        # pair is incomplete / in moderation).
+        step = question_engine.manual_grade(
+            slot.question_attempt, frac_in, comment=comment, grader=grader,
+            sequence_number=sequence_number,
+        )
+        q_attempt = slot.question_attempt
+        q_attempt.refresh_from_db()
+        final = reconciliation["final_score"] if reconciliation else None
+        if final is not None:
+            # The step above overwrote the fraction with this grader's
+            # own mark; put the reconciled final back.
+            from assessment.services.grading_modes import _apply_final
+
+            answer_row.refresh_from_db()
+            _apply_final(answer_row, final, slot.max_mark)
+        if final is None:
+            if q_attempt.final_fraction is not None:
+                q_attempt.final_fraction = None
+                q_attempt.current_state = "needsgrading"
+                q_attempt.save(update_fields=[
+                    "final_fraction", "current_state", "updated_at"])
+            answer_row.refresh_from_db()
+            if answer_row.score is not None:
+                answer_row.score = None
+                answer_row.is_correct = None
+                answer_row.save(update_fields=["score", "is_correct"])
+        grading = grade_attempt_engine(attempt)
+        grading["parallel"] = {
+            "reconciliation_status": reconciliation["reconciliation_status"],
+            "final_score": str(final) if final is not None else None,
+            "discrepancy_flagged": reconciliation["discrepancy_flagged"],
+            "marking": marking.id,
+            "is_secondary": marking.is_secondary,
+        }
+        return step, grading
+
     step = question_engine.manual_grade(
         slot.question_attempt, fraction, comment=comment, grader=grader,
         sequence_number=sequence_number,
@@ -575,6 +699,12 @@ def manual_grade_slot(attempt, slot_number, fraction, *, comment="", grader=None
             "status": "submitted",
         },
     )
+    if grader is not None:
+        from assessment.services.grading_modes import record_manual_mark
+
+        answer_row.refresh_from_db()
+        record_manual_mark(
+            answer_row, grader, score, slot.max_mark, comment=comment)
     grading = grade_attempt_engine(attempt)
     return step, grading
 
@@ -708,12 +838,22 @@ def review_payload(attempt, user, now=None):
         info: (True if staff else review_allowed(assessment, info, window))
         for info in REVIEW_INFO_TYPES
     }
+    from assessment.services.grading_modes import parallel_info, student_identity
+
+    identity = student_identity(assessment, user, attempt)
     data = {
         "attempt": attempt.id,
         "status": attempt.status,
         "is_preview": attempt.is_preview,
         "window": window,
         "options": options,
+        # P1 (E18): identity is masked for graders under blind/parallel
+        # grading until grades are released (see grading_modes).
+        "student": identity["student"],
+        "student_name": identity["student_name"],
+        "anonymous": identity["anonymous"],
+        "anonymous_grading": assessment.anonymous_grading,
+        "grades_released_at": assessment.grades_released_at,
     }
     if options["thegrade"]:
         data["grade"] = {
@@ -748,6 +888,7 @@ def review_payload(attempt, user, now=None):
                 "slot_number": slot.slot_number,
                 "page": slot.page,
                 "question_version": slot.question_version_id,
+                "attempt_answer": answer_row.id if answer_row else None,
                 "max_mark": str(slot.max_mark),
                 "score": (
                     str(answer_row.score)
@@ -757,8 +898,16 @@ def review_payload(attempt, user, now=None):
                 "question": render_question(
                     slot.question_version,
                     include_answers=bool(options["correct_answers"]),
+                    seed=attempt_seed(attempt),
+                    shuffle_options=bool(assessment.shuffle_options),
                 ),
             }
+            if staff and answer_row is not None:
+                # P1 (E20): both marks / discrepancy / reconciliation
+                # for the grading UI. Staff-only: a student reviewing
+                # their own attempt gets the final grade, not the two
+                # graders' individual marks.
+                row["parallel"] = parallel_info(answer_row, user)
             if options["responses"]:
                 row["answer_data"] = (
                     answer_row.answer_data if answer_row else (
@@ -855,23 +1004,29 @@ def _final_percentage(attempts, method):
     return max(values)
 
 
-def reports(assessment, kind):
+def reports(assessment, kind, viewer=None):
+    from assessment.services.grading_modes import student_identity
+
     attempts = AssessmentAttempt.objects.filter(
         assessment=assessment, is_preview=False,
     ).exclude(status="in_progress").select_related("student")
     if kind == "attempts":
-        return [
-            {
-                "attempt": a.id, "student": a.student_id,
-                "student_name": a.student.get_full_name(),
+        rows = []
+        for a in attempts.order_by("student_id", "attempt_number"):
+            # P1 (E18): reports are a results API — anonymous grading
+            # masks identity here too until grades are released.
+            identity = student_identity(assessment, viewer, a)
+            rows.append({
+                "attempt": a.id, "student": identity["student"],
+                "student_name": identity["student_name"],
+                "anonymous": identity["anonymous"],
                 "status": a.status, "attempt_number": a.attempt_number,
                 "started_at": a.started_at, "submitted_at": a.submitted_at,
                 "total_score": str(a.total_score) if a.total_score is not None else None,
                 "percentage": str(a.percentage) if a.percentage is not None else None,
                 "passed": a.passed,
-            }
-            for a in attempts.order_by("student_id", "attempt_number")
-        ]
+            })
+        return rows
     if kind == "grades":
         by_student = {}
         for a in attempts:
@@ -879,9 +1034,11 @@ def reports(assessment, kind):
         rows = []
         for student_id, items in by_student.items():
             selected = _final_percentage(items, assessment.grading_method)
+            identity = student_identity(assessment, viewer, items[0])
             rows.append({
-                "student": student_id,
-                "student_name": items[0].student.get_full_name(),
+                "student": identity["student"],
+                "student_name": identity["student_name"],
+                "anonymous": identity["anonymous"],
                 "attempts": len(items),
                 "percentage": str(selected) if selected is not None else None,
                 "passed": (

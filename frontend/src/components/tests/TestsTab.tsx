@@ -405,7 +405,7 @@ const BLANK_FORM: TestFormValues = {
   maxAttempts: '1',
   cooldown: '0',
   deadline: '',
-  passingScorePct: '50',
+  passingScorePct: '70',
   showResultsAfter: true,
   showCorrectAnswers: false,
   shuffleQuestions: false,

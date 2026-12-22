@@ -2,7 +2,12 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
-import { assessmentsApi, attemptsApi } from '@/api/assessment';
+import {
+  assessmentsApi,
+  attemptsApi,
+  manualMarkingsApi,
+  type ParallelMarkingInfo,
+} from '@/api/assessment';
 import { unpackList } from '@/api/pagination';
 import { Modal } from '@/components/Modal';
 import { useToast } from '@/hooks/useToast';
@@ -15,8 +20,14 @@ import type {
 
 /**
  * Test results (staff): attempts table, regrade, per-attempt review with
- * manual grading for essay / passage-based (and any unscored) questions,
- * plus the question-analysis summary.
+ * manual grading for essay / passage-based (and any unscored) questions.
+ * Question analysis lives in QuestionAnalysisPanel (its own tab panel);
+ * the duplicate summary that used to sit here was removed (13a).
+ *
+ * P1: under blind/parallel grading the API masks student identity
+ * (anonymous label) until grades are released — the release button
+ * below posts them. Parallel-graded questions show both marks, the
+ * discrepancy state, and the moderation action.
  *
  * `AttemptReviewPanel` is also exported for the student "view result"
  * surface in TestsTab (read-only: pass `canGrade={false}`).
@@ -50,7 +61,14 @@ function trimNum(value: string | number | null | undefined): string {
   return Number.isNaN(number) ? String(value) : String(number);
 }
 
-type AttemptRow = AssessmentAttempt & { answers_count?: number };
+type AttemptRow = AssessmentAttempt & {
+  answers_count?: number;
+  anonymous?: boolean;
+};
+
+type AssessmentWithRelease = Assessment & {
+  grades_released_at?: string | null;
+};
 
 const MANUAL_TYPES = new Set(['essay', 'passage_based']);
 
@@ -81,11 +99,10 @@ export function TestResults({
   });
   const attempts = attemptsQuery.data ?? [];
 
-  const analysisQuery = useQuery({
-    queryKey: ['test-question-analysis', assessment.id],
-    queryFn: async () => (await assessmentsApi.questionAnalysis(assessment.id)).data,
-  });
-  const analysis = analysisQuery.data;
+  const anonymousMode = assessment.anonymous_grading ?? 'none';
+  const [releasedAt, setReleasedAt] = useState<string | null>(
+    (assessment as AssessmentWithRelease).grades_released_at ?? null,
+  );
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: attemptsKey });
@@ -112,6 +129,30 @@ export function TestResults({
         errorDetail(
           error,
           t('tests.regradeFailed', { defaultValue: 'Could not regrade.' }),
+        ),
+        'error',
+      ),
+  });
+
+  const releaseGrades = useMutation({
+    mutationFn: () => assessmentsApi.releaseGrades(assessment.id),
+    onSuccess: (response) => {
+      setReleasedAt(response.data.grades_released_at);
+      invalidate();
+      toast(
+        t('tests.gradesReleased', {
+          defaultValue: 'Grades released — student identities are now visible.',
+        }),
+        'success',
+      );
+    },
+    onError: (error: unknown) =>
+      toast(
+        errorDetail(
+          error,
+          t('tests.releaseFailed', {
+            defaultValue: 'Could not release grades.',
+          }),
         ),
         'error',
       ),
@@ -158,17 +199,56 @@ export function TestResults({
               pct: trimNum(assessment.passing_score_pct),
               defaultValue: 'Pass mark {{pct}}%',
             })}
+            {anonymousMode !== 'none' ? (
+              <>
+                {' · '}
+                <span className="rounded bg-violet-100 px-1.5 py-0.5 font-medium text-violet-800">
+                  {anonymousMode === 'double'
+                    ? t('tests.parallelGrading', {
+                        defaultValue: 'Parallel grading',
+                      })
+                    : t('tests.anonymousGrading', {
+                        defaultValue: 'Anonymous grading',
+                      })}
+                </span>{' '}
+                {releasedAt
+                  ? t('tests.gradesReleasedAt', {
+                      date: formatDate(releasedAt),
+                      defaultValue: 'Grades released {{date}}',
+                    })
+                  : t('tests.identitiesHidden', {
+                      defaultValue:
+                        'Student identities are hidden until grades are released.',
+                    })}
+              </>
+            ) : null}
           </p>
-          <button
-            type="button"
-            disabled={regradeAll.isPending || attempts.length === 0}
-            onClick={() => regradeAll.mutate()}
-            className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
-          >
-            {regradeAll.isPending
-              ? t('common.saving')
-              : t('tests.regradeAll', { defaultValue: 'Regrade all' })}
-          </button>
+          <span className="flex flex-wrap items-center gap-2">
+            {anonymousMode !== 'none' && !releasedAt ? (
+              <button
+                type="button"
+                disabled={releaseGrades.isPending}
+                onClick={() => releaseGrades.mutate()}
+                className="rounded bg-violet-700 px-2 py-1 text-xs font-medium text-white hover:bg-violet-800 disabled:opacity-50"
+              >
+                {releaseGrades.isPending
+                  ? t('common.saving')
+                  : t('tests.releaseGrades', {
+                      defaultValue: 'Release grades',
+                    })}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={regradeAll.isPending || attempts.length === 0}
+              onClick={() => regradeAll.mutate()}
+              className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+            >
+              {regradeAll.isPending
+                ? t('common.saving')
+                : t('tests.regradeAll', { defaultValue: 'Regrade all' })}
+            </button>
+          </span>
         </div>
 
         {attemptsQuery.isLoading ? (
@@ -226,74 +306,6 @@ export function TestResults({
             </table>
           </div>
         )}
-
-        {analysis && analysis.questions.length > 0 ? (
-          <div>
-            <h3 className="text-xs font-semibold text-neutral-800">
-              {t('tests.questionAnalysis', {
-                defaultValue: 'Question analysis',
-              })}
-              <span className="ms-2 font-normal text-neutral-500">
-                {t('tests.gradedAttempts', {
-                  count: analysis.graded_attempts,
-                  defaultValue: '{{count}} graded attempt(s)',
-                })}
-              </span>
-            </h3>
-            <div className="mt-1 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-neutral-200 text-neutral-500">
-                    <th className="py-1.5 pe-2 font-medium">
-                      {t('tests.question', { defaultValue: 'Question' })}
-                    </th>
-                    <th className="py-1.5 pe-2 font-medium">
-                      {t('tests.type', { defaultValue: 'Type' })}
-                    </th>
-                    <th className="py-1.5 pe-2 font-medium">
-                      {t('tests.attempts', { defaultValue: 'Attempts' })}
-                    </th>
-                    <th className="py-1.5 pe-2 font-medium">
-                      {t('tests.difficulty', { defaultValue: 'Difficulty' })}
-                    </th>
-                    <th className="py-1.5 font-medium">
-                      {t('tests.discrimination', {
-                        defaultValue: 'Discrimination',
-                      })}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {analysis.questions.map((row) => (
-                    <tr
-                      key={row.question_id}
-                      className="border-b border-neutral-100 align-top"
-                    >
-                      <td className="max-w-xs py-1.5 pe-2 text-neutral-700">
-                        <span className="line-clamp-2">{row.stem}</span>
-                      </td>
-                      <td className="py-1.5 pe-2 text-neutral-500">
-                        {row.question_type}
-                      </td>
-                      <td className="py-1.5 pe-2">{row.attempts}</td>
-                      <td className="py-1.5 pe-2">
-                        {trimNum(row.difficulty_pct)}% · {row.difficulty}
-                      </td>
-                      <td className="py-1.5">
-                        {row.discrimination === null
-                          ? '—'
-                          : trimNum(row.discrimination)}{' '}
-                        <span className="text-neutral-500">
-                          {row.discrimination_label}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ) : null}
       </div>
     </Modal>
   );
@@ -320,6 +332,11 @@ function AttemptRows({
       <tr className="border-b border-neutral-100 align-top">
         <td className="py-1.5 pe-2 font-medium text-neutral-800">
           {attempt.student_name ?? `#${attempt.student}`}
+          {attempt.anonymous ? (
+            <span className="ms-1 rounded bg-violet-100 px-1 py-0.5 text-[10px] text-violet-700">
+              {t('tests.anonymousBadge', { defaultValue: 'Anonymous' })}
+            </span>
+          ) : null}
           {attempt.is_preview ? (
             <span className="ms-1 rounded bg-neutral-200 px-1 py-0.5 text-[10px] text-neutral-600">
               {t('tests.previewBadge', { defaultValue: 'Preview' })}
@@ -499,6 +516,11 @@ function ReviewQuestion({
   const needsManual =
     MANUAL_TYPES.has(row.question.question_type) || row.score === null;
   const answerLines = describeAnswer(row.question, row.answer_data ?? null);
+  // P1 (E20): parallel-grading state rides along in the review payload
+  // for staff; absent for students and non-parallel assessments.
+  const parallel = (
+    row as AttemptReviewQuestion & { parallel?: ParallelMarkingInfo | null }
+  ).parallel;
 
   return (
     <article className="rounded border border-neutral-200 bg-white p-3">
@@ -563,6 +585,15 @@ function ReviewQuestion({
         </p>
       ) : null}
 
+      {canGrade && parallel ? (
+        <ParallelMarkingPanel
+          attemptId={attemptId}
+          row={row}
+          parallel={parallel}
+          onGraded={onGraded}
+        />
+      ) : null}
+
       {canGrade && needsManual ? (
         <ManualGradeForm
           key={`${row.slot_number}-${row.score ?? 'none'}`}
@@ -572,6 +603,178 @@ function ReviewQuestion({
         />
       ) : null}
     </article>
+  );
+}
+
+/**
+ * Parallel grading (E20): both graders' marks, discrepancy state, and
+ * — when the spread exceeded tolerance — the moderator's final-score
+ * action. The other grader's mark stays hidden until both exist
+ * (the API enforces that; this renders what it sends).
+ */
+function ParallelMarkingPanel({
+  attemptId,
+  row,
+  parallel,
+  onGraded,
+}: {
+  attemptId: number;
+  row: AttemptReviewQuestion;
+  parallel: ParallelMarkingInfo;
+  onGraded?: () => void;
+}) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const maxMark = Number(row.max_mark);
+  const [finalScore, setFinalScore] = useState('');
+  const finalNumber = Number(finalScore);
+  const finalValid =
+    finalScore.trim() !== '' &&
+    !Number.isNaN(finalNumber) &&
+    finalNumber >= 0 &&
+    (Number.isNaN(maxMark) || finalNumber <= maxMark);
+  const markingId = parallel.markings[0]?.id;
+
+  const moderate = useMutation({
+    mutationFn: () =>
+      manualMarkingsApi.moderate(markingId as number, {
+        final_score: String(finalNumber),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['test-attempt-review', attemptId],
+      });
+      onGraded?.();
+      toast(
+        t('tests.moderationSaved', {
+          defaultValue: 'Moderation decision saved.',
+        }),
+        'success',
+      );
+    },
+    onError: (error: unknown) =>
+      toast(
+        errorDetail(
+          error,
+          t('tests.moderationFailed', {
+            defaultValue: 'Could not save the moderation decision.',
+          }),
+        ),
+        'error',
+      ),
+  });
+
+  const statusLabel = {
+    awaiting_second: t('tests.awaitingSecondGrader', {
+      defaultValue: 'Awaiting the second grader',
+    }),
+    reconciled_average: t('tests.reconciledAverage', {
+      defaultValue: 'Reconciled — average of both marks',
+    }),
+    moderation_required: t('tests.moderationRequired', {
+      defaultValue: 'Discrepancy — moderation required',
+    }),
+    moderated: t('tests.moderated', {
+      defaultValue: 'Moderated — final score set by moderator',
+    }),
+    not_applicable: '',
+  }[parallel.reconciliation_status];
+
+  return (
+    <div className="mt-2 rounded border border-violet-200 bg-violet-50 p-2">
+      <p className="flex flex-wrap items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-violet-800">
+        {t('tests.parallelGrading', { defaultValue: 'Parallel grading' })}
+        {statusLabel ? (
+          <span className="rounded bg-white px-1.5 py-0.5 normal-case tracking-normal text-violet-700">
+            {statusLabel}
+          </span>
+        ) : null}
+        {parallel.discrepancy_flagged ? (
+          <span className="rounded bg-red-100 px-1.5 py-0.5 normal-case tracking-normal text-red-800">
+            {t('tests.discrepancy', { defaultValue: 'Discrepancy' })}
+          </span>
+        ) : null}
+      </p>
+      {parallel.assigned_graders.length > 0 ? (
+        <p className="mt-1 text-xs text-neutral-600">
+          {parallel.assigned_graders
+            .map(
+              (grader) =>
+                `${grader.role === 'primary' ? '1st' : '2nd'}: ${grader.grader_name}`,
+            )
+            .join(' · ')}
+        </p>
+      ) : null}
+      <ul className="mt-1 space-y-0.5 text-xs text-neutral-800">
+        {parallel.markings.map((marking) => (
+          <li key={marking.id} className="flex flex-wrap gap-2">
+            <span className="font-medium">
+              {marking.is_secondary
+                ? t('tests.secondaryMark', { defaultValue: 'Secondary' })
+                : t('tests.primaryMark', { defaultValue: 'Primary' })}
+              {marking.marker_name ? ` — ${marking.marker_name}` : ''}
+            </span>
+            <span>
+              {marking.score === null
+                ? t('tests.markHidden', {
+                    defaultValue: 'hidden until both marks are in',
+                  })
+                : `${trimNum(marking.score)} / ${trimNum(marking.max_score)}`}
+            </span>
+          </li>
+        ))}
+        {parallel.markings.length === 0 ? (
+          <li className="text-neutral-500">
+            {t('tests.noMarksYet', { defaultValue: 'No marks yet.' })}
+          </li>
+        ) : null}
+      </ul>
+      {parallel.final_score !== null ? (
+        <p className="mt-1 text-xs font-medium text-neutral-800">
+          {t('tests.finalScore', {
+            score: trimNum(parallel.final_score),
+            max: trimNum(row.max_mark),
+            defaultValue: 'Final: {{score}} / {{max}}',
+          })}
+        </p>
+      ) : null}
+      {parallel.reconciliation_status === 'moderation_required' &&
+      markingId !== undefined ? (
+        <form
+          className="mt-2 flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (finalValid) moderate.mutate();
+          }}
+        >
+          <label className="block text-xs text-neutral-600">
+            {t('tests.moderatorFinalScore', {
+              max: trimNum(row.max_mark),
+              defaultValue: 'Moderator final score (out of {{max}})',
+            })}
+            <input
+              type="number"
+              min="0"
+              max={Number.isNaN(maxMark) ? undefined : maxMark}
+              step="any"
+              value={finalScore}
+              onChange={(event) => setFinalScore(event.target.value)}
+              className="input mt-1 w-24 text-sm"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={!finalValid || moderate.isPending}
+            className="rounded bg-violet-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-800 disabled:opacity-50"
+          >
+            {moderate.isPending
+              ? t('common.saving')
+              : t('tests.moderate', { defaultValue: 'Set final score' })}
+          </button>
+        </form>
+      ) : null}
+    </div>
   );
 }
 

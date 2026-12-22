@@ -127,6 +127,18 @@ class Assessment(models.Model):
         help_text="Blind hides student identity from graders; parallel adds "
                   "double-marking with discrepancy flagging (ManualMarking).",
     )
+    # P1 (E18): the moment grades are released/posted. While this is
+    # null, blind/parallel grading masks student identity in every
+    # grading/results API; once set, staff holding the release
+    # permission (gradebook.edit) see identities again. Deliberately
+    # separate from show_results_after (student visibility): releasing
+    # identities to staff is the instructor's explicit posting action,
+    # not a side effect of a student seeing their own score.
+    grades_released_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="When grades were released/posted. Until then, anonymous "
+                  "grading masks student identity from graders.",
+    )
 
     # P0c (Blackboard parity): a discussion thread on the test. Mutually
     # exclusive with anonymous grading (see clean()).

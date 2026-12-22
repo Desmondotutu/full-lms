@@ -13,6 +13,8 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from core.constants import DEFAULT_PASS_MARK
+
 # ---------------------------------------------------------------------------
 # Assignment
 # ---------------------------------------------------------------------------
@@ -32,8 +34,10 @@ class Assignment(models.Model):
     grading_due_at = models.DateTimeField(null=True, blank=True)
 
     max_grade = models.DecimalField(max_digits=7, decimal_places=2, default=100)
+    # TOE default pass mark (70) — core.constants.DEFAULT_PASS_MARK is the
+    # single source of truth, shared with assessment passing scores.
     pass_grade = models.DecimalField(
-        max_digits=7, decimal_places=2, default=Decimal("50.00"),
+        max_digits=7, decimal_places=2, default=DEFAULT_PASS_MARK,
     )
     grade_component = models.ForeignKey(
         "academic.AssessmentComponent", on_delete=models.SET_NULL,
@@ -347,7 +351,7 @@ class Lesson(models.Model):
     grade_enabled = models.BooleanField(default=True)
     max_grade = models.DecimalField(max_digits=7, decimal_places=2, default=100)
     pass_grade = models.DecimalField(
-        max_digits=7, decimal_places=2, default=Decimal("50.00"),
+        max_digits=7, decimal_places=2, default=DEFAULT_PASS_MARK,
     )
     max_attempts = models.PositiveSmallIntegerField(
         default=0, help_text="0 = unlimited attempts.",

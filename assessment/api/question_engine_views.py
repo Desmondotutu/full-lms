@@ -221,6 +221,25 @@ class QuestionAttemptViewSet(viewsets.ReadOnlyModelViewSet):
                 {"error": "Only staff can grade question attempts."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if action_name.lower() == "manualgrade":
+            # P1 (E20): a raw engine step would set the final fraction
+            # directly, bypassing parallel-grading reconciliation.
+            # Double-mode marks go through the attempt manual-grade
+            # endpoint, which records/reconciles both graders' marks.
+            usage = attempt.usage
+            if usage.context_type == "assessment_attempt":
+                from assessment.models import AssessmentAttempt
+
+                parent = AssessmentAttempt.objects.select_related(
+                    "assessment").filter(pk=usage.context_id).first()
+                if parent is not None and (
+                        parent.assessment.anonymous_grading == "double"):
+                    return Response(
+                        {"error": "Parallel grading: record marks via "
+                                  "the attempt manual-grade endpoint so "
+                                  "both graders reconcile."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
         data = request.data.get("data") or {}
         seq = request.data.get("sequence_number")
         try:

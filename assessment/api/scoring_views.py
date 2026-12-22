@@ -182,23 +182,147 @@ class ManualMarkingViewSet(viewsets.ModelViewSet):
             qs = qs.filter(marker=self.request.user)
         return qs
 
-    @transaction.atomic
-    def perform_create(self, serializer):
-        marking = serializer.save(marker=self.request.user)
-        # If this is a secondary marking, check for discrepancy
-        if marking.is_secondary:
-            primary = ManualMarking.objects.filter(
-                attempt_answer=marking.attempt_answer,
-                is_secondary=False,
-            ).first()
-            if primary and primary.score is not None and marking.score is not None:
-                if primary.score != 0:
-                    diff_pct = abs(float(primary.score - marking.score)) / float(primary.score) * 100
-                    if diff_pct > float(marking.discrepancy_threshold_pct):
-                        primary.discrepancy_flagged = True
-                        primary.save(update_fields=["discrepancy_flagged"])
-                        marking.discrepancy_flagged = True
-                        marking.save(update_fields=["discrepancy_flagged"])
+    def create(self, request, *args, **kwargs):
+        """Record a mark through the grading-modes service (P1 E18/E20).
+
+        Blind mode stamps is_blind; double mode enforces two distinct
+        graders, assignment slots, and reconciliation (average within
+        10%-of-max tolerance, otherwise the moderation queue). Posting
+        again as the same marker revises that marker's own mark rather
+        than stacking a duplicate row.
+        """
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+
+        from assessment.services.grading_modes import record_manual_mark
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        answer = data["attempt_answer"]
+        try:
+            marking, reconciliation = record_manual_mark(
+                answer, request.user, data.get("score"),
+                data.get("max_score") or 1,
+                comment=data.get("general_comment", ""),
+                requested_secondary=data.get("is_secondary"),
+                rubric_scores=data.get("rubric_scores"),
+                inline_comments=data.get("inline_comments"),
+            )
+        except ValueError as exc:
+            raise DRFValidationError({"detail": str(exc)})
+        payload = ManualMarkingSerializer(
+            marking, context={"request": request}).data
+        if reconciliation is not None:
+            payload["reconciliation"] = {
+                "reconciliation_status": reconciliation["reconciliation_status"],
+                "final_score": (
+                    str(reconciliation["final_score"])
+                    if reconciliation["final_score"] is not None else None),
+                "discrepancy_flagged": reconciliation["discrepancy_flagged"],
+            }
+        return Response(payload, status=status.HTTP_201_CREATED)
+
+    def perform_update(self, serializer):
+        # A revised score re-runs reconciliation in double mode; other
+        # field edits (comments, rubric) save as before.
+        if "score" in serializer.validated_data \
+                and serializer.validated_data["score"] is not None:
+            from rest_framework.exceptions import (
+                ValidationError as DRFValidationError,
+            )
+
+            from assessment.services.grading_modes import record_manual_mark
+
+            marking = serializer.instance
+            try:
+                record_manual_mark(
+                    marking.attempt_answer, marking.marker,
+                    serializer.validated_data["score"],
+                    serializer.validated_data.get(
+                        "max_score", marking.max_score),
+                    comment=serializer.validated_data.get(
+                        "general_comment", ""),
+                    rubric_scores=serializer.validated_data.get(
+                        "rubric_scores"),
+                    inline_comments=serializer.validated_data.get(
+                        "inline_comments"),
+                )
+            except ValueError as exc:
+                raise DRFValidationError({"detail": str(exc)})
+            serializer.instance.refresh_from_db()
+            return
+        serializer.save()
+
+    @action(detail=False, methods=["get"], url_path="moderation-queue")
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def moderation_queue(self, request):
+        """GET /api/manual-markings/moderation-queue/?assessment_id=
+
+        Discrepant parallel pairs awaiting a moderator decision, with
+        student identity masked per anonymous-grading rules.
+        """
+        qs = ManualMarking.objects.filter(
+            reconciliation_status="moderation_required",
+        ).select_related(
+            "attempt_answer__attempt__student",
+            "attempt_answer__attempt__assessment",
+            "marker",
+        ).order_by("attempt_answer_id", "is_secondary")
+        assessment_id = request.query_params.get("assessment_id")
+        if assessment_id:
+            qs = qs.filter(
+                attempt_answer__attempt__assessment_id=assessment_id)
+        return Response(
+            ManualMarkingListSerializer(
+                qs, many=True, context={"request": request}).data)
+
+    @action(detail=True, methods=["post"])
+    @require_perm(Permission.ASSESSMENT_GRADE)
+    def moderate(self, request, pk=None):
+        """POST /api/manual-markings/{id}/moderate/ — moderator decision.
+
+        Body: {final_score, reason?}. The moderator must not be either
+        grader. Applies the final grade to the answer/attempt and
+        writes the ModerationAction + audit trail.
+        """
+        from assessment.services.grading_modes import moderate_answer
+
+        marking = ManualMarking.objects.select_related(
+            "attempt_answer__attempt__assessment").filter(pk=pk).first()
+        if marking is None:
+            return Response(
+                {"error": "Marking not found."},
+                status=status.HTTP_404_NOT_FOUND)
+        final_score = request.data.get("final_score")
+        if final_score is None:
+            return Response(
+                {"error": "final_score is required."},
+                status=status.HTTP_400_BAD_REQUEST)
+        try:
+            with transaction.atomic():
+                result = moderate_answer(
+                    marking.attempt_answer, request.user, final_score,
+                    reason=request.data.get("reason", ""))
+        except ValueError as exc:
+            return Response(
+                {"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        marking.refresh_from_db()
+        _audit_marking_change(
+            marking,
+            type("A", (), {
+                "action": "override",
+                "reason": request.data.get("reason", ""),
+            })(),
+            None, request)
+        payload = ManualMarkingSerializer(
+            marking, context={"request": request}).data
+        payload["reconciliation"] = {
+            "reconciliation_status": result["reconciliation_status"],
+            "final_score": str(result["final_score"]),
+            "discrepancy_flagged": result["discrepancy_flagged"],
+            "moderation_action": result["moderation_action"],
+        }
+        return Response(payload)
 
 
 # ── Manual Marking Queue ────────────────────────────────────────────────────
@@ -218,7 +342,15 @@ class ManualMarkingQueueViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     @require_perm(Permission.ASSESSMENT_GRADE)
     def assign_marker(self, request, pk=None):
-        """POST /api/marking-queues/{id}/assign_marker/"""
+        """POST /api/marking-queues/{id}/assign_marker/
+
+        Note: parallel (double) grading assigns two distinct graders
+        per attempt via /assessments/{id}/assign-graders/ — a section
+        queue has a single marker by design and is not that mechanism.
+        """
+        from accounts.models.custom_user import CustomUser
+        from assessment.services.grading_modes import GRADER_ROLES
+
         queue = self.get_object()
         marker_id = request.data.get("marker_id")
         if not marker_id:
@@ -226,7 +358,18 @@ class ManualMarkingQueueViewSet(viewsets.ModelViewSet):
                 {"error": "marker_id is required"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        queue.marker_id = marker_id
+        marker = CustomUser.objects.filter(pk=marker_id).first()
+        if marker is None:
+            return Response(
+                {"error": "Marker not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if marker.role not in GRADER_ROLES:
+            return Response(
+                {"error": "That user cannot be assigned as a marker."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        queue.marker = marker
         queue.status = "assigned"
         queue.save(update_fields=["marker", "status"])
         return Response(ManualMarkingQueueSerializer(queue).data)

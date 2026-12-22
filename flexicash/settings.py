@@ -760,6 +760,16 @@ CELERY_BEAT_SCHEDULE = {
         "task": "core_platform.tasks.validate_backups_nightly",
         "schedule": crontab(hour=1, minute=0),  # nightly, off-peak
     },
+    # P1 F1: scheduled announcements go live + notify within a minute.
+    "publish-due-announcements": {
+        "task": "academic.tasks.publish_due_announcements",
+        "schedule": crontab(minute="*"),
+    },
+    # P1 F5: drain queued Web Push deliveries.
+    "drain-push-queue": {
+        "task": "academic.tasks.drain_push_queue",
+        "schedule": crontab(minute="*/5"),
+    },
 }
 
 # Per-tenant automation lock (suggested-features 1.1/5.x bundle): when True,

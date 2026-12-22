@@ -12,6 +12,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from collaboration import calendar_views
+from collaboration.push_views import VapidPublicKeyView, WebPushSubscriptionView
 from collaboration.api import (
     AgentToolView,
     ConversationViewSet,
@@ -47,6 +48,14 @@ urlpatterns = [
 
     # ── communications suite, calendar subscriptions, push devices ─────────
     path("", include(router.urls)),
+
+    # ── web push subscriptions (P1 item 12) ─────────────────────────────────
+    path("push/vapid-public-key/", VapidPublicKeyView.as_view(),
+         name="collaboration-push-vapid-public-key"),
+    path("push/subscriptions/", WebPushSubscriptionView.as_view(),
+         name="collaboration-push-subscriptions"),
+    path("push/subscriptions/<int:pk>/", WebPushSubscriptionView.as_view(),
+         name="collaboration-push-subscription-detail"),
 
     # ── notification preferences ────────────────────────────────────────────
     path("notification-preferences/",

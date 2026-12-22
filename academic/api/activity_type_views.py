@@ -395,17 +395,28 @@ class AssignmentGradeViewSet(viewsets.ReadOnlyModelViewSet):
         )
         user = self.request.user
         if _is_staff_role(user):
-            return restrict_to_member_courses(
+            qs = restrict_to_member_courses(
                 qs, user, course_lookup="assignment__offering__course_id",
             )
-        accessible = restrict_to_member_courses(
-            Assignment.objects.all(), user,
-            course_lookup="offering__course_id",
+        else:
+            accessible = restrict_to_member_courses(
+                Assignment.objects.all(), user,
+                course_lookup="offering__course_id",
+            )
+            qs = qs.filter(
+                assignment__in=accessible, student=user,
+                workflow_state="released",
+            )
+        # ?assignment=<id> (alias ?assignment_id=) scopes the list to one
+        # assignment server-side (13b) so grading UIs no longer page
+        # through every grade and filter client-side.
+        assignment_id = (
+            self.request.query_params.get("assignment")
+            or self.request.query_params.get("assignment_id")
         )
-        return qs.filter(
-            assignment__in=accessible, student=user,
-            workflow_state="released",
-        )
+        if assignment_id:
+            qs = qs.filter(assignment_id=assignment_id)
+        return qs
 
     def _transition(self, request, target):
         grade = self.get_object()

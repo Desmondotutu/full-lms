@@ -113,6 +113,13 @@ class GradebookSettings(models.Model):
     aggregation = models.CharField(
         max_length=20, choices=AGGREGATION_CHOICES, default="weighted",
     )
+    # Automatic zeros (E14): when on, a past-due graded item with no
+    # submission materialises as a missing ScoreEntry (0) and counts in
+    # totals. Exempt/excused entries are never auto-zeroed.
+    auto_zero_enabled = models.BooleanField(
+        default=False,
+        help_text="Past-due unsubmitted items count as zero automatically.",
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -161,6 +168,12 @@ class AssessmentComponent(models.Model):
     is_offline = models.BooleanField(
         default=False,
         help_text="Work submitted outside the system (e.g. paper); graded manually.",
+    )
+    # Due date for automatic zeros (E14). When blank, the due date of a
+    # linked Assignment (grade_component) is used instead.
+    due_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text="When this item is due; drives automatic zeros.",
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -240,6 +253,17 @@ class ScoreEntry(models.Model):
     is_excluded = models.BooleanField(
         default=False, help_text="Excluded grades stay stored but do not count.",
     )
+    # Post grades (E17): posting gates student visibility — a student only
+    # ever sees posted grades in the report/grid/list APIs, mirroring the
+    # assignment grade release workflow (workflow_state="released").
+    # Entries are posted on creation by default so existing gradebooks keep
+    # their current visibility; unposting withdraws a grade from students
+    # (staff totals and views are unaffected) until it is posted again.
+    is_posted = models.BooleanField(
+        default=True,
+        help_text="Posted grades are visible to the student; unposted are not.",
+    )
+    posted_at = models.DateTimeField(null=True, blank=True)
     is_locked = models.BooleanField(default=False)
     is_hidden = models.BooleanField(default=False)
 
@@ -486,11 +510,48 @@ class GradeCalculator:
 
     @classmethod
     def from_scores_for_student(cls, course_offering_id: int, student_id: int,
-                                mode: str = "weighted") -> dict:
+                                mode: str | None = None) -> dict:
         """
         Convenience method: calculate total grade for a student
         in a course offering from ScoreEntry records.
+
+        ``mode=None`` (the default) reads the offering's
+        ``overall_grade_mode`` (E11) so every total honours the course
+        setting; pass an explicit mode to override. Advanced Formula
+        mode delegates to the gradebook service, which owns category /
+        calculation-column resolution.
         """
+        from django.apps import apps
+
+        CourseOffering = apps.get_model("academic", "CourseOffering")
+        offering = CourseOffering.objects.filter(
+            pk=course_offering_id,
+        ).select_related("course").first()
+        if mode is None:
+            mode = offering.overall_grade_mode if offering else "weighted"
+        if offering is not None:
+            from academic.services import gradebook_service
+
+            # Automatic zeros materialise first so they count here too.
+            from accounts.models import CustomUser
+
+            student = CustomUser.objects.filter(pk=student_id).first()
+            if student is not None:
+                gradebook_service.apply_automatic_zeros(offering, student)
+            if mode == "advanced":
+                result = gradebook_service.calculate_student(
+                    offering, student,
+                ) if student is not None else {"total": Decimal("0")}
+                return {
+                    "total": result["total"],
+                    "percentage": result["total"],
+                    "mode": "advanced",
+                    "formula_error": result.get("formula_error"),
+                    "components_count": result.get("counted", 0),
+                    "components_counted": result.get("counted", 0),
+                    "components_excluded": 0,
+                    "breakdown": [],
+                }
         calculator = cls()
         entries = ScoreEntry.objects.filter(
             student_id=student_id,
@@ -508,7 +569,30 @@ class GradeCalculator:
             for entry in entries
         ]
 
-        return calculator.calculate_total(scores, mode=mode)
+        result = calculator.calculate_total(
+            scores, mode="points" if mode == "points" else "weighted",
+        )
+        if offering is not None and mode != "points":
+            # Published calculation columns count in the total with
+            # their weight (E12); unpublished ones never do.
+            from academic.services import gradebook_service
+            from accounts.models import CustomUser
+
+            student = CustomUser.objects.filter(pk=student_id).first()
+            if student is not None:
+                calc = gradebook_service.calculate_student(offering, student)
+                extra = sum(
+                    (info["weight"] * Decimal(str(info["value"]))
+                     for info in calc["calculation_columns"]
+                     if info["is_published"] and info["value"] is not None),
+                    Decimal("0"),
+                )
+                if extra:
+                    result["total"] = (
+                        result["total"] + extra
+                    ).quantize(Decimal("1.00"), rounding=ROUND_HALF_UP)
+                    result["percentage"] = result["total"]
+        return result
 
 
 # ---------------------------------------------------------------------------

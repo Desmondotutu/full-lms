@@ -225,8 +225,8 @@ export interface GradingScale {
   institution: number;
   name: string;
   description: string;
-  scale_type: string;
-  is_active: boolean;
+  scale_type: 'letter' | 'percentage' | 'pass_fail' | 'competence' | 'custom';
+  is_default: boolean;
   grade_points: GradePoint[];
   created_at: string;
   updated_at: string;
@@ -239,6 +239,7 @@ export interface GradePoint {
   grade_point: string;
   min_percentage: string;
   max_percentage: string;
+  is_passing?: boolean;
   sort_order: number;
 }
 
@@ -407,6 +408,9 @@ export interface Announcement {
   is_pinned: boolean;
   is_published: boolean;
   published_at: string | null;
+  publish_at: string | null;
+  send_email_copy: boolean;
+  notifications_sent_at: string | null;
   created_at: string;
   updated_at: string;
 }

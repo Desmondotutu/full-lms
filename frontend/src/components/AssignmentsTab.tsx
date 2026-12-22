@@ -286,7 +286,7 @@ const BLANK_FORM: AssignmentFormValues = {
   dueAt: '',
   cutoffAt: '',
   maxGrade: '100',
-  passGrade: '50',
+  passGrade: '70', // TOE default pass mark (backend DEFAULT_PASS_MARK)
   maxAttempts: '1',
   blindMarking: false,
   originalityCheck: false,

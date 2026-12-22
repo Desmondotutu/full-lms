@@ -232,9 +232,17 @@ def grade_attempt(attempt) -> dict:
 
         if qtype not in AUTOGRADABLE_TYPES:
             # Human's job — counts only if a marker has already posted.
+            # P1 (E20): under parallel grading the primary mark alone
+            # is not a grade; only the reconciled/moderated final
+            # counts, so totals stay pending through moderation.
             pending_manual += 1
             marking = markings.get(answer.id) if answer else None
-            if marking is not None and marking.score is not None:
+            if attempt.assessment.anonymous_grading == "double":
+                if marking is not None and marking.final_score is not None:
+                    earned += marking.final_score
+                else:
+                    all_scored = False
+            elif marking is not None and marking.score is not None:
                 earned += marking.score
             else:
                 all_scored = False
@@ -268,9 +276,15 @@ def grade_attempt(attempt) -> dict:
         )
         if result is None:
             # Gradable type but no key yet — a human must decide.
+            # Parallel grading: only the reconciled final counts (E20).
             pending_manual += 1
             marking = markings.get(answer.id)
-            if marking is not None and marking.score is not None:
+            if attempt.assessment.anonymous_grading == "double":
+                if marking is not None and marking.final_score is not None:
+                    earned += marking.final_score
+                else:
+                    all_scored = False
+            elif marking is not None and marking.score is not None:
                 earned += marking.score
             else:
                 all_scored = False

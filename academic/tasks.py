@@ -66,3 +66,25 @@ def freeze_offerings_for_ended_terms(*, grace_days: int = DEFAULT_GRACE_DAYS, no
 def freeze_completed_offerings(grace_days: int = DEFAULT_GRACE_DAYS) -> dict:
     """Beat task: seal offerings whose term ended more than grace_days ago."""
     return freeze_offerings_for_ended_terms(grace_days=grace_days)
+
+@shared_task(name="academic.tasks.publish_due_announcements")
+def publish_due_announcements() -> dict:
+    """Beat task (P1 F1): promote scheduled announcements whose
+    publish_at has arrived and dispatch their notifications exactly once.
+    Check-on-read in the announcement viewset covers correctness between
+    runs; this ensures notifications go out even if nobody lists them."""
+    from django.core.management import call_command
+    from io import StringIO
+
+    out = StringIO()
+    call_command("publish_due_announcements", stdout=out)
+    return {"output": out.getvalue().strip()}
+
+
+@shared_task(name="academic.tasks.drain_push_queue")
+def drain_push_queue() -> dict:
+    """Beat task (P1 F5): drain queued Web Push deliveries. Unconfigured
+    VAPID marks deliveries skipped with reason (never fake-sent)."""
+    from collaboration.push import drain_push_queue as _drain
+
+    return _drain()
