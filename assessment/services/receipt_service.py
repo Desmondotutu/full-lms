@@ -11,6 +11,9 @@ def generate_receipt_pdf(receipt) -> bytes:
 
     from reportlab.lib.pagesizes import letter
     from reportlab.pdfgen import canvas as pdf_canvas
+    from core_platform.pdf_fonts import register_pdf_fonts
+
+    font_regular, font_bold = register_pdf_fonts()
     student = receipt.attempt.student
     assessment = receipt.attempt.assessment
     submitted_local = timezone.localtime(receipt.submitted_at)
@@ -19,10 +22,10 @@ def generate_receipt_pdf(receipt) -> bytes:
     buffer = io.BytesIO()
     c = pdf_canvas.Canvas(buffer, pagesize=letter)
     y = 720
-    c.setFont("Helvetica-Bold", 16)
+    c.setFont(font_bold, 16)
     c.drawString(72, y, "Submission received")
     y -= 24
-    c.setFont("Helvetica", 10)
+    c.setFont(font_regular, 10)
     c.drawString(72, y, f"{assessment.title} - {assessment.course_offering.course.code}")
     y -= 20
     lines = [

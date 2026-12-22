@@ -184,6 +184,9 @@ def _render_transcript_pdf(
     from reportlab.platypus import (
         Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
     )
+    from core_platform.pdf_fonts import register_pdf_fonts
+
+    font_regular, font_bold = register_pdf_fonts()
     inst_name = institution.name if institution else "AviatoLMS"
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -191,6 +194,10 @@ def _render_transcript_pdf(
         leftMargin=36, rightMargin=36, topMargin=36, bottomMargin=36,
     )
     styles = getSampleStyleSheet()
+    for style in styles.byName.values():
+        style.fontName = font_regular
+    styles["Title"].fontName = font_bold
+    styles["Heading2"].fontName = font_bold
     story = []
     story.append(Paragraph(escape(str(inst_name)), styles["Title"]))
     story.append(Paragraph("Official Transcript", styles["Heading2"]))
@@ -213,7 +220,8 @@ def _render_transcript_pdf(
     table = Table(data, repeatRows=1)
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTNAME", (0, 0), (-1, -1), font_regular),
+        ("FONTNAME", (0, 0), (-1, 0), font_bold),
         ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
         ("FONTSIZE", (0, 0), (-1, -1), 8),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),

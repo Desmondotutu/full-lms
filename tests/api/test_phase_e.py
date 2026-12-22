@@ -218,6 +218,25 @@ class TestReceiptPdf:
         assert r["Content-Type"] == "application/pdf"
         assert r.content[:4] == b"%PDF"
 
+    def test_receipt_pdf_renders_non_latin_name(self, setup, instructor):
+        from assessment.models import SubmissionReceipt
+
+        student = _user(
+            "pecyrillic", "student",
+            first_name="Мария", last_name="Иванова",
+        )
+        attempt, _assg = _submitted_attempt(setup["offering"], student, instructor)
+        receipt = SubmissionReceipt.objects.create(
+            attempt=attempt, receipt_id=uuid.uuid4().hex,
+            total_questions=5, questions_answered=5,
+            time_spent_total_seconds=615,
+        )
+        c = _client(student)
+        r = c.get(f"/api/receipts/{receipt.id}/pdf/")
+        assert r.status_code == 200, r.data
+        assert r.content[:4] == b"%PDF"
+        assert b"NotoSans" in r.content
+
     def test_other_student_cannot_download(self, setup, student, instructor):
         from assessment.models import SubmissionReceipt
 

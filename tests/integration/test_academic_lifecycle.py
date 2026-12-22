@@ -707,6 +707,9 @@ class TestStudentExperience:
 
         student = pilot_users["students"][0]
         admin = pilot_users["admin"]
+        student.first_name = "Мария"
+        student.last_name = "Иванова"
+        student.save(update_fields=["first_name", "last_name"])
 
         # Enter scores for student in CS101
         comps = assessed_offering["components"]
@@ -738,6 +741,7 @@ class TestStudentExperience:
         assert pdf is not None
         assert len(pdf) > 0
         assert pdf.startswith(b"%PDF")
+        assert b"NotoSans" in pdf
 
     def test_csv_grade_export(self, pilot_users, assessed_offering,
                                 pilot_grading_scale):
