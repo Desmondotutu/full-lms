@@ -13,6 +13,7 @@ from academic.models import (
     CourseLabel,
     CoursePage,
     CourseSection,
+    Feedback,
     Lesson,
 )
 
@@ -39,6 +40,12 @@ def lesson_placement(sender, instance, **kwargs):
 def choice_placement(sender, instance, **kwargs):
     from academic.services.course_delivery_service import ensure_activity_for_choice
     ensure_activity_for_choice(instance)
+
+
+@receiver(post_save, sender=Feedback)
+def feedback_placement(sender, instance, **kwargs):
+    from academic.services.course_delivery_service import ensure_activity_for_feedback
+    ensure_activity_for_feedback(instance)
 
 
 def _register_content_resource(sender, activity_type):

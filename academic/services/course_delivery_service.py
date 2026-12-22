@@ -161,6 +161,56 @@ def place_choice(choice, section):
     return activity
 
 
+def ensure_activity_for_feedback(feedback):
+    """Create or refresh the Activity placement for a Feedback."""
+    course = feedback.offering.course
+    activity = Activity.objects.filter(feedback=feedback).first()
+    if activity is not None:
+        changed = []
+        if activity.course_id != course.id:
+            activity.course = course
+            changed.append("course")
+        if feedback.title and activity.title != feedback.title:
+            activity.title = feedback.title
+            changed.append("title")
+        if activity.is_visible != feedback.is_published:
+            activity.is_visible = feedback.is_published
+            changed.append("is_visible")
+        if changed:
+            activity.save(update_fields=changed + ["updated_at"])
+        return activity
+    section = ensure_default_section(course)
+    return Activity.objects.create(
+        course=course,
+        section=section,
+        activity_type="feedback",
+        feedback=feedback,
+        title=feedback.title,
+        order=0,
+        is_visible=feedback.is_published,
+        completion_mode="auto" if feedback.completion_submit else "manual",
+    )
+
+
+def place_feedback(feedback, section):
+    """Move a Feedback placement into ``section`` (same course) at the end."""
+    if section.course_id != feedback.offering.course_id:
+        raise ValueError("The section must belong to the feedback's course.")
+    activity = ensure_activity_for_feedback(feedback)
+    if activity.section_id == section.id:
+        return activity
+    last = (
+        Activity.objects.filter(course_id=activity.course_id, section=section)
+        .exclude(pk=activity.pk)
+        .order_by("-order")
+        .first()
+    )
+    activity.section = section
+    activity.order = (last.order + 1) if last else 0
+    activity.save(update_fields=["section", "order", "updated_at"])
+    return activity
+
+
 def ensure_activity_for_content_resource(instance, activity_type):
     """Create or refresh the Activity placement for page/label/folder/book."""
     course = instance.course

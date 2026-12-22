@@ -23,6 +23,11 @@ from .activity_type_views import (
 )
 from .analytics_views import CourseAnalyticsView
 from .choice_views import ChoiceOptionViewSet, ChoiceViewSet
+from .feedback_views import (
+    FeedbackOptionViewSet,
+    FeedbackQuestionViewSet,
+    FeedbackViewSet,
+)
 from .announcement_views import AnnouncementViewSet
 from .attendance_report_views import (
     AttendanceOfferingReportView,
@@ -235,9 +240,14 @@ router.register(
     r"lesson-overrides", LessonOverrideViewSet, basename="lesson-override",
 )
 
-# Phase 5 activities: Choice.
+# Phase 5 activities: Choice and Feedback.
 router.register(r"choices", ChoiceViewSet, basename="choice")
 router.register(r"choice-options", ChoiceOptionViewSet, basename="choice-option")
+router.register(r"feedbacks", FeedbackViewSet, basename="feedback")
+router.register(
+    r"feedback-questions", FeedbackQuestionViewSet, basename="feedback-question",
+)
+router.register(r"feedback-options", FeedbackOptionViewSet, basename="feedback-option")
 
 # Role-aware dashboard
 dashboard_router = DefaultRouter()

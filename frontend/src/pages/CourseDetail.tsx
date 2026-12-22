@@ -48,6 +48,7 @@ import { CourseGoalsTab } from '@/components/CourseGoalsTab';
 import { CourseCalendarTab } from '@/components/CourseCalendarTab';
 import { CourseDiscussionsTab } from '@/components/CourseDiscussionsTab';
 import { ChoiceTab } from '@/components/ChoiceTab';
+import { FeedbackTab } from '@/components/FeedbackTab';
 import { CourseAnalyticsTab } from '@/components/CourseAnalyticsTab';
 import { CourseAchievementsTab } from '@/components/CourseAchievementsTab';
 import { Gradebook } from '@/pages/Gradebook';
@@ -81,6 +82,7 @@ type CourseTab =
   | 'announcements'
   | 'discussions'
   | 'choices'
+  | 'feedback'
   | 'gradebook'
   | 'messages'
   | 'analytics'
@@ -101,6 +103,7 @@ const BASE_TABS: CourseTab[] = [
   'announcements',
   'discussions',
   'choices',
+  'feedback',
   'gradebook',
   'messages',
   'groups',
@@ -112,6 +115,7 @@ const INSTRUCTOR_TABS: CourseTab[] = [
   'announcements',
   'discussions',
   'choices',
+  'feedback',
   'gradebook',
   'messages',
   'analytics',
@@ -560,6 +564,14 @@ export function CourseDetail() {
               )}
               {tab === 'choices' && (
                 <ChoiceTab
+                  courseId={courseId}
+                  offeringIds={(offerings ?? []).map((o) => o.id)}
+                  offerings={offerings}
+                  canManage={canEdit}
+                />
+              )}
+              {tab === 'feedback' && (
+                <FeedbackTab
                   courseId={courseId}
                   offeringIds={(offerings ?? []).map((o) => o.id)}
                   offerings={offerings}

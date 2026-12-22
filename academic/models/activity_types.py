@@ -752,3 +752,175 @@ class ChoiceAnswer(models.Model):
     def save(self, *args, **kwargs):
         self.full_clean()
         return super().save(*args, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Feedback (Moodle mod/feedback: survey / questionnaire)
+# ---------------------------------------------------------------------------
+
+class Feedback(models.Model):
+    offering = models.ForeignKey(
+        "academic.CourseOffering", on_delete=models.CASCADE,
+        related_name="feedbacks",
+    )
+    title = models.CharField(max_length=255)
+    intro = models.TextField(blank=True)
+    is_published = models.BooleanField(default=True)
+    anonymous = models.BooleanField(
+        default=False,
+        help_text="Hide student names in staff results.",
+    )
+    multiple_submissions = models.BooleanField(default=False)
+    time_open = models.DateTimeField(null=True, blank=True)
+    time_close = models.DateTimeField(null=True, blank=True)
+    completion_submit = models.BooleanField(default=False)
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="feedbacks_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["offering", "is_published"]),
+        ]
+
+    def __str__(self):
+        return self.title
+
+    def clean(self):
+        errors = {}
+        if self.time_open and self.time_close and self.time_close < self.time_open:
+            errors["time_close"] = "Close time cannot be before open time."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class FeedbackQuestion(models.Model):
+    QUESTION_TYPE_CHOICES = [
+        ("text", "Short text"),
+        ("textarea", "Long text"),
+        ("numeric", "Number"),
+        ("multichoice", "Single choice"),
+        ("checkbox", "Checkboxes"),
+        ("dropdown", "Drop-down"),
+        ("yesno", "Yes / No"),
+    ]
+
+    feedback = models.ForeignKey(
+        Feedback, on_delete=models.CASCADE, related_name="questions",
+    )
+    text = models.TextField()
+    question_type = models.CharField(
+        max_length=20, choices=QUESTION_TYPE_CHOICES, default="text",
+    )
+    required = models.BooleanField(default=False)
+    sort_order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["feedback", "sort_order", "id"]
+
+    def __str__(self):
+        return f"{self.feedback_id}: {self.text[:40]}"
+
+    def clean(self):
+        errors = {}
+        if not (self.text or "").strip():
+            errors["text"] = "Question text is required."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class FeedbackOption(models.Model):
+    question = models.ForeignKey(
+        FeedbackQuestion, on_delete=models.CASCADE, related_name="options",
+    )
+    text = models.TextField()
+    sort_order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["question", "sort_order", "id"]
+
+    def __str__(self):
+        return f"{self.question_id}: {self.text[:40]}"
+
+    def clean(self):
+        if not (self.text or "").strip():
+            raise ValidationError({"text": "Option text is required."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)
+
+
+class FeedbackResponse(models.Model):
+    feedback = models.ForeignKey(
+        Feedback, on_delete=models.CASCADE, related_name="responses",
+    )
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="feedback_responses",
+    )
+    submitted_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-submitted_at", "-id"]
+        indexes = [
+            models.Index(fields=["feedback", "student"]),
+        ]
+
+    def __str__(self):
+        return f"{self.student_id} -> feedback {self.feedback_id}"
+
+
+class FeedbackAnswer(models.Model):
+    response = models.ForeignKey(
+        FeedbackResponse, on_delete=models.CASCADE, related_name="answers",
+    )
+    question = models.ForeignKey(
+        FeedbackQuestion, on_delete=models.CASCADE, related_name="answers",
+    )
+    text_value = models.TextField(blank=True)
+    number_value = models.DecimalField(
+        max_digits=14, decimal_places=4, null=True, blank=True,
+    )
+    selected_options = models.ManyToManyField(
+        FeedbackOption, blank=True, related_name="answers",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["response", "question__sort_order", "question_id"]
+        unique_together = [("response", "question")]
+
+    def __str__(self):
+        return f"Answer {self.question_id} in response {self.response_id}"
+
+    def clean(self):
+        if (self.response_id and self.question_id
+                and self.question.feedback_id != self.response.feedback_id):
+            raise ValidationError(
+                {"question": "The question must belong to the same feedback."}
+            )
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        return super().save(*args, **kwargs)

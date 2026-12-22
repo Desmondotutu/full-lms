@@ -62,6 +62,7 @@ class Activity(models.Model):
         ("lesson", "Lesson"),
         ("assignment", "Assignment"),
         ("choice", "Choice"),
+        ("feedback", "Feedback"),
         ("folder", "Folder"),
         ("label", "Label"),
         ("url", "URL"),
@@ -109,6 +110,10 @@ class Activity(models.Model):
     )
     choice = models.OneToOneField(
         "academic.Choice", on_delete=models.CASCADE, null=True, blank=True,
+        related_name="activity_placement",
+    )
+    feedback = models.OneToOneField(
+        "academic.Feedback", on_delete=models.CASCADE, null=True, blank=True,
         related_name="activity_placement",
     )
     page = models.OneToOneField(
@@ -174,6 +179,7 @@ class Activity(models.Model):
             "assignment" if self.assignment_id else None,
             "lesson" if self.lesson_id else None,
             "choice" if self.choice_id else None,
+            "feedback" if self.feedback_id else None,
             "page" if self.page_id else None,
             "label" if self.label_id else None,
             "folder" if self.folder_id else None,
@@ -219,6 +225,8 @@ class Activity(models.Model):
             self.course = self.lesson.offering.course
         if self.choice_id and not self.course_id:
             self.course = self.choice.offering.course
+        if self.feedback_id and not self.course_id:
+            self.course = self.feedback.offering.course
         for field in ("page", "label", "folder", "book"):
             target = getattr(self, field)
             if target is not None and target.course_id:
@@ -241,6 +249,9 @@ class Activity(models.Model):
         if self.choice_id and self.activity_type == "choice":
             if not self.title:
                 self.title = self.choice.title
+        if self.feedback_id and self.activity_type == "feedback":
+            if not self.title:
+                self.title = self.feedback.title
         super().save(*args, **kwargs)
 
 

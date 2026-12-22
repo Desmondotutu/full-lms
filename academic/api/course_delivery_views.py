@@ -609,6 +609,7 @@ class CoursePageView(APIView):
                 course=course, section=section,
             ).select_related(
                 "content_item", "assessment", "assignment", "lesson",
+                "choice", "feedback",
                 "page", "label", "folder", "book", "subsection_section",
             ).order_by("order", "id")
             activity_rows = []
@@ -648,6 +649,7 @@ class CoursePageView(APIView):
                     "assignment_id": activity.assignment_id,
                     "lesson_id": activity.lesson_id,
                     "choice_id": activity.choice_id,
+                    "feedback_id": activity.feedback_id,
                     "page_id": activity.page_id,
                     "label_id": activity.label_id,
                     "folder_id": activity.folder_id,
@@ -668,6 +670,10 @@ class CoursePageView(APIView):
                 if activity.choice_id:
                     row["choice_status"] = (
                         "published" if activity.choice.is_published else "draft"
+                    )
+                if activity.feedback_id:
+                    row["feedback_status"] = (
+                        "published" if activity.feedback.is_published else "draft"
                     )
                 activity_rows.append(row)
             sections_out.append({

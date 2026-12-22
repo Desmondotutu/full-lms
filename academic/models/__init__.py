@@ -115,6 +115,11 @@ from .activity_types import (
     Choice,
     ChoiceAnswer,
     ChoiceOption,
+    Feedback,
+    FeedbackAnswer,
+    FeedbackOption,
+    FeedbackQuestion,
+    FeedbackResponse,
     Lesson,
     LessonAnswer,
     LessonAttempt,
@@ -146,4 +151,6 @@ __all__ += [
     "LessonAttemptAnswer", "LessonGrade", "LessonOverride",
     # Phase 5 activities
     "Choice", "ChoiceOption", "ChoiceAnswer",
+    "Feedback", "FeedbackQuestion", "FeedbackOption",
+    "FeedbackResponse", "FeedbackAnswer",
 ]
