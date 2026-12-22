@@ -764,12 +764,16 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
         """GET /api/attempts/{id}/layout/ — pages and slots without answers."""
         from assessment.services.question_engine import render_question
         attempt = self.get_object()
+        saved = {
+            a.question_version_id: a for a in attempt.answers.all()
+        }
         pages = {}
         for slot in attempt.attempt_slots.select_related(
             "question_version__question", "question_attempt",
         ).order_by("page", "sort_order", "slot_number"):
             rendered = render_question(slot.question_version)
             qa = slot.question_attempt
+            answer_row = saved.get(slot.question_version_id)
             page = pages.setdefault(slot.page, {"page": slot.page, "slots": []})
             page["slots"].append({
                 "slot_number": slot.slot_number,
@@ -777,6 +781,11 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                 "max_mark": str(slot.max_mark),
                 "question": rendered,
                 "state": qa.current_state if qa else "todo",
+                "flagged": bool(qa.flagged) if qa else False,
+                # Resume support: the student's own saved answer.
+                "answer_data": (
+                    answer_row.answer_data if answer_row is not None else None
+                ),
                 "fraction": (
                     str(qa.final_fraction)
                     if qa and qa.final_fraction is not None else None
@@ -784,7 +793,12 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
             })
         return Response({
             "attempt": attempt.id,
+            "assessment": attempt.assessment_id,
+            "assessment_title": attempt.assessment.title,
             "status": attempt.status,
+            "is_preview": attempt.is_preview,
+            "deadline_at": attempt.deadline_at,
+            "remaining_seconds": attempt.remaining_seconds,
             "behaviour": attempt.assessment.question_behaviour,
             "questions_per_page": attempt.assessment.questions_per_page,
             "pages": [pages[k] for k in sorted(pages)],
@@ -833,13 +847,15 @@ class AssessmentAttemptViewSet(viewsets.ModelViewSet):
                 else:
                     continue
             seq = item.get("sequence_number")
-            if seq is None:
-                seq = page_number * 10000 + index + 1
             try:
                 step, answer = save_slot_answer(
                     attempt, int(slot_number), item.get("answer_data") or {},
                     action=item.get("action", "save"),
-                    sequence_number=int(seq), user=request.user,
+                    # No client sequence: the engine assigns the next one.
+                    # A derived default collided on the second autosave of
+                    # the same page and silently dropped the newer answer.
+                    sequence_number=int(seq) if seq is not None else None,
+                    user=request.user,
                 )
             except PermissionError as exc:
                 return Response(

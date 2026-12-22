@@ -50,6 +50,7 @@ import { CourseDiscussionsTab } from '@/components/CourseDiscussionsTab';
 import { ChoiceTab } from '@/components/ChoiceTab';
 import { FeedbackTab } from '@/components/FeedbackTab';
 import { AssignmentsTab } from '@/components/AssignmentsTab';
+import { TestsTab } from '@/components/tests/TestsTab';
 import { CourseAnalyticsTab } from '@/components/CourseAnalyticsTab';
 import { CourseAchievementsTab } from '@/components/CourseAchievementsTab';
 import { Gradebook } from '@/pages/Gradebook';
@@ -85,6 +86,7 @@ type CourseTab =
   | 'choices'
   | 'feedback'
   | 'assignments'
+  | 'tests'
   | 'gradebook'
   | 'messages'
   | 'analytics'
@@ -107,6 +109,7 @@ const BASE_TABS: CourseTab[] = [
   'choices',
   'feedback',
   'assignments',
+  'tests',
   'gradebook',
   'messages',
   'groups',
@@ -120,6 +123,7 @@ const INSTRUCTOR_TABS: CourseTab[] = [
   'choices',
   'feedback',
   'assignments',
+  'tests',
   'gradebook',
   'messages',
   'analytics',
@@ -590,6 +594,13 @@ export function CourseDetail() {
               )}
               {tab === 'assignments' && (
                 <AssignmentsTab
+                  offeringId={primaryOffering?.id ?? 0}
+                  courseId={courseId}
+                  isStaff={canEdit}
+                />
+              )}
+              {tab === 'tests' && (
+                <TestsTab
                   offeringId={primaryOffering?.id ?? 0}
                   courseId={courseId}
                   isStaff={canEdit}

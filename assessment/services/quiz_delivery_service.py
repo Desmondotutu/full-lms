@@ -166,11 +166,17 @@ def _parse_dt(value):
 # ---------------------------------------------------------------------------
 
 def _question_entry(version, points):
-    content = version.content or {}
+    # P0b: freeze the sanitized content projection, not just stem/options
+    # — matching pairs, ordering items, passages and fill-blank stems
+    # live only in content, and the raw blob carries answer keys.
+    from assessment.services.question_engine import render_question
+
+    rendered = render_question(version)
     return {
         "id": version.id,
-        "stem": content.get("stem", content.get("prompt", "")),
-        "options": content.get("options", []),
+        "stem": rendered["stem"],
+        "options": rendered["content"].get("options", []),
+        "content": rendered["content"],
         "question_type": version.question.question_type,
         "points": str(points),
     }
@@ -379,10 +385,18 @@ def save_slot_answer(attempt, slot_number, answer_data, *, action="save",
     score = None
     if fraction is not None:
         score = (fraction * slot.max_mark).quantize(ZERO, rounding=ROUND_HALF_UP)
+    existing_answer = AttemptAnswer.objects.filter(
+        attempt=attempt, question_version=slot.question_version,
+    ).first()
     attempt_answer, _ = AttemptAnswer.objects.update_or_create(
         attempt=attempt, question_version=slot.question_version,
         defaults={
-            "answer_data": answer_data,
+            # Flagging must not erase the saved answer it annotates.
+            "answer_data": (
+                existing_answer.answer_data
+                if action == "flag" and existing_answer is not None
+                else answer_data
+            ),
             "status": "saved" if action in ("save", "flag") else "submitted",
             "section_order": slot.page,
             "question_order": slot.slot_number,
@@ -728,10 +742,22 @@ def review_payload(attempt, user, now=None):
             steps = list(qa.steps.order_by("sequence_number")) if qa else []
             latest = steps[-1] if steps else None
             answer_row = answers.get(slot.question_version_id)
+            from assessment.services.question_engine import render_question
+
             row = {
                 "slot_number": slot.slot_number,
                 "page": slot.page,
                 "question_version": slot.question_version_id,
+                "max_mark": str(slot.max_mark),
+                "score": (
+                    str(answer_row.score)
+                    if answer_row is not None and answer_row.score is not None
+                    else None
+                ),
+                "question": render_question(
+                    slot.question_version,
+                    include_answers=bool(options["correct_answers"]),
+                ),
             }
             if options["responses"]:
                 row["answer_data"] = (

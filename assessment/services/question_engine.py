@@ -123,6 +123,14 @@ def evaluate_answer(version, answer_data) -> tuple[Decimal, bool, str] | None:
         return ZERO, True, version.general_feedback or ""
     if qtype in MANUAL_TYPES:
         return None
+    if qtype in ("matching", "ordering", "fill_blank"):
+        # QuestionAnswer rows cannot express pair/order/multi-blank
+        # answers (the row scorer falls through to single-select logic
+        # and marks correct work wrong); the ObjectiveAnswerKey shape
+        # mirrors the answer shape for these types, so it wins.
+        legacy = _legacy_fraction(version, answer_data)
+        if legacy is not None:
+            return legacy
     rows_result = _answer_rows_ratio(version, answer_data)
     if rows_result is not None:
         return rows_result
@@ -370,22 +378,90 @@ def attempt_summary(attempt: QuestionAttempt) -> dict:
     }
 
 
-def render_question(version, *, include_answers: bool = False) -> dict:
-    """Return a client-safe question shape (answers stripped by default)."""
-    content = dict(version.content or {})
-    question_type = version.question.question_type
-    options = []
-    for index, option in enumerate(content.get("options", []) or []):
-        if include_answers:
-            options.append(option)
-        else:
-            options.append({
+def _shuffled(items, seed):
+    """Deterministic shuffle so ordering/matching presentation does not
+    leak the authored (correct) order, yet is stable across reloads."""
+    import random
+
+    result = list(items)
+    random.Random(str(seed)).shuffle(result)
+    return result
+
+
+def _sanitize_content(content, question_type, *, seed=""):
+    """Client-safe projection of question content (P0b).
+
+    The authored content blob carries the key for several types
+    (``is_true``, ``acceptable_answers``, matching ``pairs``, ordering
+    ``correct_position``); shipping it verbatim — as the layout endpoint
+    did — handed students the answers. Each type is projected to only
+    what its answer input needs.
+    """
+    content = dict(content or {})
+    for key in (
+        "is_correct", "acceptable_answers", "correct_answer",
+        "suggested_answer", "is_true", "answer_key", "explanation",
+    ):
+        content.pop(key, None)
+    if "options" in content:
+        content["options"] = [
+            {
                 "id": option.get("id", str(index)),
                 "text": option.get("text", ""),
-            })
-    if "options" in content:
-        content["options"] = options
+                **(
+                    {"regulation_ref": option["regulation_ref"]}
+                    if option.get("regulation_ref") else {}
+                ),
+            }
+            for index, option in enumerate(content.get("options") or [])
+            if isinstance(option, dict)
+        ]
+    if question_type == "ordering":
+        items = [
+            {"id": item.get("id", str(index)), "text": item.get("text", "")}
+            for index, item in enumerate(content.get("items") or [])
+            if isinstance(item, dict)
+        ]
+        content["items"] = _shuffled(items, f"ordering:{seed}")
+    if question_type == "matching":
+        pairs = [p for p in (content.get("pairs") or []) if isinstance(p, dict)]
+        content.pop("pairs", None)
+        content["left_items"] = [
+            {
+                "id": pair.get("left_id", f"l{index + 1}"),
+                "text": pair.get("left", ""),
+            }
+            for index, pair in enumerate(pairs)
+        ]
+        content["right_items"] = _shuffled(
+            [
+                {
+                    "id": pair.get("right_id", f"r{index + 1}"),
+                    "text": pair.get("right", ""),
+                }
+                for index, pair in enumerate(pairs)
+            ],
+            f"matching:{seed}",
+        )
+    if question_type == "fill_blank":
+        stem = content.get("stem_with_blanks") or content.get("stem") or ""
+        placeholders = stem.count("{{") or stem.count("____")
+        content["blank_count"] = max(placeholders, 1)
+    if question_type == "passage_based":
+        content["sub_questions"] = [
+            _sanitize_content(sub, sub.get("question_type", "essay"), seed=seed)
+            if isinstance(sub, dict) else sub
+            for sub in (content.get("sub_questions") or [])
+        ]
+    return content
+
+
+def render_question(version, *, include_answers: bool = False) -> dict:
+    """Return a client-safe question shape (answers stripped by default)."""
+    raw_content = dict(version.content or {})
+    question_type = version.question.question_type
     if include_answers:
+        content = raw_content
         content["answers"] = [
             {
                 "id": row.id, "answer": row.answer,
@@ -394,10 +470,7 @@ def render_question(version, *, include_answers: bool = False) -> dict:
             for row in version.answers.all()
         ]
     else:
-        content.pop("is_correct", None)
-        content.pop("acceptable_answers", None)
-        content.pop("correct_answer", None)
-        content.pop("suggested_answer", None)
+        content = _sanitize_content(raw_content, question_type, seed=version.id)
     return {
         "id": version.id,
         "question_type": question_type,
@@ -406,13 +479,14 @@ def render_question(version, *, include_answers: bool = False) -> dict:
         "points": str(version.points),
         "default_mark": str(version.default_mark) if version.default_mark is not None else None,
         "penalty": str(version.penalty),
-        "general_feedback": version.general_feedback,
+        # General feedback explains the answer; only staff / review
+        # payloads that opted into answers may carry it.
+        "general_feedback": version.general_feedback if include_answers else "",
         "hints": [
             {"order": h.order, "text": h.text}
             for h in version.hints.all()
         ],
     }
-
 
 def attempt_state(usage: QuestionUsage) -> str:
     states = set(usage.question_attempts.values_list("current_state", flat=True))

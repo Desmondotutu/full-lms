@@ -15,8 +15,13 @@ from assessment.api.question_serializers import (
     QuestionSerializer,
     QuestionVersionSerializer,
 )
+from django.db import transaction
+from django.db.models import Max, Q
+
 from assessment.models import (
+    ObjectiveAnswerKey,
     Question,
+    QuestionBankEntry,
     QuestionCategory,
     QuestionMedia,
     QuestionVersion,
@@ -28,6 +33,19 @@ class QuestionCategoryViewSet(viewsets.ModelViewSet):
     """CRUD + tree view for question categories."""
     queryset = QuestionCategory.objects.all()
     serializer_class = QuestionCategorySerializer
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        search = (self.request.query_params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(name__icontains=search) | Q(description__icontains=search)
+                | Q(code__icontains=search)
+            )
+        ordering = self.request.query_params.get("ordering") or ""
+        if ordering.lstrip("-") in ("name", "created_at", "updated_at", "sort_order"):
+            qs = qs.order_by(ordering)
+        return qs
 
     @action(detail=False, methods=["get"])
     def tree(self, request):
@@ -51,6 +69,116 @@ class QuestionViewSet(viewsets.ModelViewSet):
             return QuestionListSerializer
         return QuestionSerializer
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        params = self.request.query_params
+        category = params.get("category") or params.get("category_id")
+        if category:
+            qs = qs.filter(categories__id=category)
+        question_type = params.get("question_type") or params.get("type")
+        if question_type:
+            types = [v for v in question_type.split(",") if v]
+            qs = qs.filter(question_type__in=types)
+        if params.get("status"):
+            qs = qs.filter(status=params["status"])
+        if params.get("difficulty"):
+            qs = qs.filter(difficulty=params["difficulty"])
+        search = (params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(title__icontains=search)
+                | Q(categories__name__icontains=search)
+            )
+        return qs.distinct()
+
+    # -- P0b authoring -------------------------------------------------
+    # The question row alone is not a usable question: delivery, pools
+    # and grading all read QuestionVersion (+ ObjectiveAnswerKey, and
+    # QuestionBankEntry for random set references). Authoring therefore
+    # freezes a version in the same request that creates/edits the
+    # question; editing content always creates a NEW version so attempts
+    # already frozen on an older version are untouched.
+
+    _AUTHORING_FIELDS = (
+        "content", "points", "partial_credit", "correct_answer",
+        "explanation", "change_summary", "publish_question",
+    )
+
+    def _pop_authoring(self, serializer):
+        return {
+            field: serializer.validated_data.pop(field, None)
+            for field in self._AUTHORING_FIELDS
+        }
+
+    def _freeze_version(self, question, authoring):
+        content = authoring.get("content")
+        if content is None:
+            return None
+        publish = bool(authoring.get("publish_question"))
+        categories = list(question.categories.all())
+        entry = question.bank_entries.order_by("id").first()
+        if entry is None:
+            entry = QuestionBankEntry.objects.create(
+                category=categories[0] if categories else None,
+                question=question,
+                owner=self.request.user,
+            )
+        elif categories and entry.category_id != categories[0].id:
+            entry.category = categories[0]
+            entry.save(update_fields=["category", "updated_at"])
+        number = (
+            question.versions.aggregate(m=Max("version_number"))["m"] or 0
+        ) + 1
+        previous = question.versions.order_by("-version_number").first()
+        version = QuestionVersion.objects.create(
+            question=question,
+            bank_entry=entry,
+            version_number=number,
+            content=content,
+            points=(
+                authoring.get("points")
+                if authoring.get("points") is not None
+                else (previous.points if previous else 1)
+            ),
+            partial_credit=bool(authoring.get("partial_credit")),
+            status="ready" if publish else "draft",
+            published_by=self.request.user,
+            change_summary=authoring.get("change_summary") or "",
+        )
+        if publish:
+            entry.versions.filter(status="ready").exclude(
+                pk=version.pk,
+            ).update(status="hidden")
+            entry.status = "ready"
+        elif not entry.versions.filter(status="ready").exists():
+            entry.status = "draft"
+        entry.next_version = number + 1
+        entry.save(update_fields=["next_version", "status", "updated_at"])
+        if authoring.get("correct_answer") is not None:
+            ObjectiveAnswerKey.objects.update_or_create(
+                question_version=version,
+                defaults={
+                    "correct_answer": authoring["correct_answer"],
+                    "explanation": authoring.get("explanation") or "",
+                },
+            )
+        question.current_version_number = number
+        question.status = "published" if publish else "draft"
+        question.save(update_fields=["current_version_number", "status", "updated_at"])
+        return version
+
+    def perform_create(self, serializer):
+        authoring = self._pop_authoring(serializer)
+        with transaction.atomic():
+            question = serializer.save(owner=self.request.user)
+            self._freeze_version(question, authoring)
+
+    def perform_update(self, serializer):
+        authoring = self._pop_authoring(serializer)
+        with transaction.atomic():
+            question = serializer.save()
+            self._freeze_version(question, authoring)
+
     def perform_content_negotiation(self, request, force=False):
         # ``?format=xml|gift`` on export is our payload switch, not DRF's
         # renderer override.  Ignore DRF negotiation for that action.
@@ -65,7 +193,23 @@ class QuestionViewSet(viewsets.ModelViewSet):
         """POST /api/questions/{id}/publish/ — publish the current draft."""
         question = self.get_object()
         try:
-            question.publish(published_by=request.user)
+            with transaction.atomic():
+                question.publish(published_by=request.user)
+                # Promote the newest version so pools (which resolve the
+                # latest *ready* version) and direct slots serve the
+                # content the instructor just published.
+                version = question.versions.order_by("-version_number").first()
+                if version is not None:
+                    entry = version.bank_entry or question.bank_entries.order_by("id").first()
+                    if entry is None:
+                        categories = list(question.categories.all())
+                        entry = QuestionBankEntry.objects.create(
+                            category=categories[0] if categories else None,
+                            question=question, owner=request.user,
+                        )
+                        version.bank_entry = entry
+                        version.save(update_fields=["bank_entry"])
+                    entry.publish_version(version, user=request.user)
             return Response({"status": "published", "version": question.current_version_number})
         except Exception as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)

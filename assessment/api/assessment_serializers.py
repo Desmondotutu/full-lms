@@ -74,13 +74,16 @@ class AssessmentSectionSerializer(serializers.ModelSerializer):
 
 class AssessmentListSerializer(serializers.ModelSerializer):
     section_count = serializers.SerializerMethodField()
+    requires_access_code = serializers.SerializerMethodField()
 
     class Meta:
         model = Assessment
         fields = [
-            "id", "course_offering", "title", "description",
+            "id", "course_offering", "title", "description", "instructions",
             "time_limit_minutes", "navigation_mode", "max_attempts",
-            "total_points", "passing_score_pct", "status",
+            "cooldown_minutes", "total_points", "passing_score_pct", "status",
+            "show_results_after", "show_correct_answers",
+            "shuffle_questions", "shuffle_options", "requires_access_code",
             "assignment_type", "group_assignment", "group_set",
             "group_max_attempts",
             "section_count", "deadline", "created_at", "updated_at",
@@ -89,6 +92,9 @@ class AssessmentListSerializer(serializers.ModelSerializer):
 
     def get_section_count(self, obj) -> int:
         return obj.sections.count()
+
+    def get_requires_access_code(self, obj) -> bool:
+        return bool((obj.access_code or "").strip())
 
 
 class AssessmentSerializer(serializers.ModelSerializer):
@@ -329,12 +335,14 @@ class SubmissionReceiptSerializer(serializers.ModelSerializer):
 
 class AssessmentAttemptListSerializer(serializers.ModelSerializer):
     assessment_title = serializers.CharField(source="assessment.title", read_only=True)
+    student_name = serializers.SerializerMethodField()
     answers_count = serializers.SerializerMethodField()
 
     class Meta:
         model = AssessmentAttempt
         fields = [
-            "id", "assessment", "assessment_title", "student", "group",
+            "id", "assessment", "assessment_title", "student", "student_name",
+            "group",
             "attempt_number", "status",
             "started_at", "deadline_at", "last_activity_at",
             "total_score", "percentage", "passed",
@@ -344,6 +352,9 @@ class AssessmentAttemptListSerializer(serializers.ModelSerializer):
 
     def get_answers_count(self, obj) -> int:
         return obj.answers.count()
+
+    def get_student_name(self, obj) -> str:
+        return obj.student.get_full_name() or obj.student.email
 
 
 class AssessmentAttemptSerializer(serializers.ModelSerializer):

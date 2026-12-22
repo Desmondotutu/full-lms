@@ -28,18 +28,22 @@ class QuestionCategorySerializer(serializers.ModelSerializer):
     )
     parent_code = serializers.CharField(source="parent.code", read_only=True)
     children_count = serializers.SerializerMethodField()
+    question_count = serializers.SerializerMethodField()
 
     class Meta:
         model = QuestionCategory
         fields = [
             "id", "name", "code", "parent_id", "parent_code",
             "description", "sort_order", "is_active",
-            "children_count", "created_at", "updated_at",
+            "children_count", "question_count", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def get_children_count(self, obj) -> int:
         return obj.children.count()
+
+    def get_question_count(self, obj) -> int:
+        return obj.questions.count()
 
 
 class QuestionCategoryTreeSerializer(serializers.ModelSerializer):
@@ -154,18 +158,34 @@ class QuestionMediaSerializer(serializers.ModelSerializer):
 class QuestionListSerializer(serializers.ModelSerializer):
     """Compact serializer for question lists."""
     categories_names = serializers.SerializerMethodField()
+    latest_version_id = serializers.SerializerMethodField()
+    points = serializers.SerializerMethodField()
 
     class Meta:
         model = Question
         fields = [
             "id", "title", "question_type", "difficulty",
             "language", "current_version_number", "status",
-            "categories_names", "times_used", "average_score_pct",
-            "updated_at",
+            "categories", "categories_names", "latest_version_id", "points",
+            "times_used", "average_score_pct", "updated_at",
         ]
 
     def get_categories_names(self, obj) -> list[str]:
         return [c.full_path for c in obj.categories.all()]
+
+    def _latest_version(self, obj):
+        versions = list(obj.versions.all())
+        if not versions:
+            return None
+        return max(versions, key=lambda v: v.version_number)
+
+    def get_latest_version_id(self, obj):
+        version = self._latest_version(obj)
+        return version.id if version else None
+
+    def get_points(self, obj):
+        version = self._latest_version(obj)
+        return str(version.points) if version else None
 
 
 class QuestionSerializer(serializers.ModelSerializer):
@@ -176,6 +196,24 @@ class QuestionSerializer(serializers.ModelSerializer):
     )
     versions = QuestionVersionSerializer(many=True, read_only=True)
     media = QuestionMediaSerializer(many=True, read_only=True)
+    # P0b authoring payload: consumed by QuestionViewSet.perform_create /
+    # perform_update to freeze a QuestionVersion (+ bank entry + answer
+    # key) in the same request. Write-only: reads use ``versions``.
+    content = serializers.DictField(write_only=True, required=False, allow_null=True)
+    points = serializers.DecimalField(
+        max_digits=7, decimal_places=2, write_only=True, required=False,
+    )
+    partial_credit = serializers.BooleanField(write_only=True, required=False)
+    correct_answer = serializers.DictField(write_only=True, required=False, allow_null=True)
+    explanation = serializers.CharField(
+        write_only=True, required=False, allow_blank=True,
+    )
+    change_summary = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, max_length=500,
+    )
+    publish_question = serializers.BooleanField(
+        write_only=True, required=False, default=False,
+    )
     owner_name = serializers.CharField(
         source="owner.get_full_name", read_only=True,
     )
@@ -187,6 +225,8 @@ class QuestionSerializer(serializers.ModelSerializer):
             "categories", "categories_ids", "language",
             "current_version_number", "status",
             "versions", "media",
+            "content", "points", "partial_credit", "correct_answer",
+            "explanation", "change_summary", "publish_question",
             "owner", "owner_name",
             "times_used", "average_score_pct",
             "created_at", "updated_at",

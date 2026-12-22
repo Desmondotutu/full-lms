@@ -16,6 +16,13 @@ import type {
   ManualMarking,
   ManualMarkingQueue,
   GradeAppeal,
+  QuestionWritePayload,
+  AssessmentSlot,
+  QuestionSetReference,
+  SetReferencePreview,
+  AttemptLayout,
+  AttemptReview,
+  AttemptWithGrading,
 } from '@/types/assessment';
 
 // ── TG-3.1: Question Bank ─────────────────────────────────────────────────
@@ -48,10 +55,10 @@ export const questionsApi = {
   get(id: number) {
     return apiClient.get<Question>(`/questions/${id}/`);
   },
-  create(data: Partial<Question>) {
+  create(data: QuestionWritePayload) {
     return apiClient.post<Question>('/questions/', data);
   },
-  update(id: number, data: Partial<Question>) {
+  update(id: number, data: Partial<QuestionWritePayload>) {
     return apiClient.patch<Question>(`/questions/${id}/`, data);
   },
   delete(id: number) {
@@ -139,6 +146,37 @@ export const assessmentsApi = {
   preview(id: number) {
     return apiClient.get<Assessment>(`/assessments/${id}/preview/`);
   },
+  /** POST starts a flagged staff preview attempt (excluded from reports). */
+  previewAttempt(id: number) {
+    return apiClient.post<AssessmentAttempt>(`/assessments/${id}/preview/`);
+  },
+  regrade(id: number) {
+    return apiClient.post<{
+      attempts: number;
+      results: Array<{
+        attempt: number;
+        total_score: string | null;
+        percentage: string | null;
+      }>;
+    }>(`/assessments/${id}/regrade/`);
+  },
+  questionAnalysis(id: number) {
+    return apiClient.get<{
+      assessment_id: number;
+      graded_attempts: number;
+      status: string;
+      questions: Array<{
+        question_id: number;
+        question_type: string;
+        stem: string;
+        attempts: number;
+        difficulty_pct: number;
+        difficulty: string;
+        discrimination: number | null;
+        discrimination_label: string;
+      }>;
+    }>(`/assessments/${id}/question-analysis/`);
+  },
 };
 
 export const sectionsApi = {
@@ -201,7 +239,42 @@ export const attemptsApi = {
     return apiClient.post<AssessmentAttempt>('/attempts/start/', data);
   },
   submit(id: number, data: { idempotency_key: string }) {
-    return apiClient.post<AssessmentAttempt>(`/attempts/${id}/submit/`, data);
+    return apiClient.post<AttemptWithGrading>(`/attempts/${id}/submit/`, data);
+  },
+  layout(id: number) {
+    return apiClient.get<AttemptLayout>(`/attempts/${id}/layout/`);
+  },
+  pageSave(
+    id: number,
+    page: number,
+    data: {
+      idempotency_key: string;
+      answers: Array<{
+        slot_number: number;
+        answer_data: Record<string, unknown>;
+        action?: 'save' | 'flag' | 'submit';
+      }>;
+    },
+  ) {
+    return apiClient.post<{ status: string; page: number }>(
+      `/attempts/${id}/page/${page}/save/`,
+      data,
+    );
+  },
+  review(id: number) {
+    return apiClient.get<AttemptReview>(`/attempts/${id}/review/`);
+  },
+  manualGrade(
+    id: number,
+    data: { slot_number: number; fraction: string; comment?: string },
+  ) {
+    return apiClient.post<{
+      step: { sequence_number: number; state: string; fraction: string | null };
+      attempt: AssessmentAttempt;
+    }>(`/attempts/${id}/manual-grade/`, data);
+  },
+  regrade(id: number) {
+    return apiClient.post<AttemptWithGrading>(`/attempts/${id}/regrade/`);
   },
   recordActivity(id: number) {
     return apiClient.post<{ last_activity_at: string; remaining_seconds: number }>(`/attempts/${id}/record_activity/`);
@@ -365,5 +438,54 @@ export const assessmentExceptionsApi = {
   },
   remove(id: number) {
     return apiClient.delete(`/assessment-exceptions/${id}/`);
+  },
+};
+
+// ── P0b: test structure (slots + random pools) ────────────────────────────
+
+export const assessmentSlotsApi = {
+  list(assessmentId: number) {
+    return apiClient.get<PaginatedResponse<AssessmentSlot>>(
+      '/assessment-slots/',
+      { params: { assessment_id: String(assessmentId), page_size: '200' } },
+    );
+  },
+  create(data: Partial<AssessmentSlot>) {
+    return apiClient.post<AssessmentSlot>('/assessment-slots/', data);
+  },
+  update(id: number, data: Partial<AssessmentSlot>) {
+    return apiClient.patch<AssessmentSlot>(`/assessment-slots/${id}/`, data);
+  },
+  delete(id: number) {
+    return apiClient.delete(`/assessment-slots/${id}/`);
+  },
+};
+
+export const questionSetReferencesApi = {
+  list() {
+    return apiClient.get<PaginatedResponse<QuestionSetReference>>(
+      '/question-set-references/',
+      { params: { page_size: '200' } },
+    );
+  },
+  create(data: Partial<QuestionSetReference>) {
+    return apiClient.post<QuestionSetReference>(
+      '/question-set-references/',
+      data,
+    );
+  },
+  update(id: number, data: Partial<QuestionSetReference>) {
+    return apiClient.patch<QuestionSetReference>(
+      `/question-set-references/${id}/`,
+      data,
+    );
+  },
+  delete(id: number) {
+    return apiClient.delete(`/question-set-references/${id}/`);
+  },
+  preview(id: number) {
+    return apiClient.get<SetReferencePreview>(
+      `/question-set-references/${id}/preview/`,
+    );
   },
 };

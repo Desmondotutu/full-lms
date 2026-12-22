@@ -10,20 +10,26 @@ export interface QuestionCategory {
   sort_order: number;
   is_active: boolean;
   children_count: number;
+  question_count?: number;
   children?: QuestionCategory[];
   created_at: string;
   updated_at: string;
 }
 
+export type QuestionType =
+  | 'mcq_single' | 'mcq_multi' | 'true_false' | 'fill_blank'
+  | 'essay' | 'passage_based' | 'ordering' | 'matching'
+  // Sprint 27 aviation scenario types (mapping rows #11–13).
+  | 'flight_scenario' | 'simulator_scenario' | 'regulatory_interpretation'
+  | 'informationitem';
+
 export interface Question {
   id: number;
   title: string;
-  question_type:
-    | 'mcq_single' | 'mcq_multi' | 'true_false' | 'fill_blank'
-    | 'essay' | 'passage_based' | 'ordering' | 'matching'
-    // Sprint 27 aviation scenario types (mapping rows #11–13).
-    | 'flight_scenario' | 'simulator_scenario' | 'regulatory_interpretation';
-  difficulty: 'elementary' | 'intermediate' | 'advanced' | 'expert';
+  question_type: QuestionType;
+  difficulty:
+    | 'beginner' | 'elementary' | 'intermediate'
+    | 'upper_intermediate' | 'advanced' | 'expert';
   categories: number[];
   categories_ids?: number[];
   language: string;
@@ -99,6 +105,7 @@ export interface Assessment {
   shuffle_questions: boolean;
   shuffle_options: boolean;
   requires_access_code?: boolean;
+  access_code?: string;
   anonymous_grading?: 'none' | 'blind' | 'double';
   peer_review_enabled?: boolean;
   peer_review_count?: number;
@@ -172,6 +179,8 @@ export interface AssessmentAttempt {
   assessment: number;
   assessment_title?: string;
   student: number;
+  student_name?: string;
+  is_preview?: boolean;
   // Set on shared group attempts; every member of the group can work it.
   group: number | null;
   attempt_number: number;
@@ -338,3 +347,179 @@ export interface GradeAppeal {
   created_at: string;
   updated_at: string;
 }
+
+// ── P0b: authoring / delivery payloads ────────────────────────────────────
+
+/** Compact row from GET /api/questions/ (QuestionListSerializer). */
+export interface QuestionListEntry {
+  id: number;
+  title: string;
+  question_type: QuestionType;
+  difficulty: Question['difficulty'];
+  language: string;
+  current_version_number: number;
+  status: Question['status'];
+  categories: number[];
+  categories_names: string[];
+  latest_version_id: number | null;
+  points: string | null;
+  times_used: number;
+  average_score_pct: number | null;
+  updated_at: string;
+}
+
+/** One-request authoring payload; backend freezes a version + key. */
+export interface QuestionWritePayload {
+  title: string;
+  question_type: QuestionType;
+  difficulty?: Question['difficulty'];
+  categories_ids?: number[];
+  language?: string;
+  content?: Record<string, unknown>;
+  points?: string;
+  partial_credit?: boolean;
+  correct_answer?: Record<string, unknown> | null;
+  explanation?: string;
+  change_summary?: string;
+  publish_question?: boolean;
+}
+
+export interface AssessmentSlot {
+  id: number;
+  assessment: number;
+  section: number | null;
+  slot_number: number;
+  page: number;
+  display_number: string;
+  require_previous: boolean;
+  max_mark: string | null;
+  reference_mode: 'specific' | 'latest' | 'random';
+  question_version: number | null;
+  bank_entry: number | null;
+  set_reference: number | null;
+  random_count: number | null;
+  sort_order: number;
+  question_title: string;
+  question_type: string;
+  created_at: string;
+}
+
+export interface QuestionSetReference {
+  id: number;
+  using_context_type: string;
+  using_context_id: number | null;
+  component: string;
+  area: string;
+  item_id: number | null;
+  source_category: number;
+  filter_condition: Record<string, unknown>;
+  count: number;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface SetReferencePreview {
+  count: number;
+  sample: Array<{
+    bank_entry: number;
+    title: string;
+    question_type: string;
+  }>;
+}
+
+/** Sanitized question as delivered in layout / review payloads. */
+export interface RenderedQuestion {
+  id: number;
+  question_type: QuestionType;
+  stem: string;
+  content: Record<string, unknown>;
+  points: string;
+  default_mark: string | null;
+  penalty: string;
+  general_feedback: string;
+  hints: Array<{ order: number; text: string }>;
+}
+
+export interface AttemptLayoutSlot {
+  slot_number: number;
+  page: number;
+  max_mark: string;
+  question: RenderedQuestion;
+  state: string;
+  flagged: boolean;
+  answer_data: Record<string, unknown> | null;
+  fraction: string | null;
+}
+
+export interface AttemptLayout {
+  attempt: number;
+  assessment: number;
+  assessment_title: string;
+  status: AssessmentAttempt['status'];
+  is_preview: boolean;
+  deadline_at: string;
+  remaining_seconds: number;
+  behaviour: string;
+  questions_per_page: number;
+  pages: Array<{ page: number; slots: AttemptLayoutSlot[] }>;
+}
+
+export interface AttemptReviewQuestion {
+  slot_number: number;
+  page: number;
+  question_version: number;
+  max_mark: string;
+  score: string | null;
+  question: RenderedQuestion;
+  answer_data?: Record<string, unknown> | null;
+  state?: string;
+  fraction?: string | null;
+  correct?: boolean;
+  feedback?: string;
+}
+
+export interface AttemptReview {
+  attempt: number;
+  status: string;
+  is_preview: boolean;
+  window: string;
+  options: Record<string, boolean>;
+  grade?: {
+    total_score: string | null;
+    percentage: string | null;
+    passed: boolean | null;
+    passing_score_pct: string;
+  };
+  questions?: AttemptReviewQuestion[];
+  general_feedback?: Array<{
+    slot_number: number;
+    question_version: number;
+    feedback: string;
+  }>;
+  correct_answers?: Array<{
+    slot_number: number;
+    question_version: number;
+    correct_answer: Record<string, unknown> | null;
+    answers: Array<{ answer: string; fraction: string; feedback: string }>;
+  }>;
+  overall_feedback?: Array<{
+    min_grade_pct: string;
+    max_grade_pct: string;
+    feedback: string;
+  }>;
+}
+
+export interface GradingReport {
+  graded?: number;
+  pending_manual?: number;
+  unanswered?: number;
+  possible?: string;
+  total_score?: string | null;
+  percentage?: string | null;
+  passed?: boolean | null;
+  replayed?: boolean;
+}
+
+export type AttemptWithGrading = AssessmentAttempt & {
+  grading?: GradingReport;
+};
