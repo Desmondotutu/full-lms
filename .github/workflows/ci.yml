@@ -370,7 +370,9 @@ jobs:
       - name: Migrate and seed
         run: |
           python manage.py migrate
-          python manage.py seed_tenant_data
+          # --allow-demo-data: disposable CI database; the seed's
+          # production guard wants that named explicitly.
+          python manage.py seed_tenant_data --allow-demo-data
       - uses: actions/setup-node@v4
         with:
           node-version: "20"

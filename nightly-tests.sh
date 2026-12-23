@@ -96,7 +96,10 @@ rm -f "$LOG.body"
 # 3) Restore the demo data for the morning. A failed reseed is not best
 #    effort: the morning browser session opens on this data, so a suite that
 #    passed is not a green night if the seed that follows it did not.
-.venv/Scripts/python.exe manage.py seed_tenant_data >>"$LOG" 2>&1
+#    --allow-demo-data: this dev database is exactly the disposable demo
+#    target the seed's production guard wants named explicitly, whatever
+#    DEBUG happens to be in .env.
+.venv/Scripts/python.exe manage.py seed_tenant_data --allow-demo-data >>"$LOG" 2>&1
 SEED_RC=$?
 if [ "$SEED_RC" -eq 0 ]; then
     SEED_STATUS="ok"

@@ -2,7 +2,13 @@
 Seed the (single-tenant) database with sample academic data for testing.
 
 Usage:
-    python manage.py seed_demo_data [--clean]
+    python manage.py seed_demo_data [--clean] [--allow-demo-data]
+
+The seeded users get the known, published passwords in
+``core_platform/dev_credentials.py`` (including a superuser), so with
+``DEBUG`` off this command refuses to run unless ``--allow-demo-data``
+is passed for that one invocation — disposable demo/staging databases
+only, never production. A warning is printed whenever it does run.
 
 Renamed from ``seed_tenant_data`` in the single-tenant cleanup (P3
 item 9); that name remains as a deprecated alias command. The old
@@ -25,7 +31,13 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import CustomUser
-from core_platform.dev_credentials import display_lines, set_dev_password
+from core_platform.dev_credentials import (
+    DEMO_DATA_WARNING,
+    add_allow_demo_data_argument,
+    display_lines,
+    require_demo_data_allowed,
+    set_dev_password,
+)
 from ai.models import AIDataPolicy, AIInvocationLog, FeatureFlag
 from aviation.models import (
     AircraftType,
@@ -135,8 +147,18 @@ class Command(BaseCommand):
             action="store_true",
             help="Delete existing data before seeding",
         )
+        add_allow_demo_data_argument(parser)
 
     def handle(self, *args, **options):
+        # Before --clean deletes anything: a refused run must be a no-op.
+        # The module name keeps the alias honest in the error message
+        # (seed_tenant_data subclasses this command).
+        require_demo_data_allowed(
+            type(self).__module__.rsplit(".", 1)[-1],
+            allow_demo_data=options["allow_demo_data"],
+        )
+        self.stderr.write(self.style.WARNING(DEMO_DATA_WARNING))
+
         clean = options["clean"]
 
         if clean:

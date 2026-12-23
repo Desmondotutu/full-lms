@@ -14,6 +14,11 @@ The list grew by three sprints' worth of append-without-import, which is what
 makes it worth pinning mechanically rather than by inspection: a new model added
 to the teardown order and not to the import block is a `NameError` waiting for
 whoever runs a reset.
+
+Every seed call below passes ``allow_demo_data=True``: the test runner
+forces ``DEBUG`` off, and the seed's production guard (known demo
+passwords) refuses to run that way without the explicit flag. The guard
+itself is covered by ``tests/security/test_demo_seed_guard.py``.
 """
 
 import ast
@@ -93,7 +98,7 @@ class TestSeedCleanPath:
         planted = make_user("throwaway", "student")
         assert CustomUser.objects.filter(pk=planted.pk).exists()
 
-        call_command("seed_tenant_data", clean=True, verbosity=0)
+        call_command("seed_tenant_data", clean=True, allow_demo_data=True, verbosity=0)
 
         assert not CustomUser.objects.filter(pk=planted.pk).exists(), (
             "--clean returned without removing a user it was asked to remove")
@@ -108,9 +113,9 @@ class TestSeedCleanPath:
         """
         from django.core.management import call_command
 
-        call_command("seed_tenant_data", verbosity=0)
+        call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
         first = self._counts()
-        call_command("seed_tenant_data", verbosity=0)
+        call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
         assert self._counts() == first
 
 
@@ -176,7 +181,7 @@ def test_stale_offering_instructor_is_backfilled(db):
 
     from academic.models.course import CourseOffering
 
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     instructor = CustomUser.objects.get(email="instructor@aviato.test")
     offering = CourseOffering.objects.get(
@@ -210,7 +215,7 @@ def test_stale_offering_instructor_is_backfilled(db):
 
     # With the backfill restored, re-seeding repairs the pointer and the seeded
     # instructor's post access.
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     offering.refresh_from_db()
     assert offering.instructor_id == instructor.pk, (
@@ -239,7 +244,7 @@ def test_stale_teaching_assignment_role_is_backfilled(db):
     from academic.services.course_access import course_access
     from core_platform.rbac import Permission
 
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     instructor = CustomUser.objects.get(email="instructor2@aviato.test")
     course = Course.objects.get(code="CS201")
@@ -253,7 +258,7 @@ def test_stale_teaching_assignment_role_is_backfilled(db):
     row.save(update_fields=["role"])
     assert Permission.GRADE_MARK in course_access(instructor, course.pk).permissions
 
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     row.refresh_from_db()
     assert row.role == "course_builder", (
@@ -275,7 +280,7 @@ def test_teaching_assignment_dropped_from_the_seed_is_removed(db):
     from academic.models.course import Course, CourseOffering
     from academic.models.teaching import TeachingAssignment
 
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     student = CustomUser.objects.get(email="student2@aviato.test")
     instructor = CustomUser.objects.get(email="instructor@aviato.test")
@@ -294,7 +299,7 @@ def test_teaching_assignment_dropped_from_the_seed_is_removed(db):
     untouched = TeachingAssignment.objects.create(
         offering=elsewhere, user=student, role="facilitator")
 
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     assert not TeachingAssignment.objects.filter(pk=leftover.pk).exists(), (
         "reseed kept a teaching row the seed no longer lists")
@@ -324,7 +329,7 @@ def test_stale_enrollment_status_is_backfilled(db):
     from academic.services.course_access import course_access
     from aviation.certificate_models import CertificateRun
 
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     student = CustomUser.objects.get(email="student2@aviato.test")
     course = Course.objects.get(code="CS301")
@@ -341,7 +346,7 @@ def test_stale_enrollment_status_is_backfilled(db):
     enrollment.save(update_fields=["status", "updated_at"])
     assert course_access(student, course.pk).is_learner is False
 
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     enrollment.refresh_from_db()
     assert enrollment.status == "active", (
@@ -391,7 +396,7 @@ def test_instructor_backfill_can_fail(db, monkeypatch):
         return offering
 
     monkeypatch.setattr(mod.Command, "_make_offering", broken)
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     instructor = CustomUser.objects.get(email="instructor@aviato.test")
     offering = CourseOffering.objects.get(course__code="CS101", section="01")
@@ -406,11 +411,11 @@ def test_instructor_backfill_can_fail(db, monkeypatch):
     # instructor drops out of the offering's staff set, and _seed_collaboration
     # then fails to post as them. Either way the contract is broken.
     with pytest.raises((ValidationError, AssertionError)):
-        call_command("seed_tenant_data", verbosity=0)
+        call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     # Restore a clean schema for the tests that follow.
     monkeypatch.setattr(mod.Command, "_make_offering", original)
-    call_command("seed_tenant_data", clean=True, verbosity=0)
+    call_command("seed_tenant_data", clean=True, allow_demo_data=True, verbosity=0)
     stale.delete()
 
 
@@ -445,7 +450,7 @@ def test_teaching_role_backfill_can_fail(db, monkeypatch):
             )
 
     monkeypatch.setattr(mod.Command, "_seed_teaching_assignments", broken)
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     instructor = CustomUser.objects.get(email="instructor2@aviato.test")
     course = Course.objects.get(code="CS201")
@@ -457,14 +462,14 @@ def test_teaching_role_backfill_can_fail(db, monkeypatch):
     assert Permission.GRADE_MARK in course_access(instructor, course.pk).permissions
 
     with pytest.raises(AssertionError):
-        call_command("seed_tenant_data", verbosity=0)
+        call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
         row.refresh_from_db()
         assert row.role == "course_builder"
         assert Permission.GRADE_MARK not in course_access(
             instructor, course.pk).permissions
 
     monkeypatch.setattr(mod.Command, "_seed_teaching_assignments", original)
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
 
 @pytest.mark.slow
@@ -490,7 +495,7 @@ def test_enrollment_status_backfill_can_fail(db, monkeypatch):
         return enrollment
 
     monkeypatch.setattr(mod.Command, "_make_enrollment", broken)
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
 
     student = CustomUser.objects.get(email="student2@aviato.test")
     course = Course.objects.get(code="CS301")
@@ -504,9 +509,9 @@ def test_enrollment_status_backfill_can_fail(db, monkeypatch):
     assert course_access(student, course.pk).is_learner is False
 
     with pytest.raises(AssertionError):
-        call_command("seed_tenant_data", verbosity=0)
+        call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)
         enrollment.refresh_from_db()
         assert enrollment.status == "active"
 
     monkeypatch.setattr(mod.Command, "_make_enrollment", original)
-    call_command("seed_tenant_data", verbosity=0)
+    call_command("seed_tenant_data", allow_demo_data=True, verbosity=0)

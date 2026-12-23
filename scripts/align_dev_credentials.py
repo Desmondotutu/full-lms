@@ -9,6 +9,11 @@ Run from ``flexicash-saas``:
 
     .venv/Scripts/python.exe scripts/align_dev_credentials.py          # report only
     .venv/Scripts/python.exe scripts/align_dev_credentials.py --apply  # reset drifted rows
+
+``--apply`` resets accounts to known, published passwords, so with
+``DEBUG`` off it refuses unless ``--allow-demo-data`` is also passed —
+same guard as the seed commands. Report-only mode prints no passwords
+and is not gated.
 """
 import os
 import sys
@@ -23,11 +28,27 @@ django.setup()
 
 from django.contrib.auth import get_user_model  # noqa: E402
 
-from core_platform.dev_credentials import DEV_CREDENTIALS  # noqa: E402
+from django.core.management.base import CommandError  # noqa: E402
+
+from core_platform.dev_credentials import (  # noqa: E402
+    DEMO_DATA_WARNING,
+    DEV_CREDENTIALS,
+    require_demo_data_allowed,
+)
 
 
 def main() -> int:
     apply = "--apply" in sys.argv
+    if apply:
+        try:
+            require_demo_data_allowed(
+                "align_dev_credentials --apply",
+                allow_demo_data="--allow-demo-data" in sys.argv,
+            )
+        except CommandError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(DEMO_DATA_WARNING, file=sys.stderr)
     User = get_user_model()
     drifted = 0
     for email, password in DEV_CREDENTIALS.items():

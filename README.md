@@ -50,7 +50,12 @@ Seed demo data (idempotent; `--clean` resets first):
 python manage.py seed_demo_data
 ```
 
-(`seed_tenant_data` remains as a deprecated alias.)
+(`seed_tenant_data` remains as a deprecated alias.) The seeded logins use
+known, published passwords (`core_platform/dev_credentials.py`), so with
+`DEBUG` off the seed refuses to run unless `--allow-demo-data` is passed
+for that one invocation — disposable demo/staging databases only, never
+production. `print_dev_credentials` and `seed_course_demo` are guarded
+the same way.
 
 ## API versioning
 

@@ -12,6 +12,11 @@ exercised in the browser:
   - Class Conversations: a class_conversation anchored to a content item.
 
 Idempotent: safe to run twice.
+
+It (re)sets the known demo passwords from
+``core_platform/dev_credentials.py``, so with ``DEBUG`` off ``run()``
+refuses unless called as ``run(allow_demo_data=True)`` — same guard as
+the seed commands.
 """
 import logging
 from datetime import time
@@ -23,7 +28,16 @@ from decimal import Decimal
 logger = logging.getLogger(__name__)
 
 
-def run():
+def run(allow_demo_data=False):
+    from core_platform.dev_credentials import (
+        DEMO_DATA_WARNING,
+        require_demo_data_allowed,
+    )
+
+    require_demo_data_allowed(
+        "seed_new_features", allow_demo_data=allow_demo_data,
+    )
+    logger.warning(DEMO_DATA_WARNING)
     from academic.models import (
         Institution, Department, Program, Course, CourseOffering,
         CourseModule, ContentItem, AssessmentComponent, Enrollment, ScoreEntry,

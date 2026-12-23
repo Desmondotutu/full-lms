@@ -34,7 +34,8 @@ something nobody meant to lose.
 
 The passwords it sets on the demo learners (``student123``) and the course's
 instructor (``instructor123``) are development credentials for a development
-database — the command refuses to run when ``DEBUG`` is off, because a
+database — the command refuses to run when ``DEBUG`` is off unless
+``--allow-demo-data`` is passed for that one invocation, because a
 fixture that resets a password is not something to point at a real tenant.
 """
 from __future__ import annotations
@@ -42,7 +43,6 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
@@ -68,7 +68,12 @@ from academic.models import (
 )
 from academic.services import achievements_service
 from collaboration.models import Conversation, Post, WikiRevision
-from core_platform.dev_credentials import DEV_CREDENTIALS
+from core_platform.dev_credentials import (
+    DEMO_DATA_WARNING,
+    DEV_CREDENTIALS,
+    add_allow_demo_data_argument,
+    require_demo_data_allowed,
+)
 
 INSTRUCTOR_PASSWORD = DEV_CREDENTIALS["instructor@aviato.test"]
 STUDENT_PASSWORD = DEV_CREDENTIALS["student1@aviato.test"]
@@ -84,14 +89,15 @@ class Command(BaseCommand):
             "--days-back", type=int, default=28,
             help="How far back the attendance sessions spread (default 28).",
         )
+        add_allow_demo_data_argument(parser)
 
     @transaction.atomic
     def handle(self, *args, **options):
-        if not settings.DEBUG:
-            raise CommandError(
-                "seed_course_demo resets demo passwords; refusing to run with "
-                "DEBUG off (settings.DEBUG=%r)." % settings.DEBUG
-            )
+        require_demo_data_allowed(
+            "seed_course_demo",
+            allow_demo_data=options["allow_demo_data"],
+        )
+        self.stderr.write(self.style.WARNING(DEMO_DATA_WARNING))
 
         offering = self._offering(options)
         self.stdout.write(f"Seeding {offering.course.code} · section {offering.section} "
