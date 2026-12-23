@@ -36,6 +36,28 @@ def _reset_in_process_api_state():
 # bootstrap exists anymore.
 
 
+@pytest.fixture(scope="session", autouse=True)
+def celery_eager_mode():
+    """Run Celery tasks eagerly for the whole suite.
+
+    flexicash.settings keeps CELERY_TASK_ALWAYS_EAGER=False (production
+    runs real workers), but a test run must not need a broker or worker:
+    ``.delay()``/``apply_async()`` execute the task body inline, so task
+    logic is verified instead of skipped for want of a worker.
+    ``task_eager_propagates`` makes a failing task fail its test loudly
+    rather than vanish into an unread result.
+    """
+    from flexicash.celery import app as celery_app
+
+    previous = (celery_app.conf.task_always_eager,
+                celery_app.conf.task_eager_propagates)
+    celery_app.conf.task_always_eager = True
+    celery_app.conf.task_eager_propagates = True
+    yield
+    (celery_app.conf.task_always_eager,
+     celery_app.conf.task_eager_propagates) = previous
+
+
 # ── Per-test fixtures ───────────────────────────────────────────────────────
 
 @pytest.fixture(autouse=True)

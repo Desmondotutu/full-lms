@@ -17,12 +17,12 @@ Also pinned here: the transport seam is *per system* (swapping a
 PeopleSoft fake cannot reach Workday's, or a passing test proves
 nothing about it), and capability refusals stay loud at the API layer.
 
-NOTE: The DB-backed tests in this file are currently skipped because the
-``connectors`` migration 0003 has been recorded as applied in
-``django_migrations`` but the connector tables were never created in the
-tenant schemas (dev/CI only). Once that migrate backfill is complete these
-tests should be unskipped. The registration/contract tests at the bottom
-run without DB state and are not skipped.
+The DB-backed tests here were once skipped over a ``connectors`` 0003
+migration that had not created its tables in the old tenant schemas.
+That guard is gone: the platform is single-tenant now (one schema, see
+tests/conftest.py) and the suite runs with ``--nomigrations``, so the
+connector tables are built straight from the models. The
+registration/contract tests at the bottom run without DB state.
 """
 
 import pytest
@@ -101,12 +101,7 @@ def sis_connector(db, offering, system):
     ("workday_student", ["wd.student1@aviato.test", "wd.student2@aviato.test"]),
 ])
 class TestSISRosterImport:
-    """The §5.3.8 acceptance criterion, per SIS system.
-
-    SKIPPED: requires the connectors 0003 migration to be applied to the
-    test tenant schema (see file header docstring).
-    """
-    pytestmark = pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
+    """The §5.3.8 acceptance criterion, per SIS system."""
 
     def test_roster_import_creates_enrollments(self, admin, sis_connector,
                                                offering, system, emails):
@@ -190,7 +185,6 @@ class TestSAPAdapter:
             system="sap", is_authorised=True,
             settings_json={"company": "AVIATOUK"})
 
-    @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_sap_pulls_employees_into_synced_store(self, admin, sap_connector,
                                                    offering):
         from accounts.models import CustomUser
@@ -216,7 +210,6 @@ class TestSAPAdapter:
             "sap.instructor2@aviato.test",
         }
 
-    @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_sap_refuses_enrollment_entity(self, admin, sap_connector, offering):
         client, _ = admin
         response = client.post(
@@ -226,7 +219,6 @@ class TestSAPAdapter:
         assert response.status_code == 400
         assert response.json()["code"] == "capability_unsupported"
 
-    @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_sap_refuses_push(self, admin, sap_connector, offering):
         client, _ = admin
         response = client.post(
@@ -236,7 +228,6 @@ class TestSAPAdapter:
         assert response.status_code == 400
         assert response.json()["code"] == "capability_unsupported"
 
-    @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_transport_is_per_system(self, db):
         # A 500 from PeopleSoft must never reach Workday's local fake:
         # the two adapters share no transport state.
@@ -287,7 +278,6 @@ class TestSAPSAMLAuthAdapter:
         systems = framework.adapter_systems()
         assert "sap_saml" in systems
 
-    @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_sap_saml_parse_saml_assertion_lands_assertion(self, saml_connector):
         adapter = framework.get_adapter(saml_connector)
         result = adapter.sync(direction="pull", entity="saml_assertion")
@@ -296,7 +286,6 @@ class TestSAPSAMLAuthAdapter:
         assert change.platform_key == "saml_assertion"
         assert change.platform_value == "_assertion_placeholder_"
 
-    @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_sap_saml_rejects_missing_assertion(self, db):
         connector = ExternalConnector.objects.create(
             system="sap_saml", is_authorised=True,
@@ -308,7 +297,6 @@ class TestSAPSAMLAuthAdapter:
             "external_id": "saml-parse",
             "reason": "no_saml_assertion_in_auth_header"}]
 
-    @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_sap_saml_refuses_push_and_wrong_entity(self, saml_connector):
         adapter = framework.get_adapter(saml_connector)
         with pytest.raises(framework.CapabilityUnsupported) as caught:
@@ -316,7 +304,6 @@ class TestSAPSAMLAuthAdapter:
         assert caught.value.code == "capability_unsupported"
         assert "parse_saml_assertion" in caught.value.remediation["capabilities"]
 
-    @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_sap_saml_refuses_non_authorised(self, db):
         connector = ExternalConnector.objects.create(
             system="sap_saml", is_authorised=False,
@@ -326,7 +313,6 @@ class TestSAPSAMLAuthAdapter:
             adapter.sync(direction="pull", entity="saml_assertion")
         assert caught.value.code == "not_authorised"
 
-    @pytest.mark.skip(reason="connectors 0003 migration not applied to test tenant schema yet")
     def test_sap_saml_transport_isolation(self, db):
         from connectors import adapters
 

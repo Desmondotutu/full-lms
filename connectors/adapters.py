@@ -46,6 +46,11 @@ def _transport_for(system: str):
         return fn
     if system == "monday" and monday_transport.monday_token():
         return monday_transport.monday_http_transport
+    if system == "sap_saml":
+        # Parsing a supplied assertion header is the real operation, not
+        # a vendor fake: no network round-trip exists to gate behind the
+        # local-fakes flag. An injected transport still overrides it.
+        return _local_sap_saml
     if monday_transport.allow_local_fakes():
         return {
             "monday": _local_monday,
@@ -388,6 +393,18 @@ def _parse_saml_auth_header(auth_header: str) -> dict[str, str]:
     return out
 
 
+def _local_sap_saml(operation: str, payload: dict) -> dict:
+    """Deterministic local SAP SAML landing: parse the assertion out of
+    the configured auth header. No IdP round-trip — that is the future
+    live transport, swapped in through the same seam."""
+    if operation == "parse_saml_assertion":
+        headers = _parse_saml_auth_header(payload.get("auth_header") or "")
+        assertion = (headers.get("SAML-Assertion")
+                     or headers.get("SAMLResponse"))
+        return {"assertion": assertion} if assertion else {}
+    return {}
+
+
 @framework.register_adapter
 class SAPSAMLAuthAdapter(framework.ConnectorAdapter):
     """Identity federation path for SAP S/4HANA SAML 2.0 assertions.
@@ -415,9 +432,13 @@ class SAPSAMLAuthAdapter(framework.ConnectorAdapter):
                 "push" if direction != "pull" else entity,
                 self.capabilities)
         auth_header = (self.row.settings_json or {}).get("auth_header", "")
-        headers = _parse_saml_auth_header(auth_header or "")
+        # Through the per-system transport seam like every other adapter:
+        # an injected/failing transport is a loud ConnectorError, never a
+        # silent local parse that pretends the federation path ran.
+        data = _call("sap_saml", "parse_saml_assertion",
+                     {"auth_header": auth_header or ""})
         result = SyncResult()
-        assertion = headers.get("SAML-Assertion") or headers.get("SAMLResponse")
+        assertion = data.get("assertion")
         if not assertion:
             result.skipped.append({
                 "external_id": "saml-parse",

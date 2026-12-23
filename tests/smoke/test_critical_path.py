@@ -245,13 +245,23 @@ class TestHealthChecks:
             c.execute("SELECT 1")
             assert c.fetchone()[0] == 1
 
-    def test_redis_connectivity(self):
-        """Celery ping — workers may not be running locally; skip if none."""
+    def test_celery_task_executes_eagerly_without_worker(self):
+        """A real task dispatched with .delay() runs its body inline.
+
+        The suite forces eager mode (tests/conftest.py celery_eager_mode),
+        so no broker/worker is needed and this never skips: a live worker
+        is deployment, but the task body is code and gets verified. This
+        replaces the old worker-ping smoke test, which skipped whenever
+        no worker happened to be running.
+        """
+        from academic.tasks import freeze_completed_offerings
         from flexicash.celery import app as celery_app
-        result = celery_app.control.ping(timeout=5)
-        if not result:
-            pytest.skip("No Celery workers running locally")
-        assert len(result) > 0, "Celery ping returned empty"
+
+        assert celery_app.conf.task_always_eager is True
+        result = freeze_completed_offerings.delay()
+        assert result.successful()
+        summary = result.get()
+        assert summary["frozen_count"] == len(summary["frozen_offering_ids"])
 
     def test_platform_info_endpoint(self):
         """GET /api/platform-info/ returns public info."""
