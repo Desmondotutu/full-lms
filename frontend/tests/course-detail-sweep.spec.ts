@@ -279,8 +279,12 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
 
       // Visibility toggle (PATCH is_published; module is deleted later,
       // so no restore click is needed).
+      // The two states read "Hide module … from students" and
+      // "Show module … to students" — the preposition flips with the state.
       const vis = page.getByRole('button', {
-        name: new RegExp(`(Hide|Show) module ${TEMP_MODULE} from students`),
+        name: new RegExp(
+          `(Hide module ${TEMP_MODULE} from students|Show module ${TEMP_MODULE} to students)`,
+        ),
       });
       if ((await vis.count()) > 0) {
         await vis.first().click();
@@ -288,15 +292,35 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
         await assertNoCrash(page, 'visibility toggle');
       }
 
-      // ── "⋯" menu: Copy disabled, Edit, Move up, Move down ──────────
+      // ── "⋯" menu: Copy…, Edit / module options, Move up, Move down ──
+      // Copy is a live capability now (CopyContentPanel): open it and
+      // cancel, rather than asserting the old disabled placeholder.
       if ((await menuBtn().count()) === 0) missed.push('menu:⋯');
       else {
         await menuBtn().click();
         await page.waitForTimeout(300);
-        await expect(page.getByRole('menuitem', { name: /Copy/ })).toBeDisabled();
-        await page.getByRole('menuitem', { name: 'Edit', exact: true }).first().click();
+        const copyItem = page.getByRole('menuitem', { name: /Copy/ });
+        await expect(copyItem).toBeEnabled();
+        await copyItem.click();
+        await page.waitForTimeout(500);
+        await assertNoCrash(page, 'menu Copy');
+        await page
+          .getByRole('dialog')
+          .last()
+          .getByRole('button', { name: 'Cancel' })
+          .click();
+        await page.waitForTimeout(400);
+
+        await menuBtn().click();
+        await page
+          .getByRole('menuitem', { name: 'Edit / module options', exact: true })
+          .first()
+          .click();
         await page.waitForTimeout(400);
         await assertNoCrash(page, 'menu Edit');
+        // The edit form is a modal over the course overlay; close it before
+        // reaching for the menu again or the click lands on the backdrop.
+        expect(await closeTop(page, baseline), 'edit dialog stuck').toBe(true);
 
         await menuBtn().click();
         await page.getByRole('menuitem', { name: 'Move up' }).click();
@@ -311,14 +335,16 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
 
       // ── "+ Content": create an item, open its dialogs, delete it ───
       // The button is a SIBLING of the expand handle (role=button), not a
-      // descendant, so it is unreachable through `card()` — scoping has to go
-      // through the header row's parent. That row renders one "+ Content" per
-      // module, so a page-scoped click is only safe when this course holds a
-      // single module; assert that instead of trusting it (the fixture starts
-      // with zero modules and this test adds exactly one).
-      const addContent = page.getByRole('button', { name: '+ Content' });
+      // descendant, so it is unreachable through `card()`. The seed's CS301
+      // already holds a module (Plugin Surfaces Module), so a page-scoped
+      // "+ Content" is ambiguous: scope to the temp module's header row —
+      // the nearest ancestor of its "⋯" button that contains one.
+      const addContent = menuBtn().locator(
+        'xpath=ancestor::*[.//button[normalize-space()="+ Content"]][1]' +
+          '//button[normalize-space()="+ Content"]',
+      );
       if ((await addContent.count()) !== 1) {
-        missed.push(`control:+ Content (${await addContent.count()} on page)`);
+        missed.push(`control:+ Content (${await addContent.count()} in temp module row)`);
       } else {
         await addContent.click();
         await page.waitForTimeout(500);
@@ -372,15 +398,21 @@ test('module lifecycle: create, exercise every control, delete', async ({ page }
     }
   } finally {
     // ── Net-zero cleanup: delete the temp module no matter what ──────
+    // Bounded clicks: an unbounded click here waits out the whole test
+    // timeout when the menu is already open (the toggle closes it and
+    // Delete never appears), leaking the module and masking the real
+    // failure. The API cleanup below is the backstop either way.
     if ((await menuBtn().count()) > 0) {
-      await menuBtn().click().catch(() => {});
-      await page.waitForTimeout(300);
+      if ((await menuBtn().getAttribute('aria-expanded').catch(() => null)) !== 'true') {
+        await menuBtn().click({ timeout: 5_000 }).catch(() => {});
+        await page.waitForTimeout(300);
+      }
       await page
         .getByRole('menuitem', { name: 'Delete', exact: true })
         .first()
-        .click()
+        .click({ timeout: 5_000 })
         .catch(() => {});
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(1200).catch(() => {});
     }
     await cleanupTempModules(page, courseId, TEMP_MODULE);
     // The API delete does not refresh the page, so reload before checking.
@@ -497,8 +529,10 @@ test('login page queries platform-info, not the removed tenant-info', async ({ p
   const hits: string[] = [];
   page.on('request', (r) => {
     const u = r.url();
-    if (u.includes('/api/tenant-info/')) hits.push('tenant-info');
-    if (u.includes('/api/platform-info/')) hits.push('platform-info');
+    // Canonical mount is /api/v1 (src/api/client.ts); match the endpoint
+    // name so either mount counts.
+    if (u.includes('/tenant-info/')) hits.push('tenant-info');
+    if (u.includes('/platform-info/')) hits.push('platform-info');
   });
   await page.goto('/login');
   await page.waitForTimeout(2500);

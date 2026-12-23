@@ -135,7 +135,7 @@ test('prompt template variables render as a validating JSON field', async ({ pag
   page.on('pageerror', (e) => pageErrors.push(String(e)));
   page.on('request', (r) => {
     // Signing in is this test's own write; only the form's writes count.
-    if (r.method() !== 'GET' && r.url().includes('/api/') && !r.url().includes('/api/auth/')) {
+    if (r.method() !== 'GET' && r.url().includes('/api/') && !r.url().includes('/auth/')) {
       writes.push(`${r.method()} ${r.url()}`);
     }
   });

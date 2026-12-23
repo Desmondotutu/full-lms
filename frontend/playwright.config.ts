@@ -17,6 +17,16 @@ export default defineConfig({
     baseURL: 'http://localhost:3000',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
+    // Environments that cannot download Playwright's Chromium build (e.g. a
+    // sandbox with a system Chromium) can point at that binary instead.
+    // Unset in CI, where `playwright install chromium` provides the browser.
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+      ? {
+          launchOptions: {
+            executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+          },
+        }
+      : {}),
   },
   // Both servers must hold the port, so a leftover dev stack fails the run
   // loudly instead of quietly testing the wrong build. `npm run test:e2e`

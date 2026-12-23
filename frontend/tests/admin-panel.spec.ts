@@ -163,7 +163,7 @@ test.describe('Super Admin Panel', () => {
       if (
         r.method() !== 'GET' &&
         r.url().includes('/api/') &&
-        !r.url().includes('/api/auth/')
+        !r.url().includes('/auth/')
       ) {
         writes.push(`${r.method()} ${r.url()}`);
       }

@@ -37,7 +37,7 @@ async function dragFirstBelowSecond(page: Page) {
 
   const saved = page.waitForResponse(
     (response) =>
-      response.request().method() === 'GET' && response.url().includes('/api/modules/'),
+      response.request().method() === 'GET' && response.url().includes('/api/v1/modules/'),
     { timeout: 15_000 },
   );
 

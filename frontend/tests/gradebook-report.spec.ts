@@ -8,7 +8,11 @@
 import { expect, test, type Page } from './fixtures';
 import { BASE, login } from './support';
 
-const STUDENT = { email: 'student1@aviato.test', password: 'student123' };
+// student2, not student1: student1 is a TA in CS201 (his only member
+// course — the certificate seed completes his other enrollments), so the
+// report endpoint returns the staff roster for him. student2 holds an
+// active learner seat and gets a student report.
+const STUDENT = { email: 'student2@aviato.test', password: 'student123' };
 // The UI-check instructor teaches a seeded offering with an active learner.
 const STAFF = {
   email: 'uicheck_instructor@aviatolms.com',

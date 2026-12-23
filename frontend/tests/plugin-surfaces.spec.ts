@@ -11,7 +11,7 @@
  * The registry reads PLUGINS_DISABLED once, at server startup, so a test
  * cannot switch an add-on off inside a running dev server. The spec first
  * checks the enabled state (both surfaces visible — so a build that always
- * hides them fails here), then intercepts GET /api/plugins/ and returns
+ * hides them fails here), then intercepts GET /api/v1/plugins/ and returns
  * `enabled: false` for both slugs, and reloads. That is the same payload the
  * server sends when the add-ons are off; the components read it the same way.
  *
@@ -72,12 +72,12 @@ test('a disabled add-on hides the analytics tab and the accessibility button', a
   ).toBeVisible({ timeout: 20_000 });
 
   // ── Disabled: the tab and the button are gone ──────────────────────
-  await page.route('**/api/plugins/', (route) => route.fulfill({ json: BOTH_ADD_ONS_OFF }));
+  await page.route('**/api/v1/plugins/', (route) => route.fulfill({ json: BOTH_ADD_ONS_OFF }));
 
   // The page draws before the registry query returns, so wait for that
   // response instead of sleeping. Both surfaces read the same `enabled` state.
   await Promise.all([
-    page.waitForResponse((r) => r.url().includes('/api/plugins/') && r.request().method() === 'GET'),
+    page.waitForResponse((r) => r.url().includes('/api/v1/plugins/') && r.request().method() === 'GET'),
     page.reload(),
   ]);
 

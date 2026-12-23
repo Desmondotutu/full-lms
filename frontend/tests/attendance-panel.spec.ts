@@ -36,7 +36,7 @@ test('attendance settings panel opens from the gear and renders its preview', as
     if (
       r.method() !== 'GET' &&
       r.url().includes('/api/') &&
-      !r.url().includes('/api/auth/')
+      !r.url().includes('/auth/')
     ) {
       writes.push(`${r.method()} ${r.url()}`);
     }
@@ -48,7 +48,9 @@ test('attendance settings panel opens from the gear and renders its preview', as
   // has historically asserted overviewStatuses only against writes, so the
   // GET was invisible and the assertion spuriously failed. Record every
   // overview response so the "overview request succeeded" checks are real.
-  page.on('response', (r) => {    if (r.url().includes('/attendance-meetings/overall/')) {      overviewStatuses.push(r.status());    }
+  page.on('response', (r) => {    if (r.url().includes('/attendance-meetings/overall/')) {
+      overviewStatuses.push(r.status());
+    }
   });
 
   await page.goto('/login');
