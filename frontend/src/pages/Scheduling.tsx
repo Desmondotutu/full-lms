@@ -5,7 +5,7 @@
  * - **Bookings** over aircraft (type or tail), instructors and students,
  *   with a personal view (your own slots) and an operational view (the
  *   whole schedule, schedulers only) — the sprint's calendar-visibility
- *   task; the unified calendar lands in Phase 4.
+ *   task; the unified calendar is the separate /schedule surface.
  * - **Refusals you can act on**: a 409 renders its code, the plain-English
  *   why, and the alternative slots the backend suggests — one click books
  *   one instead.

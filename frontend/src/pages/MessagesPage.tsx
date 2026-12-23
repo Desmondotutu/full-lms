@@ -9,7 +9,6 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CourseChat } from '@/components/CourseChat';
-import { enrollmentsApi } from '@/api/enrollments';
 import { offeringsApi } from '@/api/courses';
 import { teachingApi } from '@/api/teaching';
 import { useAuth } from '@/hooks/useAuth';
@@ -62,16 +61,6 @@ export function MessagesPage() {
     () => unpackList<{ offering: number }>(assignmentsResp).map((a) => a.offering),
     [assignmentsResp],
   );
-
-  const { data: enrolledResp } = useQuery({
-    queryKey: ['messages-enrollments'],
-    queryFn: async () => {
-      const res = await enrollmentsApi.list({});
-      return res.data;
-    },
-    enabled: false,
-  });
-  void enrolledResp;
 
   const offeringIds = isStaff
     ? Array.from(new Set([...staffOfferingIds, ...assignmentOfferingIds]))

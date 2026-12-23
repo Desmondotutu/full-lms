@@ -1647,7 +1647,7 @@
     "goToQuestion": "السؤال {{number}}",
     "gradeFailed": "تعذّر حفظ الدرجة.",
     "gradeSaved": "تم حفظ الدرجة.",
-    "gradeSummary": "ملخص الدرجات",
+    "gradeSummary": "ملخص الدرجات: {{score}} · {{pct}}",
     "gradesReleased": "صدرت الدرجات — هويات الطلاب ظاهرة الآن.",
     "gradesReleasedAt": "صدرت الدرجات في {{date}}",
     "hideReview": "إخفاء",

@@ -167,8 +167,8 @@ function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promi
             </button>
             <button
               role="menuitem"
-              disabled
-              className="w-full text-left px-4 py-2 text-sm text-neutral-500 cursor-not-allowed"
+              onClick={() => { setOpen(false); navigate('/profile'); }}
+              className="w-full text-left px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50 transition-colors"
             >
               {t('nav.settings')}
             </button>

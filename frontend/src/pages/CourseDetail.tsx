@@ -85,12 +85,13 @@ import { usePluginEnabled } from '@/hooks/usePlugins';
  * §1  Opens as a full-screen overlay that overshadows the previous screen
  *     (dimmed + inert behind). ✕ (top-left), Esc and browser-back close it;
  *     focus is trapped and restored. Deep-linkable at /courses/{id}?tab=.
- * §3  Seven role-aware tabs; the active tab lives in the URL (?tab=...).
+ * §3  Role-aware tabs (learner set vs instructor set); the active tab
+ *     lives in the URL (?tab=...).
  * §4  Content tab: search + expandable module cards + empty/error states.
  * §5  Right sidebar: Course Faculty + Details & Actions — each action row
  *     opens its detail dialog INSIDE this overlay (never navigates away).
- * §8  Tabs owned by later phases (calendar, discussions) render a proper
- *     "coming in a later phase" empty state.
+ * §8  Calendar and discussions are real tabs (CourseCalendarTab /
+ *     CourseDiscussionsTab), rendered like every other tab panel.
  */
 
 type CourseTab =
@@ -183,11 +184,6 @@ interface CourseViewer {
   can_delete_course?: boolean;
   can_create_courses?: boolean;
 }
-
-
-
-const FOCUS_TRAP_KEYDOWN = 'keydown';
-void FOCUS_TRAP_KEYDOWN;
 
 export function CourseDetail() {
   const { id } = useParams<{ id: string }>();
@@ -1013,7 +1009,6 @@ function ContentTab({
           {canEdit && (
             <AddDivider
               onOpen={onAddModule}
-              label="first"
               onOpenBrowser={setBrowser}
               onCopyContent={() => setCopyPanel({})}
             />
@@ -1218,7 +1213,7 @@ function SortableModule({
         dragHandle={sortable ? { ref: setActivatorNodeRef, attributes, listeners } : undefined}
       />
       {canEdit && (
-        <AddDivider onOpen={onAddModule} label={mod.title} onOpenBrowser={onOpenBrowser} onCopyContent={onCopyContent} />
+        <AddDivider onOpen={onAddModule} onOpenBrowser={onOpenBrowser} onCopyContent={onCopyContent} />
       )}
     </div>
   );
@@ -1633,23 +1628,23 @@ function ModuleCard({
 
 /**
  * §2.1 — the "+" add-divider. Clicking opens the Create menu with entries
- * reconciled to real capabilities: Create (module), Upload (file-backed
- * content item), Link. The remaining Blackboard sources have no backing
- * capability here and render disabled — omitted state, never faked.
+ * reconciled to real capabilities: Create module, Copy Content, Content
+ * Collection and the Learning Object Repository. Cloud-storage attach
+ * lives inside an expanded module (CloudStoragePicker, which needs a
+ * target module) and AI course design lives in AI Operations, so neither
+ * is repeated here. Content Market has no backing provider in this
+ * deployment and renders disabled — omitted state, never faked.
  */
 function AddDivider({
   onOpen,
-  label,
   onOpenBrowser,
   onCopyContent,
 }: {
   onOpen: () => void;
-  label: string;
   onOpenBrowser?: (browser: 'lor' | 'collection') => void;
   onCopyContent?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  void label;
   return (
     <div className="relative my-1 flex items-center gap-2 group">
       <div className="flex-1 border-t border-dashed border-neutral-200 group-hover:border-primary-300 transition-colors" />
@@ -1673,14 +1668,6 @@ function AddDivider({
             Create module
           </button>
           <button
-            disabled
-            className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
-            role="menuitem"
-            title="AI module generation is gated on a configured AI provider"
-          >
-            Auto-Generate Modules (AI not configured)
-          </button>
-          <button
             onClick={() => { setMenuOpen(false); onCopyContent?.(); }}
             className="w-full text-start px-3 py-2 text-sm hover:bg-neutral-50"
             role="menuitem"
@@ -1692,15 +1679,9 @@ function AddDivider({
             disabled
             className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
             role="menuitem"
+            title="No content-market provider is configured for this deployment"
           >
             Content Market (not available)
-          </button>
-          <button
-            disabled
-            className="w-full text-start px-3 py-2 text-sm text-neutral-400 cursor-not-allowed"
-            role="menuitem"
-          >
-            Cloud Storage (not available)
           </button>
           <button
             onClick={() => { setMenuOpen(false); onOpenBrowser?.('collection'); }}

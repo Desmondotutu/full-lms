@@ -1647,7 +1647,7 @@
     "goToQuestion": "Question {{number}}",
     "gradeFailed": "Impossible d'enregistrer la note.",
     "gradeSaved": "Note enregistrée.",
-    "gradeSummary": "Résumé des notes",
+    "gradeSummary": "Résumé des notes: {{score}} · {{pct}}",
     "gradesReleased": "Notes publiées — les identités des étudiants sont désormais visibles.",
     "gradesReleasedAt": "Notes publiées le {{date}}",
     "hideReview": "Masquer",

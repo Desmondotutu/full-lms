@@ -88,12 +88,9 @@ export function HealthPanel() {
       <div className="bg-white border border-neutral-200 rounded-lg px-4 py-3">
         <h3 className="text-sm font-semibold text-neutral-900 mb-2">Version</h3>
         <p className="text-sm text-neutral-600">
-          AviatoLMS — Unified Upgrade Program, Phase 1.
+          AviatoLMS — Unified Upgrade Program.
         </p>
         {buildDate && <p className="text-xs text-neutral-400 mt-1">Frontend build: {buildDate}</p>}
-        <p className="text-xs text-neutral-400 mt-1">
-          Release notes are published with each phase of the upgrade program (docs/lms-upgrade/).
-        </p>
       </div>
     </div>
   );

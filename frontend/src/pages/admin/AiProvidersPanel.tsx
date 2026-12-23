@@ -92,8 +92,8 @@ export function AiProvidersPanel() {
         <p className="text-sm text-neutral-500 max-w-xl">
           Provider credentials are stored in the secret vault and are never displayed
           back. Each provider carries its own endpoint override and default model —
-          configuring one here enables AI-gated features (e.g. Auto-Generate in the
-          course content menu) for the institution.
+          configuring one here enables AI-gated features (e.g. course design in
+          AI Operations) for the institution.
         </p>
         <button
           onClick={() => setCreating(true)}
