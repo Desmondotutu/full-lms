@@ -305,7 +305,7 @@
     "lastName": "Last name"
   },
   "roles": {
-    "_institution_admin": "Institution Admin",
+    "institution_admin": "Institution Admin",
     "instructor": "Instructor",
     "student": "Student",
     "registrar": "Registrar",
@@ -1531,7 +1531,23 @@
     "versionHistory": "Version history",
     "versionPoints": "{{points}} point(s)",
     "wordLimitInvalid": "Word limit must be a positive whole number.",
-    "wordLimitLabel": "Word limit (optional)"
+    "wordLimitLabel": "Word limit (optional)",
+    "typeMcqSingle": "Multiple choice (single answer)",
+    "typeMcqMulti": "Multiple choice (multiple answers)",
+    "typeTrueFalse": "True / false",
+    "typeFillBlank": "Fill in the blanks",
+    "typeEssay": "Essay",
+    "typePassageBased": "Passage based",
+    "typeOrdering": "Ordering",
+    "typeMatching": "Matching",
+    "typeFlightScenario": "Flight scenario",
+    "typeSimulatorScenario": "Simulator scenario",
+    "typeRegulatory": "Regulatory interpretation",
+    "typeCalculatedFormula": "Calculated formula",
+    "typeCalculatedNumeric": "Calculated numeric",
+    "typeHotspot": "Hotspot",
+    "typeJumbledSentence": "Jumbled sentence",
+    "typeInformation": "Information item (no marks)"
   },
   "receipts": {
     "allItems": "All assignments / assessments",
@@ -1832,6 +1848,7 @@
     "viewResult": "View result",
     "wordCount": "{{count}} words",
     "wordCountWithLimit": "{{count}} / {{limit}} words",
-    "writeAnswer": "Write your answer…"
+    "writeAnswer": "Write your answer…",
+    "unknownBank": "question bank"
   }
 }
