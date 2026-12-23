@@ -2,7 +2,7 @@
 Assessment Engine API routes — Phase 3.
 
 TG-3.1: Question bank categories, questions, versions, media, answer keys
-TG-3.2: Assessments, sections, accommodations, attempts, answers, autosave, receipts
+TG-3.2: Assessments, assessment-sections, accommodations, attempts, answers, autosave, receipts
 TG-3.3: Rubrics, manual marking, marking queues, moderation, grade appeals
 §5.1/§5.2: per-assessment result print/export (PDF, JSON)
 """
@@ -81,7 +81,12 @@ router.register(r"assessment-attempt-slots", AssessmentAttemptSlotViewSet, basen
 
 # TG-3.2: Assessment Delivery
 router.register(r"assessments", AssessmentViewSet, basename="assessment")
-router.register(r"sections", AssessmentSectionViewSet, basename="assessment-section")
+# assessment-sections/, not sections/: plain "sections" collided with the
+# academic app's CourseSectionViewSet at the API root and was shadowed by
+# it (academic is included first in flexicash.urls), so assessment-section
+# list/detail/CRUD were unreachable. This prefix also matches the existing
+# assessment-sections/<id>/pages/ route in flexicash.urls.
+router.register(r"assessment-sections", AssessmentSectionViewSet, basename="assessment-section")
 router.register(r"accommodations", AssessmentAccommodationViewSet, basename="accommodation")
 router.register(r"attempts", AssessmentAttemptViewSet, basename="attempt")
 router.register(r"answers", AttemptAnswerViewSet, basename="attempt-answer")

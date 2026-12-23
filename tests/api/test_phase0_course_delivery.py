@@ -14,7 +14,7 @@ from accounts.models.custom_user import CustomUser
 TEST_DOMAIN = "test.localhost"
 TEST_PASSWORD = "Phase0Test123!"
 
-SECTIONS_URL = "/api/sections/"
+SECTIONS_URL = "/api/course-sections/"
 ACTIVITIES_URL = "/api/activities/"
 NODES_URL = "/api/availability-nodes/"
 RULES_URL = "/api/activity-completion-rules/"

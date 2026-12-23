@@ -304,7 +304,7 @@ class AssessmentSectionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     @require_perm(Permission.ASSESSMENT_CREATE)
     def add_question(self, request, pk=None):
-        """POST /api/sections/{id}/add_question/ — assign a question version to this section."""
+        """POST /api/assessment-sections/{id}/add_question/ — assign a question version to this section."""
         section = self.get_object()
         question_version_id = request.data.get("question_version_id")
         order = request.data.get("order", 0)
@@ -333,7 +333,7 @@ class AssessmentSectionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     @require_perm(Permission.ASSESSMENT_CREATE)
     def remove_question(self, request, pk=None):
-        """POST /api/sections/{id}/remove_question/ — remove a question from this section."""
+        """POST /api/assessment-sections/{id}/remove_question/ — remove a question from this section."""
         section = self.get_object()
         sq_id = request.data.get("section_question_id")
         if not sq_id:

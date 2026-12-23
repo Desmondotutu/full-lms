@@ -202,11 +202,11 @@ class TestContentResources:
         from academic.models import Activity
         c = _client(setup["instructor"])
         course = setup["course"]
-        r1 = c.post("/api/sections/", {
+        r1 = c.post("/api/course-sections/", {
             "course": course.id, "title": "Part A", "order": 1,
         }, format="json")
         assert r1.status_code == 201, r1.content
-        r2 = c.post("/api/sections/", {
+        r2 = c.post("/api/course-sections/", {
             "course": course.id, "title": "Part B", "order": 2,
         }, format="json")
         assert r2.status_code == 201, r2.content

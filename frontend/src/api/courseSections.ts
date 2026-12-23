@@ -12,7 +12,7 @@ export interface CourseSection {
 export const courseSectionsApi = {
   async list(courseId: number): Promise<CourseSection[]> {
     const res = await client.get<PaginatedResponse<CourseSection> | CourseSection[]>(
-      '/sections/',
+      '/course-sections/',
       { params: { course_id: String(courseId) } },
     );
     return unpackList(res.data) as CourseSection[];

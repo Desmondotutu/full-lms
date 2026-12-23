@@ -216,25 +216,25 @@ export const assessmentsApi = {
 
 export const sectionsApi = {
   list(params?: Record<string, string>) {
-    return apiClient.get<PaginatedResponse<AssessmentSection>>('/sections/', { params });
+    return apiClient.get<PaginatedResponse<AssessmentSection>>('/assessment-sections/', { params });
   },
   get(id: number) {
-    return apiClient.get<AssessmentSection>(`/sections/${id}/`);
+    return apiClient.get<AssessmentSection>(`/assessment-sections/${id}/`);
   },
   create(data: Partial<AssessmentSection>) {
-    return apiClient.post<AssessmentSection>('/sections/', data);
+    return apiClient.post<AssessmentSection>('/assessment-sections/', data);
   },
   update(id: number, data: Partial<AssessmentSection>) {
-    return apiClient.patch<AssessmentSection>(`/sections/${id}/`, data);
+    return apiClient.patch<AssessmentSection>(`/assessment-sections/${id}/`, data);
   },
   delete(id: number) {
-    return apiClient.delete(`/sections/${id}/`);
+    return apiClient.delete(`/assessment-sections/${id}/`);
   },
   addQuestion(id: number, data: { question_version_id: number; order?: number; override_points?: string }) {
-    return apiClient.post<unknown>(`/sections/${id}/add_question/`, data);
+    return apiClient.post<unknown>(`/assessment-sections/${id}/add_question/`, data);
   },
   removeQuestion(id: number, data: { section_question_id: number }) {
-    return apiClient.post<{ deleted: boolean }>(`/sections/${id}/remove_question/`, data);
+    return apiClient.post<{ deleted: boolean }>(`/assessment-sections/${id}/remove_question/`, data);
   },
   pages(id: number) {
     return apiClient.get<{

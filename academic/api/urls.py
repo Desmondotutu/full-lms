@@ -223,6 +223,13 @@ router.register(r"availability-rules", AvailabilityRuleViewSet, basename="availa
 
 # Phase 0 course delivery (Moodle spec): sections, unified activities,
 # availability trees, completion rules/criteria/settings.
+# Canonical path is course-sections/: plain "sections" collided with the
+# assessment app's AssessmentSectionViewSet (both mounted at the API root;
+# academic is included first, so it shadowed assessment list/detail/CRUD).
+# "sections" stays as a deprecated alias for course sections — that is the
+# resource the old path actually served (and published in the v1 schema),
+# so existing clients keep working; new clients use course-sections/.
+router.register(r"course-sections", CourseSectionViewSet, basename="course-section")
 router.register(r"sections", CourseSectionViewSet, basename="section")
 router.register(r"activities", ActivityViewSet, basename="activity")
 router.register(r"availability-nodes", AvailabilityNodeViewSet, basename="availability-node")
