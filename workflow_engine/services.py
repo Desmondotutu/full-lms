@@ -19,12 +19,27 @@ from .models import WorkflowVersion
 # because workflows are institution-wide and the administrator console that
 # hosts the authoring screen is theirs; the D3 setting
 # ``workflow_authoring_roles`` overrides this list wholesale.
+#
+# That override is how institution_admin got locked out in practice: the
+# seeded setting (set_default_admin_settings) lists only platform_admin /
+# head_of_training / qm, so the code default above never applied. The RBAC
+# grant (Permission.WORKFLOW_MANAGE, held by institution_admin and — as
+# the super role — platform_admin) is therefore checked first and cannot
+# be configured away by that setting; the allowlist below remains the way
+# head_of_training / quality_manager are admitted.
 DEFAULT_AUTHORING_ROLES = [
     "platform_admin",
     "institution_admin",
     "head_of_training",
+    "quality_manager",
+    # Legacy slug for quality_manager, still present in seeded settings.
     "qm",
 ]
+
+# The TOE seed renamed the workflow allowlist's legacy ``qm`` string to
+# the real ``quality_manager`` role; treat the two as one on both sides
+# of the comparison so a seeded list and a current user still meet.
+_ROLE_ALIASES = {"qm": "quality_manager"}
 
 
 def _can_author_workflow(user) -> bool:
@@ -34,6 +49,19 @@ def _can_author_workflow(user) -> bool:
     """
     if not user or not user.is_authenticated:
         # Allow system-level operations (e.g., seed commands)
+        return True
+
+    # RBAC grant first: institution_admin (and platform_admin, which
+    # holds every permission) manage workflows per TOE, whatever the
+    # configurable allowlist below currently says. Custom roles carrying
+    # workflow.manage are honoured through has_permission too.
+    from core_platform.rbac import (
+        Permission,
+        effective_system_roles,
+        has_permission,
+    )
+
+    if has_permission(user, Permission.WORKFLOW_MANAGE):
         return True
 
     try:
@@ -46,7 +74,13 @@ def _can_author_workflow(user) -> bool:
         # Default to common admin roles if settings unreadable
         allowed_roles = DEFAULT_AUTHORING_ROLES
 
-    return user.role in allowed_roles
+    allowed = {_ROLE_ALIASES.get(role, role) for role in allowed_roles}
+    # Union Rule: any of the user's system roles may admit them, not
+    # only the primary one.
+    return any(
+        _ROLE_ALIASES.get(role, role) in allowed
+        for role in effective_system_roles(user)
+    )
 
 
 def create_new_version(template, *, definition: dict, created_by=None):
@@ -62,8 +96,8 @@ def create_new_version(template, *, definition: dict, created_by=None):
     if not _can_author_workflow(created_by):
         raise ValidationError(
             "You do not have permission to author workflow templates. "
-            "Only platform_admin, institution_admin, head_of_training, and qm "
-            "roles may create templates."
+            "Only platform_admin, institution_admin, head_of_training, and "
+            "quality_manager roles may create templates."
         )
 
     next_number = (template.versions.order_by("-version_number")

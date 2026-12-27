@@ -24,8 +24,10 @@ Design rules held here (T-WF-01, D3 ruling):
   version they were instantiated from, so authoring cannot change behaviour in
   production behind anyone's back. There is deliberately no PATCH on a version.
 * ``PATCH`` on a template touches metadata only — never its definitions.
-* Authoring is role-gated (platform_admin / head_of_training / qm, or whatever
-  ``workflow_authoring_roles`` says), matching ``services._can_author_workflow``.
+* Authoring is permission/role-gated: holders of ``workflow.manage``
+  (institution_admin, and platform_admin as the super role) always pass;
+  head_of_training / quality_manager pass via the ``workflow_authoring_roles``
+  allowlist. See ``services._can_author_workflow``.
 * Every mutation is audited. The audit writer never throws.
 """
 from __future__ import annotations

@@ -99,38 +99,33 @@ class Permission(Enum):
     DISCUSSION_MODERATE = "course.discussion.moderate"
     LIVE_SESSION_MANAGE = "course.live_session.manage"
 
+    # Workflow engine (institution automations). The authoring surface
+    # (workflow_engine.views) was gated only by a role allowlist plus the
+    # ``workflow_authoring_roles`` AdminSetting, whose seeded value omits
+    # institution_admin — so the institution admin the Workflows panel is
+    # listed for got 403 while the code default said otherwise. Holding
+    # this permission in RBAC is now an authoring grant in its own right
+    # (see workflow_engine.services._can_author_workflow); the allowlist
+    # remains for head_of_training / quality_manager.
+    WORKFLOW_MANAGE = "workflow.manage"            # Author workflow templates/rules
+
 
 # ---------------------------------------------------------------------------
 # Role → Permission mapping (defaults — per-tenant overrides possible later)
 # ---------------------------------------------------------------------------
 
 ROLE_PERMISSIONS: dict[str, set[Permission]] = {
-    "platform_admin": {
-        Permission.PLATFORM_MANAGE,
-        Permission.PLATFORM_VIEW_TENANTS,
-        Permission.PLATFORM_MANAGE_TENANTS,
-        Permission.AUDIT_VIEW,
-        Permission.AUDIT_EXPORT,
-        Permission.AI_PROVIDERS_MANAGE,
-        Permission.FEATURE_FLAGS_MANAGE,
-        Permission.SYSTEM_SETTINGS_MANAGE,
-        # Sprint 2 (additive): platform admins also hold the institution-admin
-        # user console — Login As, permanent deletion. Superset of institution_admin.
-        Permission.TENANT_VIEW_USERS,
-        Permission.TENANT_MANAGE_USERS,
-        # The superset claim above has to be literally true, including for
-        # courses. authorize() grants platform_admin a blanket only while in
-        # the `public` schema; once operating *inside* a tenant the granular
-        # set is what applies, so without these a system administrator could
-        # not create or delete a catalogue course in the tenant they are
-        # administering. (academic.services.course_access.can_create_courses
-        # reads this table, not authorize()'s blanket.)
-        Permission.COURSE_CREATE,
-        Permission.COURSE_EDIT,
-        Permission.COURSE_DELETE,
-        Permission.COURSE_VIEW,
-        Permission.COURSE_PUBLISH,
-    },
+    # platform_admin is the super role: it holds EVERY permission, by
+    # construction, so a permission added to the enum tomorrow is granted
+    # here automatically instead of silently 403-ing the superadmin on
+    # whichever panel adopts it first. (That is exactly how TENANT_MANAGE
+    # locked platform_admin out of Roles & Permissions and the Course Map
+    # Dashboard while institution_admin worked: authorize()'s blanket
+    # only applies to is_global_user platform admins, so everyone else
+    # fell through to this granular set.) has_permission()'s docstring
+    # has always promised "Platform admins get every permission" — this
+    # makes the table literally true, and a superset of every other role.
+    "platform_admin": set(Permission),
     "institution_admin": {
         Permission.TENANT_MANAGE,
         Permission.TENANT_VIEW_USERS,
@@ -165,6 +160,12 @@ ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         # Formerly the ``institution_admin`` role; renamed as part of the single-app
         # naming cleanup.
         Permission.SCHEDULE_MANAGE,
+        # Institution admins manage the institution's workflows (TOE):
+        # the Workflows panel is listed for this role, and this grant is
+        # what workflow_engine.services._can_author_workflow honours even
+        # when the seeded ``workflow_authoring_roles`` setting omits the
+        # role. Additive only.
+        Permission.WORKFLOW_MANAGE,
     },
     # Instructor is a TEACHING role, not a catalogue role: it authors and
     # marks content inside the courses it is assigned to, but does not
@@ -341,6 +342,7 @@ ROLE_PERMISSIONS: dict[str, set[Permission]] = {
     # scheduling. This slug was already referenced by the workflow
     # authoring allowlist; it is a real role now.
     "head_of_training": {
+        Permission.SYSTEM_SETTINGS_MANAGE,
         Permission.TENANT_VIEW_USERS,
         Permission.TENANT_VIEW_ANALYTICS,
         Permission.COURSE_CREATE,

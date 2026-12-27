@@ -99,6 +99,8 @@ PERMISSION_APP_LABELS: dict[str, str] = {
     "simulator": "Simulators",
     "instructor": "Instructor Scheduling",
     "schedule": "Scheduling",
+    "workflow": "Workflows",
+    "system": "System",
 }
 
 #: Friendly labels for the permission verbs used as the last segment.
@@ -128,6 +130,8 @@ _PERMISSION_LABELS: dict[str, str] = {
     "ai.budget.manage": "Manage AI token budgets",
     "ai.audit.view": "View AI usage audit log",
     "flags.manage": "Manage feature flags",
+    "workflow.manage": "Manage workflow templates and events",
+    "system.settings.manage": "Manage system settings",
     "instructor.availability.manage": "Manage instructor availability",
     "certificate.record_results": "Record final exam results",
 }
