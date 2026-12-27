@@ -1892,5 +1892,175 @@
     "empty": "empty",
     "join": "Join",
     "joinFailed": "Could not join."
+  },
+  "aiOps": {
+    "picker": {
+      "label": "Course",
+      "placeholder": "Select a course…",
+      "loading": "Loading courses…",
+      "loadError": "Your courses could not be loaded.",
+      "section": "Section {{section}}",
+      "emptyTeach": "No courses found for you to teach yet.",
+      "emptyMember": "You are not enrolled in any course yet.",
+      "emptyAll": "No courses have been set up yet."
+    },
+    "routes": {
+      "loading": "Loading feature routes…",
+      "loadError": "Feature routes could not be loaded.",
+      "emptyTitle": "No feature routes configured",
+      "emptyBody": "No AI feature can run until an administrator adds a provider/model and assigns it to each feature. Until then, generation and the tutor will be refused — and nothing is being spent.",
+      "configureLink": "Open AI Infrastructure"
+    },
+    "budgets": {
+      "loading": "Loading budgets…",
+      "loadError": "Budgets could not be loaded.",
+      "emptyTitle": "No budgets configured",
+      "emptyBody": "No spending caps are set, so AI spend would be uncapped once features are routed. Generation still cannot run until a feature route is configured. An administrator can set caps in AI Infrastructure / admin settings.",
+      "alertWarning": "warning",
+      "alertBlocked": "blocked"
+    },
+    "drafts": {
+      "loading": "Loading drafts…",
+      "loadError": "Drafts could not be loaded.",
+      "empty": "Nothing waiting for review."
+    },
+    "incidents": {
+      "loading": "Loading provider incidents…",
+      "loadError": "Provider incidents could not be loaded.",
+      "empty": "Nothing has failed."
+    },
+    "tutor": {
+      "pickCourse": "Choose a course to see its tutor conversations.",
+      "loading": "Loading conversations…",
+      "empty": "No conversations for this course yet."
+    },
+    "student": {
+      "pickCourse": "Choose one of your courses to ask the tutor.",
+      "publishedLoading": "Loading published content…",
+      "publishedLoadError": "Published content could not be loaded.",
+      "publishedEmpty": "Nothing published yet."
+    },
+    "generators": {
+      "setupNeeded": "Setup needed: no model is routed for {{features}}, so those generators are disabled until an administrator configures routing."
+    },
+    "models": {
+      "loading": "Loading models…",
+      "loadError": "Models for this feature could not be loaded.",
+      "empty": "No model is routed for this feature, so a generation would be refused."
+    },
+    "refusal": {
+      "modelSaid": "What the model actually said",
+      "guidanceNoRoute": "This feature has not been set up yet. An administrator needs to configure a provider/model and route this feature to it in AI Infrastructure before it can run.",
+      "guidanceProvidersDown": "Every configured AI provider is currently unavailable. Nothing was spent — please try again shortly. If it keeps happening, an administrator can check the provider incidents.",
+      "guidanceBudget": "A spending cap stopped this before any money was spent. An administrator can raise the budget, or you can wait for the next period.",
+      "guidanceNoOffering": "That course could not be found. Choose a course from the list and try again.",
+      "guidanceValidation": "The model's reply did not meet the required rules, so nothing was saved. Try again, or ask an administrator to route this feature to a different model."
+    }
+  },
+  "aiGenerate": {
+    "button": "Generate with AI",
+    "courseTitle": "Generate course structure with AI",
+    "assessmentTitle": "Generate questions with AI",
+    "courseIntro": "This generates a whole-course structure draft — modules with an overview for each — for this course. It does not write content inside a single module, and nothing is added to the course yet.",
+    "assessmentIntro": "This generates draft questions for the selected question bank. Nothing is added to the bank yet.",
+    "governance": "Generating only creates a draft. You then submit it for review, and a colleague must approve it — you cannot approve your own draft. Only after that approval can it be published.",
+    "governancePublishCourse": "Publishing an approved draft creates its modules and overview content items in this course.",
+    "governancePublishAssessment": "Publishing an approved draft creates its questions as draft questions in the selected bank, ready for your normal question review.",
+    "openDesk": "Open in AI Operations",
+    "setupTitle": "AI generation is not set up yet",
+    "setupBody": "No model is routed for this feature, so generation is disabled until an administrator configures a provider/model and routes this feature to it. Nothing is being spent.",
+    "modelLoading": "Checking which model would run…",
+    "modelError": "The model check could not be completed. You can retry, or try generating — the server will explain if it cannot run.",
+    "modelRecommended": "Recommended model: {{model}} ({{provider}}) · estimated cost ≈ {{cost}}",
+    "generatedMeta": "Generated by {{model}} ({{provider}}) · estimated cost ≈ {{cost}}",
+    "degraded": "A fallback model answered — the primary was unavailable.",
+    "brief": "Course brief",
+    "briefPlaceholder": "What the course covers, who it is for, and any required topics…",
+    "weeks": "Teaching weeks (1–20)",
+    "titleOptional": "Course title (optional)",
+    "outcomes": "Learning outcomes (one per line)",
+    "outcomesPlaceholder": "Explain…\nApply…\nEvaluate…",
+    "count": "Number of questions (1–50)",
+    "difficultyLabel": "Difficulty",
+    "difficulty": {
+      "introductory": "Introductory",
+      "intermediate": "Intermediate",
+      "advanced": "Advanced"
+    },
+    "bloomLabel": "Bloom levels",
+    "bloomHint": "Leave all unticked to allow every level.",
+    "bloom": {
+      "remember": "Remember",
+      "understand": "Understand",
+      "apply": "Apply",
+      "analyse": "Analyse",
+      "evaluate": "Evaluate",
+      "create": "Create"
+    },
+    "kindsLabel": "Question kinds",
+    "kindsHint": "Leave all unticked to allow every kind.",
+    "kind": {
+      "multipleChoice": "Multiple choice",
+      "shortAnswer": "Short answer",
+      "longAnswer": "Long answer",
+      "problem": "Problem"
+    },
+    "targetBank": "Target question bank",
+    "targetBankPlaceholder": "Select a question bank…",
+    "banksLoading": "Loading question banks…",
+    "banksError": "Question banks could not be loaded.",
+    "noBanks": "No question banks exist yet. Create a bank first, then generate into it.",
+    "generate": "Generate draft",
+    "generating": "Generating…",
+    "generateAgain": "Generate a new draft",
+    "previewCourse": "Draft course structure",
+    "previewQuestions": "Draft questions ({{count}})",
+    "summary": "Summary",
+    "outcomesHeading": "Learning outcomes",
+    "modulesHeading": "Modules",
+    "week": "Week {{week}}",
+    "marks": "{{marks}} marks",
+    "correct": "Correct",
+    "markScheme": "Mark scheme",
+    "outcomeLabel": "Outcome",
+    "rubric": "Rubric",
+    "rubricWeight": "weight {{weight}}",
+    "editQuestion": "Edit",
+    "doneEditing": "Done",
+    "deleteQuestion": "Delete question",
+    "promptLabel": "Question prompt",
+    "optionLabel": "Option {{id}}",
+    "saveEdits": "Save edits as new version",
+    "savingEdits": "Saving edits…",
+    "editsUnsaved": "You have unsaved edits. Saving creates a new draft version; submitting saves them first.",
+    "editsSaved": "Edits saved as a new draft version.",
+    "noQuestionsLeft": "All questions were deleted. Generate a new draft, or close this and start again.",
+    "submitReview": "Submit for review",
+    "submitting": "Submitting…",
+    "submitted": "Submitted. The draft is now on the approval desk — a colleague must approve it; you cannot approve your own draft.",
+    "inReview": "This draft is waiting for review. A colleague must approve it — you cannot approve your own draft. Refresh the status to check whether it has been approved.",
+    "approvedBy": "Approved by {{name}}.",
+    "approvedReady": "This draft is approved and ready to publish.",
+    "publish": "Publish",
+    "publishing": "Publishing…",
+    "publishedCourse": "Published — {{count}} module(s) created in this course.",
+    "publishedQuestions": "Published — {{count}} draft question(s) created in the question bank.",
+    "publishedGeneric": "Published.",
+    "refreshStatus": "Refresh status",
+    "refreshing": "Refreshing…",
+    "draftMeta": "Draft v{{version}} · {{status}}",
+    "status": {
+      "draft": "Draft",
+      "inReview": "In review",
+      "approved": "Approved",
+      "published": "Published",
+      "rejected": "Rejected"
+    },
+    "rejected": "This draft was rejected. Generate a new draft if you still need one.",
+    "needOffering": "Choose a course first.",
+    "needBrief": "Write a brief first.",
+    "needOutcomes": "Add at least one learning outcome.",
+    "needBank": "Choose the target question bank — publishing creates the questions there.",
+    "courseNoOffering": "This course has no offering yet, so choose one of your courses below. The structure will be created in that course after approval and publishing."
   }
 }

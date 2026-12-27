@@ -6,7 +6,11 @@ from rest_framework import serializers
 #: Keys that carry the answer to a question. Any snapshot content shipped
 #: to a client is projected through this set — the key lives *inside* the
 #: same JSON blob as the stem, so whitelisting is not available.
-ANSWER_KEY_FIELDS = frozenset({"is_correct", "correct_answer", "answer_key"})
+ANSWER_KEY_FIELDS = frozenset({
+    "is_correct", "correct_answer", "answer_key",
+    # AI-materialised questions: bloom/outcome/mark scheme (ai.materialise).
+    "ai_metadata",
+})
 
 
 def redact_snapshot_data(node):

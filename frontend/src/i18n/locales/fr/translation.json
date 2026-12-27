@@ -1892,5 +1892,175 @@
     "empty": "vide",
     "join": "Rejoindre",
     "joinFailed": "Impossible de rejoindre."
+  },
+  "aiOps": {
+    "picker": {
+      "label": "Cours",
+      "placeholder": "Sélectionnez un cours…",
+      "loading": "Chargement des cours…",
+      "loadError": "Vos cours n'ont pas pu être chargés.",
+      "section": "Section {{section}}",
+      "emptyTeach": "Aucun cours à enseigner pour le moment.",
+      "emptyMember": "Vous n'êtes encore inscrit à aucun cours.",
+      "emptyAll": "Aucun cours n'a encore été créé."
+    },
+    "routes": {
+      "loading": "Chargement des routages de fonctionnalités…",
+      "loadError": "Les routages de fonctionnalités n'ont pas pu être chargés.",
+      "emptyTitle": "Aucun routage de fonctionnalité configuré",
+      "emptyBody": "Aucune fonctionnalité IA ne peut fonctionner tant qu'un administrateur n'a pas ajouté un fournisseur/modèle et ne l'a pas assigné à chaque fonctionnalité. D'ici là, la génération et le tuteur seront refusés — et rien n'est dépensé.",
+      "configureLink": "Ouvrir l'infrastructure IA"
+    },
+    "budgets": {
+      "loading": "Chargement des budgets…",
+      "loadError": "Les budgets n'ont pas pu être chargés.",
+      "emptyTitle": "Aucun budget configuré",
+      "emptyBody": "Aucun plafond de dépenses n'est défini : les dépenses IA ne seraient donc pas plafonnées une fois les fonctionnalités routées. La génération reste impossible tant qu'aucun routage n'est configuré. Un administrateur peut définir des plafonds dans l'infrastructure IA / les paramètres d'administration.",
+      "alertWarning": "avertissement",
+      "alertBlocked": "bloqué"
+    },
+    "drafts": {
+      "loading": "Chargement des brouillons…",
+      "loadError": "Les brouillons n'ont pas pu être chargés.",
+      "empty": "Rien en attente de relecture."
+    },
+    "incidents": {
+      "loading": "Chargement des incidents fournisseur…",
+      "loadError": "Les incidents fournisseur n'ont pas pu être chargés.",
+      "empty": "Rien n'a échoué."
+    },
+    "tutor": {
+      "pickCourse": "Choisissez un cours pour voir ses conversations avec le tuteur.",
+      "loading": "Chargement des conversations…",
+      "empty": "Aucune conversation pour ce cours pour le moment."
+    },
+    "student": {
+      "pickCourse": "Choisissez l'un de vos cours pour interroger le tuteur.",
+      "publishedLoading": "Chargement du contenu publié…",
+      "publishedLoadError": "Le contenu publié n'a pas pu être chargé.",
+      "publishedEmpty": "Rien de publié pour le moment."
+    },
+    "generators": {
+      "setupNeeded": "Configuration requise : aucun modèle n'est routé pour {{features}} ; ces générateurs sont donc désactivés jusqu'à ce qu'un administrateur configure le routage."
+    },
+    "models": {
+      "loading": "Chargement des modèles…",
+      "loadError": "Les modèles de cette fonctionnalité n'ont pas pu être chargés.",
+      "empty": "Aucun modèle n'est routé pour cette fonctionnalité : une génération serait refusée."
+    },
+    "refusal": {
+      "modelSaid": "Ce que le modèle a réellement répondu",
+      "guidanceNoRoute": "Cette fonctionnalité n'est pas encore configurée. Un administrateur doit configurer un fournisseur/modèle et y router cette fonctionnalité dans l'infrastructure IA avant qu'elle puisse fonctionner.",
+      "guidanceProvidersDown": "Tous les fournisseurs IA configurés sont actuellement indisponibles. Rien n'a été dépensé — veuillez réessayer dans un instant. Si cela persiste, un administrateur peut consulter les incidents fournisseur.",
+      "guidanceBudget": "Un plafond de dépenses a arrêté ceci avant toute dépense. Un administrateur peut relever le budget, ou vous pouvez attendre la période suivante.",
+      "guidanceNoOffering": "Ce cours est introuvable. Choisissez un cours dans la liste et réessayez.",
+      "guidanceValidation": "La réponse du modèle ne respectait pas les règles requises : rien n'a été enregistré. Réessayez, ou demandez à un administrateur de router cette fonctionnalité vers un autre modèle."
+    }
+  },
+  "aiGenerate": {
+    "button": "Générer avec l'IA",
+    "courseTitle": "Générer la structure du cours avec l'IA",
+    "assessmentTitle": "Générer des questions avec l'IA",
+    "courseIntro": "Ceci génère un brouillon de structure pour l'ensemble du cours — des modules avec un aperçu pour chacun — pour ce cours. Cela n'écrit pas le contenu d'un seul module, et rien n'est encore ajouté au cours.",
+    "assessmentIntro": "Ceci génère des questions en brouillon pour la banque de questions sélectionnée. Rien n'est encore ajouté à la banque.",
+    "governance": "La génération ne crée qu'un brouillon. Vous le soumettez ensuite à la relecture, et un collègue doit l'approuver — vous ne pouvez pas approuver votre propre brouillon. Ce n'est qu'après cette approbation qu'il peut être publié.",
+    "governancePublishCourse": "La publication d'un brouillon approuvé crée ses modules et ses éléments de contenu d'aperçu dans ce cours.",
+    "governancePublishAssessment": "La publication d'un brouillon approuvé crée ses questions comme questions en brouillon dans la banque sélectionnée, prêtes pour votre relecture habituelle.",
+    "openDesk": "Ouvrir dans les opérations IA",
+    "setupTitle": "La génération par IA n'est pas encore configurée",
+    "setupBody": "Aucun modèle n'est acheminé pour cette fonctionnalité, donc la génération est désactivée jusqu'à ce qu'un administrateur configure un fournisseur/modèle et y achemine cette fonctionnalité. Rien n'est dépensé.",
+    "modelLoading": "Vérification du modèle qui serait utilisé…",
+    "modelError": "La vérification du modèle n'a pas pu être terminée. Vous pouvez réessayer, ou tenter de générer — le serveur expliquera s'il ne peut pas le faire.",
+    "modelRecommended": "Modèle recommandé : {{model}} ({{provider}}) · coût estimé ≈ {{cost}}",
+    "generatedMeta": "Généré par {{model}} ({{provider}}) · coût estimé ≈ {{cost}}",
+    "degraded": "Un modèle de secours a répondu — le modèle principal était indisponible.",
+    "brief": "Présentation du cours",
+    "briefPlaceholder": "Ce que couvre le cours, à qui il s'adresse et les sujets obligatoires…",
+    "weeks": "Semaines d'enseignement (1–20)",
+    "titleOptional": "Titre du cours (facultatif)",
+    "outcomes": "Résultats d'apprentissage (un par ligne)",
+    "outcomesPlaceholder": "Expliquer…\nAppliquer…\nÉvaluer…",
+    "count": "Nombre de questions (1–50)",
+    "difficultyLabel": "Difficulté",
+    "difficulty": {
+      "introductory": "Introductif",
+      "intermediate": "Intermédiaire",
+      "advanced": "Avancé"
+    },
+    "bloomLabel": "Niveaux de Bloom",
+    "bloomHint": "Ne cochez rien pour autoriser tous les niveaux.",
+    "bloom": {
+      "remember": "Mémoriser",
+      "understand": "Comprendre",
+      "apply": "Appliquer",
+      "analyse": "Analyser",
+      "evaluate": "Évaluer",
+      "create": "Créer"
+    },
+    "kindsLabel": "Types de questions",
+    "kindsHint": "Ne cochez rien pour autoriser tous les types.",
+    "kind": {
+      "multipleChoice": "Choix multiple",
+      "shortAnswer": "Réponse courte",
+      "longAnswer": "Réponse longue",
+      "problem": "Problème"
+    },
+    "targetBank": "Banque de questions cible",
+    "targetBankPlaceholder": "Sélectionnez une banque de questions…",
+    "banksLoading": "Chargement des banques de questions…",
+    "banksError": "Les banques de questions n'ont pas pu être chargées.",
+    "noBanks": "Aucune banque de questions n'existe encore. Créez d'abord une banque, puis générez dedans.",
+    "generate": "Générer le brouillon",
+    "generating": "Génération…",
+    "generateAgain": "Générer un nouveau brouillon",
+    "previewCourse": "Structure du cours en brouillon",
+    "previewQuestions": "Questions en brouillon ({{count}})",
+    "summary": "Résumé",
+    "outcomesHeading": "Résultats d'apprentissage",
+    "modulesHeading": "Modules",
+    "week": "Semaine {{week}}",
+    "marks": "{{marks}} points",
+    "correct": "Correcte",
+    "markScheme": "Barème",
+    "outcomeLabel": "Résultat",
+    "rubric": "Grille d'évaluation",
+    "rubricWeight": "pondération {{weight}}",
+    "editQuestion": "Modifier",
+    "doneEditing": "Terminé",
+    "deleteQuestion": "Supprimer la question",
+    "promptLabel": "Énoncé de la question",
+    "optionLabel": "Option {{id}}",
+    "saveEdits": "Enregistrer les modifications comme nouvelle version",
+    "savingEdits": "Enregistrement des modifications…",
+    "editsUnsaved": "Vous avez des modifications non enregistrées. L'enregistrement crée une nouvelle version du brouillon ; la soumission les enregistre d'abord.",
+    "editsSaved": "Modifications enregistrées comme nouvelle version du brouillon.",
+    "noQuestionsLeft": "Toutes les questions ont été supprimées. Générez un nouveau brouillon, ou fermez ceci et recommencez.",
+    "submitReview": "Soumettre à la relecture",
+    "submitting": "Soumission…",
+    "submitted": "Soumis. Le brouillon est maintenant sur le bureau d'approbation — un collègue doit l'approuver ; vous ne pouvez pas approuver votre propre brouillon.",
+    "inReview": "Ce brouillon attend la relecture. Un collègue doit l'approuver — vous ne pouvez pas approuver votre propre brouillon. Actualisez le statut pour vérifier s'il a été approuvé.",
+    "approvedBy": "Approuvé par {{name}}.",
+    "approvedReady": "Ce brouillon est approuvé et prêt à être publié.",
+    "publish": "Publier",
+    "publishing": "Publication…",
+    "publishedCourse": "Publié — {{count}} module(s) créé(s) dans ce cours.",
+    "publishedQuestions": "Publié — {{count}} question(s) en brouillon créée(s) dans la banque de questions.",
+    "publishedGeneric": "Publié.",
+    "refreshStatus": "Actualiser le statut",
+    "refreshing": "Actualisation…",
+    "draftMeta": "Brouillon v{{version}} · {{status}}",
+    "status": {
+      "draft": "Brouillon",
+      "inReview": "En relecture",
+      "approved": "Approuvé",
+      "published": "Publié",
+      "rejected": "Rejeté"
+    },
+    "rejected": "Ce brouillon a été rejeté. Générez un nouveau brouillon si vous en avez encore besoin.",
+    "needOffering": "Choisissez d'abord un cours.",
+    "needBrief": "Écrivez d'abord une présentation.",
+    "needOutcomes": "Ajoutez au moins un résultat d'apprentissage.",
+    "needBank": "Choisissez la banque de questions cible — la publication y crée les questions.",
+    "courseNoOffering": "Ce cours n'a pas encore de session, choisissez donc l'un de vos cours ci-dessous. La structure sera créée dans ce cours après approbation et publication."
   }
 }

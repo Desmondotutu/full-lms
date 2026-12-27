@@ -1892,5 +1892,175 @@
     "empty": "vacío",
     "join": "Unirse",
     "joinFailed": "No se pudo unir."
+  },
+  "aiOps": {
+    "picker": {
+      "label": "Curso",
+      "placeholder": "Seleccione un curso…",
+      "loading": "Cargando cursos…",
+      "loadError": "No se pudieron cargar sus cursos.",
+      "section": "Sección {{section}}",
+      "emptyTeach": "Aún no hay cursos para que usted imparta.",
+      "emptyMember": "Aún no está inscrito en ningún curso.",
+      "emptyAll": "Aún no se ha creado ningún curso."
+    },
+    "routes": {
+      "loading": "Cargando rutas de funciones…",
+      "loadError": "No se pudieron cargar las rutas de funciones.",
+      "emptyTitle": "No hay rutas de funciones configuradas",
+      "emptyBody": "Ninguna función de IA puede ejecutarse hasta que un administrador añada un proveedor/modelo y lo asigne a cada función. Hasta entonces, la generación y el tutor serán rechazados, y no se está gastando nada.",
+      "configureLink": "Abrir la infraestructura de IA"
+    },
+    "budgets": {
+      "loading": "Cargando presupuestos…",
+      "loadError": "No se pudieron cargar los presupuestos.",
+      "emptyTitle": "No hay presupuestos configurados",
+      "emptyBody": "No hay límites de gasto definidos, por lo que el gasto en IA no tendría tope una vez enrutadas las funciones. La generación seguirá sin poder ejecutarse hasta que se configure una ruta. Un administrador puede definir límites en la infraestructura de IA / ajustes de administración.",
+      "alertWarning": "advertencia",
+      "alertBlocked": "bloqueado"
+    },
+    "drafts": {
+      "loading": "Cargando borradores…",
+      "loadError": "No se pudieron cargar los borradores.",
+      "empty": "Nada esperando revisión."
+    },
+    "incidents": {
+      "loading": "Cargando incidentes de proveedores…",
+      "loadError": "No se pudieron cargar los incidentes de proveedores.",
+      "empty": "Nada ha fallado."
+    },
+    "tutor": {
+      "pickCourse": "Elija un curso para ver sus conversaciones con el tutor.",
+      "loading": "Cargando conversaciones…",
+      "empty": "Aún no hay conversaciones para este curso."
+    },
+    "student": {
+      "pickCourse": "Elija uno de sus cursos para preguntar al tutor.",
+      "publishedLoading": "Cargando contenido publicado…",
+      "publishedLoadError": "No se pudo cargar el contenido publicado.",
+      "publishedEmpty": "Aún no hay nada publicado."
+    },
+    "generators": {
+      "setupNeeded": "Configuración necesaria: no hay ningún modelo enrutado para {{features}}, por lo que esos generadores están desactivados hasta que un administrador configure el enrutamiento."
+    },
+    "models": {
+      "loading": "Cargando modelos…",
+      "loadError": "No se pudieron cargar los modelos de esta función.",
+      "empty": "No hay ningún modelo enrutado para esta función, por lo que una generación sería rechazada."
+    },
+    "refusal": {
+      "modelSaid": "Lo que el modelo respondió realmente",
+      "guidanceNoRoute": "Esta función aún no está configurada. Un administrador debe configurar un proveedor/modelo y enrutar esta función hacia él en la infraestructura de IA antes de que pueda ejecutarse.",
+      "guidanceProvidersDown": "Todos los proveedores de IA configurados están actualmente no disponibles. No se gastó nada: inténtelo de nuevo en breve. Si sigue ocurriendo, un administrador puede revisar los incidentes de proveedores.",
+      "guidanceBudget": "Un límite de gasto detuvo esto antes de gastar dinero. Un administrador puede aumentar el presupuesto, o puede esperar al siguiente período.",
+      "guidanceNoOffering": "Ese curso no se encontró. Elija un curso de la lista e inténtelo de nuevo.",
+      "guidanceValidation": "La respuesta del modelo no cumplió las reglas requeridas, por lo que no se guardó nada. Inténtelo de nuevo, o pida a un administrador que enrute esta función a otro modelo."
+    }
+  },
+  "aiGenerate": {
+    "button": "Generar con IA",
+    "courseTitle": "Generar la estructura del curso con IA",
+    "assessmentTitle": "Generar preguntas con IA",
+    "courseIntro": "Esto genera un borrador de estructura para todo el curso — módulos con una descripción general de cada uno — para este curso. No escribe contenido dentro de un solo módulo, y aún no se añade nada al curso.",
+    "assessmentIntro": "Esto genera preguntas en borrador para el banco de preguntas seleccionado. Aún no se añade nada al banco.",
+    "governance": "Generar solo crea un borrador. Después lo envías a revisión, y un colega debe aprobarlo — no puedes aprobar tu propio borrador. Solo después de esa aprobación puede publicarse.",
+    "governancePublishCourse": "Publicar un borrador aprobado crea sus módulos y elementos de contenido de descripción general en este curso.",
+    "governancePublishAssessment": "Publicar un borrador aprobado crea sus preguntas como preguntas en borrador en el banco seleccionado, listas para tu revisión habitual de preguntas.",
+    "openDesk": "Abrir en Operaciones de IA",
+    "setupTitle": "La generación con IA aún no está configurada",
+    "setupBody": "Ningún modelo está asignado a esta función, así que la generación está desactivada hasta que un administrador configure un proveedor/modelo y asigne esta función a él. No se está gastando nada.",
+    "modelLoading": "Comprobando qué modelo se usaría…",
+    "modelError": "No se pudo completar la comprobación del modelo. Puedes reintentarlo, o intentar generar — el servidor explicará si no puede ejecutarse.",
+    "modelRecommended": "Modelo recomendado: {{model}} ({{provider}}) · coste estimado ≈ {{cost}}",
+    "generatedMeta": "Generado por {{model}} ({{provider}}) · coste estimado ≈ {{cost}}",
+    "degraded": "Respondió un modelo de reserva — el principal no estaba disponible.",
+    "brief": "Descripción del curso",
+    "briefPlaceholder": "Qué cubre el curso, para quién es y cualquier tema obligatorio…",
+    "weeks": "Semanas de enseñanza (1–20)",
+    "titleOptional": "Título del curso (opcional)",
+    "outcomes": "Resultados de aprendizaje (uno por línea)",
+    "outcomesPlaceholder": "Explicar…\nAplicar…\nEvaluar…",
+    "count": "Número de preguntas (1–50)",
+    "difficultyLabel": "Dificultad",
+    "difficulty": {
+      "introductory": "Introductoria",
+      "intermediate": "Intermedia",
+      "advanced": "Avanzada"
+    },
+    "bloomLabel": "Niveles de Bloom",
+    "bloomHint": "Deja todo sin marcar para permitir todos los niveles.",
+    "bloom": {
+      "remember": "Recordar",
+      "understand": "Comprender",
+      "apply": "Aplicar",
+      "analyse": "Analizar",
+      "evaluate": "Evaluar",
+      "create": "Crear"
+    },
+    "kindsLabel": "Tipos de pregunta",
+    "kindsHint": "Deja todo sin marcar para permitir todos los tipos.",
+    "kind": {
+      "multipleChoice": "Opción múltiple",
+      "shortAnswer": "Respuesta corta",
+      "longAnswer": "Respuesta larga",
+      "problem": "Problema"
+    },
+    "targetBank": "Banco de preguntas de destino",
+    "targetBankPlaceholder": "Selecciona un banco de preguntas…",
+    "banksLoading": "Cargando bancos de preguntas…",
+    "banksError": "No se pudieron cargar los bancos de preguntas.",
+    "noBanks": "Aún no existe ningún banco de preguntas. Crea primero un banco y luego genera en él.",
+    "generate": "Generar borrador",
+    "generating": "Generando…",
+    "generateAgain": "Generar un nuevo borrador",
+    "previewCourse": "Estructura del curso en borrador",
+    "previewQuestions": "Preguntas en borrador ({{count}})",
+    "summary": "Resumen",
+    "outcomesHeading": "Resultados de aprendizaje",
+    "modulesHeading": "Módulos",
+    "week": "Semana {{week}}",
+    "marks": "{{marks}} puntos",
+    "correct": "Correcta",
+    "markScheme": "Criterios de corrección",
+    "outcomeLabel": "Resultado",
+    "rubric": "Rúbrica",
+    "rubricWeight": "peso {{weight}}",
+    "editQuestion": "Editar",
+    "doneEditing": "Listo",
+    "deleteQuestion": "Eliminar pregunta",
+    "promptLabel": "Enunciado de la pregunta",
+    "optionLabel": "Opción {{id}}",
+    "saveEdits": "Guardar cambios como nueva versión",
+    "savingEdits": "Guardando cambios…",
+    "editsUnsaved": "Tienes cambios sin guardar. Guardar crea una nueva versión del borrador; enviar los guarda primero.",
+    "editsSaved": "Cambios guardados como nueva versión del borrador.",
+    "noQuestionsLeft": "Se eliminaron todas las preguntas. Genera un nuevo borrador, o cierra esto y empieza de nuevo.",
+    "submitReview": "Enviar a revisión",
+    "submitting": "Enviando…",
+    "submitted": "Enviado. El borrador está ahora en el escritorio de aprobación — un colega debe aprobarlo; no puedes aprobar tu propio borrador.",
+    "inReview": "Este borrador está esperando revisión. Un colega debe aprobarlo — no puedes aprobar tu propio borrador. Actualiza el estado para comprobar si ha sido aprobado.",
+    "approvedBy": "Aprobado por {{name}}.",
+    "approvedReady": "Este borrador está aprobado y listo para publicar.",
+    "publish": "Publicar",
+    "publishing": "Publicando…",
+    "publishedCourse": "Publicado — se creó {{count}} módulo(s) en este curso.",
+    "publishedQuestions": "Publicado — se creó {{count}} pregunta(s) en borrador en el banco de preguntas.",
+    "publishedGeneric": "Publicado.",
+    "refreshStatus": "Actualizar estado",
+    "refreshing": "Actualizando…",
+    "draftMeta": "Borrador v{{version}} · {{status}}",
+    "status": {
+      "draft": "Borrador",
+      "inReview": "En revisión",
+      "approved": "Aprobado",
+      "published": "Publicado",
+      "rejected": "Rechazado"
+    },
+    "rejected": "Este borrador fue rechazado. Genera un nuevo borrador si aún necesitas uno.",
+    "needOffering": "Elige primero un curso.",
+    "needBrief": "Escribe primero una descripción.",
+    "needOutcomes": "Añade al menos un resultado de aprendizaje.",
+    "needBank": "Elige el banco de preguntas de destino — al publicar se crean las preguntas allí.",
+    "courseNoOffering": "Este curso aún no tiene una edición, así que elige uno de tus cursos abajo. La estructura se creará en ese curso tras la aprobación y publicación."
   }
 }

@@ -136,6 +136,15 @@ export interface Draft {
   updated_at: string;
 }
 
+/** Envelope every generator returns alongside the created draft. */
+export interface GenerationResult {
+  draft: Draft;
+  model_name: string;
+  provider: string;
+  degraded: boolean;
+  estimated_cost_usd: string;
+}
+
 export interface ModelOption {
   id: number;
   display_name: string;
@@ -296,28 +305,35 @@ export const aiOperationsApi = {
   tutorTranscript: (id: number) =>
     apiClient.get<{ messages: TutorMessage[] }>(`/ai/tutor/threads/${id}/`),
 
-  // Generators and selector (tasks 5, 6, 7)
-  designCourse: (courseOffering: number, brief: string, weeks: number) =>
-    apiClient.post<{ draft: Draft; model_name: string; degraded: boolean }>('/ai/design/course/', {
+  // Generators and selector (tasks 5, 6, 7). Every generator returns the
+  // same envelope; generating only ever creates a draft — approval by a
+  // second person and then publish are separate transitions above.
+  designCourse: (courseOffering: number, brief: string, weeks: number, title?: string) =>
+    apiClient.post<GenerationResult>('/ai/design/course/', {
       course_offering: courseOffering,
       brief,
       weeks,
+      ...(title?.trim() ? { title: title.trim() } : {}),
     }),
   generateAnnouncement: (courseOffering: number, brief: string) =>
-    apiClient.post<{ draft: Draft; model_name: string; degraded: boolean }>(
-      '/ai/generate/announcement/',
-      { course_offering: courseOffering, brief },
-    ),
+    apiClient.post<GenerationResult>('/ai/generate/announcement/', {
+      course_offering: courseOffering,
+      brief,
+    }),
   generateAssessment: (payload: {
     course_offering: number;
     outcomes: string[];
     count: number;
     difficulty: string;
     bloom_levels?: string[];
-  }) => apiClient.post<{ draft: Draft; model_name: string; degraded: boolean }>(
-    '/ai/generate/assessment/',
-    payload,
-  ),
+    kinds?: string[];
+    /**
+     * Target question bank. Always send it from bank flows: with it,
+     * publish materialises draft questions into that category; without
+     * it, publish is status-only and creates nothing.
+     */
+    category_id?: number;
+  }) => apiClient.post<GenerationResult>('/ai/generate/assessment/', payload),
   modelOptions: (feature: string, tokens = 2000) =>
     apiClient.get<{ feature: string; estimate_tokens: number; options: ModelOption[] }>(
       '/ai/model-options/',

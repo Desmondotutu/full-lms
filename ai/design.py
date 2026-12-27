@@ -112,7 +112,9 @@ _ASSESSMENT_SCHEMA = """\
       "difficulty": "one of """ + _DIFFICULTY_LIST + """",
       "outcome": "the exact text of one of the outcomes below",
       "mark_scheme": "string",
-      "marks": 5}
+      "marks": 5,
+      "options": [{"id": "a", "text": "string"}, {"id": "b", "text": "string"}],
+      "correct_option_id": "a"}
   ]
 }"""
 
@@ -144,6 +146,13 @@ def assessment_prompt(*, outcomes: Iterable[str], count: int,
           "outcomes below.\n\n"
         + f"Write only questions at '{difficulty}' difficulty, using only these "
           f"Bloom levels: {', '.join(levels)}.\n"
+    )
+    prompt += (
+        "Every multiple_choice question MUST include 'options' (at least two "
+        "objects with unique 'id' and non-empty 'text') and "
+        "'correct_option_id' naming the id of the one correct option. "
+        "Questions of other kinds must omit 'options' and "
+        "'correct_option_id'.\n"
     )
     if kinds:
         prompt += f"Use only these question kinds: {', '.join(kinds)}.\n"
@@ -272,6 +281,42 @@ def validate_course_structure(data: dict, *, weeks: int) -> list[str]:
     return errors
 
 
+def _mcq_errors(question: dict, index: int) -> list[str]:
+    """
+    A multiple-choice question without options (or without a correct
+    option) cannot become a question-bank ``mcq_single`` — publishing it
+    would create a broken question. Refuse at generation time, where the
+    instructor can simply retry, rather than at publish time.
+    """
+    options = question.get("options")
+    if not isinstance(options, list) or len(options) < 2:
+        return [f"question {index} is multiple_choice but has fewer than "
+                f"two options"]
+    errors = []
+    ids = []
+    for option in options:
+        if not isinstance(option, dict):
+            errors.append(f"question {index} has an option that is not an object")
+            continue
+        option_id = option.get("id")
+        if option_id is None or not str(option_id).strip():
+            errors.append(f"question {index} has an option with no id")
+        else:
+            ids.append(str(option_id))
+        if not str(option.get("text") or "").strip():
+            errors.append(f"question {index} has an option with no text")
+    if len(ids) != len(set(ids)):
+        errors.append(f"question {index} has duplicate option ids")
+    correct = question.get("correct_option_id")
+    if correct is None or not str(correct).strip():
+        errors.append(f"question {index} is multiple_choice but names no "
+                      f"correct_option_id")
+    elif str(correct) not in ids:
+        errors.append(f"question {index} correct_option_id={correct!r} is not "
+                      f"one of its option ids {ids}")
+    return errors
+
+
 def validate_assessment(data: dict, *, count: int,
                         outcomes: list[str]) -> list[str]:
     """Question count, vocabulary, mark weights, and alignment to outcomes."""
@@ -296,6 +341,10 @@ def validate_assessment(data: dict, *, count: int,
         if target not in known:
             errors.append(f"question {index} is aligned to {target!r}, which is not "
                           f"one of the stated outcomes")
+        if not str(question.get("prompt") or "").strip():
+            errors.append(f"question {index} has no prompt")
+        if question.get("kind") == "multiple_choice":
+            errors += _mcq_errors(question, index)
 
     criteria = (data.get("rubric") or {}).get("criteria")
     if not isinstance(criteria, list) or not criteria:
@@ -390,10 +439,48 @@ def design_course(*, actor, course_offering, brief: str, weeks: int = 6,
 
 # ── I10: the assessment generator ────────────────────────────────────────────
 
+def _resolve_category(category_id):
+    """
+    Resolve the target question-bank category, or refuse before any
+    model spend. ``None`` (no target bank) is legitimate: the draft
+    then publishes status-only, exactly as before Part B.
+
+    No visibility restriction is invented here: question authoring
+    (``POST /questions/``) imposes no category-context check, and the
+    actor has already passed :func:`_may_design` for the offering.
+    The category must merely exist and be active.
+    """
+    if category_id is None or category_id == "":
+        return None
+    from assessment.models import QuestionCategory
+
+    try:
+        category_pk = int(category_id)
+    except (TypeError, ValueError):
+        raise GenerationRefused(
+            "'category_id' must be a whole number.",
+            code="bad_category", status=400,
+        )
+    category = QuestionCategory.objects.filter(pk=category_pk).first()
+    if category is None:
+        raise GenerationRefused(
+            "That question-bank category does not exist.",
+            code="no_such_category", status=404,
+        )
+    if not category.is_active:
+        raise GenerationRefused(
+            "That question-bank category is inactive, so questions "
+            "cannot be materialised into it.",
+            code="category_inactive", status=400,
+        )
+    return category
+
+
 def generate_assessment(*, actor, course_offering, outcomes: list[str],
                         count: int = 5, difficulty: str = "intermediate",
                         bloom_levels: Optional[list[str]] = None,
-                        kinds: Optional[list[str]] = None, model=None
+                        kinds: Optional[list[str]] = None, model=None,
+                        category_id=None
                         ) -> "AIContentDraftRef":
     """
     Propose questions and a rubric, aligned to the stated outcomes.
@@ -405,6 +492,7 @@ def generate_assessment(*, actor, course_offering, outcomes: list[str],
     column that quietly disagrees with its own filter is worse than no draft.
     """
     _require_designer(actor, course_offering)
+    category = _resolve_category(category_id)
     if not outcomes:
         raise GenerationRefused(
             "Name at least one learning outcome — a question aligned to nothing "
@@ -449,7 +537,11 @@ def generate_assessment(*, actor, course_offering, outcomes: list[str],
         kind="assessment", actor=actor,
         title=f"Assessment — {len(outcomes)} outcome(s)",
         feature="assessment_generation", course_offering=course_offering,
-        target={"target": "assessment"},
+        # With a target bank, approve+publish materialises draft
+        # questions into it (ai.materialise); without one, publish
+        # remains the historical status flip only.
+        target=({"target": "question_bank", "category_id": category.pk}
+                if category is not None else {"target": "assessment"}),
         body=result.data, model=None, provider=result.provider,
         model_name=result.model_name,
     )

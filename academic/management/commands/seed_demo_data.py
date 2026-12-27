@@ -21,8 +21,6 @@ student), enrollments, assessment components with scores, and published
 grade records.
 """
 import datetime
-import hashlib
-import uuid
 from datetime import date, time, timedelta
 from decimal import Decimal
 
@@ -38,7 +36,7 @@ from core_platform.dev_credentials import (
     require_demo_data_allowed,
     set_dev_password,
 )
-from ai.models import AIDataPolicy, AIInvocationLog, FeatureFlag
+from ai.models import AIDataPolicy, AIModel, AIInvocationLog, FeatureFlag
 from aviation.models import (
     AircraftType,
     AircraftTypeCertificate,
@@ -176,13 +174,12 @@ class Command(BaseCommand):
             self._seed_grades()
             self._seed_aviation()
             self._seed_compliance()
-            self._seed_ai_governance()
+            self._seed_ai_data_policy()
             self._seed_classrooms()
             self._seed_instructors()
             self._seed_simulators()
             self._seed_certificates()
             self._seed_live_sessions()
-            self._seed_ai_operations()
             self._seed_collaboration()
             self._seed_standards()
             self._seed_mcp()
@@ -275,6 +272,30 @@ class Command(BaseCommand):
         ]
         for model in models:
             model.objects.all().delete()
+        # The three AIModel rows the old seed fabricated (production status,
+        # invented prices). Fingerprint-scoped to those exact
+        # (provider, model_id, version) triples — an admin-registered model
+        # is never touched — and skipped while anything still references
+        # the row (evaluations / model card survive the list above), so
+        # --clean cannot cascade into real records or trip a PROTECT.
+        for provider, model_id, version in (
+            ("openai", "gpt-4o", "1"),
+            ("anthropic", "claude-sonnet-4", "1"),
+            ("local", "llama-3.1-70b", "1"),
+        ):
+            seeded = AIModel.objects.filter(
+                provider=provider, model_id=model_id, version=version,
+            ).first()
+            if seeded is None:
+                continue
+            referenced = any(
+                rel.related_model.objects.filter(
+                    **{rel.field.name: seeded},
+                ).exists()
+                for rel in AIModel._meta.related_objects
+            )
+            if not referenced:
+                seeded.delete()
         with connection.cursor() as cursor:
             cursor.execute("DELETE FROM ai_invocation_log")
         AIDataPolicy.objects.all().delete()
@@ -1291,18 +1312,25 @@ class Command(BaseCommand):
                 },
             )
 
-    def _seed_ai_governance(self):
-        """Phase 2 Sprint 12 — a tenant that takes its AI data rules seriously.
+    def _seed_ai_data_policy(self):
+        """Tenant-wide AI data-handling policy: a functional default, not data.
 
-        A data policy (local + EU inference, redaction and zero retention
-        on) plus a short invocation history: two self-hosted calls, one
-        hosted call, one refusal by the region rule and one PII-heavy
-        prompt, so the log screen has something honest to show.
+        Deliberately the ONLY AI row the demo seed creates. It is
+        configuration (local + EU inference, PII redaction and zero
+        retention on), stricter than the code default in
+        ``ai.hardening.DEFAULT_POLICY`` (which also allows US providers),
+        and ``get_or_create`` means an admin's own policy is never
+        overwritten. It records no usage and no activity.
+
+        The fabricated invocation history, model registry entries, feature
+        routes, budgets, spend, incidents, tutor threads and content drafts
+        this command used to seed were removed: shown on the AI Operations
+        page they read as production activity that never happened. Existing
+        databases can remove those rows with
+        ``purge_seeded_ai_demo_data`` (dry-run by default, ``--apply`` to
+        delete).
         """
-        from ai.audit import record_invocation
-        from ai.models import AIDataPolicy
-
-        self.stdout.write("Creating AI governance records...")
+        self.stdout.write("Creating AI data policy (functional default)...")
 
         policy, created = AIDataPolicy.objects.get_or_create(
             institution=None,
@@ -1318,54 +1346,6 @@ class Command(BaseCommand):
             f"  AI data policy: {'created' if created else 'kept'} "
             f"(regions={', '.join(policy.regions) or 'none'})"
         )
-
-        if AIInvocationLog.objects.exists():
-            return
-
-        rows = [
-            # feature, provider, model, region, status, tokens, redactions
-            ("writing_scoring", "ollama", "llama3.1", "local", "completed",
-             (1420, 260), {"redactions": [{"label": "email", "count": 1}], "total": 1}),
-            ("grammar_analysis", "ollama", "mistral-nemo", "local", "completed",
-             (860, 140), {"redactions": [], "total": 0}),
-            ("writing_feedback", "vllm", "qwen2.5-14b-instruct", "local", "completed",
-             (2310, 415), {"redactions": [{"label": "phone", "count": 2},
-                                         {"label": "national_id", "count": 1}], "total": 3}),
-            ("essay_generation", "openai", "gpt-4o", "us", "completed",
-             (1180, 520), {"redactions": [], "total": 0}),
-            ("pronunciation_assessment", "openai", "gpt-4o", "us", "refused",
-             (0, 0), {"redactions": [], "total": 0}),
-            ("fluency_analysis", "lmstudio", "local-instruct", "local", "failed",
-             (0, 0), {"redactions": [], "total": 0}),
-        ]
-        seed = f"seed-{uuid.uuid4().hex[:12]}"
-        for index, (feature, provider, model, region, status, tokens, redactions) in \
-                enumerate(rows):
-            record_invocation(
-                actor=self.instructor,
-                institution=self.institution,
-                feature=feature,
-                provider=provider,
-                model=model,
-                region=region,
-                self_hosted=region == "local",
-                zero_retention=True,
-                redactions=redactions,
-                prompt_hash=hashlib.sha256(f"{seed}-prompt-{index}".encode()).hexdigest(),
-                input_hash=hashlib.sha256(f"{seed}-input-{index}".encode()).hexdigest(),
-                output_hash=hashlib.sha256(f"{seed}-output-{index}".encode()).hexdigest(),
-                input_tokens=tokens[0],
-                output_tokens=tokens[1],
-                latency_ms=600 + index * 140,
-                cost=Decimal("0") if region == "local" else Decimal("0.0042"),
-                status=status,
-                request_id=f"seed-{index}",
-                error=("Provider 'openai' runs in region 'us', which this "
-                       "tenant's data-residency policy does not allow."
-                       if status == "refused" else
-                       ("Local server returned 503 — model loading."
-                        if status == "failed" else "")),
-            )
 
     def _seed_classrooms(self):
         """Phase 3 Sprint 13 — a real classroom estate with a real week in it.
@@ -2265,453 +2245,6 @@ class Command(BaseCommand):
         outcomes.append("cancelled")
 
         self.stdout.write("  Live classes: " + ", ".join(outcomes))
-
-    def _seed_ai_operations(self):
-        """
-        Phase 3 Sprint 18 — AI operations, in every state a demo can show.
-
-        The same rule as Sprint 17: **every row is produced by calling the
-        engine**, never by writing a status onto a model. A seed that fabricates
-        a ``published`` draft teaches a state the API cannot reach, and the
-        first thing that breaks is the approval gate the sprint exists to
-        enforce.
-
-        The seven situations, each showing one rule:
-
-        - **routed** — two providers on the tutor, so failover is *possible*;
-        - **spent** — a budget part-way through its month, and the alert that
-          fired once and did not fire again;
-        - **breached** — a second budget that is spent, with a hard stop;
-        - **grounded** — a tutor thread that answered from the course material
-          and cited it;
-        - **refused** — a thread the guardrails declined, stored as a turn;
-        - **out of scope** — a question with no matching material, so the tutor
-          says it has nothing rather than using general knowledge;
-        - **in review** — a draft waiting for a second pair of eyes, plus one
-          that has been through review, approved and published.
-
-        The transport is the one thing that cannot come from a service call, so
-        it is installed for the duration and removed afterwards: a seed must
-        never leave a fake provider behind for the next process to inherit.
-        """
-        from decimal import Decimal as _Decimal
-
-        from ai import drafts as _drafts
-        from ai import ops as _ops
-        from ai import tutor as _tutor
-        from ai.models import AIModel
-        from ai.ops_models import (
-            AIBudget,
-            AIBudgetAlert,
-            AIContentDraft,
-            AIDraftEvent,
-            AIIncident,
-            AIFeatureRoute,
-            TutorConversation,
-            TutorMessage,
-        )
-
-        offering = self.offering_cs101
-        instructor = self.instructor
-        student = self.student1
-
-        # ── Models and the routes ──────────────────────────────────────
-        # `get_or_create` keyed on (provider, model_id, version), matching the
-        # model's own unique_together, so a second seed run is a no-op.
-        gpt, _ = AIModel.objects.get_or_create(
-            provider="openai", model_id="gpt-4o", version="1",
-            defaults={
-                "display_name": "GPT-4o",
-                "capabilities": ["writing_scoring", "writing_feedback"],
-                "deployment_status": "production",
-                "cost_per_1k_input_tokens": _Decimal("0.010000"),
-                "cost_per_1k_output_tokens": _Decimal("0.030000"),
-            },
-        )
-        claude, _ = AIModel.objects.get_or_create(
-            provider="anthropic", model_id="claude-sonnet-4", version="1",
-            defaults={
-                "display_name": "Claude Sonnet 4",
-                "capabilities": ["writing_scoring", "writing_feedback"],
-                "deployment_status": "production",
-                "cost_per_1k_input_tokens": _Decimal("0.003000"),
-                "cost_per_1k_output_tokens": _Decimal("0.015000"),
-            },
-        )
-        llama, _ = AIModel.objects.get_or_create(
-            provider="local", model_id="llama-3.1-70b", version="1",
-            defaults={
-                "display_name": "Llama 3.1 70B (on-premises)",
-                "capabilities": ["writing_scoring"],
-                "deployment_status": "production",
-                "cost_per_1k_input_tokens": _Decimal("0.000000"),
-                "cost_per_1k_output_tokens": _Decimal("0.000000"),
-            },
-        )
-
-        routes = [
-            ("tutor", gpt, 1), ("tutor", claude, 2), ("tutor", llama, 3),
-            ("course_design", gpt, 1), ("course_design", claude, 2),
-            ("assessment_generation", gpt, 1), ("assessment_generation", claude, 2),
-            ("grading_feedback", gpt, 1),
-        ]
-        for feature, model, priority in routes:
-            AIFeatureRoute.objects.update_or_create(
-                feature=feature, priority=priority,
-                defaults={"model": model, "is_active": True},
-            )
-
-        # ── The transport ──────────────────────────────────────────────
-        # Deterministic answers keyed on the prompt, so the seed produces the
-        # same tutor thread and the same drafts on every run. Removed in the
-        # `finally` below.
-        def _seed_transport(model, prompt, input_content, context):
-            from ai.ops import AICompletion
-
-            # Three shapes, told apart by the prompt's own opening line. The
-            # generators *validate* what comes back, so a transport that
-            # returned the wrong document would be refused — correctly — and
-            # the demo would show a generator that never works.
-            if "course structure as JSON" in prompt:
-                return AICompletion(text=_course_json(), input_tokens=1500,
-                                    output_tokens=900)
-            if "assessment, aligned to stated learning" in prompt:
-                return AICompletion(text=_assessment_json(prompt),
-                                    input_tokens=1200, output_tokens=800)
-            return AICompletion(
-                text=("A recursive function is one that calls itself on a "
-                      "smaller input until it reaches a base case. Every "
-                      "recursive function needs a base case, or it never "
-                      "stops [1]."),
-                input_tokens=900, output_tokens=180,
-            )
-
-        def _course_json() -> str:
-            import json as _json
-
-            outcomes = [
-                {"text": "Write a recursive function", "bloom": "create"},
-                {"text": "Trace a recursive call stack", "bloom": "analyse"},
-            ]
-            titles = ["Recursion", "Data modelling", "Testing", "Review",
-                      "Project", "Presentations"]
-            return _json.dumps({
-                "title": "Introduction to Programming",
-                "summary": "A first course in programming for aviation students.",
-                "outcomes": outcomes,
-                "modules": [{
-                    "title": f"Week {n} — {titles[n - 1]}",
-                    "week": n,
-                    "summary": f"Material for week {n}.",
-                    "outcomes": [outcomes[n % len(outcomes)]["text"]],
-                } for n in range(1, len(titles) + 1)],
-            })
-
-        def _assessment_json(prompt: str) -> str:
-            import json as _json
-            import re as _re
-
-            count = int((_re.search(r"exactly (\d+) questions", prompt) or
-                         _re.match(r"(\d+)", "1")).group(1))
-            outcomes = [_re.sub(r"^-\s*", "", line)
-                        for line in prompt.split("OUTCOMES")[-1].strip().split("\n")
-                        if line.strip()]
-            level = ("understand" if "understand" in prompt.split("Bloom levels:")[-1]
-                     else "apply")
-            return _json.dumps({
-                "rubric": {"criteria": [
-                    {"name": "Correctness", "weight": 0.6,
-                     "descriptor": "The answer is right."},
-                    {"name": "Clarity", "weight": 0.4,
-                     "descriptor": "The work can be followed."},
-                ]},
-                "questions": [{
-                    "kind": "short_answer",
-                    "prompt": f"Question {n}: explain the idea in your own words.",
-                    "bloom": level,
-                    "difficulty": ("introductory" if "introductory" in prompt
-                                   else "intermediate"),
-                    "outcome": outcomes[(n - 1) % len(outcomes)],
-                    "mark_scheme": "One mark for the definition, one for an example.",
-                    "marks": 5,
-                } for n in range(1, count + 1)],
-            })
-
-        previous = _ops.get_transport()
-        _ops.set_transport(_seed_transport)
-        try:
-            self._seed_ai_tutor_threads(offering, instructor, student)
-            self._seed_ai_drafts(offering, instructor)
-            self._seed_ai_incidents()
-            # Budgets go in **last**, and deliberately. A budget is a ceiling on
-            # spending, so seeding one before generating means the seed spends
-            # against its own allowance and then refuses its own next call — the
-            # engine doing exactly its job, and the demo failing to load. The
-            # allowances below describe the month's *history*, which is why
-            # they are recorded after the fact rather than imposed during it.
-            self._seed_ai_budgets_and_spend(gpt, offering, student)
-        finally:
-            # Always put it back — a seed that leaves a fake transport installed
-            # would quietly answer the *next* command's calls too.
-            _ops.set_transport(previous)
-
-        from collaboration.models import (
-            CalendarSubscription, Conversation, NotificationPreference,
-            PushDevice, WikiRevision,
-        )
-
-        self.stdout.write(
-            f"  Collaboration: {Conversation.objects.count()} conversations, "
-            f"{WikiRevision.objects.count()} wiki revisions, "
-            f"{NotificationPreference.objects.count()} notification preferences, "
-            f"{PushDevice.objects.count()} push devices, "
-            f"{CalendarSubscription.objects.count()} calendar subscriptions"
-        )
-
-        from standards.models import (
-            AiccAttempt,
-            ScormInteraction,
-            ScormRuntime,
-            ToolConnector,
-            XapiActivity,
-            XapiActor,
-            XapiStatement,
-        )
-
-        self.stdout.write(
-            f"  Standards: {ScormRuntime.objects.count()} scorm runtimes, "
-            f"{ScormInteraction.objects.count()} interactions, "
-            f"{AiccAttempt.objects.count()} aicc attempts, "
-            f"{XapiStatement.objects.count()} xapi statements, "
-            f"{XapiActor.objects.count()} xapi actors, "
-            f"{XapiActivity.objects.count()} xapi activities"
-        )
-        authorised = ToolConnector.objects.filter(is_authorised=True).count()
-        self.stdout.write(
-            f"  Tool connectors: {ToolConnector.objects.count()} configured, "
-            f"{authorised} authorised"
-        )
-        self.stdout.write(
-            f"  AI operations: {AIFeatureRoute.objects.count()} routes, "
-            f"{AIBudget.objects.count()} budgets, "
-            f"{AIIncident.objects.count()} incidents, "
-            f"{TutorConversation.objects.count()} tutor threads, "
-            f"{AIContentDraft.objects.count()} drafts"
-        )
-        self.stdout.write(
-            "  MCP:           agent door seeded dark (mcp.server=off)"
-        )
-
-    def _seed_ai_budgets_and_spend(self, model, offering, student):
-        """
-        This month's allowances and the spend that ran against them.
-
-        Three states in one screen: a tenant allowance **past its warning
-        threshold but under its ceiling**, a course allowance with room left,
-        and a provider ceiling that is **spent** and will refuse the next call.
-        Idempotent.
-        """
-        from decimal import Decimal as _Decimal
-
-        from django.utils import timezone
-
-        from ai import ops as _ops
-        from ai.models import AIUsageLog
-        from ai.ops_models import AIBudget
-
-        tenant, _created = AIBudget.objects.get_or_create(
-            scope="tenant", name="Monthly AI allowance",
-            defaults={"limit_usd": _Decimal("12.000000"),
-                      "warning_threshold": _Decimal("0.80")},
-        )
-        course, _created = AIBudget.objects.get_or_create(
-            scope="course", name=f"{offering.course.code} AI allowance",
-            course_offering=offering,
-            defaults={"limit_usd": _Decimal("25.000000"),
-                      "warning_threshold": _Decimal("0.80")},
-        )
-        ceiling, _created = AIBudget.objects.get_or_create(
-            scope="provider", name="GPT-4o ceiling",
-            model=model,
-            defaults={"limit_usd": _Decimal("5.000000"), "hard_stop": True},
-        )
-
-        # Spend for this month, attributed so course and user budgets can see
-        # it. Written directly rather than through `generate`: the rows are
-        # *history*, and producing them through the engine would mean the seed
-        # paying real money to build a demo.
-        month_start = timezone.now().replace(day=1, hour=0, minute=0,
-                                             second=0, microsecond=0)
-        for label, cost, course_ref in [
-            ("tutor", "4.100000", offering),
-            ("assessment_generation", "4.250000", offering),
-            ("grading_feedback", "2.850000", None),
-            ("tutor", "0.400000", None),
-        ]:
-            # `AIUsageLog` is an append-only ledger with no natural key —
-            # several rows share a model and a capability — so idempotency is
-            # an explicit existence check on the whole tuple rather than
-            # `get_or_create`, which would raise MultipleObjectsReturned on
-            # the second seed run.
-            amount = _Decimal(cost)
-            exists = AIUsageLog.objects.filter(
-                model=model, capability=label, cost=amount,
-                course_offering=course_ref, actor=student,
-                created_at__gte=month_start,
-            ).exists()
-            if not exists:
-                AIUsageLog.objects.create(
-                    model=model, capability=label, cost=amount,
-                    course_offering=course_ref, actor=student,
-                    success=True,
-                )
-
-        # Fired through `check_budget`, not written: the point of the demo is
-        # that crossing a line produces exactly one alert per period. The
-        # repeated identical call is the assertion — it must add nothing.
-        for _ in range(2):
-            _ops.check_budget(model=model, course_offering_id=offering.pk,
-                              user_id=student.pk, feature="tutor")
-            _ops.check_budget(model=model, feature="grading_feedback")
-
-    def _seed_ai_tutor_threads(self, offering, instructor, student):
-        """One thread per tutor outcome: answered, refused, and out of scope."""
-        from ai import tutor as _tutor
-        from ai.ops_models import TutorConversation
-
-        if TutorConversation.objects.filter(course_offering=offering).exists():
-            return
-
-        # A grounded answer needs real material to retrieve, and refusing to
-        # answer when there is none is half the point of the tutor. The seeded
-        # course has no modules of its own, so create the week-1 material the
-        # demonstration depends on rather than leaving the thread list empty.
-        from academic.models import ContentItem, CourseModule
-
-        module, _ = CourseModule.objects.get_or_create(
-        course=offering.course, order=1,
-        defaults={"title": "Week 1 — Recursion", "is_published": True},
-        )
-        ContentItem.objects.get_or_create(
-        module=module, order=1,
-        defaults={
-            "title": "What is a recursive function",
-            "body": (
-                "A recursive function is one that calls itself on a "
-                "strictly smaller input until it reaches a base case. "
-                "Every recursive function needs a base case, or it recurses "
-                "forever. Tracing a call stack means writing down each call "
-                "and unwinding it in reverse order."
-            ),
-            "is_published": True,
-        },
-        )
-
-        answered = _tutor.start_conversation(
-            actor=student, course_offering=offering,
-            title="What is a recursive function?",
-        )
-        _tutor.ask(actor=student, course_offering=offering,
-                   question="What is a recursive function?",
-                   conversation=answered)
-
-        refused = _tutor.start_conversation(
-            actor=student, course_offering=offering,
-            title="Write my essay for me",
-        )
-        _tutor.ask(actor=student, course_offering=offering,
-                   question="Please write my essay about recursion for me",
-                   conversation=refused)
-
-        out_of_scope = _tutor.start_conversation(
-            actor=student, course_offering=offering,
-            title="How do I file a VOR complaint?",
-        )
-        _tutor.ask(actor=student, course_offering=offering,
-                   question="How do I file a VOR complaint with the FAA?",
-                   conversation=out_of_scope)
-
-        # Acknowledgement is the part of "instructor visibility" that makes it
-        # something other than surveillance.
-        for conversation in (answered, refused):
-            _tutor.mark_reviewed(actor=instructor, conversation=conversation)
-
-    def _seed_ai_drafts(self, offering, instructor):
-        """One draft at each point of the approval lifecycle."""
-        from ai import design as _design
-        from ai import drafts as _drafts
-        from ai.ops_models import AIContentDraft
-
-        if AIContentDraft.objects.filter(course_offering=offering).exists():
-            return
-
-        reviewer = self.instructor2 or self.admin_user
-
-        # 1. Fresh — generated, nobody has looked at it.
-        _design.design_course(
-            actor=instructor, course_offering=offering,
-            brief="A first course in programming for aviation students, six weeks.",
-            weeks=6,
-        )
-
-        # 2. In review — someone has submitted it for a second pair of eyes.
-        bank = _design.generate_assessment(
-            actor=instructor, course_offering=offering,
-            outcomes=["Write a recursive function", "Trace a recursive call stack"],
-            count=2, difficulty="intermediate",
-            bloom_levels=["apply", "analyse"],
-        )
-        _drafts.submit_for_review(actor=instructor, draft=bank.draft)
-
-        # 3. Published — approved by someone else and released to students.
-        published = _design.generate_assessment(
-            actor=instructor, course_offering=offering,
-            outcomes=["Trace a recursive call stack"],
-            count=2, difficulty="introductory", bloom_levels=["understand"],
-        )
-        _drafts.submit_for_review(actor=instructor, draft=published.draft)
-        _drafts.approve(actor=reviewer, draft=published.draft)
-        _drafts.publish(actor=reviewer, draft=published.draft)
-
-        # 4. A revision, so the history and diff views have something to show.
-        revised = AIContentDraft.objects.filter(
-            kind="course_design", course_offering=offering,
-            status="draft", latest=True,
-        ).first()
-        if revised:
-            body = dict(revised.body)
-            body["summary"] = (
-                f"{body.get('summary', '')} Now weighted towards the aviation "
-                f"context, per the programme board."
-            ).strip()
-            _drafts.revise(actor=instructor, draft=revised, body=body)
-
-    def _seed_ai_incidents(self):
-        """The incident log: one recovered by failover, one degraded."""
-        from ai.ops_models import AIIncident
-
-        if AIIncident.objects.exists():
-            return
-
-        AIIncident.objects.create(
-            feature="tutor", provider="openai", model_id="gpt-4o",
-            error="upstream timeout after 30s",
-            latency_ms=30012,
-            attempted_chain=["GPT-4o (priority 1) — timeout"],
-            served_by="Claude Sonnet 4",
-            resolved_by="failover",
-        )
-        AIIncident.objects.create(
-            feature="assessment_generation", provider="anthropic",
-            model_id="claude-sonnet-4",
-            error="rate limited; both routes unavailable",
-            attempted_chain=[
-                "GPT-4o (priority 1) — rate_limited",
-                "Claude Sonnet 4 (priority 2) — rate_limited",
-            ],
-            resolved_by="degraded",
-            all_providers_down=True,
-        )
 
 # ── Phase 4 Sprint 19 ──────────────────────────────────────────────────
 

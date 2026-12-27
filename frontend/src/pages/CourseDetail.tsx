@@ -45,6 +45,7 @@ import { ScormManager } from '@/components/ScormManager';
 import { DisplaySettingsPanel } from '@/components/DisplaySettingsPanel';
 import { CopyContentPanel } from '@/components/CopyContentPanel';
 import { QuestionBanksPanel } from '@/components/QuestionBanksPanel';
+import { AiGenerateDrawer } from '@/components/ai/AiGenerateDrawer';
 import { DocumentEditor } from '@/components/DocumentEditor';
 import { CloudStoragePicker } from '@/components/CloudStoragePicker';
 import { MashupPicker } from '@/components/MashupPicker';
@@ -886,7 +887,9 @@ function ContentTab({
   onReorder: (moduleId: number, direction: -1 | 1) => void;
   onMove: (moduleId: number, targetIndex: number) => void;
 }) {
+  const { t } = useTranslation();
   const [search, setSearch] = useState('');
+  const [showAiGenerate, setShowAiGenerate] = useState(false);
   const [showOfferings, setShowOfferings] = useState(false);
   const [browser, setBrowser] = useState<'lor' | 'collection' | null>(null);
   // Copy Content (P3 B2): null = closed; moduleId pre-ticks that module
@@ -1035,6 +1038,12 @@ function ContentTab({
                 Learning Objects
               </button>
               <button
+                onClick={() => setShowAiGenerate(true)}
+                className="text-sm px-3 py-1.5 border border-indigo-300 text-indigo-700 rounded-md hover:bg-indigo-50 transition-colors"
+              >
+                {t('aiGenerate.button')}
+              </button>
+              <button
                 onClick={onAddModule}
                 className="text-sm px-3 py-1.5 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
               >
@@ -1056,12 +1065,20 @@ function ContentTab({
               <p className="text-sm text-neutral-600 mb-3">
                 No modules yet. Add your first module to structure the course content.
               </p>
-              <button
-                onClick={onAddModule}
-                className="text-sm font-medium px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
-              >
-                Add your first module
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  onClick={onAddModule}
+                  className="text-sm font-medium px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 transition-colors"
+                >
+                  Add your first module
+                </button>
+                <button
+                  onClick={() => setShowAiGenerate(true)}
+                  className="text-sm font-medium px-4 py-2 border border-indigo-300 text-indigo-700 rounded-md hover:bg-indigo-50 transition-colors"
+                >
+                  {t('aiGenerate.button')}
+                </button>
+              </div>
             </>
           ) : (
             <p className="text-sm text-neutral-500">
@@ -1138,6 +1155,23 @@ function ContentTab({
           onClose={() => setBrowser(null)}
           courseId={courseId}
           modules={modules}
+        />
+      )}
+
+      {canEdit && showAiGenerate && (
+        <AiGenerateDrawer
+          open
+          mode="course"
+          courseId={courseId}
+          courseOfferings={offerings.map((off) => ({
+            id: off.id,
+            label:
+              [off.course_code, off.course_title].filter(Boolean).join(' · ') +
+              (off.section ? ` — ${t('aiOps.picker.section', { section: off.section })}` : '') +
+              (off.term_name ? ` (${off.term_name})` : ''),
+          }))}
+          initialOfferingId={offerings[0]?.id ?? null}
+          onClose={() => setShowAiGenerate(false)}
         />
       )}
 
@@ -2536,6 +2570,7 @@ function RightSidebar({
           open={openDetail === 'questionBanks'}
           onClose={closeDetail}
           courseTitle={course.title}
+          offeringId={primaryOffering?.id ?? null}
         />
       )}
       {canEdit && (
@@ -3594,10 +3629,12 @@ function QuestionBanksDialog({
   open,
   onClose,
   courseTitle,
+  offeringId,
 }: {
   open: boolean;
   onClose: () => void;
   courseTitle: string;
+  offeringId?: number | null;
 }) {
   const { t } = useTranslation();
   return (
@@ -3607,7 +3644,7 @@ function QuestionBanksDialog({
       title={t('courseDetail.dialogs.banks.title', { course: courseTitle })}
       wide
     >
-      <QuestionBanksPanel onClose={onClose} />
+      <QuestionBanksPanel onClose={onClose} offeringId={offeringId} />
     </Modal>
   );
 }

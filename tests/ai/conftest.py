@@ -1,10 +1,13 @@
 """
 Shared fixtures for the Sprint 18 AI tests.
 
-``clean_ai_operations`` exists because the demo seed writes real rows into the
-``test`` schema — models, routes, budgets, tutor threads, drafts. A test that
-creates ``gpt-4o`` then collides with the seeded one on the model's own
-``unique_together``, and a test that counts drafts then counts the demo's.
+``clean_ai_operations`` exists because the demo seed *used to* write real
+rows into the ``test`` schema — models, routes, budgets, tutor threads,
+drafts (removed; see ``tests/standards/test_seed_no_fake_ai_data.py``) —
+and a shared schema may still carry those rows, or rows a browser
+verification run created. A test that creates ``gpt-4o`` then collides
+with the existing one on the model's own ``unique_together``, and a test
+that counts drafts then counts somebody else's.
 
 That is the same trap Sprint 17 hit with live sessions, and the same fix: a
 fixture that deletes the rows these tests own, in an order that respects the

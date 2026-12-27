@@ -454,6 +454,9 @@ def _sanitize_content(content, question_type, *, seed="",
     for key in (
         "is_correct", "acceptable_answers", "correct_answer",
         "suggested_answer", "is_true", "answer_key", "explanation",
+        # AI-materialised questions carry bloom/outcome/mark scheme
+        # here (ai.materialise); the mark scheme is answer material.
+        "ai_metadata",
     ):
         content.pop(key, None)
     if "options" in content:

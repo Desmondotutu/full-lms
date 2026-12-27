@@ -458,40 +458,69 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
             return super().get_queryset()
         return AIContentDraft.objects.filter(requested_by=user).order_by("-created_at")
 
-    def _draft(self, pk) -> AIContentDraft:
-        return AIContentDraft.objects.select_related(
-            "course_offering", "requested_by", "approved_by",
-        ).get(pk=pk)
+    def _draft_or_404(self, pk, *, scoped: bool = False):
+        """
+        Resolve a draft for a custom action, or a structured 404.
+
+        ``scoped=True`` (submit/revise/history/diff) applies the same
+        visibility as list/retrieve — staffish roles see the whole
+        desk, everyone else only drafts they requested — so knowing a
+        pk is not enough to read or mutate somebody else's draft.
+        Approve/publish/reject stay unscoped here because the engine
+        already gates them on oversight (403 ``not_reviewer``), and
+        that refusal is the documented answer for a student.
+        """
+        qs = self.get_queryset() if scoped else (
+            AIContentDraft.objects.select_related(
+                "course_offering", "requested_by", "approved_by"))
+        try:
+            return qs.get(pk=pk), None
+        except (AIContentDraft.DoesNotExist, ValueError, TypeError):
+            return None, Response(
+                {"code": "no_such_draft",
+                 "detail": "That draft does not exist.", "remediation": {}},
+                status=status.HTTP_404_NOT_FOUND)
 
     @action(detail=True, methods=["post"], url_path="submit")
     def submit(self, request, pk=None):
+        draft, error = self._draft_or_404(pk, scoped=True)
+        if error:
+            return error
         try:
-            draft = drafts.submit_for_review(actor=request.user,
-                                             draft=self._draft(pk))
+            draft = drafts.submit_for_review(actor=request.user, draft=draft)
         except drafts.AIDraftRefused as exc:
             return refusal(exc)
         return Response(self.get_serializer(draft).data)
 
     @action(detail=True, methods=["post"], url_path="approve")
     def approve(self, request, pk=None):
+        draft, error = self._draft_or_404(pk)
+        if error:
+            return error
         try:
-            draft = drafts.approve(actor=request.user, draft=self._draft(pk))
+            draft = drafts.approve(actor=request.user, draft=draft)
         except drafts.AIDraftRefused as exc:
             return refusal(exc)
         return Response(self.get_serializer(draft).data)
 
     @action(detail=True, methods=["post"], url_path="publish")
     def publish(self, request, pk=None):
+        draft, error = self._draft_or_404(pk)
+        if error:
+            return error
         try:
-            draft = drafts.publish(actor=request.user, draft=self._draft(pk))
+            draft = drafts.publish(actor=request.user, draft=draft)
         except drafts.AIDraftRefused as exc:
             return refusal(exc)
         return Response(self.get_serializer(draft).data)
 
     @action(detail=True, methods=["post"], url_path="reject")
     def reject(self, request, pk=None):
+        draft, error = self._draft_or_404(pk)
+        if error:
+            return error
         try:
-            draft = drafts.reject(actor=request.user, draft=self._draft(pk),
+            draft = drafts.reject(actor=request.user, draft=draft,
                                   reason=request.data.get("reason", ""))
         except drafts.AIDraftRefused as exc:
             return refusal(exc)
@@ -507,8 +536,11 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
                  "remediation": {}},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        draft, error = self._draft_or_404(pk, scoped=True)
+        if error:
+            return error
         try:
-            revised = drafts.revise(actor=request.user, draft=self._draft(pk),
+            revised = drafts.revise(actor=request.user, draft=draft,
                                     body=body,
                                     title=request.data.get("title", ""))
         except drafts.AIDraftRefused as exc:
@@ -518,7 +550,9 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=["get"], url_path="history")
     def history(self, request, pk=None):
-        draft = self._draft(pk)
+        draft, error = self._draft_or_404(pk, scoped=True)
+        if error:
+            return error
         chain = drafts.version_history(draft)
         return Response({
             # Newest first: a reviewer opening "history" wants the current
@@ -539,13 +573,15 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
         hide the revision that replaced it. ``?against=<draft_id>`` compares two
         named versions explicitly.
         """
-        requested = self._draft(pk)
+        requested, error = self._draft_or_404(pk, scoped=True)
+        if error:
+            return error
         against_id = request.query_params.get("against")
 
         if against_id:
             try:
-                other = AIContentDraft.objects.get(pk=int(against_id))
-            except (AIContentDraft.DoesNotExist, ValueError):
+                other = self.get_queryset().get(pk=int(against_id))
+            except (AIContentDraft.DoesNotExist, ValueError, TypeError):
                 return Response(
                     {"code": "no_such_version",
                      "detail": "That version does not exist.", "remediation": {}},
@@ -776,10 +812,18 @@ class DesignCourseView(APIView):
         if error:
             return error
         try:
+            weeks = int(request.data.get("weeks", 6))
+        except (TypeError, ValueError):
+            return Response(
+                {"code": "bad_weeks",
+                 "detail": "'weeks' must be a whole number.",
+                 "remediation": {}},
+                status=status.HTTP_400_BAD_REQUEST)
+        try:
             result = design.design_course(
                 actor=request.user, course_offering=offering,
                 brief=request.data.get("brief", ""),
-                weeks=int(request.data.get("weeks", 6)),
+                weeks=weeks,
                 title=request.data.get("title", ""),
             )
         except (design.GenerationRefused, ops.AIRefused) as exc:
@@ -810,21 +854,29 @@ class GenerateAssessmentView(APIView):
                  "remediation": {}},
                 status=status.HTTP_400_BAD_REQUEST)
         try:
+            count = int(request.data.get("count", 5))
+        except (TypeError, ValueError):
+            return Response(
+                {"code": "bad_count",
+                 "detail": "'count' must be a whole number.",
+                 "remediation": {}},
+                status=status.HTTP_400_BAD_REQUEST)
+        try:
             result = design.generate_assessment(
                 actor=request.user, course_offering=offering,
                 outcomes=[o for o in outcomes if isinstance(o, str) and o.strip()],
-                count=int(request.data.get("count", 5)),
+                count=count,
                 difficulty=request.data.get("difficulty", "intermediate"),
                 bloom_levels=request.data.get("bloom_levels") or None,
                 kinds=request.data.get("kinds") or None,
+                # Target question bank: approve+publish materialises
+                # draft questions into this category. Optional for
+                # backward compatibility (status-only publish without).
+                category_id=(request.data.get("category_id")
+                             if request.data.get("category_id") is not None
+                             else request.data.get("category")),
             )
-        except (design.GenerationRefused, ops.AIRefused, ValueError, TypeError) as exc:
-            if isinstance(exc, ValueError):
-                return Response(
-                    {"code": "bad_count",
-                     "detail": "'count' must be a whole number.",
-                     "remediation": {}},
-                    status=status.HTTP_400_BAD_REQUEST)
+        except (design.GenerationRefused, ops.AIRefused) as exc:
             return _generator_failure(exc)
         return Response({
             "draft": DraftSerializer(result.draft).data,

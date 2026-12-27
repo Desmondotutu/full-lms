@@ -8,6 +8,7 @@ import { Modal } from '@/components/Modal';
 import { useToast } from '@/hooks/useToast';
 import type { Assessment, AssessmentAttempt } from '@/types/assessment';
 import { QuestionBankManager } from './QuestionBankManager';
+import { AiGenerateDrawer } from '@/components/ai/AiGenerateDrawer';
 import { TestResults, AttemptReviewPanel } from './TestResults';
 import { TestStructureBuilder } from './TestStructureBuilder';
 import { TestTaking } from './TestTaking';
@@ -91,6 +92,7 @@ export function TestsTab({
   const [structureFor, setStructureFor] = useState<Assessment | null>(null);
   const [resultsFor, setResultsFor] = useState<Assessment | null>(null);
   const [showBanks, setShowBanks] = useState(false);
+  const [showAiGenerate, setShowAiGenerate] = useState(false);
   const [taking, setTaking] = useState<TakingState | null>(null);
 
   const listKey = ['tests', courseId, offeringId];
@@ -226,6 +228,13 @@ export function TestsTab({
             </button>
             <button
               type="button"
+              onClick={() => setShowAiGenerate(true)}
+              className="rounded border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+            >
+              {t('aiGenerate.button')}
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setEditing(null);
                 setShowNew((open) => !open);
@@ -355,8 +364,17 @@ export function TestsTab({
           onClose={() => setShowBanks(false)}
           title={t('tests.questionBanks', { defaultValue: 'Question banks' })}
         >
-          <QuestionBankManager onClose={() => setShowBanks(false)} />
+          <QuestionBankManager onClose={() => setShowBanks(false)} offeringId={offeringId} />
         </Modal>
+      ) : null}
+
+      {isStaff && showAiGenerate ? (
+        <AiGenerateDrawer
+          open
+          mode="assessment"
+          initialOfferingId={offeringId}
+          onClose={() => setShowAiGenerate(false)}
+        />
       ) : null}
 
       {taking ? (

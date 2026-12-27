@@ -6,6 +6,7 @@ import { questionCategoriesApi, questionsApi } from '@/api/assessment';
 import { totalCount, unpackList } from '@/api/pagination';
 import type { PaginatedResponse } from '@/api/pagination';
 import { Modal } from '@/components/Modal';
+import { AiGenerateDrawer } from '@/components/ai/AiGenerateDrawer';
 import { useToast } from '@/hooks/useToast';
 import type {
   QuestionCategory,
@@ -24,6 +25,12 @@ import { QUESTION_TYPE_OPTIONS, QuestionEditor } from './QuestionEditor';
 export interface QuestionBankManagerProps {
   /** Shown as a Close button when rendered inside a dialog. */
   onClose?: () => void;
+  /**
+   * Course offering the AI generator should target. Threaded from the
+   * Tests tab / course question-banks dialog; when absent the generate
+   * drawer shows an offering picker instead.
+   */
+  offeringId?: number | null;
 }
 
 const PAGE_SIZE = 25;
@@ -75,7 +82,7 @@ function statusBadgeClass(status: QuestionListEntry['status']): string {
   }
 }
 
-export function QuestionBankManager({ onClose }: QuestionBankManagerProps) {
+export function QuestionBankManager({ onClose, offeringId }: QuestionBankManagerProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -94,6 +101,7 @@ export function QuestionBankManager({ onClose }: QuestionBankManagerProps) {
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
 
+  const [aiGenerateOpen, setAiGenerateOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingQuestionId, setEditingQuestionId] = useState<number | null>(
     null,
@@ -449,6 +457,13 @@ export function QuestionBankManager({ onClose }: QuestionBankManagerProps) {
             </h3>
             <button
               type="button"
+              onClick={() => setAiGenerateOpen(true)}
+              className="rounded border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+            >
+              {t('aiGenerate.button')}
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setEditingQuestionId(null);
                 setEditorOpen(true);
@@ -693,6 +708,18 @@ export function QuestionBankManager({ onClose }: QuestionBankManagerProps) {
           ) : null}
         </div>
       </div>
+
+      {aiGenerateOpen ? (
+        <AiGenerateDrawer
+          open
+          mode="assessment"
+          initialOfferingId={offeringId ?? null}
+          initialCategoryId={selectedBankId}
+          initialCategoryName={selectedBank?.name}
+          onClose={() => setAiGenerateOpen(false)}
+          onPublished={invalidate}
+        />
+      ) : null}
 
       <QuestionEditor
         open={editorOpen}

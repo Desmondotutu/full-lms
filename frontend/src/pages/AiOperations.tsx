@@ -20,24 +20,147 @@
  *    asked for it — the server refuses the same way, so this is presentation
  *    of a rule, not the rule.
  * 2. **A refused generation shows its reason.** The amber panel carries the
- *    code, and the model's own rejected reply is shown verbatim underneath.
- *    "The AI got this wrong" is only actionable if you can see what it said.
+ *    plain-language detail and what to do next — never the raw refusal code,
+ *    which means nothing to the person reading it — and the model's own
+ *    rejected reply is shown verbatim underneath. "The AI got this wrong" is
+ *    only actionable if you can see what it said.
+ *
+ * Empty, loading and failed are three different states on this page and are
+ * rendered as such: an unconfigured install (no routes, no budgets) must say
+ * so honestly instead of looking like a working system with no data yet.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { useToast } from '@/hooks/useToast';
 import { useRoles } from '@/hooks/useRoles';
 import { useAuth } from '@/hooks/useAuth';
+import { OfferingPicker } from '@/components/OfferingPicker';
 import {
   aiOperationsApi,
   asRefusal,
   isOutage,
   isPermissionRefusal,
+  type BudgetAlert,
   type Draft,
   type DraftStatus,
   type Incident,
   type ModelOption,
+  type Refusal,
 } from '@/api/aiOperations';
+import { RefusalNotice } from '@/components/ai/RefusalNotice';
+import {
+  AI_INFRASTRUCTURE_PATH,
+  refusalGuidanceKey,
+} from '@/components/ai/aiRefusal';
+
+/** `course_design` → `course design`: feature keys are not display text. */
+function featureLabel(feature: string): string {
+  return feature.replace(/_/g, ' ');
+}
+
+/**
+ * Loading / error / content for one section, kept distinct: rendering
+ * `data ?? []` made a 403, a slow network and a genuinely empty install look
+ * identical, which is how an unconfigured system passed for a working one.
+ */
+function SectionState({
+  isLoading,
+  isError,
+  onRetry,
+  loadingText,
+  errorText,
+  children,
+}: {
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+  loadingText: string;
+  errorText: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  if (isLoading) {
+    return <p className="text-sm text-neutral-500">{loadingText}</p>;
+  }
+  if (isError) {
+    return (
+      <p className="text-sm text-red-700">
+        {errorText}{' '}
+        <button type="button" className="font-medium underline" onClick={onRetry}>
+          {t('common.retry')}
+        </button>
+      </p>
+    );
+  }
+  return <>{children}</>;
+}
+
+/** Honest empty state: what is missing, what it means, where to fix it. */
+function EmptyState({
+  title,
+  body,
+  showConfigureLink,
+}: {
+  title: string;
+  body: string;
+  showConfigureLink?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 p-4">
+      <p className="text-sm font-medium text-neutral-800">{title}</p>
+      <p className="mt-1 text-sm text-neutral-600">{body}</p>
+      {showConfigureLink && (
+        <Link
+          to={AI_INFRASTRUCTURE_PATH}
+          className="mt-2 inline-block text-sm font-medium text-indigo-700 underline"
+        >
+          {t('aiOps.routes.configureLink')}
+        </Link>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Budget alerts grouped by level with a count, messages on the tooltip.
+ * The old pills had no flex/gap, so their text concatenated into
+ * "warningblockedwarningblocked" for anything reading textContent.
+ */
+function BudgetAlerts({ alerts }: { alerts: BudgetAlert[] }) {
+  const { t } = useTranslation();
+  if (alerts.length === 0) {
+    return <span className="text-neutral-400">none</span>;
+  }
+  const groups = (['blocked', 'warning'] as const)
+    .map((level) => ({
+      level,
+      items: alerts.filter((alert) => alert.level === level),
+    }))
+    .filter((group) => group.items.length > 0);
+  return (
+    <span className="flex flex-wrap gap-1">
+      {groups.map(({ level, items }) => (
+        <span
+          key={level}
+          title={items.map((alert) => alert.message).filter(Boolean).join('\n')}
+          className={`rounded px-1.5 py-0.5 text-xs ${
+            level === 'blocked'
+              ? 'bg-red-100 text-red-800'
+              : 'bg-amber-100 text-amber-800'
+          }`}
+        >
+          {level === 'blocked'
+            ? t('aiOps.budgets.alertBlocked')
+            : t('aiOps.budgets.alertWarning')}
+          {items.length > 1 ? ` ×${items.length}` : ''}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 const STATUS_STYLE: Record<DraftStatus, string> = {
   draft: 'bg-neutral-100 text-neutral-700',
@@ -63,6 +186,7 @@ function when(iso: string | null): string {
 }
 
 export default function AiOperations() {
+  const { t } = useTranslation();
   const { roles } = useRoles();
   const { toast } = useToast();
   // The route guard admits a student; this is what decides which half of the
@@ -79,7 +203,10 @@ export default function AiOperations() {
   );
 
   const [selectedDraft, setSelectedDraft] = useState<Draft | null>(null);
-  const [refusal, setRefusal] = useState<ReturnType<typeof asRefusal> | null>(null);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  // One course selection shared by the generators and the tutor threads, so
+  // the two sections can never silently talk about different courses.
+  const [offeringId, setOfferingId] = useState<number | null>(null);
 
   const drafts = useQuery({
     queryKey: ['ai-drafts'],
@@ -168,22 +295,7 @@ export default function AiOperations() {
         </p>
       </header>
 
-      {refusal && (
-        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4">
-          <p className="text-sm text-amber-900">{refusal.detail}</p>
-          <p className="mt-1 font-mono text-xs text-amber-700">{refusal.code}</p>
-          {refusal.rawResponse && (
-            <details className="mt-3">
-              <summary className="cursor-pointer text-xs font-medium text-amber-800">
-                What the model actually said
-              </summary>
-              <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-amber-100 p-3 text-xs text-amber-900">
-                {refusal.rawResponse}
-              </pre>
-            </details>
-          )}
-        </div>
-      )}
+      {refusal && <RefusalNotice refusal={refusal} />}
 
       {mayAdmin && (
         <section className="space-y-4">
@@ -195,32 +307,44 @@ export default function AiOperations() {
             implicit default, so a new feature cannot start spending against a model nobody approved
             for it.
           </p>
-          {(routes.data ?? []).length === 0 ? (
-            <p className="text-sm text-neutral-500">No routes configured yet.</p>
-          ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs uppercase text-neutral-500">
-                  <th className="py-2">Feature</th>
-                  <th>#</th>
-                  <th>Model</th>
-                  <th>Provider</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(routes.data ?? []).map((route) => (
-                  <tr key={route.id} className="border-b border-neutral-100">
-                    <td className="py-2 font-medium">{route.feature}</td>
-                    <td className="py-2">{route.priority}</td>
-                    <td className="py-2">{route.model_display}</td>
-                    <td className="py-2">{route.provider}</td>
-                    <td className="py-2">{route.deployment_status}</td>
+          <SectionState
+            isLoading={routes.isLoading}
+            isError={routes.isError}
+            onRetry={() => routes.refetch()}
+            loadingText={t('aiOps.routes.loading')}
+            errorText={t('aiOps.routes.loadError')}
+          >
+            {(routes.data ?? []).length === 0 ? (
+              <EmptyState
+                title={t('aiOps.routes.emptyTitle')}
+                body={t('aiOps.routes.emptyBody')}
+                showConfigureLink
+              />
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left text-xs uppercase text-neutral-500">
+                    <th className="py-2">Feature</th>
+                    <th>#</th>
+                    <th>Model</th>
+                    <th>Provider</th>
+                    <th>Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+                </thead>
+                <tbody>
+                  {(routes.data ?? []).map((route) => (
+                    <tr key={route.id} className="border-b border-neutral-100">
+                      <td className="py-2 font-medium">{featureLabel(route.feature)}</td>
+                      <td className="py-2">{route.priority}</td>
+                      <td className="py-2">{route.model_display}</td>
+                      <td className="py-2">{route.provider}</td>
+                      <td className="py-2">{route.deployment_status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </SectionState>
 
           <h2 className="pt-4 text-sm font-semibold uppercase tracking-wide text-neutral-500">
             Budgets this month
@@ -229,60 +353,63 @@ export default function AiOperations() {
             A ceiling is checked <em>before</em> the call, so a breach stops spend instead of
             reporting it afterwards. Scopes nest: a course allowance does not release the institution-wide one.
           </p>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs uppercase text-neutral-500">
-                <th className="py-2">Budget</th>
-                <th>Scope</th>
-                <th>Used</th>
-                <th>Limit</th>
-                <th>Stop?</th>
-                <th>Alerts</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(budgets.data ?? []).map((budget) => (
-                <tr key={budget.id} className="border-b border-neutral-100">
-                  <td className="py-2 font-medium">{budget.name}</td>
-                  <td className="py-2">{budget.scope_display}</td>
-                  <td className="py-2">
-                    {money(budget.spend_usd)}
-                    <span className="ml-1 text-xs text-neutral-500">({budget.pct_used}%)</span>
-                  </td>
-                  <td className="py-2">{money(budget.limit_usd)}</td>
-                  <td className="py-2">{budget.hard_stop ? 'hard stop' : 'soft'}</td>
-                  <td className="py-2">
-                    {budget.alerts.length === 0 ? (
-                      <span className="text-neutral-400">none</span>
-                    ) : (
-                      budget.alerts.map((alert) => (
-                        <span
-                          key={`${alert.level}-${alert.created_at}`}
-                          className={`mr-1 rounded px-1.5 py-0.5 text-xs ${
-                            alert.level === 'blocked'
-                              ? 'bg-red-100 text-red-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {alert.level}
-                        </span>
-                      ))
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <SectionState
+            isLoading={budgets.isLoading}
+            isError={budgets.isError}
+            onRetry={() => budgets.refetch()}
+            loadingText={t('aiOps.budgets.loading')}
+            errorText={t('aiOps.budgets.loadError')}
+          >
+            {(budgets.data ?? []).length === 0 ? (
+              <EmptyState
+                title={t('aiOps.budgets.emptyTitle')}
+                body={t('aiOps.budgets.emptyBody')}
+                showConfigureLink
+              />
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left text-xs uppercase text-neutral-500">
+                    <th className="py-2">Budget</th>
+                    <th>Scope</th>
+                    <th>Used</th>
+                    <th>Limit</th>
+                    <th>Stop?</th>
+                    <th>Alerts</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(budgets.data ?? []).map((budget) => (
+                    <tr key={budget.id} className="border-b border-neutral-100">
+                      <td className="py-2 font-medium">{budget.name}</td>
+                      <td className="py-2">{budget.scope_display}</td>
+                      <td className="py-2">
+                        {money(budget.spend_usd)}
+                        <span className="ml-1 text-xs text-neutral-500">({budget.pct_used}%)</span>
+                      </td>
+                      <td className="py-2">{money(budget.limit_usd)}</td>
+                      <td className="py-2">{budget.hard_stop ? 'hard stop' : 'soft'}</td>
+                      <td className="py-2">
+                        <BudgetAlerts alerts={budget.alerts} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </SectionState>
         </section>
       )}
 
       <Generators
+        offeringId={offeringId}
+        onOfferingChange={setOfferingId}
         onRefusal={fail}
         onClearRefusal={() => setRefusal(null)}
         onCreated={() => refresh()}
       />
 
-      <TutorThreads />
+      <TutorThreads offeringId={offeringId} onOfferingChange={setOfferingId} />
 
       <section className="space-y-4">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
@@ -292,8 +419,15 @@ export default function AiOperations() {
           A stage is entered by performing it — there is no way to set a status directly. Whoever
           asked for a draft cannot be the one who approves it.
         </p>
+        <SectionState
+          isLoading={drafts.isLoading}
+          isError={drafts.isError}
+          onRetry={() => drafts.refetch()}
+          loadingText={t('aiOps.drafts.loading')}
+          errorText={t('aiOps.drafts.loadError')}
+        >
         {(drafts.data ?? []).length === 0 ? (
-          <p className="text-sm text-neutral-500">Nothing waiting for review.</p>
+          <p className="text-sm text-neutral-500">{t('aiOps.drafts.empty')}</p>
         ) : (
           <table className="w-full text-sm">
             <thead>
@@ -334,9 +468,15 @@ export default function AiOperations() {
             </tbody>
           </table>
         )}
+        </SectionState>
       </section>
 
-      <IncidentLog incidents={incidents.data ?? []} />
+      <IncidentLog
+        incidents={incidents.data ?? []}
+        isLoading={incidents.isLoading}
+        isError={incidents.isError}
+        onRetry={() => incidents.refetch()}
+      />
 
       {selectedDraft && (
         <DraftPanel
@@ -355,16 +495,27 @@ export default function AiOperations() {
 
 // ── The generators (I9, I10) with the model selector (I11) ───────────────────
 
+/** Generator kind → the AI feature whose route decides if it can run. */
+const GENERATOR_FEATURES = {
+  course: 'course_design',
+  announcement: 'announcement_generation',
+  assessment: 'assessment_generation',
+} as const;
+
 function Generators({
+  offeringId,
+  onOfferingChange,
   onRefusal,
   onClearRefusal,
   onCreated,
 }: {
+  offeringId: number | null;
+  onOfferingChange: (offeringId: number | null) => void;
   onRefusal: (error: unknown, fallback: string) => void;
   onClearRefusal: () => void;
   onCreated: () => void;
 }) {
-  const [offering, setOffering] = useState('');
+  const { t } = useTranslation();
   const [brief, setBrief] = useState('');
   const [weeks, setWeeks] = useState(6);
   const [outcomes, setOutcomes] = useState('');
@@ -379,23 +530,55 @@ function Generators({
     enabled: Boolean(feature),
   });
 
+  // Precheck each generator's own feature, not just the one the model picker
+  // happens to be showing: a button that can only be refused (no model
+  // routed) is disabled up front, with the setup message below.
+  const courseModels = useQuery({
+    queryKey: ['ai-model-options', GENERATOR_FEATURES.course],
+    queryFn: async () =>
+      (await aiOperationsApi.modelOptions(GENERATOR_FEATURES.course, 2000)).data.options,
+  });
+  const announcementModels = useQuery({
+    queryKey: ['ai-model-options', GENERATOR_FEATURES.announcement],
+    queryFn: async () =>
+      (await aiOperationsApi.modelOptions(GENERATOR_FEATURES.announcement, 2000)).data
+        .options,
+  });
+  const assessmentModels = useQuery({
+    queryKey: ['ai-model-options', GENERATOR_FEATURES.assessment],
+    queryFn: async () =>
+      (await aiOperationsApi.modelOptions(GENERATOR_FEATURES.assessment, 2000)).data
+        .options,
+  });
+  // Only a loaded, empty answer means "not set up". While loading — or if the
+  // precheck itself failed — the button stays usable and the server's refusal
+  // (humanised above) remains the authority.
+  const unrouted = (
+    [
+      [GENERATOR_FEATURES.course, courseModels],
+      [GENERATOR_FEATURES.announcement, announcementModels],
+      [GENERATOR_FEATURES.assessment, assessmentModels],
+    ] as const
+  )
+    .filter(([, query]) => query.isSuccess && (query.data ?? []).length === 0)
+    .map(([generatorFeature]) => generatorFeature);
+  const isUnrouted = (kind: keyof typeof GENERATOR_FEATURES) =>
+    unrouted.includes(GENERATOR_FEATURES[kind]);
+
   const { toast } = useToast();
 
   const generate = useMutation({
     mutationFn: async (kind: 'course' | 'assessment' | 'announcement') => {
+      if (offeringId === null) throw new Error('No course selected.');
       if (kind === 'course') {
-        return (
-          await aiOperationsApi.designCourse(Number(offering), brief, weeks)
-        ).data;
+        return (await aiOperationsApi.designCourse(offeringId, brief, weeks)).data;
       }
       if (kind === 'announcement') {
-        return (
-          await aiOperationsApi.generateAnnouncement(Number(offering), brief)
-        ).data;
+        return (await aiOperationsApi.generateAnnouncement(offeringId, brief)).data;
       }
       return (
         await aiOperationsApi.generateAssessment({
-          course_offering: Number(offering),
+          course_offering: offeringId,
           outcomes: outcomes.split('\n').map((o) => o.trim()).filter(Boolean),
           count,
           difficulty,
@@ -431,16 +614,7 @@ function Generators({
       </p>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="block text-sm">
-          <span className="font-medium">Course offering id</span>
-          <input
-            type="number"
-            value={offering}
-            onChange={(e) => setOffering(e.target.value)}
-            placeholder="e.g. 1"
-            className="mt-1 w-full rounded border px-2 py-1 text-sm"
-          />
-        </label>
+        <OfferingPicker value={offeringId} onChange={onOfferingChange} scope="teach" />
         <label className="block text-sm">
           <span className="font-medium">Weeks</span>
           <input
@@ -522,23 +696,46 @@ function Generators({
         />
       </label>
 
+      {unrouted.length > 0 && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          {t('aiOps.generators.setupNeeded', {
+            features: unrouted.map(featureLabel).join(', '),
+          })}{' '}
+          <Link to={AI_INFRASTRUCTURE_PATH} className="font-medium underline">
+            {t('aiOps.routes.configureLink')}
+          </Link>
+        </p>
+      )}
+
       <div className="flex items-center gap-2">
         <button
-          disabled={generate.isPending || !offering || !brief}
+          disabled={
+            generate.isPending || offeringId === null || !brief || isUnrouted('course')
+          }
           onClick={() => generate.mutate('course')}
           className="rounded bg-indigo-700 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
         >
           Design a course
         </button>
         <button
-          disabled={generate.isPending || !offering || !brief}
+          disabled={
+            generate.isPending ||
+            offeringId === null ||
+            !brief ||
+            isUnrouted('announcement')
+          }
           onClick={() => generate.mutate('announcement')}
           className="rounded border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
         >
           Draft an announcement
         </button>
         <button
-          disabled={generate.isPending || !offering || !outcomes.trim()}
+          disabled={
+            generate.isPending ||
+            offeringId === null ||
+            !outcomes.trim() ||
+            isUnrouted('assessment')
+          }
           onClick={() => generate.mutate('assessment')}
           className="rounded border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
         >
@@ -555,7 +752,14 @@ function Generators({
         />
       </div>
 
-      <ModelPicker feature={feature} onChange={setFeature} options={models.data ?? []} />
+      <ModelPicker
+        feature={feature}
+        onChange={setFeature}
+        options={models.data ?? []}
+        isLoading={models.isLoading}
+        isError={models.isError}
+        onRetry={() => models.refetch()}
+      />
     </section>
   );
 }
@@ -571,11 +775,18 @@ function ModelPicker({
   feature,
   onChange,
   options,
+  isLoading,
+  isError,
+  onRetry,
 }: {
   feature: string;
   onChange: (f: string) => void;
   options: ModelOption[];
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="rounded-lg border border-neutral-200 p-4">
       <div className="flex items-center justify-between">
@@ -586,14 +797,21 @@ function ModelPicker({
           className="rounded border px-2 py-1 text-xs"
         >
           {['course_design', 'assessment_generation', 'announcement_generation', 'tutor', 'grading_feedback'].map((f) => (
-            <option key={f} value={f}>{f}</option>
+            <option key={f} value={f}>{featureLabel(f)}</option>
           ))}
         </select>
       </div>
-      {options.length === 0 ? (
-        <p className="mt-2 text-sm text-neutral-500">
-          No model is routed for this feature, so a generation would be refused.
+      {isLoading ? (
+        <p className="mt-2 text-sm text-neutral-500">{t('aiOps.models.loading')}</p>
+      ) : isError ? (
+        <p className="mt-2 text-sm text-red-700">
+          {t('aiOps.models.loadError')}{' '}
+          <button type="button" className="font-medium underline" onClick={onRetry}>
+            {t('common.retry')}
+          </button>
         </p>
+      ) : options.length === 0 ? (
+        <p className="mt-2 text-sm text-neutral-500">{t('aiOps.models.empty')}</p>
       ) : (
         <ul className="mt-2 space-y-1 text-sm">
           {options.map((option) => (
@@ -805,9 +1023,9 @@ function DraftPanel({
             {(history.data?.events ?? []).map((event) => (
               <li key={event.id}>
                 <span className="font-mono">{when(event.created_at)}</span> —{' '}
-                {event.action}
-                {event.action === 'refused' && event.code
-                  ? ` (${event.code})`
+                {event.action.replace(/_/g, ' ')}
+                {event.action === 'refused' && event.detail
+                  ? `: ${event.detail}`
                   : ''}{' '}
                 {event.actor_name && `by ${event.actor_name}`}
               </li>
@@ -831,15 +1049,21 @@ function DraftPanel({
  * cohort-wide problem (their material has a hole, or they have misunderstood
  * what the tutor is for) becomes visible before term-end.
  */
-function TutorThreads() {
-  const [offering, setOffering] = useState('');
+function TutorThreads({
+  offeringId,
+  onOfferingChange,
+}: {
+  offeringId: number | null;
+  onOfferingChange: (offeringId: number | null) => void;
+}) {
+  const { t } = useTranslation();
   const [openThread, setOpenThread] = useState<number | null>(null);
 
   const threads = useQuery({
-    queryKey: ['ai-tutor-threads', offering],
+    queryKey: ['ai-tutor-threads', offeringId],
     queryFn: async () =>
-      (await aiOperationsApi.tutorThreads(Number(offering))).data,
-    enabled: offering !== '',
+      (await aiOperationsApi.tutorThreads(offeringId as number)).data,
+    enabled: offeringId !== null,
     retry: false,
   });
 
@@ -859,23 +1083,33 @@ function TutorThreads() {
         Threads, not transcripts. A refusal is stored as a turn, so a cohort asking for their
         essays to be written shows up here as a rising blocked count rather than as nothing.
       </p>
-      <input
-        type="number"
-        value={offering}
-        onChange={(e) => setOffering(e.target.value)}
-        placeholder="Course offering id"
-        aria-label="Course offering id for tutor threads"
-        className="w-48 rounded border px-2 py-1 text-sm"
-      />
+      <div className="max-w-md">
+        <OfferingPicker value={offeringId} onChange={onOfferingChange} scope="teach" />
+      </div>
 
-      {offering !== '' && threads.isError && (
+      {offeringId === null && (
+        <p className="text-sm text-neutral-500">{t('aiOps.tutor.pickCourse')}</p>
+      )}
+
+      {offeringId !== null && threads.isLoading && (
+        <p className="text-sm text-neutral-500">{t('aiOps.tutor.loading')}</p>
+      )}
+
+      {offeringId !== null && threads.isError && (
         <p className="text-sm text-amber-800">
-          {asRefusal(threads.error).detail}
+          {asRefusal(threads.error).detail}{' '}
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => threads.refetch()}
+          >
+            {t('common.retry')}
+          </button>
         </p>
       )}
 
       {threads.data && threads.data.threads.length === 0 && (
-        <p className="text-sm text-neutral-500">No conversations for this course yet.</p>
+        <p className="text-sm text-neutral-500">{t('aiOps.tutor.empty')}</p>
       )}
 
       {threads.data && threads.data.threads.length > 0 && (
@@ -885,7 +1119,7 @@ function TutorThreads() {
               {threads.data.guardrails.total_blocked} question
               {threads.data.guardrails.total_blocked === 1 ? '' : 's'} declined:{' '}
               {Object.entries(threads.data.guardrails.by_guardrail)
-                .map(([k, v]) => `${k} ×${v}`)
+                .map(([k, v]) => `${k.replace(/_/g, ' ')} ×${v}`)
                 .join(', ')}
               .
             </p>
@@ -942,7 +1176,9 @@ function TutorThreads() {
               >
                 <span className="text-xs uppercase text-neutral-500">
                   {message.role}
-                  {message.blocked ? ` · declined (${message.guardrail})` : ''}
+                  {message.blocked
+                    ? ` · declined (${message.guardrail.replace(/_/g, ' ')})`
+                    : ''}
                   {message.was_redacted ? ' · PII redacted' : ''}
                   {message.degraded ? ' · fallback model' : ''}
                 </span>
@@ -963,7 +1199,18 @@ function TutorThreads() {
 
 // ── Incidents ───────────────────────────────────────────────────────────────
 
-function IncidentLog({ incidents }: { incidents: Incident[] }) {
+function IncidentLog({
+  incidents,
+  isLoading,
+  isError,
+  onRetry,
+}: {
+  incidents: Incident[];
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
   return (
     <section className="space-y-3">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
@@ -973,15 +1220,22 @@ function IncidentLog({ incidents }: { incidents: Incident[] }) {
         Every failed attempt is recorded, including the one where the whole chain was gone and the
         request was refused rather than answered from somewhere cheaper.
       </p>
+      <SectionState
+        isLoading={isLoading}
+        isError={isError}
+        onRetry={onRetry}
+        loadingText={t('aiOps.incidents.loading')}
+        errorText={t('aiOps.incidents.loadError')}
+      >
       {incidents.length === 0 ? (
-        <p className="text-sm text-neutral-500">Nothing has failed.</p>
+        <p className="text-sm text-neutral-500">{t('aiOps.incidents.empty')}</p>
       ) : (
         <ul className="space-y-2">
           {incidents.map((incident) => (
             <li key={incident.id} className="rounded border border-neutral-200 p-3 text-sm">
               <div className="flex items-baseline justify-between gap-3">
                 <span className="font-medium">
-                  {incident.feature} — {incident.provider}/{incident.model_id}
+                  {featureLabel(incident.feature)} — {incident.provider}/{incident.model_id}
                 </span>
                 <span
                   className={`rounded px-2 py-0.5 text-xs ${
@@ -1009,6 +1263,7 @@ function IncidentLog({ incidents }: { incidents: Incident[] }) {
           ))}
         </ul>
       )}
+      </SectionState>
     </section>
   );
 }
@@ -1023,7 +1278,8 @@ function IncidentLog({ incidents }: { incidents: Incident[] }) {
  * legitimate need for them and every extra surface is one more thing to leak.
  */
 function StudentView() {
-  const [offering, setOffering] = useState('');
+  const { t } = useTranslation();
+  const [offeringId, setOfferingId] = useState<number | null>(null);
   const [question, setQuestion] = useState('');
   const [conversation, setConversation] = useState<number | undefined>();
   const [transcript, setTranscript] = useState<
@@ -1032,8 +1288,12 @@ function StudentView() {
   const { toast } = useToast();
 
   const ask = useMutation({
-    mutationFn: () =>
-      aiOperationsApi.askTutor(Number(offering), question, conversation).then((r) => r.data),
+    mutationFn: () => {
+      if (offeringId === null) throw new Error('No course selected.');
+      return aiOperationsApi
+        .askTutor(offeringId, question, conversation)
+        .then((r) => r.data);
+    },
     onSuccess: ({ conversation_id, answer }) => {
       setConversation(conversation_id);
       setTranscript((current) => [
@@ -1051,7 +1311,11 @@ function StudentView() {
     },
     onError: (error) => {
       const parsed = asRefusal(error);
-      toast(parsed.detail, 'error');
+      const guidanceKey = refusalGuidanceKey(parsed.code);
+      toast(
+        guidanceKey ? `${parsed.detail} ${t(guidanceKey)}` : parsed.detail,
+        'error',
+      );
     },
   });
 
@@ -1070,16 +1334,21 @@ function StudentView() {
         </p>
       </header>
 
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="text-sm">
-          <span className="font-medium">Course offering id</span>
-          <input
-            type="number"
-            value={offering}
-            onChange={(e) => setOffering(e.target.value)}
-            className="ml-2 w-24 rounded border px-2 py-1"
-          />
-        </label>
+      <div className="max-w-md">
+        <OfferingPicker
+          value={offeringId}
+          onChange={(id) => {
+            // A conversation belongs to one course; carrying its id into
+            // another course would only earn a refusal.
+            setOfferingId(id);
+            setConversation(undefined);
+            setTranscript([]);
+          }}
+          scope="member"
+        />
+        {offeringId === null && (
+          <p className="mt-1 text-sm text-neutral-500">{t('aiOps.student.pickCourse')}</p>
+        )}
       </div>
 
       <div className="space-y-2">
@@ -1119,7 +1388,7 @@ function StudentView() {
         />
         <button
           type="submit"
-          disabled={ask.isPending || !offering || question.trim().length < 4}
+          disabled={ask.isPending || offeringId === null || question.trim().length < 4}
           className="rounded bg-indigo-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
           Ask
@@ -1133,21 +1402,33 @@ function StudentView() {
         <p className="mt-1 text-sm text-neutral-600">
           Everything here was written with AI and approved by a person before you saw it.
         </p>
-        {(published.data ?? []).length === 0 ? (
-          <p className="mt-2 text-sm text-neutral-500">Nothing published yet.</p>
-        ) : (
-          <ul className="mt-2 space-y-2">
-            {(published.data ?? []).map((item) => (
-              <li key={item.id} className="rounded border border-neutral-200 p-3 text-sm">
-                <p className="font-medium">{item.title}</p>
-                <p className="mt-1 text-xs text-neutral-500">
-                  Drafted by {item.model_name || 'an AI model'}
-                  {item.approved_by ? `, approved by ${item.approved_by}` : ''}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className="mt-2">
+          <SectionState
+            isLoading={published.isLoading}
+            isError={published.isError}
+            onRetry={() => published.refetch()}
+            loadingText={t('aiOps.student.publishedLoading')}
+            errorText={t('aiOps.student.publishedLoadError')}
+          >
+            {(published.data ?? []).length === 0 ? (
+              <p className="text-sm text-neutral-500">
+                {t('aiOps.student.publishedEmpty')}
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {(published.data ?? []).map((item) => (
+                  <li key={item.id} className="rounded border border-neutral-200 p-3 text-sm">
+                    <p className="font-medium">{item.title}</p>
+                    <p className="mt-1 text-xs text-neutral-500">
+                      Drafted by {item.model_name || 'an AI model'}
+                      {item.approved_by ? `, approved by ${item.approved_by}` : ''}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SectionState>
+        </div>
       </section>
     </div>
   );
