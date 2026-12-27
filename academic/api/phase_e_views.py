@@ -120,7 +120,7 @@ class ReceiptPdfView(APIView):
         # owner or assessment staff only
         is_owner = receipt.attempt.student_id == request.user.id
         is_staff = (
-            request.user.role == "institution_admin"
+            request.user.role in ("institution_admin", "platform_admin")
             or receipt.attempt.assessment.course_offering.instructor_id
             == request.user.id
         )

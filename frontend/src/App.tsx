@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/react-query';
 import { AuthProvider } from '@/hooks/useAuth';
+import { ToastProvider } from '@/hooks/useToast';
 import { AppRouter } from '@/router';
 import { apiErrorMessage } from '@/lib/apiError';
 
@@ -31,7 +32,14 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <AppRouter />
+        {/* ToastProvider wraps the WHOLE router, not just AppLayout: the
+            course-detail overlay renders in a second <Routes> tree outside
+            AppLayout (router.tsx backgroundLocation pattern), and its tabs
+            call useToast — inside AppLayout only, opening a course crashed
+            with "useToast must be used within a ToastProvider". */}
+        <ToastProvider>
+          <AppRouter />
+        </ToastProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

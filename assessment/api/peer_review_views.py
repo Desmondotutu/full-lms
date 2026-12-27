@@ -47,7 +47,7 @@ class PeerReviewSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         user = getattr(request, "user", None)
         if user and (
-            user.role == "institution_admin"
+            user.role in ("institution_admin", "platform_admin")
             or obj.assessment.course_offering.instructor_id == user.id
         ):
             attempt = obj.reviewee_attempt
@@ -70,7 +70,7 @@ class PeerReviewViewSet(viewsets.ReadOnlyModelViewSet):
         assessment_id = self.request.query_params.get("assessment")
         if assessment_id:
             qs = qs.filter(assessment_id=assessment_id)
-        if user.role == "institution_admin":
+        if user.role in ("institution_admin", "platform_admin"):
             return qs
         if user.role == "instructor":
             return qs.filter(

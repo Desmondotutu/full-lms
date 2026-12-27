@@ -39,7 +39,7 @@ def is_course_staff(user, course) -> bool:
     """Primary instructors, teaching staff, and tenant admins bypass rules."""
     if not user or not getattr(user, "is_authenticated", False):
         return False
-    if getattr(user, "role", "") == "institution_admin":
+    if getattr(user, "role", "") in ("institution_admin", "platform_admin"):
         return True
     if user.courses_taught.filter(course=course).exists():
         return True

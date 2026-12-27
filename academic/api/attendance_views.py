@@ -45,7 +45,7 @@ def _taught_offering_ids(user) -> set[int]:
 def _is_staff_for(user, offering) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if user.role == "institution_admin":
+    if user.role in ("institution_admin", "platform_admin"):
         return True
     return offering.id in _taught_offering_ids(user)
 

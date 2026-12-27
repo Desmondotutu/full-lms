@@ -36,7 +36,7 @@ def _is_offering_staff(user, offering) -> bool:
     """Primary instructor, TeachingAssignment staff, or tenant admin."""
     if not user or not user.is_authenticated:
         return False
-    if user.role == "institution_admin":
+    if user.role in ("institution_admin", "platform_admin"):
         return True
     return cds.is_course_staff(user, offering.course)
 

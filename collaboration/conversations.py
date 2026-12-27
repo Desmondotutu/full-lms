@@ -141,7 +141,7 @@ def _is_institution_admin(user) -> bool:
     ``tenant_admin`` to ``institution_admin`` in the single-app naming
     cleanup; callers are updated accordingly.
     """
-    return bool(user and user.is_authenticated and user.role == "institution_admin")
+    return bool(user and user.is_authenticated and user.role in ("institution_admin", "platform_admin"))
 
 
 def shared_offering_ids(conversation) -> set:

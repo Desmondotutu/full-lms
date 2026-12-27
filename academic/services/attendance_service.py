@@ -84,7 +84,7 @@ def can_mark(user, meeting: AttendanceMeeting) -> bool:
     """Only offering staff (or tenant admins) may take attendance."""
     if not user or not user.is_authenticated:
         return False
-    if user.role == "institution_admin":
+    if user.role in ("institution_admin", "platform_admin"):
         return True
     from academic.services.chat_service import offering_staff_ids
     return user.id in offering_staff_ids(meeting.offering)

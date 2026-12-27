@@ -56,7 +56,7 @@ class AssessmentExceptionSerializer(serializers.ModelSerializer):
 def _is_assessment_staff(user, assessment) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if user.role == "institution_admin":
+    if user.role in ("institution_admin", "platform_admin"):
         return True
     offering = assessment.course_offering
     if user.id == offering.instructor_id:
@@ -159,7 +159,7 @@ class AssessmentExceptionViewSet(viewsets.ModelViewSet):
         offering = get_object_or_404(CourseOffering, pk=offering_id)
         user = request.user
         is_staff = (
-            user.role == "institution_admin"
+            user.role in ("institution_admin", "platform_admin")
             or offering.instructor_id == user.id
             or (
                 offering.id in

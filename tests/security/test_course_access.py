@@ -219,15 +219,17 @@ class TestCourseMembership:
         assert can_view_course_content(builder, mine["course"].id) is True
         assert can_view_course_content(builder, theirs["course"].id) is False
 
-    def test_institution_admin_does_not_reach_unassigned_course(self, db):
-        # Per platform role hierarchy: admins can CREATE courses but do NOT
-        # automatically get access to every course's content. Course access
-        # (including admin access) requires a course-level assignment.
-        admin = _user("ca-admin", "institution_admin")
-        env = _course()
-        access = course_access(admin, env["course"].id)
-        assert access.is_member is False
-        assert access.is_staff is False
+    def test_institution_admin_reaches_unassigned_course_as_staff(self, db):
+        # Administrator roles are course-wide AND staff in every course:
+        # platform_admin is the super role and institution_admin runs the
+        # institution, so both open any course's gradebook/modules without
+        # a per-course assignment (empty-gradebook regression, Dec 2026).
+        for role in ("institution_admin", "platform_admin"):
+            admin = _user(f"ca-admin-{role}", role)
+            env = _course()
+            access = course_access(admin, env["course"].id)
+            assert access.is_member is True, role
+            assert access.is_staff is True, role
 
     def test_transcript_officer_is_member_but_not_staff(self, db):
         """Records authority opens the course without unlocking editing."""
@@ -274,17 +276,16 @@ class TestCourseMembership:
 
 
 class TestAccessibleCourseIds:
-    def test_admin_is_restricted_to_assigned_courses(self, db):
-        """Admins are now restricted to courses they are assigned to.
+    def test_admin_is_unrestricted(self, db):
+        """Administrator roles reach every course: ``None`` (no filter).
 
-        ``None`` means "no filter" (unrestricted) and is NOT the same as ``[]``.
-        Conflating them would either hide everything from an admin or, worse,
-        show everything to a user with no memberships. But admins no longer
-        get unrestricted access — they must be assigned to courses via course
-        roles (TeachingAssignment or primary instructor).
+        ``None`` means "no filter" (unrestricted) and is NOT the same as
+        ``[]``. Conflating them would either hide everything from an admin
+        or, worse, show everything to a user with no memberships.
         """
-        admin = _user("caids-admin", "institution_admin")
-        assert accessible_course_ids(admin) == []
+        for role in ("institution_admin", "platform_admin"):
+            admin = _user(f"caids-admin-{role}", role)
+            assert accessible_course_ids(admin) is None, role
 
     def test_user_with_no_memberships_gets_empty_list(self, db):
         outsider = _user("caids-none", "student")
@@ -538,12 +539,13 @@ class TestScoringGridScope:
         r = self._grid(env["outsider"], env["offering"].id)
         assert r.status_code == 403, r.content
 
-    def test_institution_admin_does_not_see_unassigned_class(self, env):
-        # Per platform role hierarchy, admins do NOT automatically get
-        # access to course content. They must be assigned via course roles.
-        admin = _user("cag-admin", "institution_admin")
-        r = self._grid(admin, env["offering"].id)
-        assert r.status_code == 403, r.content
+    def test_institution_admin_sees_unassigned_class(self, env):
+        # Administrators are staff in every course, so the scoring grid
+        # opens for them without a course-level assignment.
+        for role in ("institution_admin", "platform_admin"):
+            admin = _user(f"cag-admin-{role}", role)
+            r = self._grid(admin, env["offering"].id)
+            assert r.status_code == 200, (role, r.content)
 
 
 # ═════════════════════════════════════════════════════════════

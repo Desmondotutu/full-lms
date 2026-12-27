@@ -15,9 +15,12 @@ This module is that missing layer. Membership in a course means one of:
     course role from ``rbac.COURSE_ROLE_PERMISSIONS``;
   * **learner** — an active ``Enrollment`` on one of the course's offerings;
   * **administrator** — a system role that is institution-wide by design
-    (``institution_admin``, ``platform_admin``, and the Part VII officers whose
-    remit covers records: ``transcript_officer``, ``compliance_officer``,
-    ``course_admin``, ``chief_flight_instructor``).
+    (``platform_admin``, ``institution_admin``, and the officers whose
+    remit covers records/oversight: ``transcript_officer``,
+    ``compliance_officer``, ``chief_flight_instructor``, and the TOE
+    oversight posts in ``COURSE_WIDE_SYSTEM_ROLES``). The two administrator
+    roles are additionally staff in every course
+    (``STAFF_SYSTEM_ROLES``).
 
 The rule is fail-closed: an unrecognised role, a missing row, or an
 exception during lookup all mean "not a member".
@@ -38,12 +41,16 @@ logger = logging.getLogger(__name__)
 #: instructor teaches the courses they are assigned to, and a student sees
 #: the courses they enroll in. That is the whole point of the course layer.
 #:
-#: Per the platform's role hierarchy, institutional admins can CREATE courses
-#: but do NOT automatically get access to every course's content. Course
-#: access (including admin access) requires a course-level assignment
-#: (TeachingAssignment or primary instructor). Only compliance/records
-#: officers who need cross-course visibility retain course-wide access.
+#: The two administrator roles are course-wide by design: platform_admin is
+#: the super role (holds every permission) and institution_admin runs the
+#: institution, so both must be able to open any course — gradebook,
+#: modules, rosters — without a per-course assignment. (An earlier revision
+#: excluded them, which left superadmin staring at an empty gradebook grid
+#: behind 403s on every course-scoped endpoint.) Compliance/records
+#: officers who need cross-course visibility are here for the same reason.
 COURSE_WIDE_SYSTEM_ROLES: frozenset[str] = frozenset({
+    "platform_admin",
+    "institution_admin",
     "transcript_officer",
     "compliance_officer",
     "chief_flight_instructor",
@@ -71,9 +78,15 @@ LEARNER_COURSE_ROLES: frozenset[str] = frozenset({"student", "guest"})
 #: permissions for an editing marker — `instructor` holds COURSE_EDIT
 #: institution-wide and would become staff everywhere.
 #:
-#: Per the platform's role hierarchy, admins do NOT automatically become
-#: staff for every course. Staff-ness requires a course-level assignment.
-STAFF_SYSTEM_ROLES: frozenset[str] = frozenset()
+#: The administrator roles ARE staff for every course: the gradebook grid,
+#: settings/lock/import controls and other staff surfaces gate on
+#: ``is_staff``, and an admin who can open a course but is not staff in it
+#: gets an empty grid and refused writes. Everyone else's staff-ness still
+#: requires a course-level assignment.
+STAFF_SYSTEM_ROLES: frozenset[str] = frozenset({
+    "platform_admin",
+    "institution_admin",
+})
 
 
 @dataclass(frozen=True)

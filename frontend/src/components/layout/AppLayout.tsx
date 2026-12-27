@@ -7,7 +7,6 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { StudentPreviewBanner } from '@/components/StudentPreviewBanner';
 import { OnboardingTour } from '@/components/OnboardingTour';
 import { CommandPalette } from '@/components/CommandPalette';
-import { ToastProvider } from '@/hooks/useToast';
 import { useAuth } from '@/hooks/useAuth';
 
 export function AppLayout() {
@@ -15,7 +14,7 @@ export function AppLayout() {
   const { t } = useTranslation();
 
   return (
-    <ToastProvider>
+    <>
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:start-2 focus:z-50 focus:px-4 focus:py-2 focus:bg-white focus:border focus:border-primary-600 focus:rounded-md focus:text-primary-700 focus:text-sm focus:font-medium"
@@ -40,6 +39,6 @@ export function AppLayout() {
           </main>
         </div>
       </div>
-    </ToastProvider>
+    </>
   );
 }

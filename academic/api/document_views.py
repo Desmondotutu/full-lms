@@ -326,7 +326,7 @@ class LearningObjectViewSet(viewsets.ModelViewSet):
 
     def _require_owner(self, obj):
         return obj.owner_id == self.request.user.id or \
-            getattr(self.request.user, "role", "") == "institution_admin"
+            getattr(self.request.user, "role", "") in ("institution_admin", "platform_admin")
 
     def update(self, request, *args, **kwargs):
         obj = self.get_object()

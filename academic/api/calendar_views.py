@@ -438,7 +438,7 @@ def _may_edit_offering(user, offering) -> bool:
     from academic.services.chat_service import is_offering_staff
 
     return bool(
-        getattr(user, "role", "") == "institution_admin"
+        getattr(user, "role", "") in ("institution_admin", "platform_admin")
         or is_offering_staff(user, offering)
     )
 

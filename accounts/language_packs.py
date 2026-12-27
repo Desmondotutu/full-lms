@@ -48,7 +48,7 @@ def is_institution_admin(user) -> bool:
     ``institution_admin`` (formerly ``tenant_admin``) in the single-app naming
     cleanup; callers are updated accordingly.
     """
-    return bool(user and user.is_authenticated and user.role == "institution_admin")
+    return bool(user and user.is_authenticated and user.role in ("institution_admin", "platform_admin"))
 
 
 def _is_offering_staff(user, offering) -> bool:

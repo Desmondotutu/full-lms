@@ -64,7 +64,7 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
             qs = qs.filter(course_offering__course_id=course_id)
         # Students (and other non-staff roles) see only live announcements:
         # published and not scheduled for a future publish_at.
-        if self.request.user.role not in ("institution_admin", "instructor"):
+        if self.request.user.role not in ("institution_admin", "platform_admin", "instructor"):
             qs = qs.filter(student_visible_q())
         # Course announcements are visible only to members of that course.
         # Tenant-wide ones are not course-scoped, so they stay for everyone

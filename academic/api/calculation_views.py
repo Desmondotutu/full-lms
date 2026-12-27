@@ -49,7 +49,7 @@ class CalculationColumnSerializer(serializers.ModelSerializer):
 def _is_staff(user, offering) -> bool:
     if not user or not user.is_authenticated:
         return False
-    if user.role == "institution_admin":
+    if user.role in ("institution_admin", "platform_admin"):
         return True
     if user.id == offering.instructor_id:
         return True
