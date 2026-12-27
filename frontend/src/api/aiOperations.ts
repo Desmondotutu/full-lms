@@ -306,8 +306,9 @@ export const aiOperationsApi = {
     apiClient.get<{ messages: TutorMessage[] }>(`/ai/tutor/threads/${id}/`),
 
   // Generators and selector (tasks 5, 6, 7). Every generator returns the
-  // same envelope; generating only ever creates a draft — approval by a
-  // second person and then publish are separate transitions above.
+  // same envelope; generating only ever creates a draft — approval (the
+  // requester may approve their own) and then publish are separate
+  // transitions above.
   designCourse: (courseOffering: number, brief: string, weeks: number, title?: string) =>
     apiClient.post<GenerationResult>('/ai/design/course/', {
       course_offering: courseOffering,

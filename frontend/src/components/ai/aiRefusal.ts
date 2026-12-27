@@ -7,7 +7,7 @@
 /** AI Infrastructure admin page — where providers/models are configured. */
 export const AI_INFRASTRUCTURE_PATH = '/ai';
 
-/** Approval desk — where a colleague approves/publishes drafts. */
+/** Approval desk — where drafts are approved/published (own drafts included). */
 export const AI_OPERATIONS_PATH = '/ai-operations';
 
 /**

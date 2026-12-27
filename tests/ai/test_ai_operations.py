@@ -793,24 +793,23 @@ class TestHumanInTheLoop:
         assert draft.published_at is not None
         assert draft.visible_to_student() is True
 
-    def test_the_requester_may_not_approve_their_own_draft(self):
+    def test_the_requester_may_approve_their_own_draft(self):
         """
-        Pair-of-eyes, the same rule the certificate lifecycle uses.
-
-        The person who asked the AI to write it is exactly the person who
-        should not be the only one to have read it.
+        Desmondo's ruling, 27 Dec 2026: self-approval is allowed so a solo
+        instructor is not blocked waiting for a colleague. The lifecycle
+        stages and audit trail remain.
         """
-        from ai.drafts import AIDraftForbidden, approve, submit_for_review
+        from ai.drafts import approve, submit_for_review
 
         author = _user("aireviewer", "instructor")
         draft = self._draft(requested_by=author)
         submit_for_review(actor=author, draft=draft)
 
-        with pytest.raises(AIDraftForbidden) as exc:
-            approve(actor=author, draft=draft)
+        approve(actor=author, draft=draft)
 
-        assert exc.value.status == 403
-        assert draft.status == "in_review"
+        draft.refresh_from_db()
+        assert draft.status == "approved"
+        assert draft.approved_by_id == author.pk
 
     def test_only_an_approved_draft_may_be_published(self):
         from ai.drafts import AIDraftRefused, publish
@@ -911,21 +910,49 @@ class TestHumanInTheLoop:
 
     def test_a_refused_transition_still_leaves_an_audit_row(self):
         """
-        "Reviewer tried to approve their own draft" is a fact worth keeping.
+        "Reviewer tried to approve a draft that is not in review" is a fact
+        worth keeping.
 
         So the refusal must be written *outside* the transaction that it aborts.
         """
-        from ai.drafts import AIDraftForbidden, approve
+        from ai.drafts import AIDraftRefused, approve
         from ai.models import AIDraftEvent
 
         author = _user("aireviewer", "instructor")
-        draft = self._draft(requested_by=author, status="in_review")
+        draft = self._draft(requested_by=author, status="draft")
 
-        with pytest.raises(AIDraftForbidden):
+        with pytest.raises(AIDraftRefused):
             approve(actor=author, draft=draft)
 
         event = AIDraftEvent.objects.filter(draft=draft, action="refused").latest("pk")
-        assert event.code == "self_approval_forbidden"
+        assert event.code == "not_in_review"
+
+    def test_the_requester_may_approve_their_own_draft(self):
+        """
+        Desmondo's ruling, 27 Dec 2026: a solo instructor is not blocked
+        waiting for a colleague. Self-approval succeeds, and the audit
+        trail labels it as self-approved rather than hiding it.
+        """
+        from ai.drafts import approve, publish, submit_for_review
+        from ai.models import AIDraftEvent
+
+        author = _user("aiselfapprover", "instructor")
+        draft = self._draft(requested_by=author)
+
+        submit_for_review(actor=author, draft=draft)
+        approve(actor=author, draft=draft)
+        publish(actor=author, draft=draft)
+
+        draft.refresh_from_db()
+        assert draft.status == "published"
+        assert draft.approved_by_id == author.pk
+        events = list(AIDraftEvent.objects.filter(draft=draft))
+        assert [e.action for e in events] == [
+            "submitted", "approved", "published"]
+        approved = [e for e in events if e.action == "approved"]
+        assert len(approved) == 1
+        assert approved[0].actor_id == author.pk
+        assert approved[0].detail == "self-approved"
 
     def test_the_lifecycle_is_walked_and_audited(self):
         from ai.drafts import approve, create_draft, publish, submit_for_review

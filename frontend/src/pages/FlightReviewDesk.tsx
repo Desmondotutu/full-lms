@@ -6,9 +6,10 @@
  * filtered to the two aviation kinds and with the draft's body shown inline
  * so the reviewer never has to leave the queue.
  *
- * The one rule the desk makes visible: whoever asked for a draft cannot be
- * the one who approves or publishes it. The buttons are disabled here and the
- * server refuses the same way — this is presentation of a rule, not the rule.
+ * The requester may approve and publish their own draft (27 Dec 2026
+ * ruling); the audit trail records who approved, self-approval included.
+ * The server enforces the lifecycle stages — this is presentation of a
+ * rule, not the rule.
  *
  * Refusals reuse the Sprint 18 shapes via `asRefusal`: 403 about the actor,
  * 409 about the request or the state (with the model's own rejected reply
@@ -17,7 +18,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/useToast';
-import { useAuth } from '@/hooks/useAuth';
 import {
   aiOperationsApi,
   asRefusal,
@@ -43,15 +43,8 @@ function when(iso: string | null): string {
   });
 }
 
-/** Mirror of the backend's `requested_by_name` derivation, for the self-approval rule. */
-function displayName(user: { first_name?: string; last_name?: string; email?: string } | null): string {
-  if (!user) return '';
-  return `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim() || user.email || '';
-}
-
 export default function FlightReviewDesk() {
   const { toast } = useToast();
-  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<Draft | null>(null);
   const [refusal, setRefusal] = useState<ReturnType<typeof asRefusal> | null>(null);
@@ -104,7 +97,6 @@ export default function FlightReviewDesk() {
     },
   });
 
-  const me = displayName(user);
   const [rejectReason, setRejectReason] = useState('');
   const act = (draft: Draft, action: string, reason?: string) =>
     transition.mutate({ id: draft.id, action, reason });
@@ -154,7 +146,6 @@ export default function FlightReviewDesk() {
           </thead>
           <tbody>
             {pending.map((draft) => {
-              const mine = draft.requested_by_name === me;
               return (
                 <tr key={draft.id} className="border-b border-neutral-100 align-top">
                   <td className="py-2">
@@ -192,8 +183,7 @@ export default function FlightReviewDesk() {
                         <>
                           <button
                             type="button"
-                            disabled={transition.isPending || mine}
-                            title={mine ? 'You asked for this draft — a second person must approve it.' : undefined}
+                            disabled={transition.isPending}
                             onClick={() => act(draft, 'approve')}
                             className="btn-primary px-3 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                           >
@@ -201,7 +191,7 @@ export default function FlightReviewDesk() {
                           </button>
                           <button
                             type="button"
-                            disabled={transition.isPending || mine}
+                            disabled={transition.isPending}
                             onClick={() => act(draft, 'reject', rejectReason)}
                             className="btn-secondary px-3 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                           >
@@ -212,8 +202,7 @@ export default function FlightReviewDesk() {
                       {draft.status === 'approved' && (
                         <button
                           type="button"
-                          disabled={transition.isPending || mine}
-                          title={mine ? 'You asked for this draft — a second person must publish it.' : undefined}
+                          disabled={transition.isPending}
                           onClick={() => act(draft, 'publish')}
                           className="btn-primary px-3 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                         >

@@ -515,7 +515,7 @@ class TestAssessmentGenerator:
         assert result.draft.provider_name == "anthropic"
 
 
-# ── Generated content still needs a second pair of eyes ──────────────────────
+# ── Generated content still needs approval before a student sees it ─────────
 
 class TestGeneratorsStillNeedApproval:
     def test_generated_feedback_reaches_no_student_before_approval(

@@ -20,10 +20,16 @@ publish, then "a human approved this before a student saw it" would be a claim
 the code could not make.
 
 **Every transition is audited, including the refused ones.** "Reviewer tried to
-approve their own draft" is a fact an auditor wants, and a refusal that raises
-inside the transaction it aborts takes its own audit row with it. So — carried
-forward from Sprint 16 — validation happens *outside* and
+approve a superseded version" is a fact an auditor wants, and a refusal that
+raises inside the transaction it aborts takes its own audit row with it. So —
+carried forward from Sprint 16 — validation happens *outside* and
 ``with transaction.atomic():`` wraps only the writes.
+
+Self-approval is allowed (Desmondo's ruling, 27 Dec 2026): the instructor who
+requested a draft may approve and publish it themselves, so a solo instructor
+is not blocked waiting for a colleague. The audit trail keeps it honest — the
+approval event records the actor, and a self-approval is labelled as such in
+the event detail rather than hidden.
 
 The 403/409 split is Sprint 16's: **403** is about the actor (nothing they sent
 will ever work), **409** is about the draft (send it again after the other side
@@ -99,7 +105,7 @@ def _may_oversee(actor) -> bool:
 
     Deliberately narrow: an instructor, a course instructor for this offering,
     or staff. It is *not* "anyone with a role that mentions teaching", because
-    the whole point is that a second pair of eyes exists.
+    approval is the act that lets AI output reach a student.
     """
     if actor is None or not getattr(actor, "is_authenticated", False):
         return False
@@ -184,24 +190,20 @@ def revise(*, actor, draft: AIContentDraft, body: dict,
 
 def approve(*, actor, draft: AIContentDraft) -> AIContentDraft:
     """
-    A second pair of eyes signs off.
+    Course staff sign off.
 
-    Two refusals matter here and both are deliberate:
+    The requester may approve their own draft (Desmondo's ruling,
+    27 Dec 2026 — a solo instructor must not be blocked waiting for a
+    colleague). The approval event still records who approved, and a
+    self-approval is labelled in the event detail so the audit trail
+    shows it plainly.
 
-    * the requester may not approve their own draft — the person who asked the
-      AI to write it is exactly the person who should not be the only one to
-      have read it;
-    * a superseded version may not be approved — see :func:`revise`.
+    One refusal remains deliberate: a superseded version may not be
+    approved — see :func:`revise`.
     """
     if not _may_oversee(actor):
         raise _refused(draft, "Only course staff may approve AI content.",
                        code="not_reviewer", status=403, actor=actor)
-    if draft.requested_by_id and draft.requested_by_id == actor.pk:
-        raise _refused(
-            draft, "You asked for this draft, so you cannot be the only one to "
-                   "approve it. Send it to a colleague.",
-            code="self_approval_forbidden", status=403, actor=actor,
-        )
     if not draft.latest:
         raise _refused(draft, "This version has been superseded.",
                        code="superseded_version", actor=actor)
@@ -209,12 +211,15 @@ def approve(*, actor, draft: AIContentDraft) -> AIContentDraft:
         raise _refused(draft, "Only a draft in review can be approved.",
                        code="not_in_review", actor=actor)
 
+    self_approved = bool(draft.requested_by_id
+                         and draft.requested_by_id == actor.pk)
     with transaction.atomic():
         draft.status = "approved"
         draft.approved_by = actor if getattr(actor, "pk", None) else None
         draft.save(update_fields=["status", "approved_by", "updated_at"])
         _event(draft=draft, action="approved", actor=actor,
-               from_status="in_review", to_status="approved")
+               from_status="in_review", to_status="approved",
+               detail="self-approved" if self_approved else "")
     return draft
 
 

@@ -419,9 +419,9 @@ class AIDraftEvent(models.Model):
     """
     One row per lifecycle transition, **including refused ones**.
 
-    "Instructor tried to approve their own draft" and "reviewer pressed approve
-    on a published draft" are facts an auditor wants; if a refusal raises
-    before its transaction commits, the refusal row goes with it.
+    "Reviewer pressed approve on a superseded version" and "reviewer pressed
+    approve on a published draft" are facts an auditor wants; if a refusal
+    raises before its transaction commits, the refusal row goes with it.
     """
 
     ACTION_CHOICES = [

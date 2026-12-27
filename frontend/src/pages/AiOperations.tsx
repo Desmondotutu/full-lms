@@ -15,9 +15,10 @@
  * The two rules this page exists to make visible:
  *
  * 1. **Nothing here is published by generating.** Generating produces a draft.
- *    A draft needs a *second* person to approve it and then to publish it, and
- *    the approval and publication buttons are disabled for the person who
- *    asked for it — the server refuses the same way, so this is presentation
+ *    A draft must be approved and then published before a student sees it;
+ *    the requester may approve and publish their own draft (27 Dec 2026
+ *    ruling), and the audit trail records who approved — self-approval
+ *    included. The server enforces the stages, so this is presentation
  *    of a rule, not the rule.
  * 2. **A refused generation shows its reason.** The amber panel carries the
  *    plain-language detail and what to do next — never the raw refusal code,
@@ -290,8 +291,8 @@ export default function AiOperations() {
         <h1 className="text-2xl font-semibold">AI operations</h1>
         <p className="mt-1 text-sm text-neutral-600">
           Every feature is pointed at an approved model on purpose. Spend is capped before it
-          happens, a dead provider is stepped over, and nothing reaches a student until a
-          second person has approved it.
+          happens, a dead provider is stepped over, and nothing reaches a student until it has
+          been approved and published.
         </p>
       </header>
 
@@ -416,8 +417,8 @@ export default function AiOperations() {
           Approval desk
         </h2>
         <p className="text-sm text-neutral-600">
-          A stage is entered by performing it — there is no way to set a status directly. Whoever
-          asked for a draft cannot be the one who approves it.
+          A stage is entered by performing it — there is no way to set a status directly. You may
+          approve and publish your own drafts; the audit trail records who approved.
         </p>
         <SectionState
           isLoading={drafts.isLoading}
@@ -860,14 +861,10 @@ function DraftPanel({
   const { user } = useAuth();
 
   /**
-   * The pair-of-eyes rule, applied to *this* reviewer rather than to the whole
-   * status.
-   *
-   * Disabling Approve for everyone on an in-review draft is the mirror image of
-   * the bug Sprint 16 caught: it stops a legitimate second pair of eyes from
-   * acting, and the note under the button then claims to be modelling a rule it
-   * is not modelling. The server compares `requested_by` to the actor; so does
-   * this.
+   * Whether this draft is the viewer's own — used only for the note under
+   * the actions. Self-approval is allowed (27 Dec 2026 ruling), so this
+   * never disables a button; it just tells the requester the audit trail
+   * will record their approval.
    */
   const myName = user
     ? `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim()
@@ -929,12 +926,7 @@ function DraftPanel({
         )}
         {draft.status === 'in_review' && (
           <button
-            disabled={busy || isMyDraft}
-            title={
-              isMyDraft
-                ? 'You asked for this draft, so someone else must approve it.'
-                : undefined
-            }
+            disabled={busy}
             onClick={() => onTransition('approve')}
             className="rounded bg-green-700 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
           >
@@ -979,10 +971,10 @@ function DraftPanel({
         )}
       </div>
 
-      {isMyDraft && (
+      {isMyDraft && draft.status !== 'published' && draft.status !== 'rejected' && (
         <p className="mt-2 text-xs text-neutral-600">
-          <strong>Pair of eyes:</strong> the person who asked for this draft cannot be the only one
-          who approves it. The server refuses the same way this button is disabled.
+          <strong>Your draft:</strong> you may approve and publish it yourself. The audit trail
+          records who approved, self-approval included.
         </p>
       )}
 

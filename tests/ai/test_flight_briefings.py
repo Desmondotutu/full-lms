@@ -427,10 +427,11 @@ class TestLifecycle:
         assert other_student not in [item.get("id") for item in mine]
         assert theirs == []
 
-    def test_the_requester_cannot_approve_their_own_briefing(
+    def test_the_requester_may_approve_their_own_briefing(
         self, instructor, student, c172, model,
     ):
-        """The second-pair-of-eyes rule does not stop at students."""
+        """27 Dec 2026 ruling: self-approval is allowed, briefings included;
+        publication is still the separate step that reaches the pilot."""
         _log(student, c172)
         _route(model, "flight_briefing")
         draft_id = _client(instructor).post(
@@ -442,7 +443,8 @@ class TestLifecycle:
         r = _client(instructor).post(
             f"{API}/drafts/{draft_id}/approve/", {}, format="json")
 
-        assert r.status_code == 403
+        assert r.status_code == 200
+        assert r.data["status"] == "approved"
 
     def test_a_draft_listed_before_publication_stays_empty(
         self, student, instructor, c172, model,

@@ -374,15 +374,22 @@ class TestDraftsApi:
         assert response.data["code"] == "not_approved"
         assert response.data["remediation"] == {"action": "approve"}
 
-    def test_self_approval_is_403(self, world):
+    def test_self_approval_is_allowed_and_audited(self, world):
+        """27 Dec 2026 ruling: the requester may approve their own draft."""
+        from ai.models import AIDraftEvent
+
         draft = self._draft(world, requested_by=world["instructor"],
                             status="in_review")
 
         response = _client_for(world["instructor"]).post(
             f"{API}/drafts/{draft.pk}/approve/", {}, format="json")
 
-        assert response.status_code == 403
-        assert response.data["code"] == "self_approval_forbidden"
+        assert response.status_code == 200
+        assert response.data["status"] == "approved"
+        event = AIDraftEvent.objects.filter(
+            draft=draft, action="approved").latest("pk")
+        assert event.actor_id == world["instructor"].pk
+        assert event.detail == "self-approved"
 
     def test_a_student_cannot_approve_anything(self, world):
         draft = self._draft(world, status="in_review")

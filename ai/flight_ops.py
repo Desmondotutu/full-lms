@@ -220,8 +220,9 @@ def generate_briefing(*, actor, student_id, model=None) -> drafts.AIContentDraft
     Draft a pre-flight briefing for one pilot from their own record.
 
     The result is a draft — it becomes visible to the pilot only after the
-    Sprint 18 review desk approves and publishes it, and the approval cannot
-    come from the person who requested it.
+    Sprint 18 review desk approves and publishes it. The requester may
+    approve their own draft (27 Dec 2026 ruling); the audit trail records
+    who approved, self-approval included.
     """
     student = _resolve_student(actor, student_id)
     _authorise(actor, student)

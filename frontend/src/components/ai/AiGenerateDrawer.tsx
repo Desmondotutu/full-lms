@@ -8,14 +8,14 @@
  *   draft questions into a chosen bank category (`category_id` is always
  *   sent, because without it publish is status-only and creates nothing).
  *
- * Governance is the existing AI draft approval gate, unchanged and stated
- * in the drawer: generating only creates a draft, the requester submits
- * it for review, a *colleague* must approve it (the requester cannot
- * approve their own draft — there is intentionally no approve button
- * here), and only then can it be published, which is what creates the
- * modules / draft questions. If the draft comes back approved (refresh,
- * or reopened via `initialDraft`), Publish is offered here; the approval
- * desk in AI Operations remains linked at all times.
+ * Governance is the existing AI draft approval gate, stated in the
+ * drawer: generating only creates a draft, the requester reviews/edits
+ * it, submits it for review, approves it (self-approval allowed —
+ * Desmondo's ruling, 27 Dec 2026; a colleague may also approve from the
+ * AI Operations desk), and only then publishes, which is what creates
+ * the modules / draft questions. Nothing reaches students before
+ * publish. The approval desk in AI Operations remains linked at all
+ * times.
  *
  * Availability is prechecked with model-options: an empty option list
  * means the feature is not routed, so generation is disabled up front
@@ -297,6 +297,21 @@ export function AiGenerateDrawer({
     onError: fail,
   });
 
+  const approve = useMutation({
+    mutationFn: async () => {
+      if (!draft) throw new Error('No draft.');
+      return (await aiOperationsApi.approveDraft(draft.id)).data;
+    },
+    onSuccess: (next) => {
+      setRefusal(null);
+      adoptDraft(next);
+      setNotice(t('aiGenerate.approvedNotice'));
+      toast(t('aiGenerate.approvedNotice'), 'success');
+      queryClient.invalidateQueries({ queryKey: ['ai-drafts'] });
+    },
+    onError: fail,
+  });
+
   const refresh = useMutation({
     mutationFn: async () => {
       if (!draft) throw new Error('No draft.');
@@ -341,6 +356,7 @@ export function AiGenerateDrawer({
     generate.isPending ||
     saveEdits.isPending ||
     submit.isPending ||
+    approve.isPending ||
     refresh.isPending ||
     publish.isPending;
 
@@ -1029,7 +1045,7 @@ export function AiGenerateDrawer({
               </div>
             )}
 
-            {/* ── Approval-gate actions (no approve button: by design) ── */}
+            {/* ── Approval-gate actions (self-approval allowed) ── */}
             <div className="space-y-2 border-t border-neutral-200 pt-3">
               {draft.status === 'in_review' && (
                 <p className="text-sm text-neutral-700">{t('aiGenerate.inReview')}</p>
@@ -1058,6 +1074,18 @@ export function AiGenerateDrawer({
                     {submit.isPending
                       ? t('aiGenerate.submitting')
                       : t('aiGenerate.submitReview')}
+                  </button>
+                )}
+                {draft.status === 'in_review' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => approve.mutate()}
+                    className={primaryBtn}
+                  >
+                    {approve.isPending
+                      ? t('aiGenerate.approving')
+                      : t('aiGenerate.approve')}
                   </button>
                 )}
                 {(draft.status === 'in_review' || draft.status === 'draft') && (

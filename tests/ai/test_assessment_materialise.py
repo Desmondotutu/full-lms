@@ -285,17 +285,25 @@ def test_publish_materialises_draft_questions_and_rubric(
     assert record["rubric_criterion_ids"] == [c.pk for c in criteria]
 
 
-def test_self_approval_still_blocks_and_creates_nothing(
+def test_self_approval_then_publish_materialises(
         offering, requester, category):
+    """27 Dec 2026 ruling: the requester approves and publishes their own
+    assessment draft in one flow; questions land in the bank as drafts."""
     from assessment.models import Question
     from ai import drafts
+    from ai.models import AIDraftEvent
 
     draft = _draft(offering, requester, category)
     drafts.submit_for_review(actor=requester, draft=draft)
-    with pytest.raises(drafts.AIDraftRefused) as exc:
-        drafts.approve(actor=requester, draft=draft)
-    assert exc.value.code == "self_approval_forbidden"
-    assert Question.objects.count() == 0
+    drafts.approve(actor=requester, draft=draft)
+    drafts.publish(actor=requester, draft=draft)
+
+    draft.refresh_from_db()
+    assert draft.status == "published"
+    assert Question.objects.count() == 2
+    approved = AIDraftEvent.objects.get(draft=draft, action="approved")
+    assert approved.actor_id == requester.pk
+    assert approved.detail == "self-approved"
 
 
 def test_republish_is_idempotent(offering, requester, approver, category):
