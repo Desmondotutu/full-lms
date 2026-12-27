@@ -44,6 +44,10 @@ from connectors.urls import urlpatterns as connectors_urlpatterns
 from core_platform.metrics import metrics_view
 from mcp.urls import urlpatterns as mcp_urlpatterns
 from core_platform.plugins import plugin_registry_view
+from core_platform.system_settings_views import (
+    system_settings_update_view,
+    system_settings_view,
+)
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework.routers import DefaultRouter
 
@@ -123,6 +127,13 @@ def liveness_view(request):
 api_urlpatterns = [
     # Plugin registry (ADR-004): state + navigation for the frontend
     path("plugins/", plugin_registry_view, name="plugin-registry"),
+
+    # System Settings (D3/D5 admin configuration page)
+    path("system-settings/", system_settings_view, name="system-settings"),
+    path(
+        "system-settings/update/", system_settings_update_view,
+        name="system-settings-update",
+    ),
 
     path('', include('academic.api.urls')),
     path('', include('assessment.api.urls')),

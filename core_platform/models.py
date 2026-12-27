@@ -20,6 +20,9 @@ class AdminSetting(models.Model):
         ('course_map_covered_rule', 'Course Map Covered Rule (D5)'),
         ('workflow_authoring_roles', 'Workflow Authoring Roles (D3)'),
         ('workflow_custom_events_allowed', 'Allow Custom Workflow Events (D3)'),
+        ('virtual_classroom_enabled', 'Virtual Classroom Enabled (D8)'),
+        ('migration_mode', 'Migration Mode (D1/D2)'),
+        ('blackboard_parity_features', 'Blackboard Parity Features (D9)'),
         ('upload_quotas', 'Upload & Course Storage Quotas (P3 H10)'),
     ]
 

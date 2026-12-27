@@ -82,6 +82,7 @@ class AuditEventAction:
     # Platform settings (ADMIN-TAB-UI-SPEC §4.2 — every mutation audited)
     SETTINGS_BRAND_UPDATED = "settings.brand_updated"
     SETTINGS_QUOTAS_UPDATED = "settings.quotas_updated"
+    SETTINGS_SYSTEM_UPDATED = "settings.system_updated"
     USER_BATCH_DELETED = "user.batch_deleted"
     COURSE_BATCH_IMPORTED = "course.batch_imported"
 
