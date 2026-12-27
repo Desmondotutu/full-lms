@@ -713,6 +713,7 @@ function StudentPanel({ assignment }: { assignment: Assignment }) {
       queryClient.invalidateQueries({ queryKey: submissionKey });
       queryClient.invalidateQueries({ queryKey: ['assignment-my-submissions', assignment.id] });
       queryClient.invalidateQueries({ queryKey: ['assignment-my-grade', assignment.id] });
+      queryClient.invalidateQueries({ queryKey: ['receipts'] });
       toast(t('assignments.submitted', { defaultValue: 'Submission received.' }), 'success');
     },
     onError: (error: unknown) =>

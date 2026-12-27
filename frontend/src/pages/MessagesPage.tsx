@@ -17,9 +17,11 @@ import { unpackList } from '@/api/pagination';
 export function MessagesPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const isStaff = user?.role !== 'student' && user?.role !== 'observer';
+  const isStaff = [
+    'instructor', 'institution_admin', 'platform_admin',
+  ].includes(user?.role ?? '');
 
-  const { data: myCourses } = useQuery({
+  const { data: myCourses, isLoading: myCoursesLoading } = useQuery({
     queryKey: ['student-my-courses'],
     queryFn: async () => {
       const { studentApi } = await import('@/api/student');
@@ -36,7 +38,7 @@ export function MessagesPage() {
     [myCourses],
   );
 
-  const { data: offeringsResp } = useQuery({
+  const { data: offeringsResp, isLoading: offeringsLoading } = useQuery({
     queryKey: ['messages-offerings'],
     queryFn: async () => {
       const res = await offeringsApi.list({ page_size: '200' });
@@ -49,7 +51,7 @@ export function MessagesPage() {
     [offeringsResp],
   );
 
-  const { data: assignmentsResp } = useQuery({
+  const { data: assignmentsResp, isLoading: assignmentsLoading } = useQuery({
     queryKey: ['messages-assignments'],
     queryFn: async () => {
       const res = await teachingApi.listAssignments();
@@ -72,7 +74,9 @@ export function MessagesPage() {
       <p className="text-sm text-neutral-500 mb-6">
         Course conversations for your sections.
       </p>
-      {offeringIds.length === 0 ? (
+      {(isStaff ? offeringsLoading || assignmentsLoading : myCoursesLoading) ? (
+        <div className="animate-pulse h-40 bg-neutral-100 rounded-lg" aria-label="Loading messages" />
+      ) : offeringIds.length === 0 ? (
         <div className="p-8 text-center bg-white rounded-lg border border-neutral-200">
           <p className="text-sm text-neutral-500">
             {isStaff

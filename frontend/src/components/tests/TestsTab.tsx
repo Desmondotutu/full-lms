@@ -843,7 +843,7 @@ function TestCard({
             <span>
               {test.time_limit_minutes === null
                 ? t('tests.noTimeLimit', { defaultValue: 'No time limit' })
-                : t('tests.timeLimit', {
+                : t('tests.minutes', {
                     count: test.time_limit_minutes,
                     defaultValue: '{{count}} minutes',
                   })}
@@ -899,7 +899,7 @@ function TestCard({
         </div>
 
         {isStaff ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               onClick={onStructure}
@@ -959,7 +959,7 @@ function TestCard({
                 type="button"
                 disabled={busy}
                 onClick={onPublish}
-                className="rounded border border-neutral-300 px-2 py-1 text-xs text-neutral-700 hover:bg-neutral-100 disabled:opacity-50"
+                className="rounded bg-success-600 px-2 py-1 text-xs font-medium text-white hover:bg-success-700 disabled:opacity-50"
               >
                 {t('tests.publish', { defaultValue: 'Publish' })}
               </button>

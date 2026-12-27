@@ -7,6 +7,7 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Avatar } from '@/components/Avatar';
 import { getInitials } from '@/lib/avatar';
+import { plainText } from '@/lib/plainText';
 import { platformApi } from '@/api/platform';
 import { notificationsApi, type InAppNotification } from '@/api/notifications';
 import type { User } from '@/types/models';
@@ -176,9 +177,10 @@ function UserMenu({ user, onLogout }: { user: User | null; onLogout: () => Promi
 
           <div className="border-t border-neutral-100 py-1">
             <button
-              onClick={() => {
+              onClick={async () => {
                 setOpen(false);
-                onLogout();
+                await onLogout();
+                navigate('/login', { replace: true });
               }}
               role="menuitem"
               className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"
@@ -335,9 +337,9 @@ function NotificationBell() {
                           {!notif.is_read && (
                             <span className="w-2 h-2 rounded-full bg-primary-500 flex-shrink-0" />
                           )}
-                          <p className="text-sm font-medium text-neutral-900 truncate">{notif.title}</p>
+                          <p className="text-sm font-medium text-neutral-900 truncate">{plainText(notif.title)}</p>
                         </div>
-                        <p className="text-xs text-neutral-500 mt-0.5 line-clamp-2">{notif.body}</p>
+                        <p className="text-xs text-neutral-500 mt-0.5 line-clamp-2">{plainText(notif.body)}</p>
                         <p className="text-xs text-neutral-500 mt-1">{timeAgo(notif.created_at)}</p>
                       </div>
                     </div>

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { activityStreamApi, type StreamItem } from '@/api/phaseE';
+import { plainText } from '@/lib/plainText';
 
 const kindMeta: Record<string, { icon: string; labelKey: string; tone: string }> = {
   deadline: { icon: '⏰', labelKey: 'stream.kind.deadline', tone: 'text-warning-600' },
@@ -77,10 +78,10 @@ function StreamRow({ item }: { item: StreamItem }) {
         <p className="text-sm text-neutral-800 truncate">
           {item.url ? (
             <a href={item.url} className="hover:underline">
-              {item.title}
+              {plainText(item.title)}
             </a>
           ) : (
-            item.title
+            plainText(item.title)
           )}
           {item.done && (
             <span className="ml-2 text-[10px] uppercase tracking-wide text-success-700">

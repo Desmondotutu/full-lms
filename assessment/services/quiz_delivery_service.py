@@ -572,6 +572,8 @@ def grade_attempt_engine(attempt, *, regrade=False):
         attempt.percentage = None
         attempt.passed = None
         attempt.save(update_fields=["total_score", "percentage", "passed"])
+    from assessment.services.gradebook_sync import sync_attempt_to_gradebook
+    sync_attempt_to_gradebook(attempt)
     return report
 
 

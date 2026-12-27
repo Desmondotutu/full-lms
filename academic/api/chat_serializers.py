@@ -23,7 +23,7 @@ class ChatChannelSerializer(serializers.ModelSerializer):
     class Meta:
         model = ChatChannel
         fields = [
-            "id", "offering", "name", "description",
+            "id", "offering", "name", "description", "kind",
             "membership_policy", "policy_display", "offering_label",
             "is_active", "created_by", "created_by_name",
             "member_count", "message_count",

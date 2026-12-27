@@ -879,8 +879,8 @@ export const INSTITUTION_ADMIN_MODELS: ModelConfig[] = [
     group: 'Enrollment & Grades',
     columns: [
       { key: 'id', label: 'ID', sortable: true, width: 'w-16' },
-      { key: 'student', label: 'Student', render: (v) => v?.get_full_name || v?.email || v },
-      { key: 'course_offering', label: 'Offering', render: (v) => v?.course?.code ? `${v.course.code} — ${v.section}` : v },
+      { key: 'student_name', label: 'Student', sortable: true },
+      { key: 'course_code', label: 'Course', sortable: true, render: (v, row) => row?.course_title ? `${v} — ${row.course_title}` : v },
       { key: 'status', label: 'Status', sortable: true, render: (v) => (
         <span className={`px-2 py-0.5 rounded-full text-xs ${v === 'active' ? 'bg-green-50 text-green-700' : 'bg-neutral-100 text-neutral-600'}`}>{v}</span>
       )},
@@ -889,7 +889,7 @@ export const INSTITUTION_ADMIN_MODELS: ModelConfig[] = [
     ],
     fields: [
       { key: 'student', label: 'Student', type: 'fk', fkEndpoint: 'admin/users', fkLabel: 'email', required: true },
-      { key: 'course_offering', label: 'Course Offering', type: 'fk', fkEndpoint: 'offerings', fkLabel: 'section', required: true },
+      { key: 'course_offering', label: 'Course Offering', type: 'fk', fkEndpoint: 'offerings', fkLabel: 'course_code', required: true },
       { key: 'status', label: 'Status', type: 'select', options: STATUS_OPTIONS, defaultValue: 'active' },
       { key: 'enrollment_source', label: 'Source', type: 'text' },
     ],

@@ -11,6 +11,8 @@ const ROLE_OPTIONS = [
   { value: 'course_builder', label: 'Course Builder' },
   { value: 'assistant', label: 'Assistant' },
   { value: 'examiner', label: 'Examiner' },
+  { value: 'grader', label: 'Grader' },
+  { value: 'guest', label: 'Observer (Guest)' },
 ];
 
 interface TeachingStaffProps {
@@ -54,7 +56,7 @@ export function TeachingStaff({ offeringId, canManage }: TeachingStaffProps) {
     queryKey: ['user-search', search],
     queryFn: async () => {
       const res = await apiClient.get('/users/search/', {
-        params: { q: search, role: 'instructor' },
+        params: { q: search },
       });
       return res.data;
     },
@@ -156,9 +158,9 @@ export function TeachingStaff({ offeringId, canManage }: TeachingStaffProps) {
                     setSelectedUser(null);
                     setSearch(e.target.value);
                   }}
-                  placeholder="Search instructor…"
+                  placeholder="Search by name or email…"
                   className="flex-1 text-xs border border-neutral-300 rounded px-1.5 py-1"
-                  aria-label="Search instructor by name or email"
+                  aria-label="Search user by name or email"
                 />
                 <button
                   onClick={() => selectedUser && addAssignment.mutate()}
@@ -183,7 +185,7 @@ export function TeachingStaff({ offeringId, canManage }: TeachingStaffProps) {
                           userId={u.id}
                           size="xs"
                         />
-                        {u.first_name} {u.last_name} · {u.email}
+                        {u.first_name} {u.last_name} · {u.email} · {u.role}
                       </button>
                     </li>
                   ))}

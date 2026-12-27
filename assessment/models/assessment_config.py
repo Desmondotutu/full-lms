@@ -38,6 +38,12 @@ class Assessment(models.Model):
         "academic.CourseOffering", on_delete=models.CASCADE,
         related_name="assessments",
     )
+    # Gradebook column this assessment's scores feed (auto-created and
+    # linked on save/grading; see assessment.services.gradebook_sync).
+    grade_component = models.ForeignKey(
+        "academic.AssessmentComponent", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="assessments",
+    )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
     instructions = models.TextField(

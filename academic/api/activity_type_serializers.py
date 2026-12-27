@@ -118,8 +118,6 @@ class AssignmentSubmissionSerializer(serializers.ModelSerializer):
         assignment = obj.assignment
         if not assignment.blind_marking:
             return False
-        if user.role in ("institution_admin", "platform_admin"):
-            return False
         if user.role == "student" or not is_assignment_staff(user, assignment):
             return False
         if assignment.grades.filter(
@@ -192,8 +190,6 @@ class AssignmentGradeSerializer(serializers.ModelSerializer):
             return False
         assignment = obj.assignment
         if not assignment.blind_marking:
-            return False
-        if user.role in ("institution_admin", "platform_admin"):
             return False
         if user.role == "student" or not is_assignment_staff(user, assignment):
             return False

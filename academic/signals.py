@@ -28,6 +28,10 @@ def content_item_placement(sender, instance, **kwargs):
 def assignment_placement(sender, instance, **kwargs):
     from academic.services.course_delivery_service import ensure_activity_for_assignment
     ensure_activity_for_assignment(instance)
+    # Every assignment owns a gradebook column from creation, so the
+    # gradebook shows it before (and after) grading.
+    from academic.services.assignment_service import ensure_grade_component
+    ensure_grade_component(instance)
 
 
 @receiver(post_save, sender=Lesson)

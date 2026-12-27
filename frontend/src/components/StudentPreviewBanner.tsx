@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { studentPreviewApi } from '@/api/preview';
 import { useRoles } from '@/hooks/useRoles';
+import { useNavigate } from 'react-router-dom';
 
 /**
  * Student Preview mode banner (Blackboard Ultra parity, row #41).
@@ -15,6 +16,7 @@ export function StudentPreviewBanner() {
   const { hasAnyRole } = useRoles();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const isStaff = hasAnyRole(['institution_admin', 'platform_admin', 'instructor']);
 
   const { data: state } = useQuery({
@@ -31,8 +33,11 @@ export function StudentPreviewBanner() {
   const exitMutation = useMutation({
     mutationFn: () => studentPreviewApi.exit(),
     onSuccess: () => {
+      const courseId = state?.course_id;
       queryClient.setQueryData(['student-preview-state'], { active: false });
       queryClient.invalidateQueries({ queryKey: ['student-my-courses'] });
+      // Return to the course being previewed, not an empty My Courses.
+      if (courseId) navigate(`/courses/${courseId}`);
     },
   });
 

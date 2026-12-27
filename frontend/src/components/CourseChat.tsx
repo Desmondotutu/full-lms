@@ -12,6 +12,8 @@ interface CourseChatProps {
   offeringIds: number[];
   isStaff: boolean;
   currentUserId: number;
+  /** When set (Message instructor), open/create the private DM with them. */
+  dmTarget?: { userId: number; name: string; offeringId: number } | null;
 }
 
 function formatTime(iso: string): string {
@@ -19,7 +21,7 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function CourseChat({ offeringIds, isStaff, currentUserId }: CourseChatProps) {
+export function CourseChat({ offeringIds, isStaff, currentUserId, dmTarget }: CourseChatProps) {
   const queryClient = useQueryClient();
   const [selectedChannelId, setSelectedChannelId] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
@@ -51,7 +53,7 @@ export function CourseChat({ offeringIds, isStaff, currentUserId }: CourseChatPr
     [channels, selectedChannelId],
   );
 
-  const { data: messagesResp } = useQuery({
+  const { data: messagesResp, isLoading: messagesLoading } = useQuery({
     queryKey: ['chat-messages', activeChannel?.id],
     queryFn: async () => {
       const res = await chatApi.listMessages(activeChannel!.id, { hours: '48' });
@@ -71,8 +73,18 @@ export function CourseChat({ offeringIds, isStaff, currentUserId }: CourseChatPr
 
   const sendMessage = useMutation({
     mutationFn: (body: string) => chatApi.sendMessage(activeChannel!.id, body),
-    onSuccess: () => {
+    onSuccess: (res) => {
       setDraft('');
+      // Append immediately (dedupe vs poll) so the sender sees their
+      // message without waiting for the next refetch.
+      queryClient.setQueryData(
+        ['chat-messages', activeChannel?.id],
+        (old: any) => {
+          const list = unpackList<ChatMessage>(old);
+          if (list.some((m) => m.id === res.data.id)) return old;
+          return [...list, res.data];
+        },
+      );
       invalidateMessages();
     },
     meta: { toast: { error: 'Could not send message.' } },
@@ -108,13 +120,38 @@ export function CourseChat({ offeringIds, isStaff, currentUserId }: CourseChatPr
     meta: { toast: { success: 'Channel created.' } },
   });
 
-  const canModerate = isStaff;
+  const openDm = useMutation({
+    mutationFn: () => chatApi.openDm(dmTarget!.offeringId, dmTarget!.userId),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['chat-channels', key] });
+      setSelectedChannelId(res.data.id);
+    },
+    meta: { toast: { error: 'Could not open a direct message.' } },
+  });
+  const dmKey = dmTarget ? `${dmTarget.offeringId}:${dmTarget.userId}` : '';
+  const openedDmRef = useRef('');
+  useEffect(() => {
+    if (dmTarget && dmKey && openedDmRef.current !== dmKey) {
+      openedDmRef.current = dmKey;
+      openDm.mutate();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dmKey]);
+
+  const channelLabel = (ch: ChatChannel) =>
+    ch.kind === 'dm'
+      ? dmTarget && ch.id === selectedChannelId
+        ? dmTarget.name
+        : 'Direct message'
+      : `# ${ch.name}`;
+
+  const canModerate = isStaff && activeChannel?.kind !== 'dm';
 
   if (channelsLoading) {
     return <div className="animate-pulse h-40 bg-gray-100 rounded-lg" />;
   }
 
-  if (!isStaff && channels.length === 0) {
+  if (!isStaff && channels.length === 0 && !dmTarget) {
     return (
       <p className="text-sm text-gray-500 py-4">
         No chat channels are available for this course yet.
@@ -142,7 +179,7 @@ export function CourseChat({ offeringIds, isStaff, currentUserId }: CourseChatPr
                   }`}
                   aria-current={activeChannel?.id === ch.id ? 'true' : undefined}
                 >
-                  # {ch.name}
+                  {channelLabel(ch)}
                 </button>
               </li>
             ))}
@@ -166,20 +203,28 @@ export function CourseChat({ offeringIds, isStaff, currentUserId }: CourseChatPr
               <div className="px-3 py-2 border-b border-gray-200 flex items-center justify-between">
                 <div className="min-w-0">
                   <span className="text-sm font-semibold text-gray-800">
-                    # {activeChannel.name}
+                    {channelLabel(activeChannel)}
                   </span>
                   <span className="ml-2 text-xs text-gray-400">
-                    {activeChannel.policy_display} · last 48h
+                    {activeChannel.kind === 'dm'
+                      ? 'Private direct message'
+                      : `${activeChannel.policy_display} · last 48h`}
                   </span>
                 </div>
               </div>
 
               <div className="h-72 overflow-y-auto px-3 py-2 space-y-2" aria-live="polite">
-                {messages.length === 0 && (
+                {messagesLoading ? (
                   <p className="text-sm text-gray-400 py-8 text-center">
-                    No messages in the last 48 hours.
+                    Loading messages…
                   </p>
-                )}
+                ) : messages.length === 0 ? (
+                  <p className="text-sm text-gray-400 py-8 text-center">
+                    {activeChannel.kind === 'dm'
+                      ? 'No messages yet. Say hello below.'
+                      : 'No messages in the last 48 hours.'}
+                  </p>
+                ) : null}
                 {messages.map((m) => {
                   const own = m.author === currentUserId;
                   return (
@@ -247,9 +292,9 @@ export function CourseChat({ offeringIds, isStaff, currentUserId }: CourseChatPr
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   maxLength={4000}
-                  placeholder={`Message # ${activeChannel.name}`}
+                  placeholder={`Message ${channelLabel(activeChannel)}`}
                   className="flex-1 text-sm border border-gray-300 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  aria-label={`Message # ${activeChannel.name}`}
+                  aria-label={`Message ${channelLabel(activeChannel)}`}
                 />
                 <button
                   type="submit"

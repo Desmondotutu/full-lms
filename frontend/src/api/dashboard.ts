@@ -29,6 +29,7 @@ export interface AdminDashboardData {
   };
   offerings: Array<{
     id: number;
+    course_id: number;
     course_code: string;
     course_title: string;
     section: string;
@@ -54,6 +55,7 @@ export interface InstructorDashboardData {
   total_students: number;
   my_courses: Array<{
     offering_id: number;
+    course_id: number;
     course_code: string;
     course_title: string;
     section: string;

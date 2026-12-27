@@ -147,9 +147,11 @@ function displayName(
   submission: AssignmentSubmission,
   blindMarking: boolean,
 ): string {
-  if (submission.anonymous_id) return submission.anonymous_id;
+  // Blind-first: never render a name the payload may have leaked
+  // while blind marking is on.
+  if (blindMarking) return submission.anonymous_id ?? `Anon #${submission.id}`;
   if (submission.student_name) return submission.student_name;
-  return blindMarking ? `Anon #${submission.id}` : 'Student';
+  return 'Student';
 }
 
 export default function AssignmentGrading({

@@ -38,12 +38,12 @@ export function QuotasPanel() {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
 
-  const { data: quotas, isLoading } = useQuery({
+  const { data: quotas, isLoading, isError: quotasError, refetch: refetchQuotas } = useQuery({
     queryKey: ['admin-quotas'],
     queryFn: async () => (await apiClient.get<Quotas>('/admin/quotas/')).data,
   });
 
-  const { data: usage } = useQuery({
+  const { data: usage, isLoading: usageLoading, isError: usageError, refetch: refetchUsage } = useQuery({
     queryKey: ['admin-course-quotas', search],
     queryFn: async () => {
       const res = await apiClient.get<{ courses: CourseUsage[]; truncated: boolean }>(
@@ -86,6 +86,16 @@ export function QuotasPanel() {
 
   if (isLoading) {
     return <p className="text-sm text-neutral-500">Loading quotas…</p>;
+  }
+  if (quotasError) {
+    return (
+      <div className="text-sm text-red-700">
+        Quotas could not be loaded.{' '}
+        <button type="button" className="underline" onClick={() => refetchQuotas()}>
+          Retry
+        </button>
+      </div>
+    );
   }
 
   const maxUpload = Number(maxUploadMb);
@@ -177,7 +187,24 @@ export function QuotasPanel() {
                 </td>
               </tr>
             ))}
-            {(usage?.courses ?? []).length === 0 && (
+            {usageLoading && (
+              <tr>
+                <td colSpan={4} className="px-4 py-4 text-center text-neutral-500">
+                  Loading course usage…
+                </td>
+              </tr>
+            )}
+            {usageError && !usageLoading && (
+              <tr>
+                <td colSpan={4} className="px-4 py-4 text-center text-red-700">
+                  Course usage could not be loaded.{' '}
+                  <button type="button" className="underline" onClick={() => refetchUsage()}>
+                    Retry
+                  </button>
+                </td>
+              </tr>
+            )}
+            {!usageLoading && !usageError && (usage?.courses ?? []).length === 0 && (
               <tr>
                 <td colSpan={4} className="px-4 py-4 text-center text-neutral-500">
                   No courses found.

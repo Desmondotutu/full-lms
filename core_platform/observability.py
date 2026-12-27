@@ -244,15 +244,32 @@ def check_redis_health() -> dict:
 
 
 def check_storage_health() -> dict:
-    """Check object storage connectivity (stub for Phase 1)."""
-    return {"status": "unknown", "note": "storage backend not configured"}
+    """Check the default storage backend answers.
+
+    A filesystem/S3 backend that can answer ``exists`` is healthy; the
+    old stub returned "unknown" unconditionally, which pinned overall
+    health at "degraded" forever even on a fully working dev box.
+    """
+    from django.core.files.storage import default_storage
+    try:
+        default_storage.exists(".health-check-probe")
+        return {
+            "status": "healthy",
+            "backend": default_storage.__class__.__name__,
+        }
+    except Exception as exc:
+        return {"status": "unhealthy", "error": str(exc)}
 
 
 def check_celery_health() -> dict:
     """Check Celery worker availability."""
     from celery import current_app
+    from django.conf import settings
+    if getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False):
+        # Tasks run inline; no worker is expected (dev/test).
+        return {"status": "healthy", "mode": "eager"}
     try:
-        inspect = current_app.control.inspect()
+        inspect = current_app.control.inspect(timeout=1.0)
         stats = inspect.stats()
         if stats:
             return {"status": "healthy", "workers": list(stats.keys())}

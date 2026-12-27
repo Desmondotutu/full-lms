@@ -44,6 +44,7 @@ export interface CourseListEntry {
   section?: string | null;
   term_name?: string | null;
   offering_count?: number;
+  viewer_is_member?: boolean;
 }
 
 export interface CourseOffering {
@@ -108,6 +109,7 @@ export interface GroupSet {
       student_name: string;
       student_id: number;
       avatar_url?: string | null;
+      is_me?: boolean;
     }>;
   }>;
 }
@@ -444,6 +446,7 @@ export interface ChatChannel {
   name: string;
   description: string;
   membership_policy: 'all_students' | 'selected_members';
+  kind?: 'channel' | 'dm';
   policy_display: string;
   offering_label: string;
   is_active: boolean;
@@ -477,7 +480,7 @@ export interface TeachingAssignment {
   user_name: string;
   user_email: string;
   avatar_url: string | null;
-  role: 'instructor' | 'course_builder' | 'ta' | 'assistant' | 'examiner';
+  role: 'instructor' | 'course_builder' | 'ta' | 'assistant' | 'examiner' | 'grader' | 'guest';
   role_display: string;
   assigned_by: number | null;
   assigned_by_name: string;

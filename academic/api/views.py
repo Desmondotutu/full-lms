@@ -174,6 +174,24 @@ class CourseViewSet(viewsets.ModelViewSet):
                 CourseFavorite.objects.filter(user=self.request.user)
                 .values_list("course_id", flat=True)
             )
+            # Enrolled/teaching course ids so catalogue cards for closed
+            # courses stay openable by their members.
+            from academic.models import Enrollment
+            from academic.models.teaching import TeachingAssignment
+            member_ids = set(
+                Enrollment.objects.filter(
+                    student=self.request.user, status="active",
+                ).values_list("course_offering__course_id", flat=True)
+            )
+            member_ids |= set(
+                TeachingAssignment.objects.filter(user=self.request.user)
+                .values_list("offering__course_id", flat=True)
+            )
+            member_ids |= set(
+                CourseOffering.objects.filter(instructor=self.request.user)
+                .values_list("course_id", flat=True)
+            )
+            ctx["member_course_ids"] = member_ids
         return ctx
 
     @action(detail=True, methods=["post", "delete"], url_path="favorite")

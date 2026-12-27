@@ -273,6 +273,31 @@ def _validate_rubric_scores(rubric_scores):
     return normalised, total
 
 
+def ensure_grade_component(assignment):
+    """The assignment's gradebook column, created/linked on first use."""
+    from academic.services.gradebook_link import ensure_named_component, sync_component
+
+    if assignment.grade_component_id:
+        # A manually linked column may deliberately scale to a
+        # different max (e.g. assignment /50 into a /100 column);
+        # only the due date follows the assignment.
+        return sync_component(
+            assignment.grade_component, due_at=assignment.due_at,
+        )
+    component = ensure_named_component(
+        assignment.offering,
+        name=assignment.title,
+        description=f"Assignment: {assignment.title}",
+        max_score=assignment.max_grade,
+        due_at=assignment.due_at,
+        suffix=f"assignment #{assignment.pk}",
+        hidden=not assignment.is_published,
+    )
+    assignment.grade_component = component
+    assignment.save(update_fields=["grade_component", "updated_at"])
+    return component
+
+
 def grade_submission(submission, grader, raw_grade=None, *, penalty_pct=0,
                      feedback_comment="", feedback_files=None, release=False,
                      rubric_scores=None):
@@ -314,7 +339,9 @@ def grade_submission(submission, grader, raw_grade=None, *, penalty_pct=0,
         if feedback_files is not None:
             grade.feedback_files = feedback_files
         grade.marked_at = now
-        if assignment.marking_workflow:
+        if assignment.marking_workflow or assignment.blind_marking:
+            # Blind marking must not unblind itself on first save: hold
+            # at ready-for-release until the instructor releases.
             grade.workflow_state = "released" if release else "readyforrelease"
         else:
             grade.workflow_state = "released"
@@ -326,8 +353,8 @@ def grade_submission(submission, grader, raw_grade=None, *, penalty_pct=0,
             grade.released_by = None
         grade.save()
         grades.append(grade)
-    if assignment.grade_component_id:
-        _sync_gradebook(assignment, grades, submission, grader, now)
+    ensure_grade_component(assignment)
+    _sync_gradebook(assignment, grades, submission, grader, now)
     from academic.services.notification_hooks import notify_grade_released
     for grade in grades:
         if grade.workflow_state == "released":
@@ -358,6 +385,7 @@ def _sync_gradebook(assignment, grades, submission, grader, now):
             defaults={
                 "earned_score": earned,
                 "status": "late" if submission.is_late else "graded",
+                "is_posted": grade.workflow_state == "released",
                 "graded_by": grader,
                 "graded_at": now,
             },
@@ -395,6 +423,11 @@ def transition_grade_workflow(grade, target, actor):
     grade.save(update_fields=[
         "workflow_state", "released_at", "released_by", "updated_at",
     ])
+    if grade.assignment.grade_component_id:
+        ScoreEntry.objects.filter(
+            student=grade.student,
+            component_id=grade.assignment.grade_component_id,
+        ).update(is_posted=target == "released")
     if target == "released":
         from academic.services.notification_hooks import notify_grade_released
         notify_grade_released(grade)

@@ -60,6 +60,11 @@ def enrolled_student_ids(offering) -> set[int]:
 
 def channel_member_ids(channel) -> set[int]:
     """Effective member ids for a channel (staff + policy members)."""
+    if getattr(channel, "kind", "channel") == ChatChannel.Kind.DM:
+        return set(
+            ChatChannelMember.objects.filter(channel=channel)
+            .values_list("user_id", flat=True)
+        )
     ids = offering_staff_ids(channel.offering)
     if channel.membership_policy == ChatChannel.MembershipPolicy.ALL_STUDENTS:
         ids |= enrolled_student_ids(channel.offering)
@@ -78,6 +83,10 @@ def channel_member_ids(channel) -> set[int]:
 def user_can_read_channel(user, channel) -> bool:
     if not user or not user.is_authenticated or not channel.is_active:
         return False
+    if getattr(channel, "kind", "channel") == ChatChannel.Kind.DM:
+        # DMs are private to their two explicit members — offering staff
+        # do not get blanket access.
+        return ChatChannelMember.objects.filter(channel=channel, user=user).exists()
     if user.id in offering_staff_ids(channel.offering):
         return True
     if channel.membership_policy == ChatChannel.MembershipPolicy.ALL_STUDENTS:
@@ -94,6 +103,8 @@ def user_can_moderate(user, channel) -> bool:
     """Delete/pin any message: teaching staff of the offering, or tenant admin."""
     if not user or not user.is_authenticated:
         return False
+    if getattr(channel, "kind", "channel") == ChatChannel.Kind.DM:
+        return False
     if user.role in ("institution_admin", "platform_admin"):
         return True
     return is_offering_staff(user, channel.offering)
@@ -108,7 +119,9 @@ def visible_channel_ids(user) -> set[int]:
     # Tenant admins see every channel in the tenant.
     if user.role in ("institution_admin", "platform_admin"):
         ids |= set(
-            ChatChannel.objects.filter(is_active=True).values_list("id", flat=True)
+            ChatChannel.objects.filter(is_active=True)
+            .exclude(kind=ChatChannel.Kind.DM)
+            .values_list("id", flat=True)
         )
     # Staff of offerings → all channels of those offerings
     staff_offerings = set(TeachingAssignment.objects.filter(
@@ -122,7 +135,7 @@ def visible_channel_ids(user) -> set[int]:
         ids |= set(
             ChatChannel.objects.filter(
                 offering_id__in=staff_offerings, is_active=True,
-            ).values_list("id", flat=True)
+            ).exclude(kind=ChatChannel.Kind.DM).values_list("id", flat=True)
         )
     # Enrolled student → all_students channels of those offerings
     enrolled_offerings = set(
@@ -143,6 +156,41 @@ def visible_channel_ids(user) -> set[int]:
         .values_list("channel_id", flat=True)
     )
     return ids
+
+
+def open_dm(*, offering, user, other_user_id):
+    """Get or create the private 1:1 DM channel between two offering
+    participants (enrolled student and/or teaching staff)."""
+    from django.contrib.auth import get_user_model
+
+    if other_user_id == user.id:
+        raise ValidationError("You cannot message yourself.")
+    participants = offering_staff_ids(offering) | enrolled_student_ids(offering)
+    if user.id not in participants:
+        raise ValidationError("You are not a participant in this offering.")
+    if other_user_id not in participants:
+        raise ValidationError("That user is not a participant in this offering.")
+    other = get_user_model().objects.get(pk=other_user_id)
+    lo, hi = sorted([user.id, other.id])
+    channel, _created = ChatChannel.objects.get_or_create(
+        offering=offering,
+        name=f"dm-{lo}-{hi}",
+        defaults={
+            "kind": ChatChannel.Kind.DM,
+            "membership_policy": ChatChannel.MembershipPolicy.SELECTED_MEMBERS,
+            "description": "Direct message",
+            "created_by": user,
+        },
+    )
+    if channel.kind != ChatChannel.Kind.DM:
+        channel.kind = ChatChannel.Kind.DM
+        channel.membership_policy = ChatChannel.MembershipPolicy.SELECTED_MEMBERS
+        channel.save(update_fields=["kind", "membership_policy"])
+    for uid in (user.id, other.id):
+        ChatChannelMember.objects.get_or_create(
+            channel=channel, user_id=uid, defaults={"added_by": user},
+        )
+    return channel
 
 
 # ---------------------------------------------------------------------------

@@ -32,6 +32,12 @@ export const chatApi = {
   setMembers(channelId: number, userIds: number[]) {
     return apiClient.post(`/chat/channels/${channelId}/set_members/`, { user_ids: userIds });
   },
+  openDm(offering: number, userId: number) {
+    return apiClient.post<ChatChannel>('/chat/channels/dm/', {
+      offering,
+      user_id: userId,
+    });
+  },
   listMembers(channelId: number) {
     return apiClient.get(`/chat/channels/${channelId}/members/`);
   },

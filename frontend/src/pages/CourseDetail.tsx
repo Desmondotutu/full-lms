@@ -53,7 +53,8 @@ import {
   AiConversationCreateForm,
   AiConversationReviewPanel,
 } from '@/components/AiConversationItem';
-import { BlockRenderer } from '@/components/BlockRenderer';
+import { ContentItemViewer } from '@/components/ContentItemViewer';
+import { contentProgressApi } from '@/api/contentDelivery';
 import {
   ContentCollectionBrowser,
   LearningObjectBrowser,
@@ -200,6 +201,11 @@ export function CourseDetail() {
   const [showModuleForm, setShowModuleForm] = useState(false);
   const [showOfferingForm, setShowOfferingForm] = useState(false);
   const [showDisplaySettings, setShowDisplaySettings] = useState(false);
+  const [dmTarget, setDmTarget] = useState<{
+    userId: number;
+    name: string;
+    offeringId: number;
+  } | null>(null);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useRef(`course-detail-title-${courseId}`).current;
@@ -410,6 +416,24 @@ export function CourseDetail() {
     (a: any) =>
       a.course_offering == null || offeringIds.includes(Number(a.course_offering)),
   );
+  // Announcement pop-up (F1): learners see the newest published
+  // announcement once, until dismissed (per user+course, localStorage).
+  const [dismissedAnnouncementId, setDismissedAnnouncementId] = useState<
+    number | null
+  >(null);
+  const latestAnnouncement = [...announcements]
+    .filter((a: any) => a.is_published !== false)
+    .sort((x: any, y: any) => y.id - x.id)[0];
+  const announcementSeenKey =
+    user && courseId ? `announcement-seen:${user.id}:${courseId}` : null;
+  const seenAnnouncementId = announcementSeenKey
+    ? Number(localStorage.getItem(announcementSeenKey) || 0)
+    : 0;
+  const showAnnouncementPopup =
+    !canEdit &&
+    !!latestAnnouncement &&
+    latestAnnouncement.id > seenAnnouncementId &&
+    latestAnnouncement.id !== dismissedAnnouncementId;
 
   if (courseLoading) {
     return (
@@ -568,6 +592,45 @@ export function CourseDetail() {
           {/* ── §3 Top navbar — per-course tabs (instructor order per
               INSTRUCTOR-COURSE-VIEW-SPEC §1.3) ── */}
           <TabBar active={tab} onChange={setTab} tabDefs={tabDefs} counts={{ announcements: announcements.length, content: modules.length }} />
+          {showAnnouncementPopup && latestAnnouncement && (
+            <Modal
+              open
+              title={latestAnnouncement.title}
+              onClose={() => {
+                if (announcementSeenKey) {
+                  localStorage.setItem(
+                    announcementSeenKey,
+                    String(latestAnnouncement.id),
+                  );
+                }
+                setDismissedAnnouncementId(latestAnnouncement.id);
+              }}
+            >
+              <p className="text-sm text-neutral-700 whitespace-pre-line">
+                {latestAnnouncement.body}
+              </p>
+              <p className="text-xs text-neutral-400 mt-3">
+                {latestAnnouncement.author_name}
+              </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  className="btn-secondary"
+                  onClick={() => {
+                    if (announcementSeenKey) {
+                      localStorage.setItem(
+                        announcementSeenKey,
+                        String(latestAnnouncement.id),
+                      );
+                    }
+                    setDismissedAnnouncementId(latestAnnouncement.id);
+                    setTab('announcements');
+                  }}
+                >
+                  View announcements
+                </button>
+              </div>
+            </Modal>
+          )}
 
           {/* ── Body: main panel + right sidebar (§5, §6) ── */}
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-6 px-4 sm:px-6 py-6">
@@ -597,7 +660,13 @@ export function CourseDetail() {
                 />
               )}
               {tab === 'announcements' && (
-                <AnnouncementsTab announcements={announcements} isLoading={!announcementsResp} />
+                <AnnouncementsTab
+                  announcements={announcements}
+                  isLoading={!announcementsResp}
+                  canEdit={canEdit}
+                  courseId={courseId}
+                  offeringId={primaryOffering?.id ?? 0}
+                />
               )}
               {tab === 'discussions' && (
                 <CourseDiscussionsTab
@@ -645,6 +714,7 @@ export function CourseDetail() {
                   offeringIds={(offerings ?? []).map((o) => o.id)}
                   isStaff={canEdit}
                   currentUserId={user?.id ?? 0}
+                  dmTarget={dmTarget}
                 />
               )}
               {tab === 'groups' && <GroupsTab offerings={offerings} isStaff={canEdit} />}
@@ -676,7 +746,10 @@ export function CourseDetail() {
             <RightSidebar
               course={course}
               offerings={offerings}
-              onOpenTab={setTab}
+              onMessage={(userId, name, offeringId) => {
+                setDmTarget({ userId, name, offeringId });
+                setTab('messages');
+              }}
               canEdit={canEdit}
               onEditCourse={() => setShowEditForm(true)}
               onOpenDisplaySettings={() => setShowDisplaySettings(true)}
@@ -1735,6 +1808,38 @@ function ContentItemList({
     meta: { toast: { success: 'Item moved.' } },
   });
   const queryClient = useQueryClient();
+  // Student progress (completion marking) — staff don't track their own.
+  const progressQuery = useQuery({
+    queryKey: ['content-progress-course', courseId],
+    queryFn: async () => (await contentProgressApi.courseSummary(courseId)).data,
+    enabled: !canEdit,
+  });
+  const progressByItem = new Map(
+    (progressQuery.data?.items ?? []).map((row) => [
+      row.content_item_id,
+      row.status,
+    ]),
+  );
+  const markCompleted = useMutation({
+    mutationFn: (itemId: number) => contentProgressApi.markCompleted(itemId),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ['content-progress-course', courseId],
+      }),
+  });
+  const publishOne = useMutation({
+    mutationFn: ({ itemId, published }: { itemId: number; published: boolean }) =>
+      batchEditApi.apply({
+        course_id: courseId,
+        item_ids: [itemId],
+        action: 'update',
+        changes: { is_published: published },
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['content-items'] });
+      queryClient.invalidateQueries({ queryKey: ['modules'] });
+    },
+  });
 
   const [selected, setSelected] = useState<number[]>([]);
   const [shiftDays, setShiftDays] = useState('7');
@@ -1871,7 +1976,23 @@ function ContentItemList({
               />
             )}
             <span className="text-xs text-neutral-500 w-6 shrink-0">{item.order}.</span>
-            <span className="text-sm text-neutral-700 truncate">{item.title}</span>
+            <button
+              type="button"
+              onClick={() => setViewingItem(item)}
+              className={`text-sm truncate text-left hover:text-primary-700 hover:underline ${
+                progressByItem.get(item.id) === 'completed'
+                  ? 'text-neutral-400 line-through'
+                  : 'text-neutral-700'
+              }`}
+              aria-label={`Open ${item.title}`}
+            >
+              {item.title}
+            </button>
+            {canEdit && item.is_published === false && (
+              <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 shrink-0">
+                Draft — hidden from students
+              </span>
+            )}
             <span className="text-xs px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-500 shrink-0">
               {item.content_type}
             </span>
@@ -1898,13 +2019,39 @@ function ContentItemList({
               )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {(item.blocks?.length > 0 || item.content_type === 'ultra_document') && (
+            {(
               <button
                 onClick={() => setViewingItem(item)}
                 className="text-xs text-primary-600 hover:text-primary-700 transition-colors"
                 aria-label={`View ${item.title}`}
               >
                 View
+              </button>
+            )}
+            {!canEdit && progressByItem.get(item.id) !== 'completed' && (
+              <button
+                onClick={() => markCompleted.mutate(item.id)}
+                disabled={markCompleted.isPending}
+                className="text-xs text-primary-600 hover:text-primary-700 transition-colors disabled:opacity-50"
+              >
+                Mark complete
+              </button>
+            )}
+            {!canEdit && progressByItem.get(item.id) === 'completed' && (
+              <span className="text-xs text-success-700">Completed ✓</span>
+            )}
+            {canEdit && (
+              <button
+                onClick={() =>
+                  publishOne.mutate({
+                    itemId: item.id,
+                    published: item.is_published === false,
+                  })
+                }
+                disabled={publishOne.isPending}
+                className="text-xs text-primary-600 hover:text-primary-700 transition-colors disabled:opacity-50"
+              >
+                {item.is_published === false ? 'Publish' : 'Hide'}
               </button>
             )}
             {canEdit && item.content_type === 'ultra_document' && !item.learning_object && (
@@ -2036,33 +2183,62 @@ function ContentItemList({
           item={editingDocument}
         />
       )}
-      {viewingItem && (
-        <Modal open onClose={() => setViewingItem(null)} title={viewingItem.title} wide>
-          <div className="max-h-[70vh] overflow-y-auto">
-            {viewingItem.blocks?.length ? (
-              <BlockRenderer itemId={viewingItem.id} blocks={viewingItem.blocks} />
-            ) : (
-              <p className="text-sm text-neutral-500">No blocks in this document yet.</p>
-            )}
-          </div>
-        </Modal>
-      )}
+      <ContentItemViewer
+        open={!!viewingItem}
+        onClose={() => setViewingItem(null)}
+        itemId={viewingItem?.id ?? null}
+        onNavigate={(itemId) => {
+          const next = items.find((i) => i.id === itemId);
+          if (next) setViewingItem(next);
+        }}
+      />
     </div>
   );
 }
 
 // ── §3 tab contents ─────────────────────────────────────────────────
 
-function AnnouncementsTab({ announcements, isLoading }: { announcements: any[]; isLoading: boolean }) {
-  if (isLoading) return <p className="text-sm text-neutral-500">Loading announcements…</p>;
+function AnnouncementsTab({
+  announcements,
+  isLoading,
+  canEdit,
+  courseId,
+  offeringId,
+}: {
+  announcements: any[];
+  isLoading: boolean;
+  canEdit: boolean;
+  courseId: number;
+  offeringId: number;
+}) {
+  const queryClient = useQueryClient();
+  const [showForm, setShowForm] = useState(false);
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [isPinned, setIsPinned] = useState(false);
+  const [publishNow, setPublishNow] = useState(true);
 
-  if (announcements.length === 0) {
-    return (
-      <div className="p-8 text-center bg-white rounded-lg border border-neutral-200">
-        <p className="text-sm text-neutral-500">No announcements have been posted for this course yet.</p>
-      </div>
-    );
-  }
+  const create = useMutation({
+    mutationFn: () =>
+      announcementsApi.create({
+        title: title.trim(),
+        body: body.trim(),
+        tenant_wide: false,
+        course_offering: offeringId,
+        is_pinned: isPinned,
+        is_published: publishNow,
+        publish_at: null,
+      } as any),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['course-announcements', courseId] });
+      queryClient.invalidateQueries({ queryKey: ['announcements'] });
+      setTitle('');
+      setBody('');
+      setIsPinned(false);
+      setShowForm(false);
+    },
+    meta: { toast: { success: 'Announcement posted.' } },
+  });
 
   const isNew = (iso: string | null) => {
     if (!iso) return false;
@@ -2071,25 +2247,117 @@ function AnnouncementsTab({ announcements, isLoading }: { announcements: any[]; 
 
   return (
     <div className="space-y-3">
-      {announcements.map((a) => (
-        <article key={a.id} className="bg-white border border-neutral-200 rounded-lg p-4">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="text-sm font-semibold text-neutral-900">{a.title}</h3>
-            {a.is_pinned && (
-              <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Pinned</span>
-            )}
-            {isNew(a.published_at ?? a.created_at) && (
-              <span className="text-xs px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 font-semibold">
-                New
-              </span>
-            )}
+      {canEdit && !showForm && (
+        <div className="flex justify-end">
+          <button
+            onClick={() => setShowForm(true)}
+            disabled={!offeringId}
+            className="rounded bg-primary-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-primary-800 disabled:opacity-50"
+          >
+            + New announcement
+          </button>
+        </div>
+      )}
+      {canEdit && showForm && (
+        <form
+          className="space-y-3 rounded-lg border border-neutral-200 bg-white p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (title.trim() && body.trim()) create.mutate();
+          }}
+        >
+          <label className="block text-sm font-medium text-neutral-700">
+            Title *
+            <input
+              className="input mt-1"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+            />
+          </label>
+          <label className="block text-sm font-medium text-neutral-700">
+            Body *
+            <textarea
+              className="input mt-1"
+              rows={4}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              required
+            />
+          </label>
+          <div className="flex flex-wrap gap-4 text-sm text-neutral-700">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={publishNow}
+                onChange={(e) => setPublishNow(e.target.checked)}
+              />
+              Publish now (uncheck to save as draft)
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={isPinned}
+                onChange={(e) => setIsPinned(e.target.checked)}
+              />
+              Pin
+            </label>
           </div>
-          <p className="text-sm text-neutral-600 mt-1.5 whitespace-pre-line">{a.body}</p>
-          <p className="text-xs text-neutral-400 mt-2">
-            {a.author_name} · {new Date(a.published_at ?? a.created_at).toLocaleDateString()}
+          {create.isError && (
+            <p className="text-xs text-red-600">
+              Could not post the announcement.
+            </p>
+          )}
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={create.isPending || !title.trim() || !body.trim()}
+              className="rounded bg-primary-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-primary-800 disabled:opacity-50"
+            >
+              {publishNow ? 'Post announcement' : 'Save draft'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="rounded border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-100"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {isLoading ? (
+        <p className="text-sm text-neutral-500">Loading announcements…</p>
+      ) : announcements.length === 0 ? (
+        <div className="p-8 text-center bg-white rounded-lg border border-neutral-200">
+          <p className="text-sm text-neutral-500">
+            No announcements have been posted for this course yet.
           </p>
-        </article>
-      ))}
+        </div>
+      ) : (
+        announcements.map((a) => (
+          <article key={a.id} className="bg-white border border-neutral-200 rounded-lg p-4">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-sm font-semibold text-neutral-900">{a.title}</h3>
+              {a.is_pinned && (
+                <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Pinned</span>
+              )}
+              {a.is_published === false && (
+                <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Draft</span>
+              )}
+              {isNew(a.published_at ?? a.created_at) && (
+                <span className="text-xs px-1.5 py-0.5 rounded bg-primary-100 text-primary-700 font-semibold">
+                  New
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-neutral-600 mt-1.5 whitespace-pre-line">{a.body}</p>
+            <p className="text-xs text-neutral-400 mt-2">
+              {a.author_name} · {new Date(a.published_at ?? a.created_at).toLocaleDateString()}
+            </p>
+          </article>
+        ))
+      )}
     </div>
   );
 }
@@ -2144,7 +2412,7 @@ function GroupsTab({ offerings, isStaff }: { offerings: CourseOffering[]; isStaf
 function RightSidebar({
   course,
   offerings,
-  onOpenTab,
+  onMessage,
   canEdit,
   onEditCourse,
   onOpenDisplaySettings,
@@ -2152,7 +2420,7 @@ function RightSidebar({
 }: {
   course: any;
   offerings: CourseOffering[];
-  onOpenTab: (tab: CourseTab) => void;
+  onMessage: (userId: number, name: string, offeringId: number) => void;
   canEdit: boolean;
   onEditCourse: () => void;
   onOpenDisplaySettings: () => void;
@@ -2173,7 +2441,7 @@ function RightSidebar({
         <h2 id="faculty-heading" className="text-sm font-semibold text-neutral-900 mb-3">
           {t('courseDetail.faculty.title')}
         </h2>
-        <FacultyList primaryOffering={primaryOffering} onOpenTab={onOpenTab} />
+        <FacultyList primaryOffering={primaryOffering} onMessage={onMessage} />
       </section>
 
       {/* §5.2 Details & Actions */}
@@ -2281,7 +2549,7 @@ function RightSidebar({
   );
 }
 
-function FacultyList({ primaryOffering, onOpenTab }: { primaryOffering?: CourseOffering; onOpenTab: (t: CourseTab) => void }) {
+function FacultyList({ primaryOffering, onMessage }: { primaryOffering?: CourseOffering; onMessage: (userId: number, name: string, offeringId: number) => void }) {
   const { t } = useTranslation();
   const { data: assignmentsResp, isLoading } = useQuery({
     queryKey: ['teaching-assignments', primaryOffering?.id, 'sidebar'],
@@ -2315,8 +2583,12 @@ function FacultyList({ primaryOffering, onOpenTab }: { primaryOffering?: CourseO
             </span>
           </div>
           <button
-            onClick={() => onOpenTab('messages')}
-            className="p-1.5 rounded-md text-neutral-500 hover:text-primary-700 hover:bg-primary-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            onClick={() =>
+              primaryOffering.instructor &&
+              onMessage(primaryOffering.instructor, instructorName, primaryOffering.id)
+            }
+            disabled={!primaryOffering.instructor}
+            className="p-1.5 rounded-md text-neutral-500 hover:text-primary-700 hover:bg-primary-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:opacity-40"
             aria-label={t('courseDetail.faculty.message', { name: instructorName })}
             title={t('courseDetail.faculty.message', { name: instructorName })}
           >
@@ -2346,7 +2618,7 @@ function FacultyList({ primaryOffering, onOpenTab }: { primaryOffering?: CourseO
               </span>
             </div>
             <button
-              onClick={() => onOpenTab('messages')}
+              onClick={() => onMessage(a.user, a.user_name, primaryOffering.id)}
               className="p-1.5 rounded-md text-neutral-500 hover:text-primary-700 hover:bg-primary-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
               aria-label={t('courseDetail.faculty.message', { name: a.user_name })}
               title={t('courseDetail.faculty.message', { name: a.user_name })}
@@ -3018,6 +3290,7 @@ function ContentItemForm({ open, onClose, moduleId }: { open: boolean; onClose: 
   const [externalUrl, setExternalUrl] = useState('');
   const [order, setOrder] = useState(1);
   const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [visibleToStudents, setVisibleToStudents] = useState(true);
   const queryClient = useQueryClient();
 
   const createMutation = useMutation({
@@ -3030,6 +3303,7 @@ function ContentItemForm({ open, onClose, moduleId }: { open: boolean; onClose: 
         formData.append('body', body);
         formData.append('order', String(order));
         formData.append('document', documentFile);
+        formData.append('is_published', String(visibleToStudents));
         return apiClient.post('/content-items/', formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
@@ -3041,10 +3315,12 @@ function ContentItemForm({ open, onClose, moduleId }: { open: boolean; onClose: 
         content_text: body,
         content_url: contentType === 'video_embed' || contentType === 'video_link' ? videoUrl : externalUrl || '',
         order,
-      });
+        is_published: visibleToStudents,
+      } as any);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['content-items'] });
+      queryClient.invalidateQueries({ queryKey: ['modules'] });
       onClose();
       setTitle(''); setContentType('rich_text'); setBody(''); setVideoUrl('');
       setExternalUrl(''); setOrder(1); setDocumentFile(null);
@@ -3101,6 +3377,14 @@ function ContentItemForm({ open, onClose, moduleId }: { open: boolean; onClose: 
         <Field label="Order">
           <input className="input" type="number" min={1} value={order} onChange={(e) => setOrder(Number(e.target.value))} />
         </Field>
+        <label className="flex items-center gap-2 text-sm text-neutral-700">
+          <input
+            type="checkbox"
+            checked={visibleToStudents}
+            onChange={(e) => setVisibleToStudents(e.target.checked)}
+          />
+          Visible to students (uncheck to save as a hidden draft)
+        </label>
         {createMutation.isError && <ErrorBanner message="Failed to create content item." />}
         <Actions
           onCancel={onClose}

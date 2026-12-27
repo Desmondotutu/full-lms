@@ -166,6 +166,7 @@ class CourseListSerializer(serializers.ModelSerializer):
     # the banner so card and course header agree.
     theme_color = serializers.SerializerMethodField()
     banner_style = serializers.SerializerMethodField()
+    viewer_is_member = serializers.SerializerMethodField()
 
     class Meta:
         model = Course
@@ -175,8 +176,12 @@ class CourseListSerializer(serializers.ModelSerializer):
             "banner_image", "banner_alt_text", "banner_is_decorative",
             "section", "term_name", "offering_count",
             "program", "program_code", "program_name",
-            "theme_color", "banner_style",
+            "theme_color", "banner_style", "viewer_is_member",
         ]
+
+    def get_viewer_is_member(self, obj) -> bool:
+        ids = self.context.get("member_course_ids")
+        return obj.id in ids if ids else False
 
     def get_favorited(self, obj) -> bool:
         favorites = self.context.get("favorite_course_ids")
@@ -412,7 +417,33 @@ class CourseModuleSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
     def get_content_count(self, obj):
-        return obj.content_items.count()
+        # Recursive (child folders included) and role-aware: students
+        # must not be told a count that includes drafts they cannot see.
+        from academic.models import ContentItem, CourseModule
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        learner = (
+            user is not None and user.is_authenticated
+            and getattr(user, "role", "") in ("student", "guest", "observer")
+        )
+        module_ids = {obj.id}
+        frontier = [obj.id]
+        children = {}
+        for mid, parent_id in CourseModule.objects.filter(
+            course_id=obj.course_id,
+        ).values_list("id", "parent_id"):
+            children.setdefault(parent_id, []).append(mid)
+        while frontier:
+            current = frontier.pop()
+            for child in children.get(current, []):
+                if child not in module_ids:
+                    module_ids.add(child)
+                    frontier.append(child)
+        qs = ContentItem.objects.filter(module_id__in=module_ids)
+        if learner:
+            qs = qs.filter(is_published=True)
+        return qs.count()
 
     def get_depth(self, obj):
         return obj.depth()

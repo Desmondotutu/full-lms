@@ -273,6 +273,7 @@ class DashboardViewSet(viewsets.ViewSet):
             "offerings": [
                 {
                     "id": o.id,
+                    "course_id": o.course_id,
                     "course_code": o.course.code,
                     "course_title": o.course.title,
                     "section": o.section,
@@ -341,6 +342,7 @@ class DashboardViewSet(viewsets.ViewSet):
             "my_courses": [
                 {
                     "offering_id": o.id,
+                    "course_id": o.course_id,
                     "course_code": o.course.code,
                     "course_title": o.course.title,
                     "section": o.section,

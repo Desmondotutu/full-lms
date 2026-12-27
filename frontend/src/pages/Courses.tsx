@@ -374,7 +374,7 @@ function CourseCard({
 }) {
   const { t } = useTranslation();
   const open = courseIsOpen(course);
-  const clickable = open || !isLearner;
+  const clickable = open || !isLearner || !!course.viewer_is_member;
 
   // The card is a container, not a button: its star button lives inside it,
   // and nested interactive controls are an axe violation.
@@ -468,7 +468,7 @@ function CourseRow({
 }) {
   const { t } = useTranslation();
   const open = courseIsOpen(course);
-  const clickable = open || !isLearner;
+  const clickable = open || !isLearner || !!course.viewer_is_member;
 
   return (
     <tr

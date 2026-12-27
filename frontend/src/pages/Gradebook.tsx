@@ -46,8 +46,13 @@ export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }
   const [tab, setTab] = useState<Tab>(canGrade ? 'grid' : 'report');
   const [selectedOfferingId, setSelectedOfferingId] = useState<string>('');
 
-  const { data: offeringsResp } = useQuery({
-    queryKey: ['offerings', user?.role],
+  const {
+    data: offeringsResp,
+    isLoading: offeringsLoading,
+    isError: offeringsError,
+    refetch: refetchOfferings,
+  } = useQuery({
+    queryKey: ['offerings', user?.id, user?.role, 'gradebook'],
     queryFn: async () => {
       const params: Record<string, string> = {};
       if (user?.role === 'instructor') params.instructor_id = String(user.id);
@@ -140,7 +145,16 @@ export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }
         </select>
       </div>
 
-      {noOfferings && !selectedOfferingId ? (
+      {scopedOfferings === undefined && offeringsError ? (
+        <div className="p-12 text-center text-red-700 bg-white rounded-lg border border-red-200">
+          Your course offerings could not be loaded.{' '}
+          <button type="button" className="underline font-medium" onClick={() => refetchOfferings()}>
+            Retry
+          </button>
+        </div>
+      ) : scopedOfferings === undefined && offeringsLoading ? (
+        <TableSkeleton />
+      ) : noOfferings && !selectedOfferingId ? (
         <div className="p-12 text-center text-neutral-500 bg-white rounded-lg border border-neutral-200">
           {canGrade
             ? 'No offerings yet — add a course offering to grade it.'

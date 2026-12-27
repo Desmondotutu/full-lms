@@ -319,7 +319,7 @@ export function Sidebar({ role = 'student' }: SidebarProps) {
 
   const handleSignOut = async () => {
     await logout();
-    navigate('/login');
+    navigate('/login', { replace: true });
   };
 
   return (

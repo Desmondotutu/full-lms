@@ -64,11 +64,18 @@ class GroupMembershipSerializer(serializers.ModelSerializer):
         source="enrollment.student.id", read_only=True,
     )
     avatar_url = serializers.SerializerMethodField()
+    is_me = serializers.SerializerMethodField()
 
     class Meta:
         model = GroupMembership
         fields = ["id", "group", "enrollment", "student_name", "student_id",
-                  "avatar_url", "joined_at"]
+                  "avatar_url", "is_me", "joined_at"]
+
+    def get_is_me(self, obj) -> bool:
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        return bool(user and user.is_authenticated
+                    and obj.enrollment.student_id == user.id)
 
     def get_avatar_url(self, obj) -> str:
         from accounts.api.serializers import avatar_url_for

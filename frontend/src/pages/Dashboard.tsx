@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import { openCourseDetail } from '@/lib/courseNav';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
 import { dashboardApi, type DashboardData } from '@/api/dashboard';
@@ -146,6 +148,7 @@ function PlatformDashboard({ data }: { data: any }) {
 
 function AdminDashboard({ data }: { data: any }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { counts, offerings, recent_enrollments } = data;
 
   return (
@@ -187,7 +190,7 @@ function AdminDashboard({ data }: { data: any }) {
           ) : (
             <div className="space-y-2.5">
               {offerings.map((o: any) => (
-                <div key={o.id} className="rounded-lg border border-neutral-100 px-4 py-3 hover:border-neutral-200 transition-colors">
+                <button key={o.id} type="button" onClick={() => o.course_id && openCourseDetail(navigate, o.course_id)} className="block w-full text-left rounded-lg border border-neutral-100 px-4 py-3 hover:border-primary-300 transition-colors">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium text-neutral-900 truncate">
                       {o.course_code} · {o.course_title}
@@ -200,7 +203,7 @@ function AdminDashboard({ data }: { data: any }) {
                   <div className="mt-2">
                     <CapacityBar count={o.enrollment_count} capacity={o.capacity} />
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -239,6 +242,7 @@ function AdminDashboard({ data }: { data: any }) {
 
 function InstructorDashboard({ data }: { data: any }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { instructor_name, total_offerings, total_students, my_courses, students } = data;
 
   return (
@@ -260,7 +264,7 @@ function InstructorDashboard({ data }: { data: any }) {
           ) : (
             <div className="space-y-2.5">
               {my_courses.map((c: any) => (
-                <div key={c.offering_id} className="rounded-lg border border-neutral-100 px-4 py-3 hover:border-neutral-200 transition-colors">
+                <button key={c.offering_id} type="button" onClick={() => c.course_id && openCourseDetail(navigate, c.course_id)} className="block w-full text-left rounded-lg border border-neutral-100 px-4 py-3 hover:border-primary-300 transition-colors">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium text-neutral-900 truncate">
                       {c.course_code} · {c.course_title}
@@ -273,7 +277,7 @@ function InstructorDashboard({ data }: { data: any }) {
                   <div className="mt-2">
                     <CapacityBar count={c.enrollment_count} capacity={c.capacity} />
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -314,6 +318,7 @@ function InstructorDashboard({ data }: { data: any }) {
 
 function StudentDashboard({ data }: { data: any }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
 
   const handleDownloadTranscript = async () => {
     const res = await studentApi.transcript();
@@ -382,10 +387,14 @@ function StudentDashboard({ data }: { data: any }) {
               {data?.active_courses.map((c: any) => (
                 <div key={c.enrollment_id} className="rounded-lg border border-neutral-100 px-4 py-3 hover:border-neutral-200 transition-colors">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-neutral-900 truncate">
+                    <button
+                      type="button"
+                      onClick={() => c.course_id && openCourseDetail(navigate, c.course_id)}
+                      className="text-sm font-medium text-neutral-900 truncate text-left hover:text-primary-700 hover:underline"
+                    >
                       {c.course_code}
                       <span className="text-neutral-500 font-normal ml-1.5">{c.course_title}</span>
-                    </span>
+                    </button>
                     <StatusPill status={c.status} />
                   </div>
                   <div className="text-xs text-neutral-500 mt-0.5">
@@ -506,4 +515,4 @@ function CapacityBar({ count, capacity }: { count: number; capacity: number }) {
       <span className="text-xs text-neutral-500 tabular-nums whitespace-nowrap">{count}/{capacity}</span>
     </div>
   );
-}
+}

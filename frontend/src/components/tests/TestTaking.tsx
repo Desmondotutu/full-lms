@@ -292,6 +292,10 @@ export function TestTaking({
         setConfirmOpen(false);
         setPhase('submitted');
         queryClient.invalidateQueries({ queryKey: ['attempts'] });
+        queryClient.invalidateQueries({
+          queryKey: ['test-my-attempts', assessment.id],
+        });
+        queryClient.invalidateQueries({ queryKey: ['receipts'] });
         toast(
           auto
             ? t('tests.timeExpiredSubmitted', {
@@ -313,7 +317,7 @@ export function TestTaking({
         setSubmitting(false);
       }
     },
-    [attemptId, flushSaves, queryClient, t, toast],
+    [attemptId, assessment.id, flushSaves, queryClient, t, toast],
   );
 
   const doSubmitRef = useRef(doSubmit);
@@ -766,8 +770,8 @@ export function TestTaking({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm font-semibold text-neutral-900">
                       {t('tests.questionNumber', {
-                        defaultValue: 'Question {{number}}',
-                        number: index + 1,
+                        defaultValue: 'Question {{count}}',
+                        count: index + 1,
                       })}
                     </h4>
                     <div className="flex items-center gap-2 text-xs">
@@ -776,7 +780,14 @@ export function TestTaking({
                           {score} / {trimNumber(entry.max_mark) ?? entry.max_mark}
                         </span>
                       ) : null}
-                      {entry.correct !== undefined ? (
+                      {score === null ? (
+                        <span className="rounded-full bg-warning-50 px-2 py-0.5 font-semibold text-warning-700">
+                          {t('tests.awaitingMarking', {
+                            defaultValue: 'Awaiting marking',
+                          })}
+                        </span>
+                      ) : entry.correct !== undefined &&
+                        entry.correct !== null ? (
                         <span
                           className={`rounded-full px-2 py-0.5 font-semibold ${
                             entry.correct
@@ -988,8 +999,8 @@ export function TestTaking({
               aria-current={isCurrent ? 'true' : undefined}
               aria-label={[
                 t('tests.questionNumber', {
-                  defaultValue: 'Question {{number}}',
-                  number: index + 1,
+                  defaultValue: 'Question {{count}}',
+                  count: index + 1,
                 }),
                 isInfo
                   ? t('tests.information', { defaultValue: 'information' })
@@ -1023,8 +1034,8 @@ export function TestTaking({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">
             {t('tests.questionNumber', {
-              defaultValue: 'Question {{number}}',
-              number: currentIndex + 1,
+              defaultValue: 'Question {{count}}',
+              count: currentIndex + 1,
             })}
             {currentSlot.question.question_type !== 'informationitem' ? (
               <span className="normal-case tracking-normal">
@@ -1164,8 +1175,8 @@ export function TestTaking({
                       className="rounded border border-warning-600 bg-warning-50 px-2.5 py-1 text-xs font-medium text-warning-700 hover:bg-warning-50"
                     >
                       {t('tests.goToQuestion', {
-                        defaultValue: 'Question {{number}}',
-                        number: index + 1,
+                        defaultValue: 'Question {{count}}',
+                        count: index + 1,
                       })}
                     </button>
                   );

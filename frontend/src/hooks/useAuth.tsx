@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import apiClient from '@/api/client';
 import type { User } from '@/types/models';
 
@@ -18,6 +19,7 @@ interface AuthContextType extends AuthState {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [state, setState] = useState<AuthState>({
     user: null,
     isAuthenticated: false,
@@ -42,20 +44,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await apiClient.post<{ mfa_required?: boolean }>('/auth/login/', { email, password });
     const mfaRequired = !!res.data?.mfa_required;
     if (!mfaRequired) {
+      // Never carry the previous account's cached queries (e.g. staff
+      // course views) into the new session.
+      queryClient.clear();
       await fetchUser();
     }
     return { mfaRequired };
-  }, [fetchUser]);
+  }, [fetchUser, queryClient]);
 
   const verifyMfa = useCallback(async (code: string) => {
     await apiClient.post('/auth/mfa/verify/', { code });
+    queryClient.clear();
     await fetchUser();
-  }, [fetchUser]);
+  }, [fetchUser, queryClient]);
 
   const logout = useCallback(async () => {
-    await apiClient.post('/auth/logout/');
-    setState({ user: null, isAuthenticated: false, isLoading: false });
-  }, []);
+    try {
+      await apiClient.post('/auth/logout/');
+    } catch {
+      // A failed logout POST must not strand the UI in a signed-in
+      // state with no feedback: clear locally regardless; callers
+      // navigate to /login.
+    } finally {
+      queryClient.clear();
+      setState({ user: null, isAuthenticated: false, isLoading: false });
+    }
+  }, [queryClient]);
 
   return (
     <AuthContext.Provider value={{ ...state, login, verifyMfa, logout, fetchUser }}>

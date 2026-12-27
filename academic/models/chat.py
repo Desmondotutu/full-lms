@@ -20,6 +20,14 @@ from django.db import models
 class ChatChannel(models.Model):
     """An instructor-configured chat channel scoped to a course offering."""
 
+    class Kind(models.TextChoices):
+        CHANNEL = "channel", "Channel"
+        DM = "dm", "Direct Message"
+
+    kind = models.CharField(
+        max_length=20, choices=Kind.choices, default=Kind.CHANNEL, db_index=True,
+    )
+
     class MembershipPolicy(models.TextChoices):
         ALL_STUDENTS = "all_students", "All Students"
         SELECTED_MEMBERS = "selected_members", "Selected Members"

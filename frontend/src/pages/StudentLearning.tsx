@@ -7,11 +7,13 @@ import { contentProgressApi } from '@/api/contentDelivery';
 import { studentPreviewApi } from '@/api/preview';
 import { BlockRenderer } from '@/components/BlockRenderer';
 import { useRoles } from '@/hooks/useRoles';
+import { useNavigate } from 'react-router-dom';
 import type { StudentCourse, StudentPreviewCourse } from '@/types/models';
 
 export function StudentLearning() {
   const { hasAnyRole } = useRoles();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const isStaff = hasAnyRole(['institution_admin', 'platform_admin', 'instructor']);
 
   const { data: response, isLoading } = useQuery({
@@ -25,8 +27,10 @@ export function StudentLearning() {
   const exitPreview = useMutation({
     mutationFn: () => studentPreviewApi.exit(),
     onSuccess: () => {
+      const courseId = response?.student_preview?.course_id;
       queryClient.setQueryData(['student-preview-state'], { active: false });
       queryClient.invalidateQueries({ queryKey: ['student-my-courses'] });
+      if (courseId) navigate(`/courses/${courseId}`);
     },
   });
 

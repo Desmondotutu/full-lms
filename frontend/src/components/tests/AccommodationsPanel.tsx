@@ -49,6 +49,7 @@ export function AccommodationsPanel({
   const [credentialKind, setCredentialKind] = useState<CredentialKind | ''>('');
   const [credentialId, setCredentialId] = useState('');
   const [formError, setFormError] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
   const { data: accommodationsResp, isLoading, isError } = useQuery({
     queryKey: ['accommodations', assessmentId],
@@ -124,7 +125,10 @@ export function AccommodationsPanel({
 
   const remove = useMutation({
     mutationFn: accommodationsApi.remove,
-    onSuccess: invalidate,
+    onSuccess: () => {
+      setConfirmDeleteId(null);
+      invalidate();
+    },
     meta: {
       toast: {
         success: t('accommodations.removed', {
@@ -337,25 +341,40 @@ export function AccommodationsPanel({
                       >
                         {t('accommodations.edit', { defaultValue: 'Edit' })}
                       </button>
-                      <button
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              t('accommodations.deleteConfirm', {
-                                defaultValue:
-                                  'Remove this accommodation for {{name}}?',
-                                name: row.student_name,
-                              }),
-                            )
-                          ) {
-                            remove.mutate(row.id);
-                            if (editingId === row.id) resetForm();
-                          }
-                        }}
-                        className="text-xs text-red-500 hover:text-red-700"
-                      >
-                        {t('accommodations.delete', { defaultValue: 'Delete' })}
-                      </button>
+                      {confirmDeleteId === row.id ? (
+                        <>
+                          <span className="text-xs text-neutral-600 mr-2">
+                            {t('accommodations.deleteConfirm', {
+                              defaultValue: 'Remove for {{name}}?',
+                              name: row.student_name,
+                            })}
+                          </span>
+                          <button
+                            onClick={() => {
+                              remove.mutate(row.id);
+                              if (editingId === row.id) resetForm();
+                            }}
+                            disabled={remove.isPending}
+                            className="text-xs font-semibold text-red-600 hover:text-red-700 mr-2 disabled:opacity-50"
+                          >
+                            {remove.isPending ? 'Removing…' : 'Confirm'}
+                          </button>
+                          <button
+                            onClick={() => setConfirmDeleteId(null)}
+                            disabled={remove.isPending}
+                            className="text-xs text-neutral-500 hover:text-neutral-700 disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmDeleteId(row.id)}
+                          className="text-xs text-red-500 hover:text-red-700"
+                        >
+                          {t('accommodations.delete', { defaultValue: 'Delete' })}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

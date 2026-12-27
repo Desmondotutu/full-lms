@@ -387,14 +387,44 @@ class AssessmentAccommodationViewSet(viewsets.ModelViewSet):
         # P0c: an accommodation (and its reason) is the student's private
         # record. Non-staff only ever see their own rows — the student_id
         # filter above can narrow that further, never widen it.
-        if self.request.user.role not in self.STAFF_ROLES:
+        if not self._is_staff():
             qs = qs.filter(student=self.request.user)
         return qs
+
+    def _is_staff(self):
+        """System staff, or course staff for the target assessment.
+
+        The panel is shown on course ``isStaff`` (teaching assignments,
+        TOE roles, admin-wide staff), so the write gate must accept the
+        same people or Delete/Create silently 403 for them.
+        """
+        user = self.request.user
+        if user.role in self.STAFF_ROLES:
+            return True
+        assessment_id = (
+            self.request.data.get("assessment")
+            or self.request.query_params.get("assessment_id")
+        )
+        if not assessment_id and self.kwargs.get("pk"):
+            assessment_id = (
+                AssessmentAccommodation.objects.filter(pk=self.kwargs["pk"])
+                .values_list("assessment_id", flat=True).first()
+            )
+        if not assessment_id:
+            return False
+        course_id = (
+            Assessment.objects.filter(pk=assessment_id)
+            .values_list("course_offering__course_id", flat=True).first()
+        )
+        if not course_id:
+            return False
+        from academic.services.course_access import course_access
+        return course_access(user, course_id).is_staff
 
     def _deny_non_staff(self):
         # Granting yourself extra time must not be a self-service action:
         # writes are staff-only, reads are scoped in get_queryset.
-        if self.request.user.role not in self.STAFF_ROLES:
+        if not self._is_staff():
             return Response(
                 {"error": "Only staff can change accommodations."},
                 status=status.HTTP_403_FORBIDDEN,

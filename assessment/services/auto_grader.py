@@ -423,6 +423,8 @@ def grade_attempt(attempt) -> dict:
             "passed": attempt.passed,
         }
 
+    from assessment.services.gradebook_sync import sync_attempt_to_gradebook
+    sync_attempt_to_gradebook(attempt)
     return {
         "graded": graded,
         "pending_manual": pending_manual,

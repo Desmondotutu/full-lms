@@ -106,6 +106,27 @@ class ChatChannelViewSet(viewsets.ModelViewSet):
             )
         serializer.save()
 
+    @action(detail=False, methods=["post"])
+    def dm(self, request):
+        """POST /chat/channels/dm/ {offering, user_id} — open/create a DM."""
+        offering = get_object_or_404(
+            CourseOffering, pk=request.data.get("offering"),
+        )
+        try:
+            channel = chat_service.open_dm(
+                offering=offering,
+                user=request.user,
+                other_user_id=int(request.data.get("user_id")),
+            )
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "user_id must be an integer."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(ChatChannelSerializer(channel).data)
+
     # ── Members ────────────────────────────────────────────────────────
 
     @action(detail=True, methods=["get"])
@@ -199,11 +220,22 @@ class ChatChannelViewSet(viewsets.ModelViewSet):
                     {"detail": "hours must be an integer."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-        page = self.paginate_queryset(qs)
-        ser = ChatMessageSerializer(page if page is not None else qs, many=True)
-        if page is not None:
-            return self.get_paginated_response(ser.data)
-        return Response(ser.data)
+        # Latest window, ascending for display: the default first page
+        # hid every message past page 1, so new messages never appeared.
+        try:
+            limit = min(max(int(request.query_params.get("limit", 200)), 1), 500)
+        except (TypeError, ValueError):
+            limit = 200
+        total = qs.count()
+        latest = list(qs.order_by("-id")[:limit])
+        latest.reverse()
+        # Keep the paginated envelope existing clients/tests expect.
+        return Response({
+            "count": total,
+            "next": None,
+            "previous": None,
+            "results": ChatMessageSerializer(latest, many=True).data,
+        })
 
 
 class ChatMessageViewSet(viewsets.GenericViewSet):

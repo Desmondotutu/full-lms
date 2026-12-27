@@ -204,6 +204,7 @@ function AnnouncementForm({
   const [offeringId, setOfferingId] = useState(announcement?.course_offering ?? '');
   const [isPinned, setIsPinned] = useState(announcement?.is_pinned ?? false);
   const [sendEmailCopy, setSendEmailCopy] = useState(announcement?.send_email_copy ?? false);
+  const [publishNow, setPublishNow] = useState(announcement?.is_published ?? true);
   // datetime-local value (local time); empty = publish immediately/draft.
   const [publishAt, setPublishAt] = useState(
     announcement?.publish_at && new Date(announcement.publish_at) > new Date()
@@ -219,6 +220,7 @@ function AnnouncementForm({
     setOfferingId(announcement?.course_offering ?? '');
     setIsPinned(announcement?.is_pinned ?? false);
     setSendEmailCopy(announcement?.send_email_copy ?? false);
+    setPublishNow(announcement?.is_published ?? true);
     setPublishAt('');
   };
 
@@ -246,9 +248,7 @@ function AnnouncementForm({
         // the current publish state.
         ...(scheduled
           ? { is_published: true, publish_at: scheduled.toISOString() }
-          : isEdit
-            ? {}
-            : { publish_at: null }),
+          : { is_published: publishNow, publish_at: null }),
       };
       if (isEdit) {
         await announcementsApi.update(announcement!.id, payload);
@@ -313,7 +313,7 @@ function AnnouncementForm({
               onChange={(e) => setPublishAt(e.target.value)}
             />
             <span className="block text-xs text-neutral-500 mt-1">
-              Students see it from this time; leave empty to publish manually.
+              Students see it from this time; leave empty to publish now (or save as draft below).
             </span>
           </label>
           <label className="flex items-center gap-2 pb-1">
@@ -324,6 +324,15 @@ function AnnouncementForm({
               onChange={(e) => setSendEmailCopy(e.target.checked)}
             />
             <span className="text-sm text-neutral-700">Email a copy to students on publish</span>
+          </label>
+          <label className="flex items-center gap-2 pb-1">
+            <input
+              type="checkbox"
+              className="rounded border-neutral-300"
+              checked={publishNow}
+              onChange={(e) => setPublishNow(e.target.checked)}
+            />
+            <span className="text-sm text-neutral-700">Publish now (uncheck to save as draft)</span>
           </label>
         </div>
 
@@ -359,7 +368,7 @@ function AnnouncementForm({
             disabled={!title || !body || saveMutation.isPending}
             className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {saveMutation.isPending ? 'Saving...' : isEdit ? 'Save Changes' : 'Create'}
+            {saveMutation.isPending ? 'Saving...' : isEdit ? 'Save Changes' : publishNow || publishAt ? 'Publish' : 'Save Draft'}
           </button>
         </div>
       </div>
