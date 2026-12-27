@@ -418,7 +418,7 @@ class OpenAIBackend(AIProviderBackend):
 
     def _call_api(self, prompt: str, input_content: str, **kwargs) -> tuple[str, str]:
         client = self._get_client()
-        base_url = self._config.base_url or "https://api.openai.com/v1"
+        base_url = (self._config.base_url or "https://api.openai.com/v1").rstrip("/")
 
         temperature = kwargs.get("temperature", 0.3)
         max_tokens = kwargs.get("max_tokens", self._model_info.max_tokens)
@@ -721,6 +721,16 @@ def create_backend(
     if model_info is None:
         logger.error("No model info found for '%s'", model_key)
         return None
+
+    if provider == "custom_openai" and config.default_model \
+            and config.default_model != "default":
+        # The registry entry is a placeholder ("custom/default" →
+        # wire name "default"); the operator names the real model via
+        # CUSTOM_OPENAI_MODEL, and that is what the endpoint expects
+        # in the request. Pricing stays the registry entry's (zero).
+        from dataclasses import replace
+
+        model_info = replace(model_info, model_id=config.default_model)
 
     extra = {
         "policy": policy,

@@ -292,11 +292,15 @@ PROVIDER_CONFIGS: dict[str, ProviderConfig] = {
     ),
     "custom_openai": ProviderConfig(
         # Generic OpenAI-compatible endpoint: the tenant names the base
-        # URL and the model; the wire format does the rest.
+        # URL and the model; the wire format does the rest. The endpoint
+        # is operator-chosen and typically on the operator's own network
+        # (e.g. a local gateway), so the region defaults to ``local`` —
+        # set CUSTOM_OPENAI_REGION if it actually runs elsewhere, or
+        # region pinning will (correctly) refuse it.
         api_key=os.getenv("CUSTOM_OPENAI_API_KEY", ""),
         base_url=os.getenv("CUSTOM_OPENAI_BASE_URL", ""),
         default_model=os.getenv("CUSTOM_OPENAI_MODEL", "default"),
-        region="us",
+        region=os.getenv("CUSTOM_OPENAI_REGION", "local"),
     ),
 }
 
@@ -356,6 +360,11 @@ def get_provider_config(provider: str) -> Optional[ProviderConfig]:
                 max_retries=getattr(settings, "AI_MAX_RETRIES", config.max_retries),
                 circuit_breaker_threshold=config.circuit_breaker_threshold,
                 circuit_breaker_cooldown=config.circuit_breaker_cooldown,
+                # Region pinning must survive a settings override —
+                # dropping it here silently re-homed every provider
+                # to the dataclass default ("us").
+                region=provider_settings.get("region", config.region),
+                self_hosted=provider_settings.get("self_hosted", config.self_hosted),
             )
     except Exception:
         pass

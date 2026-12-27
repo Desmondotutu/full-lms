@@ -28,6 +28,7 @@ unit-tested and reused by Celery tasks.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
@@ -50,6 +51,18 @@ PROVIDER_REGIONS: dict[str, str] = {
     "ollama": REGION_LOCAL,
     "vllm": REGION_LOCAL,
     "lmstudio": REGION_LOCAL,
+    # Sprint 23 roster — regions mirror ai.provider_config so pinning
+    # applies to them instead of refusing them as unknown providers.
+    "azure_openai": REGION_EU,
+    "aws_bedrock": REGION_US,
+    "google_gemini": REGION_US,
+    "mistral": REGION_EU,
+    "meta_llama": REGION_US,
+    "cohere": REGION_EU,
+    # Operator-chosen OpenAI-compatible endpoint: typically on the
+    # operator's own network (a local gateway), hence ``local`` unless
+    # the operator declares otherwise.
+    "custom_openai": os.getenv("CUSTOM_OPENAI_REGION", REGION_LOCAL),
 }
 
 
