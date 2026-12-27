@@ -51,11 +51,18 @@ def celery_eager_mode():
 
     previous = (celery_app.conf.task_always_eager,
                 celery_app.conf.task_eager_propagates)
-    celery_app.conf.task_always_eager = True
-    celery_app.conf.task_eager_propagates = True
+    # Celery 5.6 resolves configuration through the uppercase settings names;
+    # assigning the lowercase attributes (or update(task_always_eager=True))
+    # silently no-ops, so eager mode never turned on. Use the uppercase keys.
+    celery_app.conf.update(
+        CELERY_TASK_ALWAYS_EAGER=True,
+        CELERY_TASK_EAGER_PROPAGATES=True,
+    )
     yield
-    (celery_app.conf.task_always_eager,
-     celery_app.conf.task_eager_propagates) = previous
+    celery_app.conf.update(
+        CELERY_TASK_ALWAYS_EAGER=previous[0],
+        CELERY_TASK_EAGER_PROPAGATES=previous[1],
+    )
 
 
 # ── Per-test fixtures ───────────────────────────────────────────────────────

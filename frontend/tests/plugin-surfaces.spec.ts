@@ -15,6 +15,11 @@
  * `enabled: false` for both slugs, and reloads. That is the same payload the
  * server sends when the add-ons are off; the components read it the same way.
  *
+ * Register the route on the CONTEXT, not the page: the app's service worker
+ * (public/sw.js) intercepts GET /api/ fetches, and Playwright's page.route()
+ * cannot see service-worker-handled requests. context.route() sees the
+ * service worker's own fetch and fulfils it.
+ *
  * The course is found through the API, not pinned: it must hold at least one
  * content item and its viewer must be staff, because the Analytics tab is
  * instructor-only. Nothing is written, so the seed is untouched.
@@ -72,7 +77,7 @@ test('a disabled add-on hides the analytics tab and the accessibility button', a
   ).toBeVisible({ timeout: 20_000 });
 
   // ── Disabled: the tab and the button are gone ──────────────────────
-  await page.route('**/api/v1/plugins/', (route) => route.fulfill({ json: BOTH_ADD_ONS_OFF }));
+  await page.context().route('**/api/v1/plugins/', (route) => route.fulfill({ json: BOTH_ADD_ONS_OFF }));
 
   // The page draws before the registry query returns, so wait for that
   // response instead of sleeping. Both surfaces read the same `enabled` state.
