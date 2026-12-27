@@ -69,6 +69,11 @@ class StudentDashboardService:
             "active_courses": [
                 {
                     "enrollment_id": e.id,
+                    # The student dashboard's CourseMapPanel keys its
+                    # /course-map/ request on the course id; without it the
+                    # panel received undefined, never fetched, and always
+                    # rendered "Course map unavailable."
+                    "course_id": e.course_offering.course_id,
                     "course_code": e.course_offering.course.code,
                     "course_title": e.course_offering.course.title,
                     "section": e.course_offering.section,

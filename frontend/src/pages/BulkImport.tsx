@@ -4,6 +4,7 @@ import { offeringsApi } from '@/api/courses';
 import apiClient from '@/api/client';
 import { useAuth } from '@/hooks/useAuth';
 import { unpackList } from '@/api/pagination';
+import type { CourseOffering } from '@/types/models';
 
 interface ImportResult {
   total_rows: number;
@@ -27,10 +28,17 @@ export function BulkImport() {
 
   const { data: offeringsResp } = useQuery({
     queryKey: ['offerings'],
-    queryFn: async () => { const res = await offeringsApi.list(); return res.data; },
+    // Cache the unpacked array, matching Announcements, the other
+    // ['offerings'] consumer that renders data directly. Caching the raw
+    // paginated response here meant whichever page fetched first decided
+    // the shape for both, and the loser crashed on `.map is not a
+    // function` when switching pages quickly. The render-time unpackList
+    // below still tolerates a raw response cached by Enrollments'
+    // EnrollForm, which stores res.data under the same key.
+    queryFn: async () => { const res = await offeringsApi.list(); return unpackList<CourseOffering>(res.data); },
     staleTime: 60_000,
   });
-  const offerings = unpackList(offeringsResp);
+  const offerings = unpackList<CourseOffering>(offeringsResp as any);
 
   if (!canImport) {
     return (

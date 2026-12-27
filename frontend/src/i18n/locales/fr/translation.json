@@ -934,6 +934,7 @@
     "covered": "Couvert",
     "remaining": "Restant",
     "coveredShort": "couvert",
+    "progress": "{{covered}} modules couverts sur {{total}}",
     "empty": "Aucun module pour le moment.",
     "error": "Impossible de charger la carte du cours.",
     "rule": {

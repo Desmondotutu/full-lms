@@ -934,6 +934,7 @@
     "covered": "مغطى",
     "remaining": "متبقي",
     "coveredShort": "مغطى",
+    "progress": "تمت تغطية {{covered}} من {{total}} وحدات",
     "empty": "لا توجد وحدات بعد.",
     "error": "تعذر تحميل خريطة الدورة.",
     "rule": {

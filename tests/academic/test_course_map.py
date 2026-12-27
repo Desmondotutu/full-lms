@@ -357,3 +357,50 @@ class TestDefaultRule:
         service = CourseMapService(covered_rule=D5_OPTION_B)
         result = service.for_student(course_data["course"], student)
         assert result["covered_rule"] == D5_OPTION_B
+
+
+# ── Routed learner endpoint: GET /api/course-map/?course_id=<id> ──────────
+# Regression (student dashboard "Course map unavailable."): a course with
+# no map data must return a well-formed empty map with 200 for an enrolled
+# student, and a student who is not enrolled must not receive the course's
+# module structure.
+
+@pytest.mark.django_db
+class TestLearnerEndpointEmptyMap:
+    def _get(self, user, course):
+        from rest_framework.test import APIClient
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client.get("/api/course-map/", {"course_id": course.id})
+
+    def test_enrolled_student_course_without_modules_gets_200_empty_map(
+        self, course_data, student, enrolled,
+    ):
+        res = self._get(student, course_data["course"])
+        assert res.status_code == 200
+        assert res.data["course_id"] == course_data["course"].id
+        assert res.data["modules"] == []
+        assert res.data["covered_count"] == 0
+        assert res.data["total_count"] == 0
+        assert res.data["next_remaining_module_id"] is None
+
+    def test_enrolled_student_with_modules_sees_them(
+        self, course_data, student, enrolled, modules,
+    ):
+        res = self._get(student, course_data["course"])
+        assert res.status_code == 200
+        assert res.data["total_count"] == 2
+        assert [m["title"] for m in res.data["modules"]] == ["Module 1", "Module 2"]
+
+    def test_unenrolled_student_gets_empty_map_not_course_structure(
+        self, course_data, modules, db,
+    ):
+        from django.contrib.auth import get_user_model
+        stranger = get_user_model().objects.create(
+            email="outsider@test.com", first_name="Out", last_name="Sider",
+            role="student", is_active=True,
+        )
+        res = self._get(stranger, course_data["course"])
+        assert res.status_code == 200
+        assert res.data["modules"] == []
+        assert res.data["total_count"] == 0

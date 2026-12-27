@@ -41,7 +41,9 @@ export function CourseForm({ open, onClose, course }: CourseFormProps) {
     queryKey: ['institutions'],
     queryFn: async () => {
       const res = await institutionsApi.list();
-      return res.data;
+      // Cache the unpacked array: ['institutions'] is shared with
+      // ReferenceData, which caches arrays (mixed shapes crashed it).
+      return unpackList(res.data);
     },
     staleTime: 5 * 60_000,
   });
@@ -51,7 +53,7 @@ export function CourseForm({ open, onClose, course }: CourseFormProps) {
     queryKey: ['departments'],
     queryFn: async () => {
       const res = await departmentsApi.list();
-      return res.data;
+      return unpackList(res.data);
     },
     staleTime: 5 * 60_000,
   });

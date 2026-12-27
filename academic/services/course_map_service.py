@@ -34,19 +34,33 @@ def _covered_rule(items, progress_by_item):
 
 def learner_course_map(course_id, user):
     course = Course.objects.get(pk=course_id)
-    modules = list(CourseModule.objects.filter(course=course).order_by("order", "id"))
-    items_by_module = {}
-    for m in modules:
-        items_by_module[m.id] = list(ContentItem.objects.filter(module=m).order_by("order", "id"))
 
     # Find the learner's enrollment in one of this course's offerings.
     enrollment = Enrollment.objects.filter(
         student=user, course_offering__course=course, status="active"
     ).first()
+    if enrollment is None:
+        # Not enrolled: a well-formed empty map (200), never the course's
+        # module/item structure. Mirrors CourseMapService.for_student.
+        # A course with no modules likewise returns modules=[] below —
+        # "no map yet" is an empty state, not an error.
+        return {
+            "course_id": course.id,
+            "user_id": getattr(user, "id", None),
+            "modules": [],
+            "covered_count": 0,
+            "total_count": 0,
+            "next_remaining_module_id": None,
+        }
+
+    modules = list(CourseModule.objects.filter(course=course).order_by("order", "id"))
+    items_by_module = {}
+    for m in modules:
+        items_by_module[m.id] = list(ContentItem.objects.filter(module=m).order_by("order", "id"))
+
     progress_by_item = {}
-    if enrollment is not None:
-        for p in ContentProgress.objects.filter(enrollment=enrollment):
-            progress_by_item[p.content_item_id] = p
+    for p in ContentProgress.objects.filter(enrollment=enrollment):
+        progress_by_item[p.content_item_id] = p
 
     module_rows = []
     covered = 0
@@ -222,6 +236,9 @@ class CourseMapService:
         if enrollment is None:
             return {
                 "course_id": course.id,
+                "course_code": course.code,
+                "course_title": course.title,
+                "student_id": getattr(student, "id", None),
                 "modules": [],
                 "summary": {"covered": 0, "remaining": 0, "total": 0},
                 "covered_rule": self.covered_rule,
@@ -231,6 +248,9 @@ class CourseMapService:
         if not modules:
             return {
                 "course_id": course.id,
+                "course_code": course.code,
+                "course_title": course.title,
+                "student_id": getattr(student, "id", None),
                 "modules": [],
                 "summary": {"covered": 0, "remaining": 0, "total": 0},
                 "covered_rule": self.covered_rule,
@@ -256,13 +276,18 @@ class CourseMapService:
             else:
                 remaining += 1
             module_rows.append({
+                "id": m.id,
                 "title": m.title,
+                "order": m.order,
                 "status": status,
                 "remaining_work": rw,
             })
 
         return {
             "course_id": course.id,
+            "course_code": course.code,
+            "course_title": course.title,
+            "student_id": getattr(student, "id", None),
             "modules": module_rows,
             "summary": {"covered": covered, "remaining": remaining, "total": len(module_rows)},
             "covered_rule": self.covered_rule,

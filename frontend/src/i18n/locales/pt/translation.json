@@ -934,6 +934,7 @@
     "covered": "Coberto",
     "remaining": "Restante",
     "coveredShort": "coberto",
+    "progress": "{{covered}} de {{total}} módulos cobertos",
     "empty": "Ainda não há módulos.",
     "error": "Não foi possível carregar o mapa do curso.",
     "rule": {

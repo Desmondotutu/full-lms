@@ -86,6 +86,7 @@ export interface StudentDashboardData {
   };
   active_courses: Array<{
     enrollment_id: number;
+    course_id: number;
     course_code: string;
     course_title: string;
     section: string;

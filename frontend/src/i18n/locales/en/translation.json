@@ -934,6 +934,7 @@
     "covered": "Covered",
     "remaining": "Remaining",
     "coveredShort": "covered",
+    "progress": "{{covered}} of {{total}} modules covered",
     "empty": "No modules yet.",
     "error": "Could not load the course map.",
     "rule": {

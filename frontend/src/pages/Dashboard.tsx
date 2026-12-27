@@ -391,7 +391,7 @@ function StudentDashboard({ data }: { data: any }) {
                   <div className="text-xs text-neutral-500 mt-0.5">
                     {c.term} · {c.credits} {t('common.credits')} · {t('common.section')} {c.section}
                   </div>
-                  <CourseMapPanel courseId={c.id} />
+                  <CourseMapPanel courseId={c.course_id} />
                 </div>
               ))}
             </div>

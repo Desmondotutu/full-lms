@@ -31,6 +31,15 @@ const proxy: Record<string, ProxyOptions> = {
     target: 'http://localhost:8000',
     changeOrigin: true,
   },
+  // The Version & Health panel fetches Django's observability endpoint
+  // directly (fetch('/health/') in HealthPanel.tsx) — it lives outside
+  // /api, so without this entry Vite answers with the SPA index.html and
+  // the panel can only report "Overall status unknown". This is the only
+  // non-/api path the frontend calls (no /ws or similar anywhere in src).
+  '/health': {
+    target: 'http://localhost:8000',
+    changeOrigin: true,
+  },
 }
 
 // https://vite.dev/config/

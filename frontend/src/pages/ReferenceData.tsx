@@ -73,13 +73,24 @@ export function ReferenceData() {
 // ── Generic pattern for each tab ─────────────────────────────────
 
 function useTabData<T>(queryKey: string, fetchFn: () => Promise<{ data: any }>) {
-  return useQuery({
+  const query = useQuery({
     queryKey: [queryKey],
     queryFn: async () => {
       const res = await fetchFn();
       return unpackList(res.data) as T[];
     },
   });
+  // These keys are shared with other screens that disagree about what to
+  // cache: CourseForm stores the RAW paginated response under
+  // ['institutions'] / ['departments'] while this page (and
+  // TrainingPrograms) store the unpacked array. React Query dedupes by
+  // key alone, so arriving here right after Courses rendered the cached
+  // {count, results} object as `rows` and CrudSection died on
+  // `rows.map is not a function` before the background refetch could
+  // replace it. Normalise at render time — unpackList accepts both
+  // shapes — so the cached shape can never crash this page, whoever
+  // wrote it. (Same hazard useTerms documents for ['terms'].)
+  return { ...query, data: unpackList<T>(query.data as any) };
 }
 
 // ── Institutions ─────────────────────────────────────────────────
@@ -366,7 +377,11 @@ interface CrudSectionProps {
   children: React.ReactNode;
 }
 
-function CrudSection({ title, rows, isLoading, columns, onAdd, onEdit, onDelete, children }: CrudSectionProps) {
+function CrudSection({ title, rows: rawRows, isLoading, columns, onAdd, onEdit, onDelete, children }: CrudSectionProps) {
+  // Belt and braces against the shared-cache shape mismatch described in
+  // useTabData: a paginated object must render as its results, never
+  // reach rows.map and take the page to the error boundary.
+  const rows = unpackList<Record<string, any>>(rawRows as any);
   return (
     <div>
       <div className="flex items-center justify-between mb-4">

@@ -388,7 +388,7 @@ function EnrollForm({ open, onClose }: { open: boolean; onClose: () => void }) {
 
   const { data: offeringsResp } = useQuery({
     queryKey: ['offerings'],
-    queryFn: async () => { const res = await offeringsApi.list(); return res.data; },
+    queryFn: async () => { const res = await offeringsApi.list(); return unpackList(res.data); },
     staleTime: 60_000,
   });
   const offerings = unpackList(offeringsResp);
