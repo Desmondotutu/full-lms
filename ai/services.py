@@ -468,11 +468,26 @@ class OpenAIBackend(AIProviderBackend):
         if not choices:
             raise RuntimeError("OpenAI returned no choices in the response")
 
-        content = choices[0].get("message", {}).get("content", "")
+        choice = choices[0]
+        message = choice.get("message", {}) or {}
+        content = message.get("content", "")
 
-        # Token counts are measured via tiktoken in the base evaluate() method.
-        # The API-reported usage (data["usage"]) is informational and can be
-        # accessed by overrides if needed.
+        # Some OpenAI-compatible gateways return content as a list of
+        # parts rather than a string; str(list) is unparseable downstream,
+        # so join the text parts. Reasoning models behind gateways may
+        # also leave content empty and put the answer in
+        # reasoning_content — use it rather than reporting an empty reply.
+        if isinstance(content, list):
+            content = "".join(
+                part.get("text", "") if isinstance(part, dict) else str(part)
+                for part in content
+            )
+        if not content:
+            content = (
+                message.get("reasoning_content")
+                or message.get("refusal")
+                or ""
+            )
 
         return str(content), str(request_id)
 
@@ -767,23 +782,119 @@ def create_backend(
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def _extract_json_from_text(text: str) -> Optional[dict]:
-    """Extract a JSON object from text that may contain markdown fences."""
+def _balanced_json_candidates(text: str):
+    """
+    Yield balanced ``{...}`` substrings, string- and escape-aware.
+
+    A greedy ``{.*}`` regex spans from the first brace to the last, so any
+    prose commentary containing braces — or trailing commentary after the
+    object — corrupts the candidate. Scanning for balanced objects lets
+    each plausible object be tried on its own. An unbalanced tail (the
+    reply was cut off mid-object) yields nothing, which is how truncation
+    stays a refusal rather than a half-applied draft.
+    """
+    starts = [i for i, ch in enumerate(text) if ch == "{"]
+    for start in starts:
+        depth = 0
+        in_string = False
+        escaped = False
+        for i in range(start, len(text)):
+            ch = text[i]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    in_string = False
+                continue
+            if ch == '"':
+                in_string = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    yield text[start:i + 1]
+                    break
+
+
+def _loads_lenient(candidate: str) -> Optional[dict]:
+    """json.loads, with one repair pass for trailing commas."""
     import re
 
-    # Try ```json ... ``` blocks
-    fence_match = re.search(r"```(?:json)?\s*\n(.*?)\n\s*```", text, re.DOTALL)
-    if fence_match:
+    for text in (candidate, re.sub(r",\s*([}\]])", r"\1", candidate)):
         try:
-            return json.loads(fence_match.group(1))
-        except json.JSONDecodeError:
-            pass
-
-    # Try raw JSON object anywhere in the text
-    for match in re.finditer(r"\{.*\}", text, re.DOTALL):
-        try:
-            return json.loads(match.group(0))
-        except json.JSONDecodeError:
+            data = json.loads(text)
+        except (json.JSONDecodeError, ValueError):
             continue
+        if isinstance(data, dict):
+            return data
+    return None
+
+
+def _extract_json_from_text(text: str) -> Optional[dict]:
+    """
+    Extract a JSON object from a model reply.
+
+    Gateways and models wrap structured output in markdown fences, precede
+    it with commentary ("Here is the course structure:"), or append a
+    closing remark — all refused as ``not_json`` by the previous
+    fence-or-greedy-regex extractor even when a perfectly valid object was
+    present (observed live against a local OpenAI-compatible gateway,
+    27 Dec 2026). Order: whole text, fenced blocks, then every balanced
+    object in the text. Shape validation still happens in the caller —
+    extraction being lenient never means acceptance is.
+    """
+    import re
+
+    if not text or not text.strip():
+        return None
+
+    data = _loads_lenient(text.strip())
+    if data is not None:
+        return data
+
+    for fence in re.finditer(r"```(?:json)?\s*(.*?)```", text, re.DOTALL):
+        data = _loads_lenient(fence.group(1).strip())
+        if data is not None:
+            return data
+        for candidate in _balanced_json_candidates(fence.group(1)):
+            data = _loads_lenient(candidate)
+            if data is not None:
+                return data
+
+    for candidate in _balanced_json_candidates(text):
+        data = _loads_lenient(candidate)
+        if data is not None:
+            return data
 
     return None
+
+
+def _looks_truncated(text: str) -> bool:
+    """True when the reply starts a JSON object it never finishes."""
+    if not text:
+        return False
+    # Ignore braces inside strings when counting balance.
+    depth = 0
+    in_string = False
+    escaped = False
+    saw_open = False
+    for ch in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch == "{":
+            depth += 1
+            saw_open = True
+        elif ch == "}":
+            depth -= 1
+    return saw_open and (depth > 0 or in_string)

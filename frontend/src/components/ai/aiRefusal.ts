@@ -32,6 +32,8 @@ export function refusalGuidanceKey(code: string): string | null {
     case 'invalid_assessment':
     case 'invalid_structure':
     case 'not_json':
+    case 'truncated_json':
+    case 'empty_reply':
     case 'missing_keys':
     case 'wrong_count':
     case 'bad_bloom_level':

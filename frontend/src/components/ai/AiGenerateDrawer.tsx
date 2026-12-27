@@ -26,7 +26,7 @@
  * editing is already gated (canEdit / isStaff); the drawer assumes staff.
  * Mount it only while open so each opening starts from fresh state.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -181,6 +181,16 @@ export function AiGenerateDrawer({
     enabled: open && !isCourse,
   });
   const bankOptions = banks.data ?? [];
+
+  // With exactly one bank there is nothing to choose — preselect it
+  // instead of making the instructor open the dropdown (whose mouse
+  // selection also proved flaky in the drawer).
+  const onlyBankId = bankOptions.length === 1 ? bankOptions[0].id : null;
+  useEffect(() => {
+    if (categoryId === null && onlyBankId !== null) {
+      setCategoryId(onlyBankId);
+    }
+  }, [categoryId, onlyBankId]);
 
   const outcomes = outcomesText
     .split('\n')

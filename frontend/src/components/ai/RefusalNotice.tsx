@@ -31,7 +31,16 @@ export function RefusalNotice({ refusal }: { refusal: Refusal }) {
         </p>
       )}
       {refusal.rawResponse && (
-        <details className="mt-3">
+        <details
+          className="mt-3"
+          open={[
+            'not_json',
+            'truncated_json',
+            'empty_reply',
+            'missing_keys',
+            'wrong_count',
+          ].includes(refusal.code)}
+        >
           <summary className="cursor-pointer text-xs font-medium text-amber-800">
             {t('aiOps.refusal.modelSaid')}
           </summary>

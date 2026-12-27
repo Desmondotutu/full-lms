@@ -144,7 +144,15 @@ MODEL_REGISTRY: dict[str, ModelInfo] = {
     "custom/default": ModelInfo(
         provider="custom_openai", model_id="default",
         display_name="Custom OpenAI-compatible",
-        input_price_per_1m=0.0, output_price_per_1m=0.0),
+        input_price_per_1m=0.0, output_price_per_1m=0.0,
+        # Many OpenAI-compatible gateways choke on or mishandle
+        # response_format=json_object (error text with a 200, empty
+        # content); the generator prompts demand JSON and the extractor
+        # is lenient, so do not send it to an unknown gateway.
+        supports_json_mode=False,
+        # Structured drafts (a multi-week course design) need headroom;
+        # reasoning models behind gateways spend output tokens thinking.
+        max_tokens=8192),
     # ── Self-hosted (Phase 2 Sprint 12 §3.8) ───────────────────────────
     # Free at the margin because the compute is the operator's own, and
     # pinned to the `local` region by PROVIDER_CONFIGS below.

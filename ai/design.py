@@ -123,7 +123,8 @@ def course_design_prompt(*, brief: str, weeks: int) -> str:
     return (
         "You are helping an instructor design a course. Read the brief and "
         "produce a course structure as JSON — nothing else, no prose outside "
-        "the JSON.\n\n"
+        "the JSON, no markdown code fences. Start your reply with { and end "
+        "it with }.\n\n"
         + _COURSE_DESIGN_SCHEMA + "\n\n"
         + f"Produce exactly {weeks} modules, one per teaching week. Every "
           "module must reference outcomes drawn from the top-level list. Use "
@@ -139,7 +140,8 @@ def assessment_prompt(*, outcomes: Iterable[str], count: int,
     prompt = (
         "You are helping an instructor write an assessment, aligned to stated "
         "learning outcomes. Produce JSON — nothing else, no prose outside the "
-        "JSON.\n\n"
+        "JSON, no markdown code fences. Start your reply with { and end it "
+        "with }.\n\n"
         + _ASSESSMENT_SCHEMA + "\n\n"
         + f"Produce exactly {count} questions. Spread them across the Bloom "
           "levels and difficulties given. Every question must name one of the "
@@ -197,10 +199,31 @@ def _structured(*, feature: str, prompt: str, actor, course_offering=None,
     result = ops.generate(
         feature=feature, prompt=prompt, input_content=prompt,
         actor=actor, course_offering=course_offering, model=model,
+        # Structured drafts are long; a low output cap truncates the JSON
+        # mid-object, which reads as not_json. Ask for headroom — providers
+        # that cap lower simply stop at their own limit.
+        context={"kwargs": {"max_tokens": 8192}},
     )
 
     data = _extract_json(result.text)
     if data is None:
+        from .services import _looks_truncated
+
+        if not (result.text or "").strip():
+            raise GenerationRefused(
+                "The model returned an empty reply. Nothing has been "
+                "saved — check the provider/gateway, then try again.",
+                code="empty_reply", raw=result.text,
+                remediation={"action": "retry_or_choose_another_model"},
+            )
+        if _looks_truncated(result.text):
+            raise GenerationRefused(
+                "The model's reply was cut off before the JSON was "
+                "complete. Nothing has been saved — ask for less (fewer "
+                "weeks/questions) or try again.",
+                code="truncated_json", raw=result.text,
+                remediation={"action": "retry_or_choose_another_model"},
+            )
         raise GenerationRefused(
             "The model did not return a structured result. Nothing has been "
             "saved — the raw reply is attached so you can judge it.",
