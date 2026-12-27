@@ -129,7 +129,7 @@ class ReceiptPdfView(APIView):
                 {"detail": "Not allowed."}, status=status.HTTP_403_FORBIDDEN,
             )
         try:
-            pdf = generate_receipt_pdf(receipt)
+            pdf = generate_receipt_pdf(receipt, viewer=request.user)
         except Exception:
             logger.exception("receipt pdf failed")
             return Response(

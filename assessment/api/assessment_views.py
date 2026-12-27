@@ -1242,7 +1242,7 @@ class SubmissionReceiptViewSet(viewsets.ReadOnlyModelViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
         try:
-            pdf = generate_receipt_pdf(receipt)
+            pdf = generate_receipt_pdf(receipt, viewer=request.user)
         except Exception:
             import logging
             logging.getLogger(__name__).exception("receipt pdf failed")

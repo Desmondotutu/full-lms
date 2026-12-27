@@ -517,6 +517,14 @@ function ReviewQuestion({
   const { t } = useTranslation();
   const needsManual =
     MANUAL_TYPES.has(row.question.question_type) || row.score === null;
+  // Human label for the engine state — the raw code ("gradedright")
+  // rendered uppercase ran together as "GRADEDRIGHT" next to the
+  // feedback text. Unknown states fall back to the raw value.
+  const stateLabel = row.state
+    ? t(`tests.state${row.state.charAt(0).toUpperCase()}${row.state.slice(1)}`, {
+        defaultValue: row.state,
+      })
+    : null;
   const answerLines = describeAnswer(row.question, row.answer_data ?? null);
   // P1 (E20): parallel-grading state rides along in the review payload
   // for staff; absent for students and non-parallel assessments.
@@ -535,7 +543,7 @@ function ReviewQuestion({
             })}
             {' · '}
             {row.question.question_type}
-            {row.state ? ` · ${row.state}` : ''}
+            {stateLabel ? ` · ${stateLabel}` : ''}
           </p>
           <p className="mt-1 whitespace-pre-wrap text-sm text-neutral-800">
             {row.question.stem}
@@ -582,9 +590,14 @@ function ReviewQuestion({
       </div>
 
       {row.feedback ? (
-        <p className="mt-2 whitespace-pre-wrap text-xs text-neutral-600">
-          {row.feedback}
-        </p>
+        <div className="mt-2 rounded bg-neutral-50 p-2">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-500">
+            {t('tests.feedback', { defaultValue: 'Feedback' })}
+          </p>
+          <p className="mt-1 whitespace-pre-wrap text-xs text-neutral-700">
+            {row.feedback}
+          </p>
+        </div>
       ) : null}
 
       {canGrade && parallel ? (

@@ -400,30 +400,48 @@ class SubmissionReceiptSerializer(serializers.ModelSerializer):
             return obj.attempt.assessment.title
         return None
 
-    def _masked(self, obj) -> bool:
-        # P1 (E18): a receipt must not unmask a blind-graded student —
-        # it rides inside the attempt payload graders read. The student
-        # themselves and released+permitted staff are never masked.
-        if not obj.attempt_id:
-            return False
-        from assessment.services.grading_modes import identity_masked
-
+    def _masked_label(self, obj):
+        """Anonymous label when this receipt must not unmask the
+        student, else None. Covers both kinds: assessment attempts
+        under anonymous grading (P1/E18) and assignment submissions
+        under blind marking — the receipts table sits next to the
+        grading view, so a real name here de-anonymizes by timing.
+        The student themselves is never masked."""
         request = self.context.get("request")
         viewer = getattr(request, "user", None)
-        return identity_masked(
-            obj.attempt.assessment, viewer, obj.attempt.student_id)
+        if obj.attempt_id:
+            from assessment.services.grading_modes import (
+                anon_label,
+                identity_masked,
+            )
+
+            if identity_masked(
+                    obj.attempt.assessment, viewer, obj.attempt.student_id):
+                return anon_label(obj.attempt_id)
+            return None
+        if obj.assignment_submission_id:
+            from academic.services.assignment_service import (
+                assignment_identity_masked,
+            )
+
+            submission = obj.assignment_submission
+            if assignment_identity_masked(
+                    submission.assignment, submission, viewer):
+                # Same label the grading dialog shows for this
+                # submission, so staff can correlate the two.
+                return f"Anon #{submission.id}"
+        return None
 
     def get_student(self, obj):
-        if self._masked(obj):
+        if self._masked_label(obj) is not None:
             return None
         student = obj.student
         return student.id if student else None
 
     def get_student_name(self, obj):
-        if self._masked(obj):
-            from assessment.services.grading_modes import anon_label
-
-            return anon_label(obj.attempt_id)
+        label = self._masked_label(obj)
+        if label is not None:
+            return label
         student = obj.student
         if student is None:
             return None

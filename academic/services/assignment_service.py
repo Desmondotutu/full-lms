@@ -27,6 +27,27 @@ def is_assignment_staff(user, assignment) -> bool:
     return offering is not None and offering.instructor_id == user.id
 
 
+def assignment_identity_masked(assignment, submission, viewer) -> bool:
+    """Whether ``viewer`` must not see this submission's student identity.
+
+    Blind marking hides the student from assignment staff until a
+    grade for the submission is released. The student themselves
+    (and any non-staff viewer, who only ever sees their own work)
+    is never masked. One definition for every surface — submission
+    and grade payloads, submission receipts, receipt PDFs — so a
+    side table cannot de-anonymize what the grading view hides.
+    """
+    if not assignment.blind_marking:
+        return False
+    if not viewer or not getattr(viewer, "is_authenticated", False):
+        return False
+    if viewer.role == "student" or not is_assignment_staff(viewer, assignment):
+        return False
+    return not assignment.grades.filter(
+        submission=submission, workflow_state="released",
+    ).exists()
+
+
 def _require_student_enrollment(assignment, student):
     if not Enrollment.objects.filter(
         student=student, course_offering=assignment.offering, status="active",

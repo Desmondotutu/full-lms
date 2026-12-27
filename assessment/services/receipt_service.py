@@ -8,7 +8,38 @@ assignment submissions.
 from django.utils import timezone
 
 
-def generate_receipt_pdf(receipt) -> bytes:
+def _student_line(receipt, viewer) -> str:
+    """Student name for the PDF, masked for staff while blind /
+    anonymous grading is unreleased — the printable receipt must
+    not unmask what the grading view hides. The student printing
+    their own receipt always sees their name."""
+    student = receipt.student
+    name = (student.get_full_name() or student.email) if student else ""
+    if viewer is None or student is None or viewer.id == student.id:
+        return name
+    if receipt.assignment_submission_id:
+        from academic.services.assignment_service import (
+            assignment_identity_masked,
+        )
+
+        submission = receipt.assignment_submission
+        if assignment_identity_masked(
+                submission.assignment, submission, viewer):
+            return f"Anon #{submission.id}"
+    elif receipt.attempt_id:
+        from assessment.services.grading_modes import (
+            anon_label,
+            identity_masked,
+        )
+
+        if identity_masked(
+                receipt.attempt.assessment, viewer,
+                receipt.attempt.student_id):
+            return anon_label(receipt.attempt_id)
+    return name
+
+
+def generate_receipt_pdf(receipt, viewer=None) -> bytes:
     """Render the receipt as PDF using reportlab (pure Python)."""
     import io
 
@@ -22,13 +53,12 @@ def generate_receipt_pdf(receipt) -> bytes:
     if receipt.assignment_submission_id:
         submission = receipt.assignment_submission
         assignment = submission.assignment
-        student = submission.student
         course = assignment.offering.course if assignment.offering_id else None
         heading = assignment.title
         if course is not None:
             heading = f"{heading} - {course.code}"
         lines = [
-            ("Student", student.get_full_name() or student.email),
+            ("Student", _student_line(receipt, viewer)),
             ("Submitted at", submitted_local.strftime("%Y-%m-%d %H:%M:%S %Z")),
             ("Assignment", assignment.title),
             ("Attempt number", str(submission.attempt_number)),
@@ -36,12 +66,11 @@ def generate_receipt_pdf(receipt) -> bytes:
             ("Receipt ID", receipt.receipt_id),
         ]
     else:
-        student = receipt.attempt.student
         assessment = receipt.attempt.assessment
         minutes, seconds = divmod(receipt.time_spent_total_seconds or 0, 60)
         heading = f"{assessment.title} - {assessment.course_offering.course.code}"
         lines = [
-            ("Student", student.get_full_name()),
+            ("Student", _student_line(receipt, viewer)),
             ("Submitted at", submitted_local.strftime("%Y-%m-%d %H:%M:%S %Z")),
             ("Attempt number", str(receipt.attempt.attempt_number)),
             ("Questions answered", f"{receipt.questions_answered} / {receipt.total_questions}"),

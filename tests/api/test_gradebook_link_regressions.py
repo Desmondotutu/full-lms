@@ -362,3 +362,71 @@ class TestCourseListMembership:
         rows = r.data["results"] if isinstance(r.data, dict) else r.data
         mine = [row for row in rows if row["id"] == setup["course"].id]
         assert mine and mine[0]["viewer_is_member"] is False
+
+
+class TestBlindReceiptMasking:
+    """27 Dec 2026 verification follow-up: the Submission receipts
+    table listed the real student name for a blind-marking assignment
+    while the grading dialog showed "Anon #N" — de-anonymizing by
+    timing. Staff receipts must mask blind assignments until release;
+    the student's own receipt stays unmasked."""
+
+    def test_staff_receipts_mask_blind_assignment_until_release(self, setup):
+        instructor_c = _client(setup["instructor"])
+        data = _create_assignment(
+            instructor_c, setup["offering"],
+            title="Blind receipts", blind_marking=True,
+        )
+        student_c = _client(setup["student"])
+        r = student_c.post(
+            f"{ASSIGNMENTS_URL}{data['id']}/submit/",
+            {"text_content": "Anonymous work"}, format="json",
+        )
+        assert r.status_code == 200, r.content
+        submission_id = r.data["id"]
+        student = setup["student"]
+        real_name = student.get_full_name()
+
+        def receipts(client):
+            r = client.get(f"/api/receipts/?assignment={data['id']}")
+            assert r.status_code == 200, r.content
+            rows = r.data["results"] if isinstance(r.data, dict) else r.data
+            assert len(rows) == 1, rows
+            return rows[0], r.content.decode()
+
+        # Staff (instructor + admin) see only the anonymous label.
+        for client in (instructor_c,
+                       _client(_user("receiptadmin", "platform_admin"))):
+            row, payload = receipts(client)
+            assert row["student"] is None
+            assert row["student_name"] == f"Anon #{submission_id}"
+            assert real_name not in payload
+            assert student.email not in payload
+
+        # The student still sees their own identity.
+        row, _ = receipts(student_c)
+        assert row["student"] == student.id
+        assert row["student_name"] == real_name
+
+        # Grading without release keeps the mask; release lifts it.
+        r = instructor_c.post(
+            f"{ASSIGNMENTS_URL}{data['id']}/grade/",
+            {"submission": submission_id, "raw_grade": 80,
+             "release": False},
+            format="json",
+        )
+        assert r.status_code == 200, r.content
+        row, payload = receipts(instructor_c)
+        assert row["student_name"] == f"Anon #{submission_id}"
+        assert real_name not in payload
+
+        r = instructor_c.post(
+            f"{ASSIGNMENTS_URL}{data['id']}/grade/",
+            {"submission": submission_id, "raw_grade": 80,
+             "release": True},
+            format="json",
+        )
+        assert r.status_code == 200, r.content
+        row, _ = receipts(instructor_c)
+        assert row["student"] == student.id
+        assert row["student_name"] == real_name

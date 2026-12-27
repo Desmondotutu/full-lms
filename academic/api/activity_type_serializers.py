@@ -15,7 +15,10 @@ from academic.models import (
     LessonOverride,
     LessonPage,
 )
-from academic.services.assignment_service import is_assignment_staff
+from academic.services.assignment_service import (
+    assignment_identity_masked,
+    is_assignment_staff,
+)
 
 STAFF_ROLES = ("instructor", "institution_admin", "platform_admin")
 
@@ -113,18 +116,7 @@ class AssignmentSubmissionSerializer(serializers.ModelSerializer):
     def _is_blind_for_request(self, obj):
         request = self.context.get("request")
         user = getattr(request, "user", None)
-        if not user or not getattr(user, "is_authenticated", False):
-            return False
-        assignment = obj.assignment
-        if not assignment.blind_marking:
-            return False
-        if user.role == "student" or not is_assignment_staff(user, assignment):
-            return False
-        if assignment.grades.filter(
-            submission=obj, workflow_state="released",
-        ).exists():
-            return False
-        return True
+        return assignment_identity_masked(obj.assignment, obj, user)
 
     def get_student(self, obj):
         if self._is_blind_for_request(obj):
