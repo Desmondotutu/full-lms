@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { studentPreviewApi } from '@/api/preview';
-import { useAuth } from '@/hooks/useAuth';
+import { useRoles } from '@/hooks/useRoles';
 
 /**
  * Student Preview mode banner (Blackboard Ultra parity, row #41).
@@ -12,10 +12,10 @@ import { useAuth } from '@/hooks/useAuth';
  * teach (CourseDetail header button).
  */
 export function StudentPreviewBanner() {
-  const { user } = useAuth();
+  const { hasAnyRole } = useRoles();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const isStaff = user?.role === 'institution_admin' || user?.role === 'instructor';
+  const isStaff = hasAnyRole(['institution_admin', 'platform_admin', 'instructor']);
 
   const { data: state } = useQuery({
     queryKey: ['student-preview-state'],

@@ -279,7 +279,10 @@ def main() -> int:
             [
                 "npx esbuild",
                 _quote(HARNESS),
-                "--bundle --platform=node --format=cjs --alias:@=./src",
+                "--bundle --platform=node --format=cjs --alias:@=./src "
+                # api/client reads import.meta.env at module scope; without
+                # this define the CJS bundle crashes before any assertion.
+                "--define:import.meta.env={}",
                 f"--outfile={_quote(BUNDLE)}",
                 "--log-level=error",
             ]

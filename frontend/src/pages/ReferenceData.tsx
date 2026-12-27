@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { institutionsApi, departmentsApi, programsApi, sessionsApi, termsApi } from '@/api/reference';
 import { Modal } from '@/components/Modal';
-import { useAuth } from '@/hooks/useAuth';
+import { useRoles } from '@/hooks/useRoles';
 import { useInvalidateTerms, useTerms } from '@/hooks/useTerms';
 import { unpackList } from '@/api/pagination';
 import type { Institution, Department, Program, AcademicSession, Term } from '@/types/models';
@@ -23,8 +23,11 @@ const PROGRAM_TYPE_OPTIONS: [string, string][] = [
 ];
 
 export function ReferenceData() {
-  const { user } = useAuth();
-  const canManage = user?.role === 'institution_admin';
+  const { hasAnyRole } = useRoles();
+  // Writes need TENANT_MANAGE (core_platform.rbac): institution_admin and
+  // platform_admin (the super role). Union Rule via useRoles — any held
+  // role qualifies, not only the primary one.
+  const canManage = hasAnyRole(['institution_admin', 'platform_admin']);
   const [tab, setTab] = useState<Tab>('institutions');
 
   if (!canManage) {

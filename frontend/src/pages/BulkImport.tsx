@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { offeringsApi } from '@/api/courses';
 import apiClient from '@/api/client';
-import { useAuth } from '@/hooks/useAuth';
+import { useRoles } from '@/hooks/useRoles';
 import { unpackList } from '@/api/pagination';
 import type { CourseOffering } from '@/types/models';
 
@@ -16,8 +16,12 @@ interface ImportResult {
 }
 
 export function BulkImport() {
-  const { user } = useAuth();
-  const canImport = user?.role === 'institution_admin';
+  const { hasAnyRole } = useRoles();
+  // POST /bulk-import/students/ needs TENANT_MANAGE_USERS
+  // (core_platform.rbac): institution_admin, user_admin and platform_admin
+  // (the super role) — the same set ROUTE_ROLES['/bulk-import'] admits.
+  // Union Rule via useRoles — any held role qualifies.
+  const canImport = hasAnyRole(['institution_admin', 'user_admin', 'platform_admin']);
 
   const [offeringId, setOfferingId] = useState('');
   const [file, setFile] = useState<File | null>(null);

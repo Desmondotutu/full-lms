@@ -14,6 +14,7 @@ import { FormulaBuilder } from '@/components/gradebook/FormulaBuilder';
 import { offeringsApi } from '@/api/courses';
 import { Modal } from '@/components/Modal';
 import { useAuth } from '@/hooks/useAuth';
+import { useRoles } from '@/hooks/useRoles';
 import { useToast } from '@/hooks/useToast';
 import { unpackList } from '@/api/pagination';
 import { TableSkeleton } from '@/components/Skeletons';
@@ -38,7 +39,9 @@ export function Gradebook({ offerings: scopedOfferings, canGrade: canGradeProp }
 
   // Course-scoped when the caller says so; otherwise fall back to the
   // role-derived default, which is the standalone /gradebook page.
-  const canGrade = canGradeProp ?? (user?.role === 'institution_admin' || user?.role === 'instructor');
+  const { hasAnyRole } = useRoles();
+  // GRADEBOOK_EDIT holders plus the platform_admin super role; Union Rule.
+  const canGrade = canGradeProp ?? hasAnyRole(['institution_admin', 'platform_admin', 'instructor']);
   // Students open on their own report; staff open on the scoring grid.
   const [tab, setTab] = useState<Tab>(canGrade ? 'grid' : 'report');
   const [selectedOfferingId, setSelectedOfferingId] = useState<string>('');

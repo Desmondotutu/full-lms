@@ -7,6 +7,7 @@ import { unpackList } from '@/api/pagination';
 import { TableSkeleton } from '@/components/Skeletons';
 import { Modal } from '@/components/Modal';
 import { useAuth } from '@/hooks/useAuth';
+import { useRoles } from '@/hooks/useRoles';
 import type { Enrollment, AddDropRequest } from '@/types/models';
 
 type Tab = 'enrollments' | 'requests';
@@ -18,7 +19,9 @@ export function Enrollments() {
   const [showEnrollForm, setShowEnrollForm] = useState(false);
   const queryClient = useQueryClient();
 
-  const canManage = user?.role === 'institution_admin' || user?.role === 'instructor';
+  const { hasAnyRole } = useRoles();
+  // platform_admin is the super role (every permission); Union Rule.
+  const canManage = hasAnyRole(['institution_admin', 'platform_admin', 'instructor']);
 
   const { data: enrollmentsResp, isLoading } = useQuery({
     queryKey: ['enrollments', offeringFilter, user?.role],

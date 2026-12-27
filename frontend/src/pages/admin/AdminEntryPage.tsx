@@ -6,7 +6,7 @@
  */
 import { useParams } from 'react-router-dom';
 import { ADMIN_ROLES } from '@/hooks/useRoles';
-import { buildModules, AdminToolsPage } from './adminModules';
+import { buildModules, buildPanels, AdminToolsPage } from './adminModules';
 
 /**
  * Every entry this console can deep-link to: the institution catalog as seen
@@ -15,9 +15,14 @@ import { buildModules, AdminToolsPage } from './adminModules';
  * platform-only keys such as `groups` that this console has no table for,
  * so those URLs landed on a shell with nothing selected).
  */
-const VALID_KEYS = new Set(
-  buildModules(ADMIN_ROLES, 'institution').flatMap((m) => m.entries.map((e) => e.key)),
-);
+const VALID_KEYS = new Set([
+  ...buildModules(ADMIN_ROLES, 'institution').flatMap((m) => m.entries.map((e) => e.key)),
+  // Panels are resolvable deep-link targets too — the shell resolves
+  // startKey against models + panels (AdminToolsPage.validStart), so a
+  // panel with no catalog entry (courseMap, systemSettings) must not be
+  // reported "unknown" here while opening fine from the admin sidebar.
+  ...buildPanels(ADMIN_ROLES).map((p) => p.key),
+]);
 
 export function AdminEntryPage({ variant }: { variant: 'institution' | 'platform' }) {
   const { entry } = useParams<{ entry: string }>();

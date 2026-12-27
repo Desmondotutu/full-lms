@@ -106,6 +106,10 @@ const ENTRY_PRIVILEGES: Record<string, string[]> = {
   // would refuse. The institution console must resolve identically for both
   // admin roles — scripts/check_admin_catalog.py enforces that.
   workflows: ['institution_admin', 'platform_admin'],
+  // Course Map Dashboard reads /course-map/admin/ (TENANT_MANAGE):
+  // institution_admin and platform_admin only — a course_admin, allowed
+  // the `tools` module, must not be offered a card the API would refuse.
+  courseMap: ['institution_admin', 'platform_admin'],
 };
 
 export function entryAllowed(key: string, module: string, roles?: readonly string[]): boolean {
@@ -263,6 +267,11 @@ export function buildModules(
           key: 'workflows',
           label: 'Workflows',
           hint: 'Versioned automations over platform events, with rules and run history',
+        },
+        {
+          key: 'courseMap',
+          label: 'Course Map Dashboard',
+          hint: 'Module coverage across courses, per programme',
         },
         {
           key: 'enrollmentAudits',

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useAuth } from '@/hooks/useAuth';
 import { useRoles } from '@/hooks/useRoles';
 import {
   aiModelsApi,
@@ -33,9 +32,10 @@ type Tab =
   | 'invocations';
 
 export function AIInfrastructure() {
-  const { user } = useAuth();
   const { hasAnyRole } = useRoles();
-  const canEdit = user?.role === 'institution_admin';
+  // Provider edits need AI_PROVIDERS_MANAGE: institution_admin,
+  // ai_administrator and platform_admin (the super role).
+  const canEdit = hasAnyRole(['institution_admin', 'platform_admin', 'ai_administrator']);
   // Reading the invocation log needs audit.view; the report, the CSV export
   // and the chain verification need audit.export (platform admin) — the
   // screen says so rather than silently omitting the buttons.

@@ -6,13 +6,13 @@ import { contentItemsApi } from '@/api/courses';
 import { contentProgressApi } from '@/api/contentDelivery';
 import { studentPreviewApi } from '@/api/preview';
 import { BlockRenderer } from '@/components/BlockRenderer';
-import { useAuth } from '@/hooks/useAuth';
+import { useRoles } from '@/hooks/useRoles';
 import type { StudentCourse, StudentPreviewCourse } from '@/types/models';
 
 export function StudentLearning() {
-  const { user } = useAuth();
+  const { hasAnyRole } = useRoles();
   const queryClient = useQueryClient();
-  const isStaff = user?.role === 'institution_admin' || user?.role === 'instructor';
+  const isStaff = hasAnyRole(['institution_admin', 'platform_admin', 'instructor']);
 
   const { data: response, isLoading } = useQuery({
     queryKey: ['student-my-courses'],

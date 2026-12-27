@@ -3,20 +3,22 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { announcementsApi } from '@/api/announcements';
 import { offeringsApi } from '@/api/courses';
 import { Modal } from '@/components/Modal';
-import { useAuth } from '@/hooks/useAuth';
+import { useRoles } from '@/hooks/useRoles';
 import { unpackList } from '@/api/pagination';
 import { CardsSkeleton } from '@/components/Skeletons';
 import type { Announcement } from '@/types/models';
 
 export function Announcements() {
-  const { user } = useAuth();
+  const { hasAnyRole } = useRoles();
   const [scope, setScope] = useState<'all' | 'tenant' | 'course'>('all');
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Announcement | null>(null);
   const queryClient = useQueryClient();
 
-  const canCreate = user?.role === 'institution_admin' || user?.role === 'instructor';
-  const canEdit = user?.role === 'institution_admin' || user?.role === 'instructor';
+  // platform_admin holds every permission (core_platform.rbac super role);
+  // omitting it hid create/edit from the superadmin. Union Rule via useRoles.
+  const canCreate = hasAnyRole(['institution_admin', 'platform_admin', 'instructor']);
+  const canEdit = canCreate;
 
   const { data: announcementsResp, isLoading } = useQuery({
     queryKey: ['announcements', scope],
