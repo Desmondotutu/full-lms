@@ -73,8 +73,7 @@ const PRIMARY_NAV: NavItem[] = [
  * Union Rule visible in the UI: a Student who is also a Compliance Officer
  * gets both nav sets, deduplicated.
  */
-const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
-  institution_admin: [
+const INSTITUTION_ADMIN_TOOLS: NavItem[] = [
     { to: '/training-programs', labelKey: 'nav.trainingPrograms', icon: 'courses' },
     { to: '/scheduling', labelKey: 'nav.scheduling', icon: 'courses' },
     { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
@@ -100,8 +99,18 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/ai', labelKey: 'nav.ai', icon: 'ai' },
     { to: '/reference', labelKey: 'nav.referenceData', icon: 'reference' },
     { to: '/bulk-import', labelKey: 'nav.bulkImport', icon: 'import' },
+];
+
+const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
+  institution_admin: INSTITUTION_ADMIN_TOOLS,
+  // Platform admin is the super role: every institution tool plus the
+  // people console. An empty list here hid AI Operations (and every other
+  // tool) from the superadmin sidebar while ROUTE_ROLES admitted the role
+  // to all of them (28 Dec 2026 live test).
+  platform_admin: [
+    ...INSTITUTION_ADMIN_TOOLS,
+    { to: '/admin/users', labelKey: 'nav.users', icon: 'admin' },
   ],
-  platform_admin: [],
   instructor: [
     { to: '/scheduling', labelKey: 'nav.scheduling', icon: 'courses' },
     { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },

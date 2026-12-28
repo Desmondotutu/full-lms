@@ -91,13 +91,20 @@ export function Login() {
       // Do not flatten every failure into "bad password": a throttled (429) or
       // unavailable (5xx) server must say so, otherwise a locked-out user is
       // told their credentials are wrong and keeps retrying into the throttle.
+      const status = err?.response?.status;
       const detail = err?.response?.data?.detail;
       setError(
-        typeof detail === 'string' && detail
-          ? detail
-          : err?.response?.status === 429
+        // No response at all (network down) or a 5xx (e.g. the dev proxy's
+        // 502 while Django restarts) is a server problem, not a credential
+        // problem — saying "invalid password" sends the user retrying
+        // correct credentials (28 Dec 2026).
+        !status || status >= 500
+          ? t('auth.serverUnavailable')
+          : status === 429
             ? t('auth.tooManyAttempts')
-            : t('auth.invalidCredentials'),
+            : typeof detail === 'string' && detail
+              ? detail
+              : t('auth.invalidCredentials'),
       );
     } finally {
       setLoading(false);
@@ -112,8 +119,13 @@ export function Login() {
       await verifyMfa(mfaCode);
       navigate('/');
     } catch (err) {
+      const status = (err as any)?.response?.status;
       const data = (err as any)?.response?.data;
-      setMfaError(data?.detail || t('auth.mfaInvalidCode'));
+      setMfaError(
+        !status || status >= 500
+          ? t('auth.serverUnavailable')
+          : data?.detail || t('auth.mfaInvalidCode'),
+      );
     } finally {
       setMfaLoading(false);
     }

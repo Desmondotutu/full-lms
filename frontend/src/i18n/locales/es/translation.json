@@ -18,7 +18,8 @@
     "verifying": "Verificando...",
     "mfaInvalidCode": "Código no válido.",
     "orEmail": "o inicia sesión con correo electrónico",
-    "loading": "Cargando..."
+    "loading": "Cargando...",
+    "serverUnavailable": "No se puede contactar con el servidor. Espere un momento e inténtelo de nuevo."
   },
   "nav": {
     "standards": "Reproductor de estándares",

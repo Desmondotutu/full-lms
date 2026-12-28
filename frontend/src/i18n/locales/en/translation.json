@@ -18,7 +18,8 @@
     "verifying": "Verifying...",
     "mfaInvalidCode": "Invalid code.",
     "orEmail": "or sign in with email",
-    "loading": "Loading..."
+    "loading": "Loading...",
+    "serverUnavailable": "Cannot reach the server. Please wait a moment and try again."
   },
   "nav": {
     "standards": "Standards player",

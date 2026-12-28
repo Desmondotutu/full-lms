@@ -13,6 +13,7 @@ import apiClient from '@/api/client';
 import { apiErrorMessage } from '@/lib/apiError';
 import { unpackList } from '@/api/pagination';
 import { Modal } from '@/components/Modal';
+import { aiOperationsApi } from '@/api/aiOperations';
 
 interface AiProvider {
   id: number;
@@ -86,6 +87,20 @@ export function AiProvidersPanel() {
 
   const providers = unpackList<AiProvider>(data) ?? [];
 
+  // Credential rows are only one configuration path: a provider can also be
+  // configured via environment + configure_ai_provider, in which case no
+  // credential row exists but production models serve generation. The empty
+  // state must not claim nothing is configured in that case (28 Dec 2026).
+  const { data: routesData } = useQuery({
+    queryKey: ['admin-ai-feature-routes'],
+    queryFn: async () => (await aiOperationsApi.featureRoutes()).data,
+    enabled: !isLoading && providers.length === 0,
+  });
+  const servingRoutes = (routesData ?? []).filter(
+    (r) => r.is_active && r.deployment_status === 'production',
+  );
+  const servingModels = [...new Set(servingRoutes.map((r) => r.model_display))];
+
   return (
     <div className="max-w-3xl">
       <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
@@ -111,11 +126,22 @@ export function AiProvidersPanel() {
         <p className="text-sm text-neutral-500">Loading providers…</p>
       ) : providers.length === 0 ? (
         <div className="p-6 text-center bg-white rounded-lg border border-neutral-200">
-          <p className="text-sm text-neutral-500">
-            No AI providers are configured yet. Use “Add Provider” to register one with
-            its API key, endpoint, and default model — AI features stay hidden until a
-            provider is enabled.
-          </p>
+          {servingModels.length > 0 ? (
+            <p className="text-sm text-neutral-500">
+              No provider credentials are stored in the vault, but AI is configured
+              via the server environment: {servingModels.join(', ')} currently
+              serve{servingModels.length === 1 ? 's' : ''} generation
+              ({servingRoutes.length} feature route{servingRoutes.length === 1 ? '' : 's'}).
+              See AI Models / AI Operations for the routed features, or use
+              “Add Provider” to register a vaulted credential instead.
+            </p>
+          ) : (
+            <p className="text-sm text-neutral-500">
+              No AI providers are configured yet. Use “Add Provider” to register one with
+              its API key, endpoint, and default model — AI features stay hidden until a
+              provider is enabled.
+            </p>
+          )}
         </div>
       ) : (
         <ul className="space-y-3">
