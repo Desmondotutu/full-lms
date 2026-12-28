@@ -143,8 +143,22 @@ def _default_transport(model, prompt, input_content, context) -> AICompletion:
         )
 
     response = backend.evaluate(prompt, input_content, **context.get("kwargs", {}))
+    # AIResponse has no ``output_text`` field — the model's content text
+    # is ``raw_response`` (every backend's _call_api returns the content
+    # string, which evaluate() stores there verbatim), with the parsed
+    # ``feedback_text`` as fallback for scoring-shaped replies. Reading
+    # a non-existent attribute here made every live generation return
+    # empty text while output_tokens were real (FreeLLM empty_reply,
+    # 27-28 Dec 2026); tests never caught it because they all install
+    # their own transport. tests/ai/test_default_transport.py now
+    # exercises this function directly.
+    text = (
+        getattr(response, "raw_response", "")
+        or getattr(response, "feedback_text", "")
+        or ""
+    )
     return AICompletion(
-        text=getattr(response, "output_text", "") or "",
+        text=text if isinstance(text, str) else str(text),
         input_tokens=getattr(response, "input_tokens", 0) or 0,
         output_tokens=getattr(response, "output_tokens", 0) or 0,
         request_id=getattr(response, "request_id", "") or "",

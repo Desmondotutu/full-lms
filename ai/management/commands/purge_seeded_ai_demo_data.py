@@ -20,6 +20,23 @@ rows an admin created through the UI/API are left alone even when they
 point at the same models. The three seeded ``AIModel`` rows are deleted
 only when nothing outside the purge set still references them.
 
+Two scoping rules learned the hard way (28 Dec 2026, live FreeLLM
+setup): operator-configured providers are never touched — in
+particular ``custom_openai`` models and their routes (created by
+``configure_ai_provider``) are explicitly excluded from every purge
+set — and the seeded fallback routes are matched at *any* priority,
+not just the seeded slot. Inserting an operator model at priority 1
+replaces that slot, and re-ordering a chain moves the seeded
+Claude/Llama fallbacks to other priorities, where an exact
+(feature, priority) fingerprint would miss them and leave dead
+fallback routes standing. Those two seeded models
+(``anthropic/claude-sonnet-4``, ``local/llama-3.1-70b``) are not in
+the provider registry, so no operator route to them could ever serve
+a call — any route pointing at them on a seeded feature is seed
+residue. ``openai/gpt-4o`` *is* a real registry model an operator may
+legitimately route to, so its routes keep the exact
+(feature, priority) fingerprint.
+
 One honest caveat: ``AIInvocationLog`` is hash-chained. Deleting the
 seeded ``seed-*`` rows breaks the chain link of the next real row, so
 ``ai.audit.verify_chain()`` will report that seam afterwards. That is
@@ -64,6 +81,24 @@ SEEDED_ROUTES = (
     ("assessment_generation", 2, "anthropic", "claude-sonnet-4", "1"),
     ("grading_feedback", 1, "openai", "gpt-4o", "1"),
 )
+
+# Seeded fallback models that are NOT in the provider registry
+# (ai.provider_config.MODEL_REGISTRY): create_backend() can never
+# serve them, so a route pointing at one on a seeded feature is seed
+# residue at whatever priority it now sits. Matched at any priority —
+# inserting an operator model at priority 1 / re-ordering the chain
+# moves these fallbacks off their seeded slots.
+SEEDED_FALLBACK_MODELS = (
+    ("anthropic", "claude-sonnet-4", "1"),
+    ("local", "llama-3.1-70b", "1"),
+)
+SEEDED_FEATURES = tuple({feature for feature, *_ in SEEDED_ROUTES})
+
+# Operator-configured providers the purge must never touch, whatever
+# else matches. configure_ai_provider creates custom_openai models
+# (e.g. a local FreeLLM gateway) and routes features to them; those
+# are real configuration, not seed residue.
+PROTECTED_PROVIDERS = ("custom_openai",)
 
 # (scope, name)
 SEEDED_BUDGETS = (
@@ -118,7 +153,10 @@ def _seeded_model_qs():
     query = Q()
     for provider, model_id, version in SEEDED_MODELS:
         query |= Q(provider=provider, model_id=model_id, version=version)
-    return AIModel.objects.filter(query)
+    # Belt and braces: operator-configured providers are never seeded
+    # models, whatever the fingerprint list grows to contain.
+    return AIModel.objects.filter(query).exclude(
+        provider__in=PROTECTED_PROVIDERS)
 
 
 def _collect():
@@ -136,6 +174,15 @@ def _collect():
             model__provider=provider, model__model_id=model_id,
             model__version=version,
         )
+    # Seeded fallbacks at any priority (slots shift when an operator
+    # model is inserted/re-ordered); see SEEDED_FALLBACK_MODELS.
+    for provider, model_id, version in SEEDED_FALLBACK_MODELS:
+        route_query |= Q(
+            feature__in=SEEDED_FEATURES,
+            model__provider=provider, model__model_id=model_id,
+            model__version=version,
+        )
+    route_query &= ~Q(model__provider__in=PROTECTED_PROVIDERS)
     budget_query = Q()
     for scope, name in SEEDED_BUDGETS:
         budget_query |= Q(scope=scope, name=name)

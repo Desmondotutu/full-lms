@@ -171,3 +171,57 @@ def test_purge_seeded_ai_demo_data_is_report_first_and_scoped():
     assert not AIModel.objects.filter(pk=llama.pk).exists()
     assert AIModel.objects.filter(pk=gpt.pk).exists()
     assert "KEPT" in out.getvalue()
+
+
+@pytest.mark.django_db
+def test_purge_keeps_configured_custom_provider_and_removes_shifted_fallbacks():
+    """28 Dec 2026 live setup: an operator configured a local FreeLLM
+    gateway (custom_openai) at priority 1, which replaced the seeded
+    GPT-4o slots and left the seeded Claude/Llama fallbacks standing
+    at shifted priorities. The purge must keep the configured model
+    and its routes, and must still remove the seeded fallbacks."""
+    from ai.models import AIModel
+    from ai.ops_models import AIFeatureRoute
+
+    # Operator-configured provider (configure_ai_provider output).
+    freellm = AIModel.objects.create(
+        provider="custom_openai", model_id="custom/default", version="1",
+        display_name="FreeLLM", deployment_status="production",
+    )
+    freellm_routes = [
+        AIFeatureRoute.objects.create(
+            feature=feature, priority=1, model=freellm)
+        for feature in ("course_design", "assessment_generation",
+                        "announcement_generation", "tutor")
+    ]
+
+    # Seeded fallbacks, now at shifted priorities after the operator
+    # insertion / chain re-ordering.
+    claude = AIModel.objects.create(
+        provider="anthropic", model_id="claude-sonnet-4", version="1",
+        display_name="Claude Sonnet 4", deployment_status="production",
+    )
+    llama = AIModel.objects.create(
+        provider="local", model_id="llama-3.1-70b", version="1",
+        display_name="Llama 3.1 70B (on-premises)",
+        deployment_status="production",
+    )
+    AIFeatureRoute.objects.create(
+        feature="course_design", priority=5, model=claude)
+    AIFeatureRoute.objects.create(
+        feature="assessment_generation", priority=3, model=claude)
+    AIFeatureRoute.objects.create(
+        feature="tutor", priority=7, model=llama)
+
+    out = io.StringIO()
+    call_command("purge_seeded_ai_demo_data", apply=True, stdout=out)
+
+    # Configured provider and its routes survive untouched.
+    assert AIModel.objects.filter(pk=freellm.pk).exists()
+    assert AIFeatureRoute.objects.filter(
+        pk__in=[r.pk for r in freellm_routes]).count() == 4
+
+    # Seeded fallbacks are gone, routes and registry rows alike.
+    assert not AIFeatureRoute.objects.filter(model=claude).exists()
+    assert not AIFeatureRoute.objects.filter(model=llama).exists()
+    assert not AIModel.objects.filter(pk__in=[claude.pk, llama.pk]).exists()
