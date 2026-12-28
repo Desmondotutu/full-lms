@@ -1916,19 +1916,34 @@
       "loading": "Cargando presupuestos…",
       "loadError": "No se pudieron cargar los presupuestos.",
       "emptyTitle": "No hay presupuestos configurados",
-      "emptyBody": "No hay límites de gasto definidos, por lo que el gasto en IA no tendría tope una vez enrutadas las funciones. La generación seguirá sin poder ejecutarse hasta que se configure una ruta. Un administrador puede definir límites en la infraestructura de IA / ajustes de administración.",
+      "emptyBody": "No hay límites de gasto definidos, por lo que el gasto en IA no tiene tope. Un administrador puede definir límites en Infraestructura de IA / configuración de administración.",
       "alertWarning": "advertencia",
-      "alertBlocked": "bloqueado"
+      "alertBlocked": "bloqueado",
+      "emptyBodyRouted": "Las funciones están enrutadas y la generación puede funcionar, pero no hay límites de gasto definidos, por lo que el gasto en IA no tiene tope. Un administrador puede definir límites en Infraestructura de IA / configuración de administración.",
+      "emptyBodyUnrouted": "No hay límites de gasto definidos. La generación no puede funcionar hasta que se configure un enrutamiento de función; una vez enrutada, el gasto no tendrá tope hasta que se definan límites en Infraestructura de IA / configuración de administración."
     },
     "drafts": {
       "loading": "Cargando borradores…",
       "loadError": "No se pudieron cargar los borradores.",
-      "empty": "Nada esperando revisión."
+      "empty": "Nada esperando revisión.",
+      "waitingHeading": "En espera / en curso",
+      "closedHeading": "Publicados y cerrados",
+      "colDraft": "Borrador",
+      "colKind": "Tipo",
+      "colVersion": "Versión",
+      "colStatus": "Estado",
+      "colRequestedBy": "Solicitado por",
+      "colVisible": "¿Visible para los estudiantes?",
+      "viaModel": "vía {{model}}"
     },
     "incidents": {
       "loading": "Cargando incidentes de proveedores…",
       "loadError": "No se pudieron cargar los incidentes de proveedores.",
-      "empty": "Nada ha fallado."
+      "empty": "Nada ha fallado.",
+      "refused": "solicitud rechazada",
+      "unusable": "respuesta inutilizable — rechazada",
+      "servedBy": "servido por {{model}} tras el fallo",
+      "notResolved": "sin resolver"
     },
     "tutor": {
       "pickCourse": "Elija un curso para ver sus conversaciones con el tutor.",
@@ -1947,7 +1962,8 @@
     "models": {
       "loading": "Cargando modelos…",
       "loadError": "No se pudieron cargar los modelos de esta función.",
-      "empty": "No hay ningún modelo enrutado para esta función, por lo que una generación sería rechazada."
+      "empty": "No hay ningún modelo enrutado para esta función, por lo que una generación sería rechazada.",
+      "noRoute": "sin enrutamiento configurado"
     },
     "refusal": {
       "modelSaid": "Lo que el modelo respondió realmente",
@@ -1956,6 +1972,15 @@
       "guidanceBudget": "Un límite de gasto detuvo esto antes de gastar dinero. Un administrador puede aumentar el presupuesto, o puede esperar al siguiente período.",
       "guidanceNoOffering": "Ese curso no se encontró. Elija un curso de la lista e inténtelo de nuevo.",
       "guidanceValidation": "La respuesta del modelo no cumplió las reglas requeridas, por lo que no se guardó nada. Inténtelo de nuevo, o pida a un administrador que enrute esta función a otro modelo."
+    },
+    "header": {
+      "intro": "Cada función enrutada apunta deliberadamente a un modelo aprobado.",
+      "unrouted": "Ninguna función de IA está enrutada a un modelo todavía, por lo que la generación y el tutor se rechazan hasta que un administrador configure el enrutamiento.",
+      "capped": "El gasto tiene un tope antes de producirse.",
+      "uncapped": "Aún no hay límites de gasto definidos, por lo que el gasto en IA actualmente no tiene tope.",
+      "fallback": "Un proveedor caído se salta al siguiente enrutamiento de la cadena.",
+      "noFallback": "Cada función tiene un único enrutamiento, por lo que no hay alternativa si ese proveedor falla.",
+      "approval": "Nada llega a un estudiante hasta que ha sido aprobado y publicado."
     }
   },
   "aiGenerate": {

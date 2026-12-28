@@ -191,3 +191,18 @@ class TestRefusalsLogIncidents:
         result = self._run(monkeypatch, PAYLOAD_JSON)
         assert result.data == PAYLOAD
         assert AIIncident.objects.count() == 0
+
+    def test_incident_chain_does_not_claim_the_reply_served(self):
+        """The success trail ends "{label} served"; on the incident list
+        that reads as though the request succeeded (28 Dec 2026 check:
+        "not resolved" beside "FreeLLM (priority 1) served")."""
+        from ai import ops
+
+        incident = ops.log_unusable_reply(
+            feature="assessment_generation", provider="custom_openai",
+            model_id="custom/default", code="empty_reply",
+            detail="model returned empty content (output_tokens=473)",
+            attempted_chain=["FreeLLM (priority 1) served"],
+        )
+        assert incident.attempted_chain == [
+            "FreeLLM (priority 1) replied — unusable"]

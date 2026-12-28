@@ -1916,19 +1916,34 @@
       "loading": "Chargement des budgets…",
       "loadError": "Les budgets n'ont pas pu être chargés.",
       "emptyTitle": "Aucun budget configuré",
-      "emptyBody": "Aucun plafond de dépenses n'est défini : les dépenses IA ne seraient donc pas plafonnées une fois les fonctionnalités routées. La génération reste impossible tant qu'aucun routage n'est configuré. Un administrateur peut définir des plafonds dans l'infrastructure IA / les paramètres d'administration.",
+      "emptyBody": "Aucun plafond de dépenses n'est défini : les dépenses IA sont sans plafond. Un administrateur peut définir des plafonds dans Infrastructure IA / paramètres d'administration.",
       "alertWarning": "avertissement",
-      "alertBlocked": "bloqué"
+      "alertBlocked": "bloqué",
+      "emptyBodyRouted": "Les fonctionnalités sont routées et la génération peut fonctionner, mais aucun plafond de dépenses n'est défini : les dépenses IA sont sans plafond. Un administrateur peut définir des plafonds dans Infrastructure IA / paramètres d'administration.",
+      "emptyBodyUnrouted": "Aucun plafond de dépenses n'est défini. La génération ne peut pas fonctionner tant qu'une route de fonctionnalité n'est pas configurée ; une fois routée, les dépenses seront sans plafond jusqu'à la définition de plafonds dans Infrastructure IA / paramètres d'administration."
     },
     "drafts": {
       "loading": "Chargement des brouillons…",
       "loadError": "Les brouillons n'ont pas pu être chargés.",
-      "empty": "Rien en attente de relecture."
+      "empty": "Rien en attente de relecture.",
+      "waitingHeading": "En attente / en cours",
+      "closedHeading": "Publiés et clos",
+      "colDraft": "Brouillon",
+      "colKind": "Type",
+      "colVersion": "Version",
+      "colStatus": "Statut",
+      "colRequestedBy": "Demandé par",
+      "colVisible": "Visible par les étudiants ?",
+      "viaModel": "via {{model}}"
     },
     "incidents": {
       "loading": "Chargement des incidents fournisseur…",
       "loadError": "Les incidents fournisseur n'ont pas pu être chargés.",
-      "empty": "Rien n'a échoué."
+      "empty": "Rien n'a échoué.",
+      "refused": "requête refusée",
+      "unusable": "réponse inutilisable — refusée",
+      "servedBy": "servi par {{model}} après échec",
+      "notResolved": "non résolu"
     },
     "tutor": {
       "pickCourse": "Choisissez un cours pour voir ses conversations avec le tuteur.",
@@ -1947,7 +1962,8 @@
     "models": {
       "loading": "Chargement des modèles…",
       "loadError": "Les modèles de cette fonctionnalité n'ont pas pu être chargés.",
-      "empty": "Aucun modèle n'est routé pour cette fonctionnalité : une génération serait refusée."
+      "empty": "Aucun modèle n'est routé pour cette fonctionnalité : une génération serait refusée.",
+      "noRoute": "aucune route configurée"
     },
     "refusal": {
       "modelSaid": "Ce que le modèle a réellement répondu",
@@ -1956,6 +1972,15 @@
       "guidanceBudget": "Un plafond de dépenses a arrêté ceci avant toute dépense. Un administrateur peut relever le budget, ou vous pouvez attendre la période suivante.",
       "guidanceNoOffering": "Ce cours est introuvable. Choisissez un cours dans la liste et réessayez.",
       "guidanceValidation": "La réponse du modèle ne respectait pas les règles requises : rien n'a été enregistré. Réessayez, ou demandez à un administrateur de router cette fonctionnalité vers un autre modèle."
+    },
+    "header": {
+      "intro": "Chaque fonctionnalité routée pointe délibérément vers un modèle approuvé.",
+      "unrouted": "Aucune fonctionnalité IA n'est encore routée vers un modèle : la génération et le tuteur sont donc refusés jusqu'à ce qu'un administrateur configure le routage.",
+      "capped": "Les dépenses sont plafonnées avant d'avoir lieu.",
+      "uncapped": "Aucun plafond de dépenses n'est encore défini : les dépenses IA sont actuellement sans plafond.",
+      "fallback": "Un fournisseur en panne est contourné au profit de la route suivante de la chaîne.",
+      "noFallback": "Chaque fonctionnalité n'a qu'une seule route : il n'y a donc aucun repli si ce fournisseur tombe en panne.",
+      "approval": "Rien n'atteint un étudiant avant d'avoir été approuvé et publié."
     }
   },
   "aiGenerate": {

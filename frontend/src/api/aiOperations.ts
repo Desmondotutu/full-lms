@@ -121,6 +121,7 @@ export interface Draft {
   body: Record<string, unknown>;
   target: Record<string, unknown>;
   course_offering: number | null;
+  course_offering_label: string;
   version: number;
   parent: number | null;
   latest: boolean;

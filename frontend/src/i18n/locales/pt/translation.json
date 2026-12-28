@@ -1916,19 +1916,34 @@
       "loading": "A carregar orçamentos…",
       "loadError": "Não foi possível carregar os orçamentos.",
       "emptyTitle": "Nenhum orçamento configurado",
-      "emptyBody": "Não há limites de despesa definidos, pelo que a despesa em IA não teria teto depois de as funcionalidades serem roteadas. A geração continua sem poder funcionar até ser configurada uma rota. Um administrador pode definir limites na infraestrutura de IA / definições de administração.",
+      "emptyBody": "Não há limites de despesa definidos, pelo que a despesa em IA não tem teto. Um administrador pode definir limites em Infraestrutura de IA / definições de administração.",
       "alertWarning": "aviso",
-      "alertBlocked": "bloqueado"
+      "alertBlocked": "bloqueado",
+      "emptyBodyRouted": "As funcionalidades estão encaminhadas e a geração pode funcionar, mas não há limites de despesa definidos, pelo que a despesa em IA não tem teto. Um administrador pode definir limites em Infraestrutura de IA / definições de administração.",
+      "emptyBodyUnrouted": "Não há limites de despesa definidos. A geração não pode funcionar até ser configurado um encaminhamento de funcionalidade; depois de encaminhada, a despesa ficará sem teto até serem definidos limites em Infraestrutura de IA / definições de administração."
     },
     "drafts": {
       "loading": "A carregar rascunhos…",
       "loadError": "Não foi possível carregar os rascunhos.",
-      "empty": "Nada a aguardar revisão."
+      "empty": "Nada a aguardar revisão.",
+      "waitingHeading": "Em espera / em curso",
+      "closedHeading": "Publicados e fechados",
+      "colDraft": "Rascunho",
+      "colKind": "Tipo",
+      "colVersion": "Versão",
+      "colStatus": "Estado",
+      "colRequestedBy": "Pedido por",
+      "colVisible": "Visível para os alunos?",
+      "viaModel": "via {{model}}"
     },
     "incidents": {
       "loading": "A carregar incidentes de fornecedores…",
       "loadError": "Não foi possível carregar os incidentes de fornecedores.",
-      "empty": "Nada falhou."
+      "empty": "Nada falhou.",
+      "refused": "pedido recusado",
+      "unusable": "resposta inutilizável — recusada",
+      "servedBy": "servido por {{model}} após falha",
+      "notResolved": "não resolvido"
     },
     "tutor": {
       "pickCourse": "Escolha um curso para ver as suas conversas com o tutor.",
@@ -1947,7 +1962,8 @@
     "models": {
       "loading": "A carregar modelos…",
       "loadError": "Não foi possível carregar os modelos desta funcionalidade.",
-      "empty": "Nenhum modelo está roteado para esta funcionalidade, pelo que uma geração seria recusada."
+      "empty": "Nenhum modelo está roteado para esta funcionalidade, pelo que uma geração seria recusada.",
+      "noRoute": "sem encaminhamento configurado"
     },
     "refusal": {
       "modelSaid": "O que o modelo respondeu realmente",
@@ -1956,6 +1972,15 @@
       "guidanceBudget": "Um limite de despesa travou isto antes de qualquer gasto. Um administrador pode aumentar o orçamento, ou pode aguardar pelo período seguinte.",
       "guidanceNoOffering": "Esse curso não foi encontrado. Escolha um curso da lista e tente novamente.",
       "guidanceValidation": "A resposta do modelo não cumpriu as regras exigidas, pelo que nada foi guardado. Tente novamente, ou peça a um administrador para rotear esta funcionalidade para outro modelo."
+    },
+    "header": {
+      "intro": "Cada funcionalidade encaminhada aponta deliberadamente para um modelo aprovado.",
+      "unrouted": "Nenhuma funcionalidade de IA está ainda encaminhada para um modelo, pelo que a geração e o tutor são recusados até um administrador configurar o encaminhamento.",
+      "capped": "A despesa tem um teto antes de acontecer.",
+      "uncapped": "Ainda não há limites de despesa definidos, pelo que a despesa em IA está atualmente sem teto.",
+      "fallback": "Um fornecedor em baixo é contornado para o encaminhamento seguinte da cadeia.",
+      "noFallback": "Cada funcionalidade tem um único encaminhamento, pelo que não há alternativa se esse fornecedor falhar.",
+      "approval": "Nada chega a um aluno até ter sido aprovado e publicado."
     }
   },
   "aiGenerate": {

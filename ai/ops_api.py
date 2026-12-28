@@ -166,14 +166,33 @@ class DraftSerializer(serializers.ModelSerializer):
     version_count = serializers.SerializerMethodField()
     requested_by_name = serializers.SerializerMethodField()
     approved_by_name = serializers.SerializerMethodField()
+    course_offering_label = serializers.SerializerMethodField()
 
     class Meta:
         model = AIContentDraft
         fields = ["id", "kind", "kind_display", "feature", "status", "title", "body",
-                  "target", "course_offering", "version", "parent", "latest",
+                  "target", "course_offering", "course_offering_label", "version",
+                  "parent", "latest",
                   "model_name", "provider_name", "is_ai_generated",
                   "visible_to_student", "version_count", "requested_by_name",
                   "approved_by_name", "published_at", "created_at", "updated_at"]
+
+    def get_course_offering_label(self, obj) -> str:
+        """Human course context for the approval desk.
+
+        Draft titles are often generic ("Assessment — 1 outcome(s)"), so
+        without the course two drafts from different courses are
+        indistinguishable rows. Empty when the draft has no offering
+        (flight/compliance kinds name their subject in ``target``).
+        """
+        offering = obj.course_offering
+        if not offering:
+            return ""
+        course = offering.course
+        label = f"{course.code} · {course.title}" if course else ""
+        if offering.section:
+            label = f"{label} (Section {offering.section})" if label else ""
+        return label
 
     def get_visible_to_student(self, obj) -> bool:
         return obj.visible_to_student()
@@ -448,7 +467,7 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsAuthenticated]
     pagination_class = None
     queryset = AIContentDraft.objects.select_related(
-        "course_offering", "requested_by", "approved_by").order_by("-created_at")
+        "course_offering__course", "requested_by", "approved_by").order_by("-created_at")
 
     def get_queryset(self):
         user = self.request.user
@@ -456,7 +475,9 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
             "admin", "coordinator", "registrar", "auditor", "instructor",
         }:
             return super().get_queryset()
-        return AIContentDraft.objects.filter(requested_by=user).order_by("-created_at")
+        return AIContentDraft.objects.filter(requested_by=user).select_related(
+            "course_offering__course", "requested_by", "approved_by"
+        ).order_by("-created_at")
 
     def _draft_or_404(self, pk, *, scoped: bool = False):
         """
@@ -472,7 +493,7 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
         """
         qs = self.get_queryset() if scoped else (
             AIContentDraft.objects.select_related(
-                "course_offering", "requested_by", "approved_by"))
+                "course_offering__course", "requested_by", "approved_by"))
         try:
             return qs.get(pk=pk), None
         except (AIContentDraft.DoesNotExist, ValueError, TypeError):

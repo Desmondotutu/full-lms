@@ -777,3 +777,43 @@ class TestGeneratorApi:
 
         assert response.status_code == 400
         assert response.data["code"] == "no_feature"
+
+# ── Approval-desk context (28 Dec 2026 honesty fix) ─────────────────────────
+
+class TestDraftDeskContext:
+    """Generic draft titles made desk rows indistinguishable.
+
+    The list payload must carry the course label, requester and creation
+    time so the desk can tell two "Assessment — 1 outcome(s)" drafts apart
+    without opening each one.
+    """
+
+    def test_draft_rows_carry_course_requester_and_created_at(self, world):
+        from ai import drafts
+
+        draft = drafts.create_draft(
+            kind="assessment", body={"questions": ["Q1"]},
+            actor=world["instructor"], course_offering=world["offering"],
+            model_name="FreeLLM", provider="custom_openai")
+
+        response = _client_for(world["instructor"]).get(f"{API}/drafts/")
+
+        assert response.status_code == 200
+        row = next(r for r in response.data if r["id"] == draft.pk)
+        assert row["course_offering_label"] == (
+            "CS101 · Introduction to Programming (Section 01)")
+        assert row["requested_by_name"]
+        assert row["created_at"]
+
+    def test_draft_without_offering_has_empty_course_label(self, world):
+        from ai import drafts
+
+        draft = drafts.create_draft(
+            kind="assessment", body={"questions": ["Q1"]},
+            actor=world["instructor"])
+
+        response = _client_for(world["instructor"]).get(f"{API}/drafts/")
+
+        assert response.status_code == 200
+        row = next(r for r in response.data if r["id"] == draft.pk)
+        assert row["course_offering_label"] == ""

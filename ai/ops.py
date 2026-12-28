@@ -593,10 +593,18 @@ def log_unusable_reply(*, feature: str, provider: str = "", model_id: str = "",
     refused (27 Dec 2026 FreeLLM retest). The provider did fail the
     request; it just failed it politely. Log it as one.
     """
+    # The success trail ends "{label} served" — true at transport level,
+    # misleading on the incident list, where it reads as though the
+    # request succeeded. Say what actually happened to the reply.
+    chain = [
+        f"{step[:-len(' served')]} replied — unusable"
+        if isinstance(step, str) and step.endswith(" served") else step
+        for step in (attempted_chain or [])
+    ]
     return _log_incident(
         feature=feature, provider=provider, model_id=model_id,
         error=f"{code}: {detail}",
-        attempted_chain=list(attempted_chain or []),
+        attempted_chain=chain,
         served_by="", resolved_by="none", all_providers_down=False,
         actor=actor, course_offering_id=course_offering_id,
     )

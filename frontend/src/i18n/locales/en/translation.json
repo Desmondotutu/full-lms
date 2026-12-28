@@ -1916,19 +1916,34 @@
       "loading": "Loading budgets…",
       "loadError": "Budgets could not be loaded.",
       "emptyTitle": "No budgets configured",
-      "emptyBody": "No spending caps are set, so AI spend would be uncapped once features are routed. Generation still cannot run until a feature route is configured. An administrator can set caps in AI Infrastructure / admin settings.",
+      "emptyBody": "No spending caps are set, so AI spend is uncapped. An administrator can set caps in AI Infrastructure / admin settings.",
       "alertWarning": "warning",
-      "alertBlocked": "blocked"
+      "alertBlocked": "blocked",
+      "emptyBodyRouted": "Features are routed and generation can run, but no spending caps are set, so AI spend is uncapped. An administrator can set caps in AI Infrastructure / admin settings.",
+      "emptyBodyUnrouted": "No spending caps are set. Generation cannot run until a feature route is configured; once routed, spend would be uncapped until caps are set in AI Infrastructure / admin settings."
     },
     "drafts": {
       "loading": "Loading drafts…",
       "loadError": "Drafts could not be loaded.",
-      "empty": "Nothing waiting for review."
+      "empty": "Nothing waiting for review.",
+      "waitingHeading": "Waiting / in progress",
+      "closedHeading": "Published & closed",
+      "colDraft": "Draft",
+      "colKind": "Kind",
+      "colVersion": "Version",
+      "colStatus": "Status",
+      "colRequestedBy": "Requested by",
+      "colVisible": "Visible to students?",
+      "viaModel": "via {{model}}"
     },
     "incidents": {
       "loading": "Loading provider incidents…",
       "loadError": "Provider incidents could not be loaded.",
-      "empty": "Nothing has failed."
+      "empty": "Nothing has failed.",
+      "refused": "request refused",
+      "unusable": "reply unusable — refused",
+      "servedBy": "served by {{model}} after failure",
+      "notResolved": "not resolved"
     },
     "tutor": {
       "pickCourse": "Choose a course to see its tutor conversations.",
@@ -1947,7 +1962,8 @@
     "models": {
       "loading": "Loading models…",
       "loadError": "Models for this feature could not be loaded.",
-      "empty": "No model is routed for this feature, so a generation would be refused."
+      "empty": "No model is routed for this feature, so a generation would be refused.",
+      "noRoute": "no route configured"
     },
     "refusal": {
       "modelSaid": "What the model actually said",
@@ -1956,6 +1972,15 @@
       "guidanceBudget": "A spending cap stopped this before any money was spent. An administrator can raise the budget, or you can wait for the next period.",
       "guidanceNoOffering": "That course could not be found. Choose a course from the list and try again.",
       "guidanceValidation": "The model's reply did not meet the required rules, so nothing was saved. Try again, or ask an administrator to route this feature to a different model."
+    },
+    "header": {
+      "intro": "Every routed feature is pointed at an approved model on purpose.",
+      "unrouted": "No AI feature is routed to a model yet, so generation and the tutor are refused until an administrator configures routing.",
+      "capped": "Spend is capped before it happens.",
+      "uncapped": "No spending caps are set yet, so AI spend is currently uncapped.",
+      "fallback": "A dead provider is stepped over to the next route in the chain.",
+      "noFallback": "Each feature has a single route, so there is no fallback if that provider fails.",
+      "approval": "Nothing reaches a student until it has been approved and published."
     }
   },
   "aiGenerate": {

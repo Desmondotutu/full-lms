@@ -285,14 +285,49 @@ export default function AiOperations() {
     return <StudentView />;
   }
 
+  // Header claims must match the configured state (28 Dec 2026 live check:
+  // the page claimed capped spend and provider failover while no budgets
+  // and no fallback routes existed). Only admins load routes/budgets, so
+  // only they get state-specific sentences; everyone else gets the
+  // design-level description, which is true by construction.
+  const routeRows = routes.data ?? [];
+  const budgetRows = budgets.data ?? [];
+  const routesKnown = mayAdmin && routes.isSuccess;
+  const budgetsKnown = mayAdmin && budgets.isSuccess;
+  const hasFallback = routeRows.some(
+    (route) =>
+      route.is_active &&
+      routeRows.filter((r) => r.feature === route.feature && r.is_active)
+        .length > 1,
+  );
+  const headerSentences: string[] = [];
+  if (routesKnown && routeRows.length === 0) {
+    headerSentences.push(t('aiOps.header.unrouted'));
+  } else {
+    headerSentences.push(t('aiOps.header.intro'));
+    if (budgetsKnown) {
+      headerSentences.push(
+        budgetRows.length > 0
+          ? t('aiOps.header.capped')
+          : t('aiOps.header.uncapped'),
+      );
+    }
+    if (routesKnown && routeRows.length > 0) {
+      headerSentences.push(
+        hasFallback
+          ? t('aiOps.header.fallback')
+          : t('aiOps.header.noFallback'),
+      );
+    }
+  }
+  headerSentences.push(t('aiOps.header.approval'));
+
   return (
     <div className="space-y-8">
       <header>
         <h1 className="text-2xl font-semibold">AI operations</h1>
         <p className="mt-1 text-sm text-neutral-600">
-          Every feature is pointed at an approved model on purpose. Spend is capped before it
-          happens, a dead provider is stepped over, and nothing reaches a student until it has
-          been approved and published.
+          {headerSentences.join(' ')}
         </p>
       </header>
 
@@ -364,7 +399,15 @@ export default function AiOperations() {
             {(budgets.data ?? []).length === 0 ? (
               <EmptyState
                 title={t('aiOps.budgets.emptyTitle')}
-                body={t('aiOps.budgets.emptyBody')}
+                body={
+                  // Never claim generation cannot run while routes above
+                  // show it can (28 Dec 2026 live check).
+                  routesKnown && routeRows.length > 0
+                    ? t('aiOps.budgets.emptyBodyRouted')
+                    : routesKnown
+                      ? t('aiOps.budgets.emptyBodyUnrouted')
+                      : t('aiOps.budgets.emptyBody')
+                }
                 showConfigureLink
               />
             ) : (
@@ -403,6 +446,11 @@ export default function AiOperations() {
       )}
 
       <Generators
+        routedFeatures={
+          routesKnown
+            ? [...new Set(routeRows.filter((r) => r.is_active).map((r) => r.feature))]
+            : null
+        }
         offeringId={offeringId}
         onOfferingChange={setOfferingId}
         onRefusal={fail}
@@ -430,44 +478,22 @@ export default function AiOperations() {
         {(drafts.data ?? []).length === 0 ? (
           <p className="text-sm text-neutral-500">{t('aiOps.drafts.empty')}</p>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs uppercase text-neutral-500">
-                <th className="py-2">Draft</th>
-                <th>Kind</th>
-                <th>Version</th>
-                <th>Status</th>
-                <th>Drafted by</th>
-                <th>Visible to students?</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(drafts.data ?? []).map((draft) => (
-                <tr
-                  key={draft.id}
-                  onClick={() => setSelectedDraft(draft)}
-                  className="cursor-pointer border-b border-neutral-100 hover:bg-neutral-50"
-                >
-                  <td className="py-2 font-medium">{draft.title}</td>
-                  <td className="py-2">{draft.kind_display}</td>
-                  <td className="py-2">v{draft.version}</td>
-                  <td className="py-2">
-                    <span className={`rounded px-2 py-0.5 text-xs ${STATUS_STYLE[draft.status]}`}>
-                      {draft.status.replace('_', ' ')}
-                    </span>
-                  </td>
-                  <td className="py-2">{draft.model_name || '—'}</td>
-                  <td className="py-2">
-                    {draft.visible_to_student ? (
-                      <span className="text-green-700">yes</span>
-                    ) : (
-                      <span className="text-neutral-400">no</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <>
+            <DraftDeskTable
+              heading={t('aiOps.drafts.waitingHeading')}
+              drafts={(drafts.data ?? []).filter(
+                (d) => d.status !== 'published' && d.status !== 'rejected',
+              )}
+              onSelect={setSelectedDraft}
+            />
+            <DraftDeskTable
+              heading={t('aiOps.drafts.closedHeading')}
+              drafts={(drafts.data ?? []).filter(
+                (d) => d.status === 'published' || d.status === 'rejected',
+              )}
+              onSelect={setSelectedDraft}
+            />
+          </>
         )}
         </SectionState>
       </section>
@@ -494,6 +520,86 @@ export default function AiOperations() {
   );
 }
 
+/**
+ * One approval-desk table (waiting vs published/closed).
+ *
+ * Rows carry course, creation time and requester — draft titles are often
+ * generic ("Assessment — 1 outcome(s)"), and without that context two
+ * drafts from different courses were indistinguishable, with "Drafted by"
+ * naming the model instead of the person who asked (28 Dec 2026 check).
+ */
+function DraftDeskTable({
+  heading,
+  drafts,
+  onSelect,
+}: {
+  heading: string;
+  drafts: Draft[];
+  onSelect: (draft: Draft) => void;
+}) {
+  const { t } = useTranslation();
+  if (drafts.length === 0) return null;
+  return (
+    <div>
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+        {heading}
+      </h3>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b text-left text-xs uppercase text-neutral-500">
+            <th className="py-2">{t('aiOps.drafts.colDraft')}</th>
+            <th>{t('aiOps.drafts.colKind')}</th>
+            <th>{t('aiOps.drafts.colVersion')}</th>
+            <th>{t('aiOps.drafts.colStatus')}</th>
+            <th>{t('aiOps.drafts.colRequestedBy')}</th>
+            <th>{t('aiOps.drafts.colVisible')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {drafts.map((draft) => (
+            <tr
+              key={draft.id}
+              onClick={() => onSelect(draft)}
+              className="cursor-pointer border-b border-neutral-100 hover:bg-neutral-50"
+            >
+              <td className="py-2">
+                <span className="font-medium">{draft.title}</span>
+                <span className="block text-xs text-neutral-500">
+                  {[draft.course_offering_label, when(draft.created_at)]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </td>
+              <td className="py-2">{draft.kind_display}</td>
+              <td className="py-2">v{draft.version}</td>
+              <td className="py-2">
+                <span className={`rounded px-2 py-0.5 text-xs ${STATUS_STYLE[draft.status]}`}>
+                  {draft.status.replace('_', ' ')}
+                </span>
+              </td>
+              <td className="py-2">
+                {draft.requested_by_name || '—'}
+                {draft.model_name && (
+                  <span className="block text-xs text-neutral-500">
+                    {t('aiOps.drafts.viaModel', { model: draft.model_name })}
+                  </span>
+                )}
+              </td>
+              <td className="py-2">
+                {draft.visible_to_student ? (
+                  <span className="text-green-700">yes</span>
+                ) : (
+                  <span className="text-neutral-400">no</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 // ── The generators (I9, I10) with the model selector (I11) ───────────────────
 
 /** Generator kind → the AI feature whose route decides if it can run. */
@@ -504,12 +610,17 @@ const GENERATOR_FEATURES = {
 } as const;
 
 function Generators({
+  routedFeatures,
   offeringId,
   onOfferingChange,
   onRefusal,
   onClearRefusal,
   onCreated,
 }: {
+  /** Features with an active route, when route state is known (admins);
+   *  null when unknown — the model tabs then stay unfiltered and the
+   *  per-feature empty state carries the honesty. */
+  routedFeatures: string[] | null;
   offeringId: number | null;
   onOfferingChange: (offeringId: number | null) => void;
   onRefusal: (error: unknown, fallback: string) => void;
@@ -754,6 +865,7 @@ function Generators({
       </div>
 
       <ModelPicker
+        routedFeatures={routedFeatures}
         feature={feature}
         onChange={setFeature}
         options={models.data ?? []}
@@ -773,6 +885,7 @@ function Generators({
  * model and then be refused at generate time.
  */
 function ModelPicker({
+  routedFeatures,
   feature,
   onChange,
   options,
@@ -780,6 +893,7 @@ function ModelPicker({
   isError,
   onRetry,
 }: {
+  routedFeatures: string[] | null;
   feature: string;
   onChange: (f: string) => void;
   options: ModelOption[];
@@ -797,9 +911,21 @@ function ModelPicker({
           onChange={(e) => onChange(e.target.value)}
           className="rounded border px-2 py-1 text-xs"
         >
-          {['course_design', 'assessment_generation', 'announcement_generation', 'tutor', 'grading_feedback'].map((f) => (
-            <option key={f} value={f}>{featureLabel(f)}</option>
-          ))}
+          {['course_design', 'assessment_generation', 'announcement_generation', 'tutor', 'grading_feedback']
+            .filter(
+              (f) =>
+                routedFeatures === null ||
+                routedFeatures.includes(f) ||
+                f === feature,
+            )
+            .map((f) => (
+              <option key={f} value={f}>
+                {featureLabel(f)}
+                {routedFeatures !== null && !routedFeatures.includes(f)
+                  ? ` (${t('aiOps.models.noRoute')})`
+                  : ''}
+              </option>
+            ))}
         </select>
       </div>
       {isLoading ? (
@@ -1223,11 +1349,22 @@ function IncidentLog({
         <p className="text-sm text-neutral-500">{t('aiOps.incidents.empty')}</p>
       ) : (
         <ul className="space-y-2">
-          {incidents.map((incident) => (
+          {incidents.map((incident) => {
+            // A served-but-unusable reply (empty_reply, not_json, …) is
+            // neither "request refused" (the provider answered) nor
+            // "served by" (nothing usable was served) — say which it was.
+            const unusable =
+              /^(empty_reply|not_json|truncated_json|missing_keys|wrong_count):/.test(
+                incident.error,
+              );
+            return (
             <li key={incident.id} className="rounded border border-neutral-200 p-3 text-sm">
               <div className="flex items-baseline justify-between gap-3">
                 <span className="font-medium">
                   {featureLabel(incident.feature)} — {incident.provider}/{incident.model_id}
+                  <span className="ml-2 text-xs font-normal text-neutral-500">
+                    {when(incident.created_at)}
+                  </span>
                 </span>
                 <span
                   className={`rounded px-2 py-0.5 text-xs ${
@@ -1237,10 +1374,14 @@ function IncidentLog({
                   }`}
                 >
                   {incident.all_providers_down
-                    ? 'request refused'
-                    : incident.served_by
-                      ? `served by ${incident.served_by}`
-                      : 'not resolved'}
+                    ? t('aiOps.incidents.refused')
+                    : unusable
+                      ? t('aiOps.incidents.unusable')
+                      : incident.served_by
+                        ? t('aiOps.incidents.servedBy', {
+                            model: incident.served_by,
+                          })
+                        : t('aiOps.incidents.notResolved')}
                 </span>
               </div>
               <p className="mt-1 text-xs text-neutral-600">{incident.error}</p>
@@ -1252,7 +1393,8 @@ function IncidentLog({
                 </ol>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       </SectionState>
