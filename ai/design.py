@@ -205,39 +205,66 @@ def _structured(*, feature: str, prompt: str, actor, course_offering=None,
         context={"kwargs": {"max_tokens": 8192}},
     )
 
+    def _refuse(message: str, *, code: str, detail: str):
+        # A served-but-unusable reply is a provider failure the operator
+        # must see on AI Operations. Without this row, empty_reply /
+        # not_json refusals left "Nothing has failed" standing while every
+        # generation failed (27 Dec 2026). Logging must never mask the
+        # refusal itself, so a logging error is swallowed.
+        try:
+            ops.log_unusable_reply(
+                feature=feature,
+                provider=getattr(result, "provider", "") or "",
+                model_id=getattr(getattr(result, "model", None),
+                                 "model_id", "") or "",
+                code=code, detail=detail,
+                attempted_chain=getattr(result, "trail", None),
+                actor=actor,
+                course_offering_id=getattr(course_offering, "pk",
+                                           course_offering),
+            )
+        except Exception:
+            pass
+        raise GenerationRefused(
+            message, code=code, raw=result.text,
+            remediation={"action": "retry_or_choose_another_model"},
+        )
+
     data = _extract_json(result.text)
     if data is None:
         from .services import _looks_truncated
 
         if not (result.text or "").strip():
-            raise GenerationRefused(
+            _refuse(
                 "The model returned an empty reply. Nothing has been "
                 "saved — check the provider/gateway, then try again.",
-                code="empty_reply", raw=result.text,
-                remediation={"action": "retry_or_choose_another_model"},
+                code="empty_reply",
+                detail="model returned empty content "
+                       f"(output_tokens="
+                       f"{getattr(result, 'output_tokens', '?')})",
             )
         if _looks_truncated(result.text):
-            raise GenerationRefused(
+            _refuse(
                 "The model's reply was cut off before the JSON was "
                 "complete. Nothing has been saved — ask for less (fewer "
                 "weeks/questions) or try again.",
-                code="truncated_json", raw=result.text,
-                remediation={"action": "retry_or_choose_another_model"},
+                code="truncated_json",
+                detail="reply cut off before the JSON was complete",
             )
-        raise GenerationRefused(
+        _refuse(
             "The model did not return a structured result. Nothing has been "
             "saved — the raw reply is attached so you can judge it.",
-            code="not_json", raw=result.text,
-            remediation={"action": "retry_or_choose_another_model"},
+            code="not_json",
+            detail="reply contained no extractable JSON object",
         )
 
     missing = [k for k in require_keys if k not in data]
     if missing:
-        raise GenerationRefused(
+        _refuse(
             f"The model's result is missing {', '.join(missing)}. Nothing has "
             f"been saved.",
-            code="missing_keys", raw=result.text,
-            remediation={"action": "retry_or_choose_another_model"},
+            code="missing_keys",
+            detail=f"result missing keys: {', '.join(missing)}",
         )
 
     if require_count:
@@ -245,11 +272,11 @@ def _structured(*, feature: str, prompt: str, actor, course_offering=None,
         items = data.get(key)
         if not isinstance(items, list) or len(items) != expected:
             actual = len(items) if isinstance(items, list) else "nothing"
-            raise GenerationRefused(
+            _refuse(
                 f"Asked for {expected} {key}, the model returned {actual}. "
                 f"Nothing has been saved.",
-                code="wrong_count", raw=result.text,
-                remediation={"action": "retry_or_choose_another_model"},
+                code="wrong_count",
+                detail=f"asked for {expected} {key}, got {actual}",
             )
 
     return StructuredResult(

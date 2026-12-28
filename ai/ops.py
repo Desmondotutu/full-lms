@@ -567,6 +567,27 @@ def _log_incident(**kwargs) -> AIIncident:
         })
 
 
+def log_unusable_reply(*, feature: str, provider: str = "", model_id: str = "",
+                       code: str, detail: str, attempted_chain=None,
+                       actor=None, course_offering_id=None) -> AIIncident:
+    """
+    Record a served reply that the caller had to refuse as unusable.
+
+    ``generate`` only logs incidents for transport failures, so a gateway
+    that answers HTTP 200 with empty or non-JSON content left no trace on
+    AI Operations — "Nothing has failed" while every generation was being
+    refused (27 Dec 2026 FreeLLM retest). The provider did fail the
+    request; it just failed it politely. Log it as one.
+    """
+    return _log_incident(
+        feature=feature, provider=provider, model_id=model_id,
+        error=f"{code}: {detail}",
+        attempted_chain=list(attempted_chain or []),
+        served_by="", resolved_by="none", all_providers_down=False,
+        actor=actor, course_offering_id=course_offering_id,
+    )
+
+
 def _record_success(*, actor, feature: str, route: AIFeatureRoute,
                     completion: AICompletion, cost: Decimal,
                     latency_ms: int, course_offering_id=None) -> None:

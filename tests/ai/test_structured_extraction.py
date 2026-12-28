@@ -142,3 +142,52 @@ class TestCustomGatewayRequestShape:
         from ai.provider_config import get_model_info
 
         assert get_model_info("gpt-4o").supports_json_mode is True
+
+
+class TestRefusalsLogIncidents:
+    """
+    A served-but-unusable reply must leave an AIIncident row.
+
+    27 Dec 2026 retest: four empty_reply refusals, AI Operations still
+    said "Nothing has failed" — generate() only logs transport failures,
+    so an HTTP-200 empty reply was invisible to the operator.
+    """
+
+    def _run(self, monkeypatch, text):
+        return TestStructuredRefusalCodes()._run(monkeypatch, text)
+
+    def test_empty_reply_logs_incident(self, monkeypatch):
+        from ai.design import GenerationRefused
+        from ai.ops_models import AIIncident
+
+        with pytest.raises(GenerationRefused):
+            self._run(monkeypatch, "  ")
+        incident = AIIncident.objects.get()
+        assert incident.feature == "course_design"
+        assert incident.provider == "custom_openai"
+        assert incident.error.startswith("empty_reply:")
+        assert incident.all_providers_down is False
+        assert incident.resolved_by == "none"
+
+    def test_not_json_logs_incident(self, monkeypatch):
+        from ai.design import GenerationRefused
+        from ai.ops_models import AIIncident
+
+        with pytest.raises(GenerationRefused):
+            self._run(monkeypatch, "Here is a lovely course about safety!")
+        assert AIIncident.objects.get().error.startswith("not_json:")
+
+    def test_missing_keys_logs_incident(self, monkeypatch):
+        from ai.design import GenerationRefused
+        from ai.ops_models import AIIncident
+
+        with pytest.raises(GenerationRefused):
+            self._run(monkeypatch, '{"unexpected": true}')
+        assert AIIncident.objects.get().error.startswith("missing_keys:")
+
+    def test_success_logs_no_incident(self, monkeypatch):
+        from ai.ops_models import AIIncident
+
+        result = self._run(monkeypatch, PAYLOAD_JSON)
+        assert result.data == PAYLOAD
+        assert AIIncident.objects.count() == 0
