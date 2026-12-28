@@ -20,7 +20,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
-import { rolesOf, canReach } from '@/hooks/useRoles';
+import { rolesOf, permissionsOf, canReach } from '@/hooks/useRoles';
 import { useModalBehavior } from '@/components/Modal';
 import { navSectionsFor } from '@/components/layout/Sidebar';
 import { useDisabledPluginNavPaths } from '@/hooks/usePlugins';
@@ -88,6 +88,7 @@ export function CommandPalette() {
   const q = deferredQuery.toLowerCase();
 
   const roles = rolesOf(user);
+  const permissions = permissionsOf(user);
   const canSearchPeople = roles.some((r) => PEOPLE_SEARCH_ROLES.includes(r));
   const disabledPluginPaths = useDisabledPluginNavPaths();
 
@@ -143,7 +144,7 @@ export function CommandPalette() {
       }
     }
 
-    for (const section of navSectionsFor(roles, disabledPluginPaths)) {
+    for (const section of navSectionsFor(roles, disabledPluginPaths, permissions)) {
       const group = section.headingKey
         ? t(`nav.section${section.headingKey}`, { defaultValue: section.headingKey })
         : 'Go to';
@@ -160,7 +161,7 @@ export function CommandPalette() {
       }
     }
 
-    if (canReach('/admin', roles)) {
+    if (canReach('/admin', roles, permissions)) {
       // The palette jumps to `/admin/<entry>`, which is the institution
       // console's deep-link route — so it must search the institution
       // catalog, not the variant-neutral one. Platform-console-only entries
@@ -181,7 +182,7 @@ export function CommandPalette() {
     }
 
     return result.slice(0, 30);
-  }, [q, roles, coursesResp, peopleResp, canSearchPeople, navigate, t, disabledPluginPaths]);
+  }, [q, roles, permissions, coursesResp, peopleResp, canSearchPeople, navigate, t, disabledPluginPaths]);
 
   useEffect(() => {
     setActiveIndex(0);

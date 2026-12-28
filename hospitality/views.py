@@ -26,22 +26,27 @@ from hospitality.serializers import (
     InquirySerializer,
 )
 
-STAFF_ROLES = (
-    "institution_admin",
-    "platform_admin",
-    "course_admin",
-    "training_coordinator",
-    "instructor",
-    "chief_flight_instructor",
-)
-
 
 class IsHospitalityStaff(BasePermission):
-    message = "Only hospitality and training staff may use this desk."
+    """Hospitality desk: admins + explicitly granted users only.
+
+    28 Dec 2026 ruling — no is_staff blanket and no teaching/coordinator
+    role list. Access is the ``hospitality.manage`` permission:
+    institution_admin/platform_admin hold it by default; anyone else
+    needs an explicit grant (admin assigns a CustomRole carrying it).
+    """
+
+    message = "Only administrators and explicitly granted users may use this desk."
 
     def has_permission(self, request, view):
+        from core_platform.rbac import Permission, has_permission
+
         user = request.user
-        return bool(user and user.is_authenticated and (user.is_staff or user.role in STAFF_ROLES))
+        return bool(
+            user
+            and user.is_authenticated
+            and has_permission(user, Permission.HOSPITALITY_MANAGE)
+        )
 
 
 def _error(exc):

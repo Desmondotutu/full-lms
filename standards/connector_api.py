@@ -35,6 +35,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core_platform.rbac import Permission, require_perm
 from standards import tool_adapters
 from standards.models import ToolConnector
 from standards.permissions import FLAG_TOOLS, FlagEnabled
@@ -66,7 +67,11 @@ def _may_use_vendor(request, offering) -> bool:
     user = request.user
     if not user or not user.is_authenticated:
         return False
-    if user.is_staff or user.role in ("institution_admin", "platform_admin"):
+    from core_platform.rbac import effective_system_roles
+
+    if set(effective_system_roles(user)) & {
+        "institution_admin", "platform_admin",
+    }:
         return True
     if offering.instructor_id == user.id:
         return True
@@ -137,6 +142,11 @@ class ToolConnectorViewSet(viewsets.ReadOnlyModelViewSet):
     completed an OAuth grant out of band; there is no endpoint that mints one,
     because an endpoint that flipped ``is_authorised`` would let anyone grant
     themselves a Turnitin account for the institution.
+
+    The registry itself is an administrator surface (28 Dec 2026:
+    tool-connectors is institution admin + superadmin only, and the
+    serializer exposes connector ``settings``). Browsing a vendor
+    library *inside a course* stays offering-scoped via ToolProxyView.
     """
 
     serializer_class = ToolConnectorSerializer
@@ -146,7 +156,16 @@ class ToolConnectorViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         return ToolConnector.objects.all()
 
+    @require_perm(Permission.TENANT_MANAGE)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @require_perm(Permission.TENANT_MANAGE)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
+
     @action(detail=False, methods=["get"], url_path="registry")
+    @require_perm(Permission.TENANT_MANAGE)
     def registry(self, request):
         """Every adapter this deployment knows about, authorised or not."""
         return Response(tool_adapters.describe_registry())

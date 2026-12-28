@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
-import { ADMIN_ROLES, canReach } from '@/hooks/useRoles';
+import { ADMIN_ROLES, canReach, permissionsOf, rolesOf } from '@/hooks/useRoles';
 import { useDisabledPluginNavPaths } from '@/hooks/usePlugins';
 import { Avatar } from '@/components/Avatar';
 
@@ -111,11 +111,13 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     ...INSTITUTION_ADMIN_TOOLS,
     { to: '/admin/users', labelKey: 'nav.users', icon: 'admin' },
   ],
+  // Instructor: teaching surfaces only. No hospitality, inventory,
+  // tool-connectors, ai-operations, flight-review-desk, compliance,
+  // diagnostics or analytics (28 Dec 2026).
   instructor: [
+    { to: '/training-programs', labelKey: 'nav.trainingPrograms', icon: 'courses' },
     { to: '/scheduling', labelKey: 'nav.scheduling', icon: 'courses' },
     { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
-    { to: '/hospitality', labelKey: 'nav.hospitality', icon: 'institution' },
-    { to: '/inventory', labelKey: 'nav.inventory', icon: 'courses' },
     { to: '/instructors', labelKey: 'nav.instructors', icon: 'courses' },
     { to: '/simulators', labelKey: 'nav.simulators', icon: 'courses' },
     { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
@@ -123,14 +125,8 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
     { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
-    { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' },
-    { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
     { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
-    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
-    { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
     { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
-    { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: 'diagnostics' },
-    { to: '/analytics', labelKey: 'nav.analytics', icon: 'analytics' },
   ],
   // Transcript Officer (was Registrar): the records desk.
   transcript_officer: [
@@ -138,14 +134,13 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
     { to: '/gradebook', labelKey: 'nav.grades', icon: 'gradebook' },
   ],
-  // Course Admin owns the catalogue and reference data, not users.
+  // Course Admin owns the catalogue and reference data, not users,
+  // and not the admin-only desks.
   course_admin: [
     { to: '/courses', labelKey: 'nav.courses', icon: 'courses' },
     { to: '/training-programs', labelKey: 'nav.trainingPrograms', icon: 'courses' },
     { to: '/scheduling', labelKey: 'nav.scheduling', icon: 'courses' },
     { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
-    { to: '/hospitality', labelKey: 'nav.hospitality', icon: 'institution' },
-    { to: '/inventory', labelKey: 'nav.inventory', icon: 'courses' },
     { to: '/instructors', labelKey: 'nav.instructors', icon: 'courses' },
     { to: '/simulators', labelKey: 'nav.simulators', icon: 'courses' },
     { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
@@ -153,33 +148,32 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
     { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
-    { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' },
-    { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
     { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
-    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
-    { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
     { to: '/reference', labelKey: 'nav.referenceData', icon: 'reference' },
     { to: '/enrollments', labelKey: 'nav.enrollments', icon: 'enrollments' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
   ],
   // User Admin owns the people console, not courses.
   user_admin: [
     { to: '/admin/users', labelKey: 'nav.users', icon: 'admin' },
   ],
-  // Compliance Officer reads audit and exports evidence.
+  // Compliance Officer: compliance + analytics + diagnostics.
   compliance_officer: [
+    { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
     { to: '/analytics', labelKey: 'nav.analytics', icon: 'analytics' },
     { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: 'diagnostics' },
+    { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
   ],
-  // AI Administrator: provider registry, budgets, usage audit.
+  // AI Administrator: provider registry + AI operations.
   ai_administrator: [
     { to: '/ai', labelKey: 'nav.ai', icon: 'ai' },
+    { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
   ],
   training_coordinator: [
     { to: '/training-programs', labelKey: 'nav.trainingPrograms', icon: 'courses' },
     { to: '/scheduling', labelKey: 'nav.scheduling', icon: 'courses' },
     { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
-    { to: '/hospitality', labelKey: 'nav.hospitality', icon: 'institution' },
-    { to: '/inventory', labelKey: 'nav.inventory', icon: 'courses' },
     { to: '/instructors', labelKey: 'nav.instructors', icon: 'courses' },
     { to: '/simulators', labelKey: 'nav.simulators', icon: 'courses' },
     { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
@@ -187,21 +181,15 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
     { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
-    { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
     { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
-    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
-    { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
     { to: '/competencies', labelKey: 'nav.competencies', icon: 'courses' },
     { to: '/enrollments', labelKey: 'nav.enrollments', icon: 'enrollments' },
-    { to: '/reference', labelKey: 'nav.referenceData', icon: 'reference' },
     { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
   ],
   chief_flight_instructor: [
     { to: '/training-programs', labelKey: 'nav.trainingPrograms', icon: 'courses' },
     { to: '/scheduling', labelKey: 'nav.scheduling', icon: 'courses' },
     { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
-    { to: '/hospitality', labelKey: 'nav.hospitality', icon: 'institution' },
-    { to: '/inventory', labelKey: 'nav.inventory', icon: 'courses' },
     { to: '/instructors', labelKey: 'nav.instructors', icon: 'courses' },
     { to: '/simulators', labelKey: 'nav.simulators', icon: 'courses' },
     { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
@@ -209,56 +197,150 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
     { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
     { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
-    { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' },
-    { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
     { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
     { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
-    { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
     { to: '/competencies', labelKey: 'nav.competencies', icon: 'courses' },
     { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
-    { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: 'diagnostics' },
-    { to: '/analytics', labelKey: 'nav.analytics', icon: 'analytics' },
   ],
+  // Examiner: certificates/results surfaces only.
   examiner: [
     { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
     { to: '/live-classes', labelKey: 'nav.liveClasses', icon: 'courses' },
     { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
     { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
-    { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' },
-    { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
     { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
-    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
     { to: '/gradebook', labelKey: 'nav.grades', icon: 'gradebook' },
-    { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: 'diagnostics' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
   ],
+  // Student: learner surfaces only. No hospitality, ai-operations,
+  // flight-review-desk, diagnostics or analytics (28 Dec 2026).
   student: [
     { to: '/learning', labelKey: 'nav.myCourses', icon: 'learning' },
     { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
-    { to: '/hospitality', labelKey: 'nav.hospitality', icon: 'institution' },
     { to: '/simulators', labelKey: 'nav.simulators', icon: 'courses' },
     { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
     { to: '/live-classes', labelKey: 'nav.liveClasses', icon: 'courses' },
     { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
     { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
-    { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
+    { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
+    { to: '/competencies', labelKey: 'nav.competencies', icon: 'courses' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
+  ],
+  head_of_training: [
+    { to: '/training-programs', labelKey: 'nav.trainingPrograms', icon: 'courses' },
+    { to: '/scheduling', labelKey: 'nav.scheduling', icon: 'courses' },
+    { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
+    { to: '/instructors', labelKey: 'nav.instructors', icon: 'courses' },
+    { to: '/simulators', labelKey: 'nav.simulators', icon: 'courses' },
+    { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
+    { to: '/live-classes', labelKey: 'nav.liveClasses', icon: 'courses' },
+    { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
+    { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
+    { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
     { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
     { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
     { to: '/competencies', labelKey: 'nav.competencies', icon: 'courses' },
+    { to: '/enrollments', labelKey: 'nav.enrollments', icon: 'enrollments' },
+    { to: '/analytics', labelKey: 'nav.analytics', icon: 'analytics' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
+  ],
+  quality_manager: [
+    { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
     { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: 'diagnostics' },
     { to: '/analytics', labelKey: 'nav.analytics', icon: 'analytics' },
+    { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
+  ],
+  accountable_manager: [
+    { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
+    { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: 'diagnostics' },
+    { to: '/analytics', labelKey: 'nav.analytics', icon: 'analytics' },
+    { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
+  ],
+  examination_manager: [
+    { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
+    { to: '/gradebook', labelKey: 'nav.grades', icon: 'gradebook' },
+    { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
+    { to: '/live-classes', labelKey: 'nav.liveClasses', icon: 'courses' },
+    { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
+    { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
+    { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
+  ],
+  chief_instructor: [
+    { to: '/training-programs', labelKey: 'nav.trainingPrograms', icon: 'courses' },
+    { to: '/scheduling', labelKey: 'nav.scheduling', icon: 'courses' },
+    { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
+    { to: '/instructors', labelKey: 'nav.instructors', icon: 'courses' },
+    { to: '/simulators', labelKey: 'nav.simulators', icon: 'courses' },
+    { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
+    { to: '/live-classes', labelKey: 'nav.liveClasses', icon: 'courses' },
+    { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
+    { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
+    { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
+    { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
+    { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
+    { to: '/competencies', labelKey: 'nav.competencies', icon: 'courses' },
+    { to: '/enrollments', labelKey: 'nav.enrollments', icon: 'enrollments' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
+  ],
+  assessor: [
+    { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
+    { to: '/gradebook', labelKey: 'nav.grades', icon: 'gradebook' },
+    { to: '/simulators', labelKey: 'nav.simulators', icon: 'courses' },
+    { to: '/live-classes', labelKey: 'nav.liveClasses', icon: 'courses' },
+    { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
+    { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
+    { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
+    { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
+    { to: '/competencies', labelKey: 'nav.competencies', icon: 'courses' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
+  ],
+  invigilator: [
+    { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
+    { to: '/live-classes', labelKey: 'nav.liveClasses', icon: 'courses' },
+    { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
+    { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
+    { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
+  ],
+  auditor: [
+    { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
+    { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: 'diagnostics' },
+    { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
+    { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
     { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
   ],
   // Guest is the read-only floor (absorbs the retired `observer`).
   guest: [],
 };
 
+/**
+ * Desks an explicit permission grant opens (CustomRole assigned by an
+ * admin): the item surfaces in the sidebar of a user who holds the
+ * permission even when their role's own list does not carry it — and
+ * only then. canReach re-checks the same grant.
+ */
+const PERMISSION_NAV: { permission: string; item: NavItem }[] = [
+  { permission: 'hospitality.manage', item: { to: '/hospitality', labelKey: 'nav.hospitality', icon: 'institution' } },
+  { permission: 'inventory.manage', item: { to: '/inventory', labelKey: 'nav.inventory', icon: 'courses' } },
+  { permission: 'ai.audit.view', item: { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' } },
+  { permission: 'ai.providers.manage', item: { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' } },
+  { permission: 'ai.providers.manage', item: { to: '/ai', labelKey: 'nav.ai', icon: 'ai' } },
+  { permission: 'enrollment.manage', item: { to: '/enrollments', labelKey: 'nav.enrollments', icon: 'enrollments' } },
+  { permission: 'tenant.view_analytics', item: { to: '/analytics', labelKey: 'nav.analytics', icon: 'analytics' } },
+];
+
 /** Order the union is flattened in, highest tier first. */
 const ROLE_PRIORITY = [
-  'platform_admin', 'institution_admin', 'compliance_officer', 'ai_administrator',
-  'transcript_officer', 'training_coordinator', 'course_admin', 'user_admin',
-  'chief_flight_instructor', 'examiner', 'instructor', 'student', 'guest',
+  'platform_admin', 'institution_admin', 'accountable_manager',
+  'head_of_training', 'quality_manager', 'compliance_officer',
+  'ai_administrator', 'examination_manager', 'chief_instructor',
+  'chief_flight_instructor', 'transcript_officer', 'training_coordinator',
+  'course_admin', 'user_admin', 'auditor', 'examiner', 'assessor',
+  'invigilator', 'instructor', 'student', 'guest',
 ];
 
 /**
@@ -276,7 +358,11 @@ const ROLE_PRIORITY = [
  * a route the sidebar would hide for that role.
  */
 // oxlint-disable-next-line react/only-export-components -- shared with CommandPalette; fast-refresh still works (pure function)
-export function navSectionsFor(roles: string[], hiddenPaths?: ReadonlySet<string>): NavSection[] {
+export function navSectionsFor(
+  roles: string[],
+  hiddenPaths?: ReadonlySet<string>,
+  permissions: readonly string[] = [],
+): NavSection[] {
   const ordered = ROLE_PRIORITY.filter((r) => roles.includes(r));
   // Roles not in ROLE_PRIORITY (an institution custom role, a future slug) still
   // contribute their nav rather than being dropped.
@@ -290,11 +376,21 @@ export function navSectionsFor(roles: string[], hiddenPaths?: ReadonlySet<string
       // A disabled plugin hides the links it owns (ADR-004).
       if (hiddenPaths?.has(item.to)) continue;
       // Omit, do not fake: a link whose route would redirect is worse than
-      // no link. canReach consults the same table router.tsx guards with.
-      if (!canReach(item.to, roles)) continue;
+      // no link. canReach consults the same tables router.tsx guards
+      // with — role or explicit permission grant.
+      if (!canReach(item.to, roles, permissions)) continue;
       seen.add(item.to);
       tools.push(item);
     }
+  }
+  // Explicitly granted desks surface even when the holder's role list
+  // does not carry them (and never without the grant).
+  for (const { permission, item } of PERMISSION_NAV) {
+    if (seen.has(item.to) || hiddenPaths?.has(item.to)) continue;
+    if (!permissions.includes(permission)) continue;
+    if (!canReach(item.to, roles, permissions)) continue;
+    seen.add(item.to);
+    tools.push(item);
   }
 
   const visible = (items: NavItem[]) =>
@@ -315,12 +411,13 @@ export function Sidebar({ role = 'student' }: SidebarProps) {
   const { t } = useTranslation();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  // all_roles when the API supplied it, else the single primary role.
-  const roles = user?.all_roles?.length ? user.all_roles : [role];
+  // all_roles when the API supplied it, else the single primary role;
+  // permissions carry explicit CustomRole grants for gated desks.
+  const roles = user ? rolesOf(user) : [role];
   const disabledPluginPaths = useDisabledPluginNavPaths();
   const sections = useMemo(
-    () => navSectionsFor(roles, disabledPluginPaths),
-    [roles, disabledPluginPaths],
+    () => navSectionsFor(rolesOf(user ?? { role }), disabledPluginPaths, permissionsOf(user)),
+    [user, role, disabledPluginPaths],
   );
   const isAdminRole = roles.some((r) => ADMIN_ROLES.includes(r));
   // Super-admin is the platform console, so it wins whenever held.

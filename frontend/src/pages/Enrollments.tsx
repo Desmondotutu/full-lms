@@ -19,9 +19,10 @@ export function Enrollments() {
   const [showEnrollForm, setShowEnrollForm] = useState(false);
   const queryClient = useQueryClient();
 
-  const { hasAnyRole } = useRoles();
-  // platform_admin is the super role (every permission); Union Rule.
-  const canManage = hasAnyRole(['institution_admin', 'platform_admin', 'instructor']);
+  const { hasPermission } = useRoles();
+  // Managing enrolments is enrollment.manage (the API enforces it);
+  // instructors no longer reach this desk (28 Dec 2026).
+  const canManage = hasPermission('enrollment.manage');
 
   const { data: enrollmentsResp, isLoading } = useQuery({
     queryKey: ['enrollments', offeringFilter, user?.role],

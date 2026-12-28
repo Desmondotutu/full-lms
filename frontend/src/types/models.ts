@@ -330,6 +330,13 @@ export interface User {
    * docs/role_extract_for_reference.txt Part I §1.1.
    */
   all_roles?: string[];
+  /**
+   * Effective permission strings (role union + explicit CustomRole
+   * grants; accounts.api.serializers.UserSerializer.permissions).
+   * Menus/routes for explicitly granted desks (hospitality, inventory,
+   * AI configuration) gate on these, not only on role slugs.
+   */
+  permissions?: string[];
   staff_id: string;
   avatar_url?: string | null;
   profile?: Profile;

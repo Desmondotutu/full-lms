@@ -586,7 +586,13 @@ class TestConnectorApi:
         connector("panopto", kind="video_library", authorised=False)
         enable_flags(tools=True)
 
-        response = self._client(instructor).get("/api/standards/tools/")
+        # Registry is admin-only (28 Dec 2026); instructor is refused.
+        assert self._client(instructor).get(
+            "/api/standards/tools/").status_code == 403
+        from tests.standards.conftest import make_user
+
+        admin = make_user("boss", "institution_admin")
+        response = self._client(admin).get("/api/standards/tools/")
         assert response.status_code == 200
         rows = {r["provider_key"]: r for r in response.data["results"]}
         assert rows["gdrive"]["is_authorised"] is True
@@ -599,7 +605,12 @@ class TestConnectorApi:
     def test_registry_endpoint_lists_unauthorised_vendors_too(self, instructor,
                                                              enable_flags):
         enable_flags(tools=True)
-        response = self._client(instructor).get("/api/standards/tools/registry/")
+        assert self._client(instructor).get(
+            "/api/standards/tools/registry/").status_code == 403
+        from tests.standards.conftest import make_user
+
+        admin = make_user("boss", "institution_admin")
+        response = self._client(admin).get("/api/standards/tools/registry/")
         assert response.status_code == 200
         assert {r["key"] for r in response.data} >= {
             "gdrive", "panopto", "turnitin"}

@@ -109,6 +109,13 @@ class Permission(Enum):
     # remains for head_of_training / quality_manager.
     WORKFLOW_MANAGE = "workflow.manage"            # Author workflow templates/rules
 
+    # Hospitality / Inventory desks (28 Dec 2026 ruling): institution
+    # admin + superadmin only by default; anyone else needs an explicit
+    # grant (a CustomRole carrying the permission, assigned by an admin).
+    # No teaching/coordinator role holds these by default.
+    HOSPITALITY_MANAGE = "hospitality.manage"      # Hospitality & property desk
+    INVENTORY_MANAGE = "inventory.manage"          # Inventory / stock desk
+
 
 # ---------------------------------------------------------------------------
 # Role → Permission mapping (defaults — per-tenant overrides possible later)
@@ -151,6 +158,12 @@ ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.CERTIFICATE_REQUEST,
         Permission.CERTIFICATE_APPROVE,
         Permission.AI_PROVIDERS_MANAGE,
+        # Institution admins configure AI fully (providers, budgets,
+        # audit/incidents) — not only the provider registry.
+        Permission.AI_BUDGET_MANAGE,
+        Permission.AI_AUDIT_VIEW,
+        Permission.HOSPITALITY_MANAGE,
+        Permission.INVENTORY_MANAGE,
         Permission.FEATURE_FLAGS_MANAGE,
         # The institution administrator administers every institution surface,
         # and the training program (Sprint 7: syllabi, stages, progression,
@@ -279,6 +292,9 @@ ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.SCHEDULE_MANAGE,
     },
     "compliance_officer": {
+        # Institution analytics are part of the compliance desk
+        # (sidebar: compliance + analytics + diagnostics, 28 Dec 2026).
+        Permission.TENANT_VIEW_ANALYTICS,
         Permission.COURSE_VIEW,
         Permission.ENROLLMENT_VIEW,
         Permission.ASSESSMENT_VIEW,
@@ -690,6 +706,46 @@ def has_course_permission(
         permission in ROLE_PERMISSIONS.get(role, set())
         for role in effective_system_roles(user)
     )
+
+
+def effective_permissions(user: Any) -> set[Permission]:
+    """Every permission a user effectively holds (Union Rule).
+
+    Role union across primary + additional system roles, plus explicit
+    CustomRole grants. Fail-closed like has_permission: a missing custom
+    -role table (pre-migration schema) contributes nothing, and an
+    inactive/anonymous user holds nothing. This is what the API reports
+    to the SPA (UserSerializer.permissions) so menus and route guards
+    can honour explicit grants, not only role slugs.
+    """
+    if not user or not getattr(user, "is_active", False):
+        return set()
+    granted: set[Permission] = set()
+    for role in effective_system_roles(user):
+        granted |= ROLE_PERMISSIONS.get(role, set())
+    try:
+        from accounts.models.custom_role import (
+            CustomRolePermission,
+            CustomUserRoleAssignment,
+        )
+
+        role_ids = list(
+            CustomUserRoleAssignment.objects.filter(
+                user_id=getattr(user, "id", None), role__is_active=True
+            ).values_list("role_id", flat=True)
+        )
+        if role_ids:
+            by_value = {p.value: p for p in Permission}
+            for value in CustomRolePermission.objects.filter(
+                roles__in=role_ids
+            ).values_list("permission", flat=True):
+                perm = by_value.get(value)
+                if perm is not None:
+                    granted.add(perm)
+    except Exception:
+        # Table missing (pre-migration) or schema error → role grants only.
+        pass
+    return granted
 
 
 def has_permission(user: Any, permission: Permission) -> bool:

@@ -56,6 +56,11 @@ class UserSerializer(serializers.Serializer):
     # elsewhere should see both surfaces. Kept beside `role` rather than
     # replacing it so no existing consumer changes behaviour.
     all_roles = serializers.SerializerMethodField()
+    # Effective permission strings (role union + explicit CustomRole
+    # grants). The SPA gates menus/routes on these, so an explicitly
+    # granted hospitality/inventory/AI user sees the desk they were
+    # granted — role slugs alone cannot express that (28 Dec 2026).
+    permissions = serializers.SerializerMethodField()
 
     def get_avatar_url(self, obj) -> str:
         return avatar_url_for(obj)
@@ -64,6 +69,11 @@ class UserSerializer(serializers.Serializer):
         from core_platform.rbac import effective_system_roles
 
         return effective_system_roles(obj)
+
+    def get_permissions(self, obj) -> list[str]:
+        from core_platform.rbac import effective_permissions
+
+        return sorted(p.value for p in effective_permissions(obj))
 
 
 class ProfileSerializer(serializers.ModelSerializer):

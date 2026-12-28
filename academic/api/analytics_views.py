@@ -40,7 +40,7 @@ from academic.services.course_analytics_service import (
 )
 from core_platform.audit import AuditEventAction
 from core_platform.ferpa_guard import guard_record_bulk_access
-from core_platform.rbac import Permission, require_perm
+from core_platform.rbac import Permission, has_permission, require_perm
 
 from .education_record_views import _audit
 
@@ -92,11 +92,11 @@ class CourseAnalyticsView(APIView):
         return Response(payload)
 
 
-#: Roles that may read the institution roll-up. The user model carries no
-#: institution FK (single-tenant deployment), so admin standing is the
-#: scope; a non-admin never reaches another institution's numbers because
-#: there is no second institution to reach.
-ROLLUP_ADMIN_ROLES = frozenset({"institution_admin", "platform_admin"})
+#: The institution roll-up is gated on ``tenant.view_analytics``
+#: (28 Dec 2026 ruling): institution_admin, platform_admin,
+#: accountable_manager, head_of_training and quality_manager hold it
+#: by default, and an admin may grant it explicitly via a CustomRole.
+#: Course-scoped scatter/submissions keep their course-staff check.
 
 
 class AdvancedAnalyticsView(APIView):
@@ -104,7 +104,7 @@ class AdvancedAnalyticsView(APIView):
 
     - ?kind=scatter&offering_id=      grade vs completion scatter (course staff)
     - ?kind=submissions&offering_id=  per-assessment submission summary (course staff)
-    - ?kind=rollup[&institution_id=]  institution roll-up (admins only;
+    - ?kind=rollup[&institution_id=]  institution roll-up (tenant.view_analytics;
       institution_id optional when exactly one institution exists)
 
     This view + ``frontend/src/api/advancedAnalytics.ts`` were dead code
@@ -164,12 +164,12 @@ class AdvancedAnalyticsView(APIView):
                                 status=status.HTTP_403_FORBIDDEN)
             return Response(offering_submission_summary(offering))
         if kind == "rollup":
-            if not (
-                getattr(request.user, "is_superuser", False)
-                or request.user.role in ROLLUP_ADMIN_ROLES
+            if not has_permission(
+                request.user, Permission.TENANT_VIEW_ANALYTICS
             ):
-                return Response({"detail": "Admin access required."},
-                                status=status.HTTP_403_FORBIDDEN)
+                return Response(
+                    {"detail": "Institution analytics access required."},
+                    status=status.HTTP_403_FORBIDDEN)
             institution_id = request.query_params.get("institution_id")
             if institution_id:
                 institution = get_object_or_404(Institution, pk=institution_id)

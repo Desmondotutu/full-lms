@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useAuth } from '@/hooks/useAuth';
+import { useRoles } from '@/hooks/useRoles';
 import { performanceSnapshotsApi, cohortPerformanceApi, instructorAnalyticsApi } from '@/api/phase5';
 import type { CohortPerformance, InstructorAnalytics } from '@/types/phase5';
 import { PageSkeleton } from '@/components/Skeletons';
@@ -10,11 +10,17 @@ import { offeringsApi } from '@/api/courses';
 type Tab = 'performance' | 'cohorts' | 'instructor' | 'advanced' | 'institution';
 
 export function Analytics() {
-  const { user } = useAuth();
-  const isInstructor = user?.role === 'instructor' || user?.role === 'institution_admin';
-  const isAdmin = user?.role === 'institution_admin' || user?.role === 'platform_admin';
+  const { hasAnyRole, hasPermission } = useRoles();
+  // Institution analytics is a tenant.view_analytics surface (28 Dec
+  // 2026): institution/platform admins, accountable manager, head of
+  // training, quality manager, compliance officer — or an explicit
+  // grant. Course-scatter stays course-staff-only in the API, so its
+  // tab is shown only to the two administrator roles the API admits
+  // as staff for every course.
+  const mayViewInstitution = hasPermission('tenant.view_analytics');
+  const mayViewCourseScatter = hasAnyRole(['institution_admin', 'platform_admin']);
 
-  const [tab, setTab] = useState<Tab>(isInstructor ? 'cohorts' : 'performance');
+  const [tab, setTab] = useState<Tab>(mayViewInstitution ? 'cohorts' : 'performance');
 
   return (
     <div>
@@ -28,7 +34,7 @@ export function Analytics() {
         <TabButton active={tab === 'performance'} onClick={() => setTab('performance')}>
           My Performance
         </TabButton>
-        {(isInstructor || user?.role === 'institution_admin') && (
+        {mayViewInstitution && (
           <>
             <TabButton active={tab === 'cohorts'} onClick={() => setTab('cohorts')}>
               Cohorts
@@ -36,12 +42,14 @@ export function Analytics() {
             <TabButton active={tab === 'instructor'} onClick={() => setTab('instructor')}>
               Instructor
             </TabButton>
-            <TabButton active={tab === 'advanced'} onClick={() => setTab('advanced')}>
-              Course Analytics
-            </TabButton>
+            {mayViewCourseScatter && (
+              <TabButton active={tab === 'advanced'} onClick={() => setTab('advanced')}>
+                Course Analytics
+              </TabButton>
+            )}
           </>
         )}
-        {isAdmin && (
+        {mayViewInstitution && (
           <TabButton active={tab === 'institution'} onClick={() => setTab('institution')}>
             Institution
           </TabButton>
@@ -52,7 +60,7 @@ export function Analytics() {
       {tab === 'cohorts' && <CohortTab />}
       {tab === 'instructor' && <InstructorTab />}
       {tab === 'advanced' && <AdvancedTab />}
-      {tab === 'institution' && isAdmin && <InstitutionTab />}
+      {tab === 'institution' && mayViewInstitution && <InstitutionTab />}
     </div>
   );
 }
@@ -485,7 +493,7 @@ function InstitutionTab() {
       <div className="text-center py-16">
         <p className="text-neutral-500 text-lg">Institution roll-up unavailable.</p>
         <p className="text-neutral-500 text-sm mt-1">
-          This view is restricted to institution administrators.
+          This view is restricted to institution analytics holders.
         </p>
       </div>
     );

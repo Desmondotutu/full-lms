@@ -444,7 +444,7 @@ def test_design_course_non_numeric_weeks_is_400(offering, requester):
     assert response.data["code"] == "bad_weeks"
 
 
-def test_draft_actions_are_scoped_to_requester_or_staff(
+def test_draft_actions_are_scoped_to_requester_or_admin(
         offering, requester, approver, category):
     student = _user("bankstudent", "student")
     draft = _draft(offering, requester, category)
@@ -461,11 +461,16 @@ def test_draft_actions_are_scoped_to_requester_or_staff(
         assert response.status_code == 404, (path, response.data)
         assert response.data["code"] == "no_such_draft"
 
-    # The requester and an instructor reviewer keep their access, and a
-    # genuinely missing draft is a structured 404, not a 500.
+    # The requester keeps their access; another instructor no longer
+    # sees the whole desk (28 Dec 2026 — own drafts only), while an
+    # administrator / AI-audit holder sees every draft. A genuinely
+    # missing draft is a structured 404, not a 500.
     assert _client(requester).get(
         f"{API}/drafts/{draft.pk}/history/").status_code == 200
     assert _client(approver).get(
+        f"{API}/drafts/{draft.pk}/history/").status_code == 404
+    admin = _user("bankadmin", "institution_admin")
+    assert _client(admin).get(
         f"{API}/drafts/{draft.pk}/history/").status_code == 200
     missing = _client(approver).post(
         f"{API}/drafts/999999/approve/", {}, format="json")

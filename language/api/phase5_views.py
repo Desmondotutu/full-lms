@@ -68,7 +68,31 @@ from ai.models import (
     ModelCard,
     AIServiceProvider,
 )
-from core_platform.rbac import require_perm, Permission
+from core_platform.rbac import (
+    Permission,
+    effective_system_roles,
+    has_permission,
+    require_any_perm,
+    require_perm,
+)
+
+
+def _may_view_all_diagnostics(user) -> bool:
+    """Institution-wide diagnostics = audit/admin surface (28 Dec 2026).
+
+    The Diagnostics page is learner skill profiles / learning paths,
+    not system diagnostics. Holders of ``audit.view`` /
+    ``tenant.manage`` (institution_admin, platform_admin,
+    compliance_officer, quality_manager, accountable_manager, auditor)
+    see every learner; everyone else is scoped to their own records.
+    """
+    return has_permission(user, Permission.AUDIT_VIEW) or has_permission(
+        user, Permission.TENANT_MANAGE
+    )
+
+
+def _may_view_institution_analytics(user) -> bool:
+    return has_permission(user, Permission.TENANT_VIEW_ANALYTICS)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -253,9 +277,26 @@ class MasteryCurveViewSet(viewsets.ReadOnlyModelViewSet):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 class DiagnosticTestViewSet(viewsets.ModelViewSet):
-    """Diagnostic test configurations."""
+    """Diagnostic test configurations. Reads are authenticated;
+    configuration writes are administrator-only (tenant.manage)."""
     queryset = DiagnosticTest.objects.select_related("language_test")
     serializer_class = DiagnosticTestSerializer
+
+    @require_perm(Permission.TENANT_MANAGE)
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @require_perm(Permission.TENANT_MANAGE)
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @require_perm(Permission.TENANT_MANAGE)
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
+
+    @require_perm(Permission.TENANT_MANAGE)
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -272,7 +313,7 @@ class SkillProfileViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
-        if self.request.user.role == "student":
+        if not _may_view_all_diagnostics(self.request.user):
             qs = qs.filter(student=self.request.user)
         return qs
 
@@ -288,9 +329,26 @@ class SkillProfileViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class RecommendationRuleViewSet(viewsets.ModelViewSet):
-    """Recommendation engine rules."""
+    """Recommendation engine rules. Configuration writes are
+    administrator-only (tenant.manage)."""
     queryset = RecommendationRule.objects.all()
     serializer_class = RecommendationRuleSerializer
+
+    @require_perm(Permission.TENANT_MANAGE)
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @require_perm(Permission.TENANT_MANAGE)
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @require_perm(Permission.TENANT_MANAGE)
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
+
+    @require_perm(Permission.TENANT_MANAGE)
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -313,22 +371,34 @@ class LearningPathViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
-        if self.request.user.role == "student":
+        if not _may_view_all_diagnostics(self.request.user):
             qs = qs.filter(student=self.request.user)
         return qs
 
 
 class PathStepViewSet(viewsets.ModelViewSet):
-    """Individual path steps — status updates by client on completion."""
+    """Individual path steps — a learner updates their own step status
+    on completion; creating/deleting steps is administrator-only, and
+    nobody outside audit/admin sees another learner's steps."""
     queryset = PathStep.objects.select_related("path")
     serializer_class = PathStepSerializer
 
     def get_queryset(self):
         qs = super().get_queryset()
+        if not _may_view_all_diagnostics(self.request.user):
+            qs = qs.filter(path__student=self.request.user)
         path_id = self.request.query_params.get("path_id")
         if path_id:
             qs = qs.filter(path_id=path_id)
         return qs
+
+    @require_perm(Permission.TENANT_MANAGE)
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @require_perm(Permission.TENANT_MANAGE)
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -342,7 +412,9 @@ class PerformanceSnapshotViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
-        if self.request.user.role == "student":
+        if not _may_view_institution_analytics(self.request.user):
+            # "My performance" is own-record only; institution-wide
+            # snapshots need tenant.view_analytics.
             qs = qs.filter(student=self.request.user)
         test_id = self.request.query_params.get("language_test_id")
         if test_id:
@@ -379,9 +451,18 @@ class PerformanceSnapshotViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class CohortPerformanceViewSet(viewsets.ReadOnlyModelViewSet):
-    """Cohort-level performance snapshots."""
+    """Cohort-level performance snapshots — institution analytics
+    (tenant.view_analytics), not a learner/instructor surface."""
     queryset = CohortPerformance.objects.select_related("course_offering", "language_test")
     serializer_class = CohortPerformanceSerializer
+
+    @require_perm(Permission.TENANT_VIEW_ANALYTICS)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @require_perm(Permission.TENANT_VIEW_ANALYTICS)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -398,8 +479,12 @@ class InstructorAnalyticsViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
-        if self.request.user.role == "instructor":
+        if _may_view_institution_analytics(self.request.user):
+            pass  # institution-wide analytics holders see every instructor
+        elif "instructor" in effective_system_roles(self.request.user):
             qs = qs.filter(instructor=self.request.user)
+        else:
+            qs = qs.none()
         offering_id = self.request.query_params.get("course_offering_id")
         if offering_id:
             qs = qs.filter(course_offering_id=offering_id)
@@ -407,9 +492,19 @@ class InstructorAnalyticsViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class ItemAnalysisViewSet(viewsets.ReadOnlyModelViewSet):
-    """Assessment item-level analysis."""
+    """Assessment item-level analysis — grading/analytics staff only."""
     queryset = ItemAnalysis.objects.select_related("question_version", "assessment")
     serializer_class = ItemAnalysisSerializer
+
+    @require_any_perm(Permission.ASSESSMENT_GRADE,
+                      Permission.TENANT_VIEW_ANALYTICS)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @require_any_perm(Permission.ASSESSMENT_GRADE,
+                      Permission.TENANT_VIEW_ANALYTICS)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -424,15 +519,51 @@ class ItemAnalysisViewSet(viewsets.ReadOnlyModelViewSet):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 class AIModelViewSet(viewsets.ReadOnlyModelViewSet):
-    """Registered AI models — read-only (managed via admin or migrations)."""
+    """Registered AI models — read-only, administrator/AI-audit only
+    (the serializer exposes per-token costs)."""
     queryset = AIModel.objects.all()
     serializer_class = AIModelSerializer
 
+    @require_any_perm(Permission.AI_PROVIDERS_MANAGE,
+                      Permission.AI_AUDIT_VIEW)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @require_any_perm(Permission.AI_PROVIDERS_MANAGE,
+                      Permission.AI_AUDIT_VIEW)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
+
 
 class PromptTemplateViewSet(viewsets.ModelViewSet):
-    """Prompt template registry."""
+    """Prompt template registry — AI configuration, administrators
+    (ai.providers.manage) only."""
     queryset = PromptTemplate.objects.select_related("created_by")
     serializer_class = PromptTemplateSerializer
+
+    @require_perm(Permission.AI_PROVIDERS_MANAGE)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @require_perm(Permission.AI_PROVIDERS_MANAGE)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
+
+    @require_perm(Permission.AI_PROVIDERS_MANAGE)
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @require_perm(Permission.AI_PROVIDERS_MANAGE)
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @require_perm(Permission.AI_PROVIDERS_MANAGE)
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
+
+    @require_perm(Permission.AI_PROVIDERS_MANAGE)
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -446,11 +577,22 @@ class PromptTemplateViewSet(viewsets.ModelViewSet):
 
 
 class AIEvaluationResultViewSet(viewsets.ReadOnlyModelViewSet):
-    """AI evaluation results — read-only; evaluations are created via AIServiceProvider."""
+    """AI evaluation results — read-only; evaluations are created via
+    AIServiceProvider. Reads are grading/AI-audit staff only."""
     queryset = AIEvaluationResult.objects.select_related(
         "model", "prompt_template", "overridden_by",
     )
     serializer_class = AIEvaluationResultSerializer
+
+    @require_any_perm(Permission.ASSESSMENT_GRADE,
+                      Permission.AI_AUDIT_VIEW)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @require_any_perm(Permission.ASSESSMENT_GRADE,
+                      Permission.AI_AUDIT_VIEW)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -506,9 +648,36 @@ class AIEvaluationResultViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class AIFeatureFlagViewSet(viewsets.ModelViewSet):
-    """AI feature flags — gating per tenant, course, or assessment."""
+    """AI feature flags — gating per tenant, course, or assessment.
+    Registry reads/writes need flags.manage (institution_admin,
+    platform_admin, ai_administrator); the ``check`` action stays
+    authenticated so the UI can ask whether a capability is on."""
     queryset = AIFeatureFlag.objects.select_related("changed_by")
     serializer_class = AIFeatureFlagSerializer
+
+    @require_perm(Permission.FEATURE_FLAGS_MANAGE)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @require_perm(Permission.FEATURE_FLAGS_MANAGE)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
+
+    @require_perm(Permission.FEATURE_FLAGS_MANAGE)
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @require_perm(Permission.FEATURE_FLAGS_MANAGE)
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @require_perm(Permission.FEATURE_FLAGS_MANAGE)
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
+
+    @require_perm(Permission.FEATURE_FLAGS_MANAGE)
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         serializer.save(changed_by=self.request.user)
@@ -531,9 +700,20 @@ class AIFeatureFlagViewSet(viewsets.ModelViewSet):
 
 
 class AIUsageLogViewSet(viewsets.ReadOnlyModelViewSet):
-    """AI usage log — append-only cost/latency tracking."""
+    """AI usage log — append-only cost/latency tracking. Cost data is
+    an AI-audit/budget surface, not any authenticated user."""
     queryset = AIUsageLog.objects.select_related("model", "evaluation_result")
     serializer_class = AIUsageLogSerializer
+
+    @require_any_perm(Permission.AI_AUDIT_VIEW,
+                      Permission.AI_BUDGET_MANAGE)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @require_any_perm(Permission.AI_AUDIT_VIEW,
+                      Permission.AI_BUDGET_MANAGE)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -544,6 +724,16 @@ class AIUsageLogViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class ModelCardViewSet(viewsets.ReadOnlyModelViewSet):
-    """Published model cards."""
+    """Published model cards — administrator/AI-audit surface."""
     queryset = ModelCard.objects.select_related("model")
     serializer_class = ModelCardSerializer
+
+    @require_any_perm(Permission.AI_PROVIDERS_MANAGE,
+                      Permission.AI_AUDIT_VIEW)
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @require_any_perm(Permission.AI_PROVIDERS_MANAGE,
+                      Permission.AI_AUDIT_VIEW)
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)

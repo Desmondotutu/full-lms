@@ -84,7 +84,9 @@ def world(db):
     instructor = _make_user("apiinstructor", "instructor")
     TeachingAssignment.objects.create(user=instructor, offering=offering,
                                       role="instructor")
-    admin = _make_user("apiadmin", "admin")
+    # AI ops are permission-gated (28 Dec 2026): institution_admin
+    # holds ai.providers.manage / ai.budget.manage / ai.audit.view.
+    admin = _make_user("apiadmin", "institution_admin")
     student = _make_user("apistudent", "student")
 
     from academic.models import Enrollment
@@ -232,16 +234,22 @@ class TestBudgetsApi:
         assert response.data["remaining_usd"] == "7.500000"
         assert response.data["pct_used"] == 25
 
-    def test_the_cost_report_is_readable_by_staff_and_not_by_students(self, world, model):
+    def test_the_cost_report_is_admin_only(self, world, model):
+        """28 Dec 2026: AI spend is ai.budget.manage / ai.audit.view —
+        instructor and student both get a plain 403."""
         from ai.models import AIUsageLog
 
         AIUsageLog.objects.create(model=model, capability="tutor",
                                   cost="3.000000")
 
-        staff = _client_for(world["instructor"]).get(f"{API}/budgets/cost-report/")
-        assert staff.status_code == 200, staff.data
-        assert staff.data["total_usd"] == "3.000000"
-        assert staff.data["rows"][0]["feature"] == "tutor"
+        admin = _client_for(world["admin"]).get(f"{API}/budgets/cost-report/")
+        assert admin.status_code == 200, admin.data
+        assert admin.data["total_usd"] == "3.000000"
+        assert admin.data["rows"][0]["feature"] == "tutor"
+
+        instructor = _client_for(world["instructor"]).get(
+            f"{API}/budgets/cost-report/")
+        assert instructor.status_code == 403
 
         student = _client_for(world["student"]).get(f"{API}/budgets/cost-report/")
         assert student.status_code == 403
@@ -321,11 +329,11 @@ class TestIncidentsApi:
         assert response.status_code == 200
         assert response.data[0]["resolved_by"] == "failover"
 
-    def test_a_student_sees_an_empty_incident_log_not_a_403(self, world):
+    def test_a_student_gets_a_403_not_an_empty_incident_log(self, world):
         """
-        An empty list and a 403 are different answers: the first says "nothing
-        has gone wrong", the second says "you may not know". The empty list is
-        the honest one for someone who was never allowed to see them anyway.
+        28 Dec 2026 ruling: incidents are an ai.audit.view surface.
+        A plain 403 is the honest answer — an empty list would claim
+        "nothing has gone wrong" to someone who may not know.
         """
         from ai.models import AIIncident
 
@@ -333,8 +341,9 @@ class TestIncidentsApi:
 
         response = _client_for(world["student"]).get(f"{API}/incidents/")
 
-        assert response.status_code == 200
-        assert response.data == []
+        assert response.status_code == 403
+        instructor = _client_for(world["instructor"]).get(f"{API}/incidents/")
+        assert instructor.status_code == 403
 
     def test_the_summary_separates_recovered_from_degraded(self, world):
         from ai.models import AIIncident
@@ -479,7 +488,8 @@ class TestDraftsApi:
         assert response.data["text_diff"]
 
     def test_a_draft_with_no_earlier_version_says_so_rather_than_erroring(self, world):
-        draft = self._draft(world)
+        # Own draft: the desk is own-only for instructors (28 Dec 2026).
+        draft = self._draft(world, requested_by=world["instructor"])
 
         response = _client_for(world["instructor"]).get(f"{API}/drafts/{draft.pk}/diff/")
 
@@ -488,7 +498,7 @@ class TestDraftsApi:
         assert "no earlier version" in response.data["note"]
 
     def test_diff_against_an_unknown_version_is_404(self, world):
-        draft = self._draft(world)
+        draft = self._draft(world, requested_by=world["instructor"])
 
         response = _client_for(world["instructor"]).get(
             f"{API}/drafts/{draft.pk}/diff/?against=999999")

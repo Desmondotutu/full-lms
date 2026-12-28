@@ -51,6 +51,8 @@ from core_platform.rbac import (
     Permission,
     PolicyViolation,
     authorize,
+    effective_system_roles,
+    has_permission,
     require_perm,
 )
 from core_platform.tenant_context import get_current_tenant_schema
@@ -955,6 +957,36 @@ class ContentBlockViewSet(viewsets.ModelViewSet):
 # Enrollment ViewSets (TG-2.3)
 # ---------------------------------------------------------------------------
 
+
+def _scope_enrollment_qs(qs, user):
+    """Row-scope enrolment reads (28 Dec 2026 ruling).
+
+    ``enrollment.view`` alone used to list *every* enrolment — a
+    student holds it, so any learner could enumerate the whole
+    institution's roster. Now: ``enrollment.manage`` holders and the
+    course-wide oversight roles see all; everyone else sees their own
+    enrolments plus rosters of offerings they teach (offering
+    instructor or a non-learner TeachingAssignment), which keeps the
+    course-roster surface working for instructors.
+    """
+    if has_permission(user, Permission.ENROLLMENT_MANAGE):
+        return qs
+    from academic.services.course_access import COURSE_WIDE_SYSTEM_ROLES
+
+    if set(effective_system_roles(user)) & COURSE_WIDE_SYSTEM_ROLES:
+        return qs
+    from academic.models.teaching import TeachingAssignment
+
+    taught = TeachingAssignment.objects.filter(user=user).exclude(
+        role__in=("student", "guest")
+    )
+    return qs.filter(
+        Q(student=user)
+        | Q(course_offering__instructor=user)
+        | Q(course_offering__teaching_assignments__in=taught)
+    ).distinct()
+
+
 class EnrollmentViewSet(viewsets.ModelViewSet):
     """CRUD for Enrollment records."""
     queryset = Enrollment.objects.select_related(
@@ -966,7 +998,7 @@ class EnrollmentViewSet(viewsets.ModelViewSet):
     ordering = ["-enrolled_at"]
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        qs = _scope_enrollment_qs(super().get_queryset(), self.request.user)
         student_id = self.request.query_params.get("student_id")
         if student_id:
             qs = qs.filter(student_id=student_id)
@@ -1035,7 +1067,7 @@ class AddDropRequestViewSet(viewsets.ModelViewSet):
     ordering = ["-created_at"]
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        qs = _scope_enrollment_qs(super().get_queryset(), self.request.user)
         status_filter = self.request.query_params.get("status")
         if status_filter:
             qs = qs.filter(status=status_filter)
@@ -1058,6 +1090,25 @@ class AddDropRequestViewSet(viewsets.ModelViewSet):
     @require_perm(Permission.ENROLLMENT_VIEW)
     def create(self, request, *args, **kwargs):
         return super().create(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        # A learner files for themselves only; naming another student
+        # needs enrollment.manage. (The payload's student field is
+        # otherwise trusted verbatim.)
+        if has_permission(self.request.user, Permission.ENROLLMENT_MANAGE):
+            serializer.save()
+        else:
+            serializer.save(student=self.request.user)
+
+    # Update was undecorated: any authenticated user could PATCH a
+    # request's status/student. It is a manage operation.
+    @require_perm(Permission.ENROLLMENT_MANAGE)
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @require_perm(Permission.ENROLLMENT_MANAGE)
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
 
     @require_perm(Permission.ENROLLMENT_MANAGE)
     def destroy(self, request, *args, **kwargs):

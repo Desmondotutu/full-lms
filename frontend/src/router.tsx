@@ -49,7 +49,7 @@ import { AdminEntryPage } from '@/pages/admin/AdminEntryPage';
 import { SystemSettings } from '@/pages/admin/SystemSettings';
 import { useAuth } from '@/hooks/useAuth';
 import { RoleGuard } from '@/components/RoleGuard';
-import { ADMIN_ROLES, ROUTE_ROLES } from '@/hooks/useRoles';
+import { ADMIN_ROLES, ROUTE_PERMISSIONS, ROUTE_ROLES } from '@/hooks/useRoles';
 import { hasBackgroundLocation } from '@/lib/courseNav';
 
 /** Wraps protected routes — redirects to /login if not authenticated. */
@@ -168,7 +168,7 @@ function AppRoutes() {
                   self-contained full-screen overlay, so it renders standalone
                   over the backdrop (no background screen behind it). */}
               <Route path="courses/:id" element={<CourseDetail />} />
-              <Route path="enrollments" element={<Enrollments />} />
+              <Route path="enrollments" element={<RoleGuard roles={ROUTE_ROLES['/enrollments']} permissions={ROUTE_PERMISSIONS['/enrollments']}><Enrollments /></RoleGuard>} />
               <Route path="gradebook" element={<Gradebook />} />
               <Route path="announcements" element={<Announcements />} />
               <Route path="learning" element={<StudentLearning />} />
@@ -177,7 +177,7 @@ function AppRoutes() {
                   authoring on course.create/schedule.manage; the guard keeps
                   the page out of navigation for pure learners. */}
               <Route path="training-programs" element={<RoleGuard roles={ROUTE_ROLES['/training-programs']}><TrainingPrograms /></RoleGuard>} />
-              <Route path="competencies" element={<RoleGuard roles={['institution_admin', 'platform_admin', 'course_admin', 'training_coordinator', 'instructor', 'chief_flight_instructor', 'student']}><CompetencyDashboard /></RoleGuard>} />
+              <Route path="competencies" element={<RoleGuard roles={ROUTE_ROLES['/competencies']}><CompetencyDashboard /></RoleGuard>} />
               {/* Phase 2 Sprint 10: scheduling & duty time. Instructors read
                   their own slots and duty ledger; authoring needs
                   schedule.manage (coordinators/admins), enforced by the API. */}
@@ -191,8 +191,8 @@ function AppRoutes() {
                   schedule.manage, enforced by the API (409 with alternatives
                   when the room is already held). */}
               <Route path="classrooms" element={<RoleGuard roles={ROUTE_ROLES['/classrooms']}><Classrooms /></RoleGuard>} />
-              <Route path="hospitality" element={<RoleGuard roles={ROUTE_ROLES['/hospitality']}><Hospitality /></RoleGuard>} />
-              <Route path="inventory" element={<RoleGuard roles={ROUTE_ROLES['/inventory']}><Inventory /></RoleGuard>} />
+              <Route path="hospitality" element={<RoleGuard roles={ROUTE_ROLES['/hospitality']} permissions={ROUTE_PERMISSIONS['/hospitality']}><Hospitality /></RoleGuard>} />
+              <Route path="inventory" element={<RoleGuard roles={ROUTE_ROLES['/inventory']} permissions={ROUTE_PERMISSIONS['/inventory']}><Inventory /></RoleGuard>} />
               {/* Phase 3 Sprint 14: instructor availability. An instructor
                   may declare their own hours and read their own board; the
                   full board and any on-behalf edit need schedule.manage. */}
@@ -204,7 +204,7 @@ function AppRoutes() {
                   API re-checks on every write. */}
               <Route path="simulators" element={<RoleGuard roles={ROUTE_ROLES['/simulators']}><Simulators /></RoleGuard>} />
               <Route path="live-classes" element={<RoleGuard roles={ROUTE_ROLES['/live-classes']}><LiveClasses /></RoleGuard>} />
-              <Route path="ai-operations" element={<RoleGuard roles={ROUTE_ROLES['/ai-operations']}><AiOperations /></RoleGuard>} />
+              <Route path="ai-operations" element={<RoleGuard roles={ROUTE_ROLES['/ai-operations']} permissions={ROUTE_PERMISSIONS['/ai-operations']}><AiOperations /></RoleGuard>} />
               {/* Phase 5 Sprint 30: AI flight briefings/debriefs. The pilot's
                   list is scoped to their own record by the API (a staff
                   member passes a student id and the training-record
@@ -228,13 +228,16 @@ function AppRoutes() {
               <Route path="certificates" element={<RoleGuard roles={ROUTE_ROLES['/certificates']}><Certificates /></RoleGuard>} />
               <Route path="bulk-import" element={<RoleGuard roles={ROUTE_ROLES['/bulk-import']}><BulkImport /></RoleGuard>} />
               <Route path="srs" element={<SRSPractice />} />
-              <Route path="diagnostics" element={<Diagnostics />} />
-              <Route path="analytics" element={<Analytics />} />
+              {/* Diagnostics/analytics/enrolments were unguarded routes
+                  (28 Dec 2026): any signed-in user could open them by
+                  URL even where the sidebar hid the link. */}
+              <Route path="diagnostics" element={<RoleGuard roles={ROUTE_ROLES['/diagnostics']}><Diagnostics /></RoleGuard>} />
+              <Route path="analytics" element={<RoleGuard roles={ROUTE_ROLES['/analytics']} permissions={ROUTE_PERMISSIONS['/analytics']}><Analytics /></RoleGuard>} />
               {/* AI governance (Sprint 12): the data policy, the provider residency
                   matrix and the invocation log are an auditor's desk, so the
                   route reads ROUTE_ROLES rather than repeating a list — the
                   Sidebar already filters through it, and two sources drift. */}
-              <Route path="ai" element={<RoleGuard roles={ROUTE_ROLES['/ai']}><AIInfrastructure /></RoleGuard>} />
+              <Route path="ai" element={<RoleGuard roles={ROUTE_ROLES['/ai']} permissions={ROUTE_PERMISSIONS['/ai']}><AIInfrastructure /></RoleGuard>} />
               <Route path="admin" element={<RoleGuard roles={ADMIN_ROLES}><InstitutionAdminPage /></RoleGuard>} />
               {/* ADMIN-TAB-UI-SPEC §1.3 — direct URLs resolve to the same
                   shell; the entry's privilege gate applies inside. */}

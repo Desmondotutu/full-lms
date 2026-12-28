@@ -101,6 +101,8 @@ PERMISSION_APP_LABELS: dict[str, str] = {
     "schedule": "Scheduling",
     "workflow": "Workflows",
     "system": "System",
+    "hospitality": "Hospitality",
+    "inventory": "Inventory",
 }
 
 #: Friendly labels for the permission verbs used as the last segment.
@@ -134,6 +136,8 @@ _PERMISSION_LABELS: dict[str, str] = {
     "system.settings.manage": "Manage system settings",
     "instructor.availability.manage": "Manage instructor availability",
     "certificate.record_results": "Record final exam results",
+    "hospitality.manage": "Manage hospitality & property desk",
+    "inventory.manage": "Manage inventory & stock desk",
 }
 
 

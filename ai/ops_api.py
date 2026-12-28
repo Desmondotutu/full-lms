@@ -35,6 +35,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core_platform.rbac import Permission, effective_system_roles, has_permission
+
 from . import design, drafts, ops, tutor
 from .models import (
     AI_FEATURE_CHOICES,
@@ -51,16 +53,25 @@ from .models import (
 _FEATURE_LABELS = dict(AI_FEATURE_CHOICES)
 
 
-def _is_admin(user) -> bool:
-    return bool(user.is_superuser or user.is_staff
-                or getattr(user, "role", "") == "admin")
+def _has(user, *permissions: Permission) -> bool:
+    """Permission check (28 Dec 2026 ruling).
+
+    Replaces the old role-slug helpers (is_superuser / is_staff /
+    role == "admin" and friends), which missed institution_admin /
+    platform_admin / ai_administrator unless they also happened to be
+    is_staff, and admitted any is_staff account. AI configuration is
+    now permission-based: institution_admin, platform_admin and
+    ai_administrator hold these by default, and an admin can grant
+    them explicitly via a CustomRole.
+    """
+    return any(has_permission(user, perm) for perm in permissions)
 
 
-def _is_staffish(user) -> bool:
-    return bool(user.is_superuser or user.is_staff
-                or getattr(user, "role", "") in {
-                    "admin", "auditor", "coordinator", "instructor", "registrar",
-                })
+def _forbidden(detail: str) -> Response:
+    return Response(
+        {"code": "forbidden", "detail": detail, "remediation": {}},
+        status=status.HTTP_403_FORBIDDEN,
+    )
 
 
 # ── Refusal translation ──────────────────────────────────────────────────────
@@ -252,9 +263,11 @@ class FeatureRouteViewSet(viewsets.ModelViewSet):
     """
     Who may point which feature at which model.
 
-    ``IsAuthenticated`` is the only gate here; the actual rule is that only an
-    administrator may change a route, because a route is a statement about what
-    the institution has approved, and an instructor changing it would make the
+    Reads stay open to any signed-in user (the generation drawer needs
+    "Powered by" / model names). Writes need ``ai.providers.manage`` —
+    institution_admin, platform_admin, ai_administrator, or an explicit
+    CustomRole grant — because a route is a statement about what the
+    institution has approved, and an instructor changing it would make the
     feature-to-provider mapping self-certifying.
     """
 
@@ -284,7 +297,7 @@ class FeatureRouteViewSet(viewsets.ModelViewSet):
         # Checked here rather than in a `perform_*` hook: raising from a hook
         # escapes as a 500, which would tell an instructor "server error" for
         # what is a permissions question.
-        if not _is_admin(request.user):
+        if not _has(request.user, Permission.AI_PROVIDERS_MANAGE):
             return self._forbidden()
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -292,12 +305,12 @@ class FeatureRouteViewSet(viewsets.ModelViewSet):
                         status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
-        if not _is_admin(request.user):
+        if not _has(request.user, Permission.AI_PROVIDERS_MANAGE):
             return self._forbidden()
         return super().update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
-        if not _is_admin(request.user):
+        if not _has(request.user, Permission.AI_PROVIDERS_MANAGE):
             return self._forbidden()
         return super().destroy(request, *args, **kwargs)
 
@@ -332,8 +345,24 @@ class BudgetViewSet(viewsets.ModelViewSet):
             status=status.HTTP_403_FORBIDDEN,
         )
 
+    def _may_read(self, request) -> bool:
+        return _has(request.user, Permission.AI_BUDGET_MANAGE,
+                    Permission.AI_AUDIT_VIEW)
+
+    def list(self, request, *args, **kwargs):
+        if not self._may_read(request):
+            return _forbidden(
+                "Only AI administrators may read AI budgets.")
+        return super().list(request, *args, **kwargs)
+
+    def retrieve(self, request, *args, **kwargs):
+        if not self._may_read(request):
+            return _forbidden(
+                "Only AI administrators may read AI budgets.")
+        return super().retrieve(request, *args, **kwargs)
+
     def create(self, request, *args, **kwargs):
-        if not _is_admin(request.user):
+        if not _has(request.user, Permission.AI_BUDGET_MANAGE):
             return self._forbidden()
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -342,18 +371,21 @@ class BudgetViewSet(viewsets.ModelViewSet):
                         status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
-        if not _is_admin(request.user):
+        if not _has(request.user, Permission.AI_BUDGET_MANAGE):
             return self._forbidden()
         return super().update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
-        if not _is_admin(request.user):
+        if not _has(request.user, Permission.AI_BUDGET_MANAGE):
             return self._forbidden()
         return super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=["get"], url_path="spend")
     def spend(self, request, pk=None):
         """What this budget has spent this month, and how close it is."""
+        if not self._may_read(request):
+            return _forbidden(
+                "Only AI administrators may read AI budget spend.")
         budget = self.get_object()
         spent = ops._period_spend(budget)
         return Response({
@@ -372,16 +404,13 @@ class BudgetViewSet(viewsets.ModelViewSet):
         """
         Spend by model and feature (task 2's reporting half).
 
-        Open to any signed-in user with staff rights: a cost report is not a
-        secret, and an institution that has to request it will not read it.
+        AI spend is an administrator/auditor surface (28 Dec 2026
+        ruling): ``ai.budget.manage`` or ``ai.audit.view`` only — an
+        instructor or student gets a plain 403, not the numbers.
         """
-        user = request.user
-        if not _is_staffish(user):
-            return Response(
-                {"code": "forbidden",
-                 "detail": "Only staff may read the cost report.", "remediation": {}},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        if not self._may_read(request):
+            return _forbidden(
+                "Only AI administrators may read the cost report.")
         report = ops.cost_report()
         return Response({
             "period_start": report["period_start"],
@@ -410,10 +439,23 @@ class BudgetAlertViewSet(viewsets.ReadOnlyModelViewSet):
         return _BudgetAlertSerializer
 
     def get_queryset(self):
-        return AIBudgetAlert.objects.select_related("budget").order_by("-created_at")[:200]
+        # Unsliced so retrieve() works; list() caps at 200 below.
+        return AIBudgetAlert.objects.select_related("budget").order_by("-created_at")
 
     def list(self, request, *args, **kwargs):
-        return Response(self.get_serializer(self.get_queryset(), many=True).data)
+        if not _has(request.user, Permission.AI_BUDGET_MANAGE,
+                    Permission.AI_AUDIT_VIEW):
+            return _forbidden(
+                "Only AI administrators may read AI budget alerts.")
+        return Response(
+            self.get_serializer(self.get_queryset()[:200], many=True).data)
+
+    def retrieve(self, request, *args, **kwargs):
+        if not _has(request.user, Permission.AI_BUDGET_MANAGE,
+                    Permission.AI_AUDIT_VIEW):
+            return _forbidden(
+                "Only AI administrators may read AI budget alerts.")
+        return super().retrieve(request, *args, **kwargs)
 
 
 class _BudgetAlertSerializer(serializers.ModelSerializer):
@@ -433,21 +475,40 @@ class IncidentViewSet(viewsets.ReadOnlyModelViewSet):
     pagination_class = None
     queryset = AIIncident.objects.order_by("-created_at")
 
+    def _may_read(self, request) -> bool:
+        return _has(request.user, Permission.AI_AUDIT_VIEW)
+
+    def list(self, request, *args, **kwargs):
+        # A plain 403, not an empty list: "nothing has gone wrong" and
+        # "you may not know" are different answers, and the ruling is
+        # that incidents are an AI-audit surface.
+        if not self._may_read(request):
+            return _forbidden(
+                "Only AI administrators may read AI incidents.")
+        return Response(
+            self.get_serializer(self.get_queryset()[:200], many=True).data)
+
+    def retrieve(self, request, *args, **kwargs):
+        if not self._may_read(request):
+            return _forbidden(
+                "Only AI administrators may read AI incidents.")
+        return super().retrieve(request, *args, **kwargs)
+
     def get_queryset(self):
-        user = self.request.user
-        if not (user.is_superuser or user.is_staff
-                or getattr(user, "role", "") in {"admin", "auditor", "coordinator"}):
-            return AIIncident.objects.none()
         qs = AIIncident.objects.order_by("-created_at")
         feature = self.request.query_params.get("feature")
         if feature:
             qs = qs.filter(feature=feature)
         if self.request.query_params.get("degraded") == "true":
             qs = qs.filter(all_providers_down=True)
-        return qs[:200]
+        # Unsliced so retrieve() works; list() caps at 200.
+        return qs
 
     @action(detail=False, methods=["get"], url_path="summary")
     def summary(self, request):
+        if not self._may_read(request):
+            return _forbidden(
+                "Only AI administrators may read AI incidents.")
         return Response(ops.incident_summary())
 
 
@@ -457,10 +518,13 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
     """
     The review desk.
 
-    Reads are broad (anyone who can teach can see the desk); **writes are not** —
-    every mutation is an action that calls the engine, so a transition cannot be
-    skipped by PATCHing a status field. That is the whole reason the viewset is
-    read-only.
+    The whole desk is an administrator surface (28 Dec 2026 ruling):
+    institution_admin / platform_admin / ``ai.audit.view`` holders see
+    every draft; everyone else sees only drafts they requested, so an
+    instructor's own generate → submit → approve → publish drawer flow
+    keeps working without exposing colleagues' drafts. **Writes** are
+    actions that call the engine, so a transition cannot be skipped by
+    PATCHing a status field — the reason the viewset is read-only.
     """
 
     serializer_class = DraftSerializer
@@ -471,9 +535,11 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if user.is_superuser or user.is_staff or getattr(user, "role", "") in {
-            "admin", "coordinator", "registrar", "auditor", "instructor",
-        }:
+        if (
+            set(effective_system_roles(user))
+            & {"institution_admin", "platform_admin"}
+            or _has(user, Permission.AI_AUDIT_VIEW)
+        ):
             return super().get_queryset()
         return AIContentDraft.objects.filter(requested_by=user).select_related(
             "course_offering__course", "requested_by", "approved_by"
@@ -484,8 +550,9 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
         Resolve a draft for a custom action, or a structured 404.
 
         ``scoped=True`` (submit/revise/history/diff) applies the same
-        visibility as list/retrieve — staffish roles see the whole
-        desk, everyone else only drafts they requested — so knowing a
+        visibility as list/retrieve — administrators / AI-audit holders
+        see the whole desk, everyone else only drafts they requested —
+        so knowing a
         pk is not enough to read or mutate somebody else's draft.
         Approve/publish/reject stay unscoped here because the engine
         already gates them on oversight (403 ``not_reviewer``), and
@@ -982,17 +1049,20 @@ class ProviderHealthView(APIView):
     """
     Sprint 23 — live provider health + key-vault status for the ops dashboard.
 
-    Staffish-gated like the other operations views: it exposes latency and
-    error rates per provider, plus how many active keys each provider has.
+    Permission-gated like the other operations views
+    (``ai.audit.view`` or ``ai.providers.manage``): it exposes latency
+    and error rates per provider, plus how many active keys each
+    provider has.
     """
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if not _is_staffish(request.user):
+        if not _has(request.user, Permission.AI_AUDIT_VIEW,
+                    Permission.AI_PROVIDERS_MANAGE):
             return Response(
                 {"code": "not_permitted",
-                 "detail": "AI provider health is a staff view.",
+                 "detail": "AI provider health is an administrator view.",
                  "remediation": {"contact": "tenant administrator"}},
                 status=status.HTTP_403_FORBIDDEN)
 

@@ -103,16 +103,32 @@ def _may_oversee(actor) -> bool:
     """
     Who may approve and publish.
 
-    Deliberately narrow: an instructor, a course instructor for this offering,
-    or staff. It is *not* "anyone with a role that mentions teaching", because
-    approval is the act that lets AI output reach a student.
+    Deliberately narrow: an instructor (own-draft drawer flow) or an
+    administrator / AI-audit holder. It is *not* "anyone with a role
+    that mentions teaching", because approval is the act that lets AI
+    output reach a student.
     """
     if actor is None or not getattr(actor, "is_authenticated", False):
         return False
-    if getattr(actor, "is_superuser", False) or getattr(actor, "is_staff", False):
+    # Institution/platform/AI administrators oversee the whole desk
+    # (28 Dec 2026 ruling) — previously they were refused here unless
+    # is_staff, while any is_staff account passed. Instructors keep
+    # oversight so their own generate → submit → approve → publish
+    # drawer flow (self-approval ruling, 27 Dec 2026) is unchanged.
+    # Union Rule: consult every held role, not only the primary.
+    from core_platform.rbac import (
+        Permission,
+        effective_system_roles,
+        has_permission,
+    )
+
+    if set(effective_system_roles(actor)) & {
+        "institution_admin", "platform_admin", "ai_administrator",
+        "instructor", "chief_instructor", "chief_flight_instructor",
+        "head_of_training", "examination_manager", "auditor",
+    }:
         return True
-    role = getattr(actor, "role", "") or ""
-    return role in {"admin", "instructor", "registrar", "coordinator", "auditor"}
+    return has_permission(actor, Permission.AI_AUDIT_VIEW)
 
 
 # ── Lifecycle ────────────────────────────────────────────────────────────────

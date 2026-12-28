@@ -88,7 +88,7 @@ const EVIDENCE_SOURCES = [
 ];
 
 export default function Compliance() {
-  const { hasAnyRole } = useRoles();
+  const { hasPermission, hasAnyPermission } = useRoles();
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -105,16 +105,12 @@ export default function Compliance() {
   const [scanResult, setScanResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const canWrite = hasAnyRole([
-    'institution_admin', 'platform_admin', 'course_admin', 'training_coordinator',
-    'compliance_officer', 'chief_flight_instructor',
-  ]);
-  // The readiness matrix is the audit trail, not the QMS: audit.view/export.
-  const canReadAudit = hasAnyRole([
-    'institution_admin', 'platform_admin', 'compliance_officer', 'ai_administrator',
-  ]);
-  // Taking a package out of the building needs audit.export (platform admin).
-  const canExportAudit = hasAnyRole(['platform_admin']);
+  // Mirrors the API: QMS authoring is schedule.manage OR audit.export.
+  const canWrite = hasAnyPermission(['schedule.manage', 'audit.export']);
+  // The readiness matrix is the audit trail, not the QMS: audit.view.
+  const canReadAudit = hasPermission('audit.view');
+  // Taking a package out of the building needs audit.export.
+  const canExportAudit = hasPermission('audit.export');
 
   const actionsQuery = useQuery({
     queryKey: ['aviation-corrective-actions'],

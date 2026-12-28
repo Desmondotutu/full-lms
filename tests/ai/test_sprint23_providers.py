@@ -59,7 +59,8 @@ def clean_keys():
 
 @pytest.fixture
 def staff_user():
-    return _make_user("admin", "admin")
+    # Provider health is ai.audit.view / ai.providers.manage (28 Dec 2026).
+    return _make_user("admin", "institution_admin")
 
 
 # ── 1. The factory ──────────────────────────────────────────────────────────

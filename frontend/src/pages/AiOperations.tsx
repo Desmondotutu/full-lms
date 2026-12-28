@@ -1,16 +1,14 @@
 /**
  * AI operations page (Phase 3, Sprint 18).
  *
- * One page, three audiences, and the differences are enforced by the API
- * rather than by hiding buttons:
- *
- * - an **administrator** sees routing and budgets, and is the only role that
- *   can change either;
- * - **instructor or course staff** works the approval desk — read a draft, see
- *   what changed, send it back, approve, publish — and can run the two
- *   generators;
- * - a **student** sees the tutor and the AI-published content for their own
- *   courses, and nothing else on this page exists for them.
+ * One audience since the 28 Dec 2026 ruling: **administrators**
+ * (institution_admin, platform_admin, ai_administrator, or an explicit
+ * ai.audit.view / ai.providers.manage grant). Routing, budgets,
+ * incidents and the whole approval desk live here and nowhere else.
+ * Instructors keep the generate → submit → approve → publish drawer
+ * inside course creation (their own drafts only); students keep the
+ * tutor inside their courses. Neither reaches this page — the route
+ * guard and the API both refuse, rather than hiding buttons.
  *
  * The two rules this page exists to make visible:
  *
@@ -188,20 +186,18 @@ function when(iso: string | null): string {
 
 export default function AiOperations() {
   const { t } = useTranslation();
-  const { roles } = useRoles();
+  const { roles, hasPermission, hasAnyPermission } = useRoles();
   const { toast } = useToast();
-  // The route guard admits a student; this is what decides which half of the
-  // page they get.
+  // Defence in depth: the route guard already refuses students, but if
+  // it ever loosens, a student still gets only the student view.
   const isStudent = roles.includes('student') && !roles.some((r) =>
-    ['institution_admin', 'platform_admin', 'course_admin', 'instructor',
-     'chief_flight_instructor', 'coordinator', 'registrar', 'auditor'].includes(r),
-  );
+    ['institution_admin', 'platform_admin', 'ai_administrator'].includes(r),
+  ) && !hasAnyPermission(['ai.audit.view', 'ai.providers.manage']);
   const queryClient = useQueryClient();
 
-  const mayOversee = !isStudent;
-  const mayAdmin = roles.some((r) =>
-    ['institution_admin', 'platform_admin', 'course_admin', 'training_coordinator'].includes(r),
-  );
+  const mayOversee = hasAnyPermission(['ai.audit.view', 'ai.providers.manage']);
+  const mayAdmin = hasAnyPermission(['ai.providers.manage', 'ai.budget.manage']);
+  const mayReadIncidents = hasPermission('ai.audit.view');
 
   const [selectedDraft, setSelectedDraft] = useState<Draft | null>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -227,7 +223,7 @@ export default function AiOperations() {
   const incidents = useQuery({
     queryKey: ['ai-incidents'],
     queryFn: async () => (await aiOperationsApi.incidents()).data,
-    enabled: mayOversee,
+    enabled: mayReadIncidents,
   });
 
   const fail = (error: unknown, fallback: string) => {
