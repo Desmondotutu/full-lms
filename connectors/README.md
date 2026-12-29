@@ -180,4 +180,22 @@ step 1.
 Applied to the dev database on 2026-12-29; the backup is kept at
 `backups/full-lms_before_connector_fix.dump`.
 
+**Related dev DB fix — stale `hospitality` 0002 row (2026-12-29):**
+`django_migrations` had a row for `hospitality`
+`0002_remove_guestfeedback_booking_and_more` (id 180, applied 2026-12-21
+20:49), but no such migration file exists on disk. The app has only
+`0001_initial.py` (generated 2026-12-22). The row was left over from an
+earlier version of the app with a `GuestFeedback` model, which was later
+removed. All `hospitality` tables exist and match the models. Django skips
+applied rows with no migration file, so the row did no harm, but it was
+removed after a backup
+(`backups/full-lms_before_hospitality_row_check.dump`):
+
+```sql
+DELETE FROM django_migrations WHERE id = 180 AND app = 'hospitality' AND name = '0002_remove_guestfeedback_booking_and_more';
+```
+
+No table was touched. After the delete, `showmigrations hospitality` shows
+only `[X] 0001_initial`, and `migrate --plan` shows no planned operations.
+
 Source: `docs/consolidated-docs/06-DEPLOYMENT-RUNBOOK.md` §9.5 (dev appendix).
