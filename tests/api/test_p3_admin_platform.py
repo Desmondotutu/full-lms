@@ -101,6 +101,12 @@ class TestBranding:
         assert resp.data["platform_name"] == "AATC Training Portal"
         assert resp.data["has_uploaded_logo"] is True
         assert "branding/logo" in resp.data["logo_url"]
+        # Regression (29 Dec 2026): the logo URL must be same-origin
+        # relative like avatar URLs, never pinned to the API origin via
+        # build_absolute_uri — the SPA origin could not load it while
+        # profile pictures displayed fine. Cache-bust query included.
+        assert resp.data["logo_url"].startswith("/media/branding/logo")
+        assert "?v=" in resp.data["logo_url"]
 
         public = APIClient(SERVER_NAME=TEST_DOMAIN).get("/api/platform-info/")
         assert public.status_code == 200
@@ -109,6 +115,7 @@ class TestBranding:
         assert public.data["login_heading"] == "Welcome back"
         assert public.data["login_text"] == "Sign in with your staff account."
         assert "branding/logo" in public.data["logo_url"]
+        assert public.data["logo_url"].startswith("/media/branding/logo")
 
     def test_blank_fields_fall_back_to_env(self, admin, db, settings):
         settings.PLATFORM_NAME = "Env Platform"

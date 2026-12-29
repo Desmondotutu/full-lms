@@ -45,9 +45,26 @@ def branding_payload(request, branding: PlatformBranding | None) -> dict:
     logo_url = None
     if branding is not None and branding.logo:
         try:
-            logo_url = request.build_absolute_uri(branding.logo.url)
-        except Exception:
+            # Serve the logo exactly like profile avatars
+            # (accounts.api.serializers.avatar_url_for_profile): the
+            # storage URL as-is — relative ``/media/branding/...`` for
+            # local storage, absolute signed URL for S3. Do NOT wrap it
+            # in build_absolute_uri: that pinned the <img> to the API
+            # origin (e.g. http://localhost:8000) while the SPA runs on
+            # another origin (Vite :3000 in dev), so the header logo
+            # failed to load even though same-origin avatar images —
+            # proxied /media in dev, reverse-proxied in production —
+            # displayed fine (29 Dec 2026). Production must likewise
+            # serve /media same-origin (reverse proxy) or use S3.
             logo_url = branding.logo.url
+        except Exception:
+            logo_url = None
+        if logo_url and "?" not in logo_url and branding.updated_at:
+            # Re-uploading a logo with the same filename reuses the same
+            # URL; cache-bust so browsers drop the previous image.
+            # Skipped when the URL already carries a query string
+            # (signed S3 URLs must not be altered).
+            logo_url = f"{logo_url}?v={int(branding.updated_at.timestamp())}"
     if not logo_url:
         logo_url = settings.THEME_LOGO_URL or None
     return {

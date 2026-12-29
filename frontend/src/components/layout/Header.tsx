@@ -35,15 +35,22 @@ export function Header() {
   const orgInitial = orgName.charAt(0).toUpperCase();
   const brandBg = platform?.brand_color || '#7c3aed';
 
+  // A logo URL that fails to load must fall back to the initial tile,
+  // never a broken-image placeholder. Reset when the logo changes
+  // (e.g. admin re-uploads) so the new image gets its chance.
+  const [logoFailed, setLogoFailed] = useState(false);
+  useEffect(() => { setLogoFailed(false); }, [platform?.logo_url]);
+
   return (
     <header className="fixed top-0 inset-x-0 h-14 bg-white/95 backdrop-blur border-b border-neutral-200/80 shadow-xs flex items-center justify-between px-6 z-40">
       {/* Left: Platform branding */}
       <div className="flex items-center gap-3">
-        {platform?.logo_url ? (
+        {platform?.logo_url && !logoFailed ? (
           <img
             src={platform.logo_url}
             alt={orgName}
-            className="w-8 h-8 rounded-md object-cover"
+            onError={() => setLogoFailed(true)}
+            className="w-8 h-8 rounded-md object-contain"
           />
         ) : (
           <div

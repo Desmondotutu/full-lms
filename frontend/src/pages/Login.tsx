@@ -146,6 +146,7 @@ export function Login() {
           <div className="text-center mb-8">
             {brandLogo && (
               <img src={brandLogo} alt={`${brandName} logo`}
+                onError={() => setBrandLogo(null)}
                 className="h-14 mx-auto mb-3 object-contain" />
             )}
             <h1 className="text-2xl font-bold text-primary-700"
