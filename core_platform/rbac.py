@@ -109,12 +109,15 @@ class Permission(Enum):
     # remains for head_of_training / quality_manager.
     WORKFLOW_MANAGE = "workflow.manage"            # Author workflow templates/rules
 
-    # Hospitality / Inventory desks (28 Dec 2026 ruling): institution
-    # admin + superadmin only by default; anyone else needs an explicit
-    # grant (a CustomRole carrying the permission, assigned by an admin).
-    # No teaching/coordinator role holds these by default.
+    # Non-training-delivery desks (28-29 Dec 2026 rulings): Hospitality,
+    # Inventory and tool connectors are not part of training delivery, so
+    # NO role holds these by default except platform_admin (superadmin,
+    # via set(Permission) above). Anyone else — institution admin
+    # included — needs an explicit grant (a CustomRole carrying the
+    # permission, assigned by the superadmin).
     HOSPITALITY_MANAGE = "hospitality.manage"      # Hospitality & property desk
     INVENTORY_MANAGE = "inventory.manage"          # Inventory / stock desk
+    CONNECTORS_MANAGE = "connectors.manage"        # Tool-connector registry
 
 
 # ---------------------------------------------------------------------------
@@ -157,13 +160,11 @@ ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.CERTIFICATE_VIEW,
         Permission.CERTIFICATE_REQUEST,
         Permission.CERTIFICATE_APPROVE,
+        # AI configuration: admin + superadmin (28 Dec 2026 ruling),
+        # ai_administrator, or an explicit CustomRole grant.
         Permission.AI_PROVIDERS_MANAGE,
-        # Institution admins configure AI fully (providers, budgets,
-        # audit/incidents) — not only the provider registry.
         Permission.AI_BUDGET_MANAGE,
         Permission.AI_AUDIT_VIEW,
-        Permission.HOSPITALITY_MANAGE,
-        Permission.INVENTORY_MANAGE,
         Permission.FEATURE_FLAGS_MANAGE,
         # The institution administrator administers every institution surface,
         # and the training program (Sprint 7: syllabi, stages, progression,

@@ -41,7 +41,7 @@ def _client(user):
 @pytest.fixture
 def staff(db):
     # Hospitality is admin-only since 28 Dec 2026 (hospitality.manage).
-    return _user("hospstaff", "institution_admin")
+    return _user("hospstaff", "platform_admin")
 
 
 @pytest.fixture

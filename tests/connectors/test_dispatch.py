@@ -65,7 +65,7 @@ def admin(db):
 
     user = CustomUser.objects.create_user(
         email=f"whadmin_{abs(hash(db)) % 99999:05d}@aviatolms.com",
-        password="ConnTest123!", role="institution_admin", is_staff=True,
+        password="ConnTest123!", role="platform_admin", is_staff=True,
         is_active=True)
     client = Client(SERVER_NAME=TEST_DOMAIN)
     client.force_login(user)

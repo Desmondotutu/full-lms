@@ -33,7 +33,7 @@ export function Header() {
 
   const orgName = platform?.organization_name || 'AviatoLMS';
   const orgInitial = orgName.charAt(0).toUpperCase();
-  const brandBg = platform?.brand_color || '#000000';
+  const brandBg = platform?.brand_color || '#7c3aed';
 
   return (
     <header className="fixed top-0 inset-x-0 h-14 bg-white/95 backdrop-blur border-b border-neutral-200/80 shadow-xs flex items-center justify-between px-6 z-40">

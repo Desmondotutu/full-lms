@@ -19,6 +19,7 @@ const MIN_BANNER_WIDTH = 1200;
 
 /** Preset course-theme palette (P3 H6b); custom hex sits beside it. */
 const COURSE_THEME_PRESETS: Array<{ name: string; color: string }> = [
+  { name: 'Primary Violet', color: '#7c3aed' },
   { name: 'Brand navy', color: '#003366' },
   { name: 'Sky', color: '#0B5FA5' },
   { name: 'Teal', color: '#0F766E' },
@@ -256,14 +257,14 @@ export function DisplaySettingsPanel({
               <input
                 type="color"
                 aria-label="Custom theme colour"
-                value={HEX_RE.test(d.themeColor.trim()) ? d.themeColor.trim() : '#003366'}
+                value={HEX_RE.test(d.themeColor.trim()) ? d.themeColor.trim() : '#7c3aed'}
                 onChange={(e) => update({ themeColor: e.target.value.toUpperCase() })}
                 className="w-10 h-9 rounded border border-neutral-300 bg-white cursor-pointer"
               />
               <input
                 type="text"
                 aria-label="Theme colour hex value"
-                placeholder="#003366"
+                placeholder="#7c3aed"
                 value={d.themeColor}
                 onChange={(e) => update({ themeColor: e.target.value })}
                 maxLength={7}
@@ -272,7 +273,7 @@ export function DisplaySettingsPanel({
             </div>
             {themeInvalid && (
               <p className="text-xs text-red-600" role="alert">
-                Enter a hex colour like #003366, or clear it for the brand default.
+                Enter a hex colour like #7c3aed, or clear it for the brand default.
               </p>
             )}
             <fieldset className="mt-3">

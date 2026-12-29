@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ══════════════════════════════════════════════════════════════════════════
-   UI Design Specification v1.0 — Design tokens (§3, Appendix A)
+   Design tokens — Desmondo template palette (29 Dec 2026)
 
    Two layers:
    - PRIMITIVE/SEMANTIC tokens below (:root light + [data-theme="dark"]).
@@ -14,34 +14,42 @@
    ══════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  /* Color — light theme (spec §3.1) */
-  --bg: #f6f8fb;
-  --surface: #ffffff;
-  --surface-2: #edf1f7;
-  --border: #6b7a93;
-  --text: #152238;
-  --text-muted: #46536b;
-  --primary: #003366;
-  --primary-hover: #00264d;
-  --primary-active: #00214a;
+  /* Color — light theme (Desmondo palette, 29 Dec 2026) */
+  --bg: #f7f5ff;                 /* Light Canvas */
+  --surface: #ffffff;            /* Light Surface / Highlight */
+  --surface-2: #f0ecff;          /* Light Surface Raised */
+  --border: #ddd6fe;             /* Light Border (separators/outlines) */
+  --border-strong: #a78bfa;      /* input boundaries: --border is too
+                                    light for 3:1 non-text contrast */
+  --text: #101014;               /* Light Text Primary / Dark Ink */
+  --text-secondary: #4c465c;     /* Light Text Secondary */
+  --text-muted: #746d85;         /* Light Text Muted */
+  --primary: #7c3aed;            /* Primary Violet */
+  --primary-hover: #6d28d9;
+  --primary-active: #5b21b6;
   --on-primary: #ffffff;
-  --primary-soft: #e3ecf7;
-  --primary-soft-text: #003366;
-  --success: #1e7b34;
-  --success-hover: #17632a;
-  --danger: #b3261e;
-  --danger-hover: #8f1d17;
-  --focus: #2f6fed;
+  --primary-soft: #f0ecff;
+  --primary-soft-text: #6d28d9;
+  --secondary: #2563eb;          /* Action Blue */
+  --secondary-hover: #1d4ed8;
+  --secondary-soft: #dbeafe;
+  --success: #15803d;
+  --success-hover: #166534;
+  --warning: #b45309;
+  --danger: #b91c1c;
+  --danger-hover: #991b1b;
+  --info: #2563eb;
+  --focus: #2563eb;
 
-  /* Status badges — tinted bg + dark text (never color alone) */
-  --badge-ok-bg: #e3f2e8;
-  --badge-ok-text: #14532d;
-  --badge-warn-bg: #fff4db;
-  --badge-warn-text: #7a4e00;
-  --badge-bad-bg: #fce8e6;
-  --badge-bad-text: #a02a20;
-  --badge-info-bg: #e3ecf7;
-  --badge-info-text: #003366;
+  /* Status badges — tinted bg + status text (never color alone) */
+  --badge-ok-bg: color-mix(in srgb, var(--success) 12%, var(--surface));
+  --badge-ok-text: var(--success);
+  --badge-warn-bg: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  --badge-warn-text: var(--warning);
+  --badge-bad-bg: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  --badge-bad-text: var(--danger);
+  --badge-info-bg: color-mix(in srgb, var(--info) 12%, var(--surface));
+  --badge-info-text: var(--info);
 
   /* Elevation (theme-aware, spec §3.3) */
   --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
@@ -66,32 +74,39 @@
 }
 
 [data-theme="dark"] {
-  --bg: #0c1322;
-  --surface: #131c31;
-  --surface-2: #1a2540;
-  --border: #5a6e8f;
-  --text: #eaf0fa;
-  --text-muted: #a9b8d2;
-  --primary: #2f6fed;
-  --primary-hover: #245bc9;
-  --primary-active: #245bc9;
+  --bg: #101014;                 /* Dark Canvas / Dark Ink */
+  --surface: #17171d;            /* Dark Surface */
+  --surface-2: #24232d;          /* Dark Surface Raised */
+  --border: #373541;             /* Dark Border */
+  --border-strong: #57536b;
+  --text: #faf9ff;               /* Dark Text Primary */
+  --text-secondary: #b8b1c7;     /* Dark Text Secondary */
+  --text-muted: #81798f;         /* Dark Text Muted */
+  --primary: #7c3aed;            /* Dark Primary */
+  --primary-hover: #8b5cf6;
+  --primary-active: #7c3aed;
   --on-primary: #ffffff;
-  --primary-soft: #1b2b4d;
-  --primary-soft-text: #a9c8ff;
-  --success: #1e7b34;
-  --success-hover: #17632a;
-  --danger: #c9332e;
-  --danger-hover: #a82a26;
-  --focus: #8fbeff;
+  --primary-soft: #2a1e4d;
+  --primary-soft-text: #c4b5fd;
+  --secondary: #3b82f6;
+  --secondary-hover: #60a5fa;
+  --secondary-soft: #1e2a4a;
+  --success: #22c55e;
+  --success-hover: #4ade80;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --danger-hover: #f87171;
+  --info: #3b82f6;
+  --focus: #3b82f6;
 
-  --badge-ok-bg: #123b22;
-  --badge-ok-text: #bde5c8;
-  --badge-warn-bg: #3a2a08;
-  --badge-warn-text: #f2ce84;
-  --badge-bad-bg: #47100c;
-  --badge-bad-text: #f5b8b3;
-  --badge-info-bg: #1b2b4d;
-  --badge-info-text: #a9c8ff;
+  --badge-ok-bg: color-mix(in srgb, var(--success) 16%, var(--surface));
+  --badge-ok-text: var(--success);
+  --badge-warn-bg: color-mix(in srgb, var(--warning) 16%, var(--surface));
+  --badge-warn-text: var(--warning);
+  --badge-bad-bg: color-mix(in srgb, var(--danger) 16%, var(--surface));
+  --badge-bad-text: var(--danger);
+  --badge-info-bg: color-mix(in srgb, var(--info) 16%, var(--surface));
+  --badge-info-text: var(--info);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45);
@@ -131,11 +146,91 @@
   --color-success-600: var(--success);
   --color-success-700: var(--badge-ok-text);
   --color-warning-50: var(--badge-warn-bg);
-  --color-warning-600: var(--badge-warn-text);
+  --color-warning-600: var(--warning);
   --color-warning-700: var(--badge-warn-text);
   --color-danger-50: var(--badge-bad-bg);
   --color-danger-600: var(--danger);
   --color-danger-700: var(--badge-bad-text);
+
+  /* Raw Tailwind palette families used across pages resolve to the
+     same tokens, so status/action colors follow the theme instead of
+     fixed Tailwind hues. 50/100 = tint, 600/700 = solid/text. */
+  --color-blue-50: var(--badge-info-bg);
+  --color-blue-100: var(--secondary-soft);
+  --color-blue-200: var(--secondary-soft);
+  --color-blue-400: var(--info);
+  --color-blue-500: var(--info);
+  --color-blue-600: var(--secondary);
+  --color-blue-700: var(--secondary-hover);
+  --color-blue-800: var(--secondary-hover);
+  --color-indigo-50: var(--primary-soft);
+  --color-indigo-100: var(--primary-soft);
+  --color-indigo-500: var(--primary);
+  --color-indigo-600: var(--primary);
+  --color-indigo-700: var(--primary-hover);
+  --color-violet-50: var(--primary-soft);
+  --color-violet-100: var(--primary-soft);
+  --color-violet-500: var(--primary);
+  --color-violet-600: var(--primary);
+  --color-violet-700: var(--primary-hover);
+  --color-green-50: var(--badge-ok-bg);
+  --color-green-100: var(--badge-ok-bg);
+  --color-green-400: var(--success);
+  --color-green-500: var(--success);
+  --color-green-600: var(--success);
+  --color-green-700: var(--badge-ok-text);
+  --color-emerald-50: var(--badge-ok-bg);
+  --color-emerald-100: var(--badge-ok-bg);
+  --color-emerald-500: var(--success);
+  --color-emerald-600: var(--success);
+  --color-emerald-700: var(--badge-ok-text);
+  --color-red-50: var(--badge-bad-bg);
+  --color-red-100: var(--badge-bad-bg);
+  --color-red-400: var(--danger);
+  --color-red-500: var(--danger);
+  --color-red-600: var(--danger);
+  --color-red-700: var(--danger-hover);
+  --color-amber-50: var(--badge-warn-bg);
+  --color-amber-100: var(--badge-warn-bg);
+  --color-amber-400: var(--warning);
+  --color-amber-500: var(--warning);
+  --color-amber-600: var(--warning);
+  --color-amber-700: var(--badge-warn-text);
+  --color-yellow-50: var(--badge-warn-bg);
+  --color-yellow-100: var(--badge-warn-bg);
+  --color-yellow-500: var(--warning);
+  --color-yellow-600: var(--warning);
+  --color-orange-50: var(--badge-warn-bg);
+  --color-orange-100: var(--badge-warn-bg);
+  --color-orange-500: var(--warning);
+  --color-orange-600: var(--warning);
+  --color-gray-50: var(--surface-2);
+  --color-gray-100: var(--surface-2);
+  --color-gray-200: var(--border);
+  --color-gray-300: var(--border);
+  --color-gray-400: var(--text-muted);
+  --color-gray-500: var(--text-muted);
+  --color-gray-600: var(--text-secondary);
+  --color-gray-700: var(--text-secondary);
+  --color-gray-800: var(--text);
+  --color-gray-900: var(--text);
+  --color-slate-50: var(--surface-2);
+  --color-slate-100: var(--surface-2);
+  --color-slate-200: var(--border);
+  --color-slate-300: var(--border);
+  --color-slate-400: var(--text-muted);
+  --color-slate-500: var(--text-muted);
+  --color-slate-600: var(--text-secondary);
+  --color-slate-700: var(--text-secondary);
+  --color-slate-800: var(--text);
+  --color-slate-900: var(--text);
+  --color-zinc-50: var(--surface-2);
+  --color-zinc-100: var(--surface-2);
+  --color-zinc-200: var(--border);
+  --color-zinc-500: var(--text-muted);
+  --color-zinc-600: var(--text-secondary);
+  --color-zinc-700: var(--text-secondary);
+  --color-zinc-900: var(--text);
 
   --font-sans: var(--font-sans);
 }
@@ -164,6 +259,14 @@
   h2,
   h3 {
     letter-spacing: -0.01em;
+  }
+  /* Links / data emphasis: Action Blue. Component classes that set
+     their own color (nav, buttons) override this. */
+  a {
+    color: var(--secondary);
+  }
+  a:hover {
+    color: var(--secondary-hover);
   }
 
   /* Spec §5.2 — visible focus, never removed */
@@ -201,7 +304,7 @@
     width: 100%;
     min-height: 44px;
     border-radius: var(--r-md);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     background-color: var(--surface);
     color: var(--text);
     padding: 10px 12px;
@@ -267,11 +370,11 @@
   }
   .btn-secondary {
     background-color: var(--surface);
-    color: var(--text);
-    border: 1px solid var(--border);
+    color: var(--secondary);
+    border: 1px solid var(--secondary);
   }
   .btn-secondary:hover {
-    background-color: var(--surface-2);
+    background-color: var(--secondary-soft);
   }
   .btn-danger {
     background-color: var(--danger);

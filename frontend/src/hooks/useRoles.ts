@@ -108,11 +108,12 @@ export const ROUTE_ROLES: Record<string, readonly string[]> = {
     'chief_instructor', 'head_of_training', 'examination_manager',
     'assessor', 'invigilator', 'examiner', 'compliance_officer',
     'quality_manager', 'accountable_manager', 'auditor', 'student'],
-  // Hospitality / Inventory desks: institution admin + superadmin only,
-  // plus an explicit hospitality.manage / inventory.manage grant
-  // (ROUTE_PERMISSIONS below). No teaching/coordinator role.
-  '/hospitality': ['institution_admin', 'platform_admin'],
-  '/inventory': ['institution_admin', 'platform_admin'],
+  // Hospitality / Inventory desks: superadmin only by default (29 Dec
+  // 2026 — not part of training delivery), plus an explicit
+  // hospitality.manage / inventory.manage grant (ROUTE_PERMISSIONS
+  // below). Institution admin included in "anyone else".
+  '/hospitality': ['platform_admin'],
+  '/inventory': ['platform_admin'],
   // Enrolment desk: administrators and the enrolment-managing roles
   // (enrollment.manage holders); learners see their own enrolments in
   // their course surfaces, not this desk.
@@ -150,7 +151,7 @@ export const ROUTE_ROLES: Record<string, readonly string[]> = {
     'chief_instructor', 'head_of_training', 'examination_manager',
     'assessor', 'invigilator', 'examiner', 'compliance_officer',
     'quality_manager', 'accountable_manager', 'auditor', 'student'],
-  '/tool-connectors': ['institution_admin', 'platform_admin'],
+  '/tool-connectors': ['platform_admin'],
   // Instructor availability. Instructors declare and read their own;
   // the full board and on-behalf edits need SCHEDULE_MANAGE.
   '/instructors': ['institution_admin', 'platform_admin', 'course_admin',
@@ -213,6 +214,7 @@ export const ROUTE_ROLES: Record<string, readonly string[]> = {
 export const ROUTE_PERMISSIONS: Record<string, readonly string[]> = {
   '/hospitality': ['hospitality.manage'],
   '/inventory': ['inventory.manage'],
+  '/tool-connectors': ['connectors.manage'],
   '/ai-operations': ['ai.audit.view', 'ai.providers.manage'],
   '/ai': ['ai.providers.manage'],
   '/enrollments': ['enrollment.manage'],

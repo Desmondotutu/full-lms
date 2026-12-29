@@ -229,7 +229,7 @@ class TestFeatureFlagAPI:
         assert r.status_code in (403, 401)
 
     def test_admin_can_create_and_toggle_flag(self, db, flags_setup):
-        admin = _user("flagadmin", "institution_admin")
+        admin = _user("flagadmin", "platform_admin")
         c = _client(admin)
 
         r = c.post(FLAGS_URL, {
@@ -243,7 +243,7 @@ class TestFeatureFlagAPI:
         assert off.status_code == 200 and off.data["enabled"] is False
 
     def test_unknown_role_rejected(self, db, flags_setup):
-        admin = _user("flagadmin", "institution_admin")
+        admin = _user("flagadmin", "platform_admin")
         r = _client(admin).post(FLAGS_URL, {
             "key": "sprint1.badroles", "scope": "global", "enabled": True,
             "roles": ["ninja"],
@@ -251,7 +251,7 @@ class TestFeatureFlagAPI:
         assert r.status_code == 400 and "roles" in r.data
 
     def test_tenant_flag_requires_scope_id(self, db, flags_setup):
-        admin = _user("flagadmin", "institution_admin")
+        admin = _user("flagadmin", "platform_admin")
         r = _client(admin).post(FLAGS_URL, {
             "key": "sprint1.noscope", "scope": "tenant", "enabled": True,
         }, format="json")
@@ -293,7 +293,7 @@ class TestAIProviderRegistry:
     def test_api_never_returns_the_key(self, db):
         from ai.models import AIProviderCredential
 
-        admin = _user("aiadmin", "institution_admin")
+        admin = _user("aiadmin", "platform_admin")
         provider = AIProviderCredential(
             provider_type="anthropic", display_name="Anthropic (test)",
         )
@@ -309,7 +309,7 @@ class TestAIProviderRegistry:
         assert row["api_key_fingerprint"] and row["key_configured"] is True
 
     def test_create_with_key_via_api(self, db):
-        admin = _user("aiadmin", "institution_admin")
+        admin = _user("aiadmin", "platform_admin")
         r = _client(admin).post(PROVIDERS_URL, {
             "provider_type": "azure_openai",
             "display_name": "Azure (test)",
@@ -336,7 +336,7 @@ class TestAIProviderRegistry:
     def test_check_endpoint_reports_masked_health(self, db):
         from ai.models import AIProviderCredential
 
-        admin = _user("aiadmin", "institution_admin")
+        admin = _user("aiadmin", "platform_admin")
         provider = AIProviderCredential(
             provider_type="openai", display_name="OpenAI (check)",
         )
@@ -351,7 +351,7 @@ class TestAIProviderRegistry:
     def test_audit_event_written_for_key_set(self, db):
         from communications.models import AuditEvent
 
-        admin = _user("aiadmin", "institution_admin")
+        admin = _user("aiadmin", "platform_admin")
         _client(admin).post(PROVIDERS_URL, {
             "provider_type": "custom", "display_name": "Local vLLM",
             "api_key": "sk-local-000",

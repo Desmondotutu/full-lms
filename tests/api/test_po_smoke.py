@@ -30,12 +30,12 @@ def _client(user):
 
 @pytest.fixture
 def staff(db):
-    return _user("pstaff", "institution_admin")
+    return _user("pstaff", "platform_admin")
 
 
 @pytest.fixture
 def other_staff(db):
-    return _user("pstaff2", "institution_admin")
+    return _user("pstaff2", "platform_admin")
 
 
 def test_po_lifecycle_and_sod(staff, other_staff):

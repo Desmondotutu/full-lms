@@ -3,8 +3,11 @@
 Sidebar items were carelessly exposed to all roles. The ruling:
 
 - admin tools: institution admin + superadmin only;
-- Hospitality / Inventory: admins + explicitly granted users
-  (``hospitality.manage`` / ``inventory.manage`` via a CustomRole);
+- Hospitality / Inventory / tool connectors (29 Dec 2026: not part of
+  training delivery): superadmin only by default — institution admin
+  included in "anyone else" — plus explicitly granted users
+  (``hospitality.manage`` / ``inventory.manage`` /
+  ``connectors.manage`` via a CustomRole);
 - AI provider configuration, budgets, incidents, cost report:
   ``ai.providers.manage`` / ``ai.budget.manage`` / ``ai.audit.view``
   (institution_admin, platform_admin, ai_administrator by default);
@@ -89,14 +92,15 @@ class TestHospitalityInventoryAccess:
 
     @pytest.mark.parametrize(
         "role", ["student", "instructor", "course_admin",
-                 "training_coordinator", "chief_flight_instructor", "examiner"],
+                 "training_coordinator", "chief_flight_instructor", "examiner",
+                 "institution_admin"],
     )
     def test_teaching_and_learner_roles_refused(self, roles, role):
         c = _client(roles[role])
         for url in self.URLS:
             assert c.get(url).status_code == 403, (role, url)
 
-    @pytest.mark.parametrize("role", ["institution_admin", "platform_admin"])
+    @pytest.mark.parametrize("role", ["platform_admin"])
     def test_admins_allowed(self, roles, role):
         c = _client(roles[role])
         for url in self.URLS:
@@ -117,6 +121,28 @@ class TestHospitalityInventoryAccess:
 
         _grant(instructor, "inventory.manage")
         assert c.get("/api/inventory/products/").status_code == 200
+
+
+class TestToolConnectorsAccess:
+    def test_superadmin_only_by_default_grant_opens(self, roles):
+        for role in ("student", "instructor", "institution_admin"):
+            assert _client(roles[role]).get(
+                "/api/connectors/").status_code == 403, role
+        assert _client(roles["platform_admin"]).get(
+            "/api/connectors/").status_code == 200
+        _grant(roles["institution_admin"], "connectors.manage")
+        assert _client(roles["institution_admin"]).get(
+            "/api/connectors/").status_code == 200
+
+    def test_institution_admin_grant_opens_hospitality(self, roles):
+        admin = roles["institution_admin"]
+        assert _client(admin).get(
+            "/api/hospitality/contacts/").status_code == 403
+        _grant(admin, "hospitality.manage")
+        assert _client(admin).get(
+            "/api/hospitality/contacts/").status_code == 200
+        assert _client(admin).get(
+            "/api/inventory/products/").status_code == 403
 
 
 # ── AI operations ────────────────────────────────────────────────────
@@ -229,13 +255,18 @@ class TestMePermissions:
         assert "inventory.manage" not in user["permissions"]
         assert "course.edit" in user["permissions"]
 
-    def test_institution_admin_permissions_include_admin_desks(self, roles):
+    def test_institution_admin_permissions_exclude_non_training_desks(self, roles):
         data = _client(roles["institution_admin"]).get("/api/auth/me/").data
         user = data.get("user", data)
-        for perm in ("hospitality.manage", "inventory.manage",
-                     "ai.providers.manage", "ai.budget.manage",
-                     "ai.audit.view", "tenant.view_analytics"):
+        # Core institution administration stays.
+        for perm in ("tenant.view_analytics", "tenant.manage",
+                     "enrollment.manage", "ai.providers.manage",
+                     "ai.budget.manage", "ai.audit.view"):
             assert perm in user["permissions"], perm
+        # Non-training-delivery desks need a superadmin grant (29 Dec).
+        for perm in ("hospitality.manage", "inventory.manage",
+                     "connectors.manage"):
+            assert perm not in user["permissions"], perm
 
     def test_student_permissions_exclude_admin_desks(self, roles):
         from core_platform.rbac import effective_permissions

@@ -77,8 +77,6 @@ const INSTITUTION_ADMIN_TOOLS: NavItem[] = [
     { to: '/training-programs', labelKey: 'nav.trainingPrograms', icon: 'courses' },
     { to: '/scheduling', labelKey: 'nav.scheduling', icon: 'courses' },
     { to: '/classrooms', labelKey: 'nav.classrooms', icon: 'courses' },
-    { to: '/hospitality', labelKey: 'nav.hospitality', icon: 'institution' },
-    { to: '/inventory', labelKey: 'nav.inventory', icon: 'courses' },
     { to: '/instructors', labelKey: 'nav.instructors', icon: 'courses' },
     { to: '/simulators', labelKey: 'nav.simulators', icon: 'courses' },
     { to: '/certificates', labelKey: 'nav.certificates', icon: 'courses' },
@@ -86,8 +84,6 @@ const INSTITUTION_ADMIN_TOOLS: NavItem[] = [
     { to: '/schedule', labelKey: 'nav.schedule', icon: 'courses' },
     { to: '/conversations', labelKey: 'nav.conversations', icon: 'courses' },
     { to: '/standards', labelKey: 'nav.standards', icon: 'courses' },
-    { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' },
-    { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
     { to: '/flight-documents', labelKey: 'nav.flightDocuments', icon: 'courses' },
     { to: '/flight-review-desk', labelKey: 'nav.flightReviewDesk', icon: 'courses' },
     { to: '/compliance', labelKey: 'nav.compliance', icon: 'admin' },
@@ -96,6 +92,7 @@ const INSTITUTION_ADMIN_TOOLS: NavItem[] = [
     { to: '/announcements', labelKey: 'nav.announcements', icon: 'announcements' },
     { to: '/diagnostics', labelKey: 'nav.diagnostics', icon: 'diagnostics' },
     { to: '/analytics', labelKey: 'nav.analytics', icon: 'analytics' },
+    { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' },
     { to: '/ai', labelKey: 'nav.ai', icon: 'ai' },
     { to: '/reference', labelKey: 'nav.referenceData', icon: 'reference' },
     { to: '/bulk-import', labelKey: 'nav.bulkImport', icon: 'import' },
@@ -109,6 +106,12 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
   // to all of them (28 Dec 2026 live test).
   platform_admin: [
     ...INSTITUTION_ADMIN_TOOLS,
+    // Non-training-delivery desks (29 Dec 2026): superadmin only by
+    // default; anyone else needs an explicit permission grant, which
+    // PERMISSION_NAV below surfaces.
+    { to: '/hospitality', labelKey: 'nav.hospitality', icon: 'institution' },
+    { to: '/inventory', labelKey: 'nav.inventory', icon: 'courses' },
+    { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' },
     { to: '/admin/users', labelKey: 'nav.users', icon: 'admin' },
   ],
   // Instructor: teaching surfaces only. No hospitality, inventory,
@@ -326,6 +329,7 @@ const TOOL_NAV_BY_ROLE: Record<string, NavItem[]> = {
 const PERMISSION_NAV: { permission: string; item: NavItem }[] = [
   { permission: 'hospitality.manage', item: { to: '/hospitality', labelKey: 'nav.hospitality', icon: 'institution' } },
   { permission: 'inventory.manage', item: { to: '/inventory', labelKey: 'nav.inventory', icon: 'courses' } },
+  { permission: 'connectors.manage', item: { to: '/tool-connectors', labelKey: 'nav.toolConnectors', icon: 'courses' } },
   { permission: 'ai.audit.view', item: { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' } },
   { permission: 'ai.providers.manage', item: { to: '/ai-operations', labelKey: 'nav.aiOperations', icon: 'courses' } },
   { permission: 'ai.providers.manage', item: { to: '/ai', labelKey: 'nav.ai', icon: 'ai' } },

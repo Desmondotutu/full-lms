@@ -40,7 +40,7 @@ class ConnectorListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
         rows = ExternalConnector.objects.all().order_by("system")
@@ -83,7 +83,7 @@ class ConnectorStatusView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
         rows = {r.system: r for r in ExternalConnector.objects.all()}
@@ -104,7 +104,7 @@ class ConnectorSystemStatusView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, system):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
         row = ExternalConnector.objects.filter(system=system).first()
@@ -133,7 +133,7 @@ class SISImportView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
         texts = {}
@@ -174,7 +174,7 @@ class SISGradeExportView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
         from django.http import HttpResponse
@@ -194,7 +194,7 @@ class ConnectorSyncView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, system):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
 
@@ -288,7 +288,7 @@ class WebhookSubscriptionListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
         rows = WebhookSubscription.objects.all()
@@ -298,7 +298,7 @@ class WebhookSubscriptionListCreateView(APIView):
         return Response({"results": [_subscription(r) for r in rows]})
 
     def post(self, request):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
         event_key = request.data.get("event_key", "")
@@ -339,7 +339,7 @@ class WebhookSubscriptionDetailView(APIView):
         return WebhookSubscription.objects.filter(pk=subscription_id).first()
 
     def patch(self, request, subscription_id):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
         row = self._get(request, subscription_id)
@@ -370,7 +370,7 @@ class WebhookSubscriptionDetailView(APIView):
         return Response(_subscription(row))
 
     def delete(self, request, subscription_id):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
         deleted, _ = WebhookSubscription.objects.filter(
@@ -392,7 +392,7 @@ class WebhookDeliveryListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
         rows = OutboundWebhookDelivery.objects.select_related(
@@ -422,7 +422,7 @@ class WebhookDeliveryReplayView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, delivery_id):
-        if not has_permission(request.user, Permission.TENANT_MANAGE):
+        if not has_permission(request.user, Permission.CONNECTORS_MANAGE):
             return Response({"detail": "Needs tenant.manage."},
                             status=status.HTTP_403_FORBIDDEN)
         from .dispatch import replay_delivery

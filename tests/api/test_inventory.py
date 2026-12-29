@@ -33,7 +33,7 @@ def _client(user):
 @pytest.fixture
 def staff(db):
     # Inventory is admin-only since 28 Dec 2026 (inventory.manage).
-    return _user("invstaff", "institution_admin")
+    return _user("invstaff", "platform_admin")
 
 
 @pytest.fixture
