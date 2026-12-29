@@ -124,3 +124,58 @@ SIS-1001,ada@example.edu,AV101,FA2026,01,87.50,B,published,1,2026-12-20T10:00:00
   (admin) — CSV download.
 - Command: `python manage.py export_sis_grades --output grades.csv`
   (stdout when `--output` is omitted; `--course-code`, `--term-code`).
+
+## Dev database repair: connectors tables missing although migrations say applied
+
+**Symptom:** as superadmin, `GET /api/v1/connectors/`,
+`/api/v1/connectors/status/` and `/api/v1/connectors/monday/status/` return
+500 with `ProgrammingError: relation "connectors_externalconnector" does not
+exist`. The Tool Connectors page then shows errors or empty data.
+
+**Cause:** `django_migrations` marks `connectors` 0001, 0002 and 0003 as
+applied (2026-10-07), but only the two tables from 0003 exist
+(`connectors_outboundwebhookdelivery`, `connectors_webhooksubscription`).
+The five tables from 0001–0002 (`connectors_externalconnector`,
+`connectors_webhookeventdefinition`, `connectors_syncmapping`,
+`connectors_incomingwebhook`, `connectors_syncedexternalitem`) are missing.
+0001 and 0002 were recorded 46 ms apart, which is too fast to have created
+them; they were most likely faked. The tables once existed only in the `test`
+schema and were lost when that schema was dropped after the consolidation.
+The migration rows stayed. The models and migration files are correct; only
+the tables are missing.
+
+**Fix (development database only; the five missing tables hold no data):**
+
+```bash
+# 1. Back up the database first (use the host/port/user from .env).
+pg_dump -h localhost -p 5434 -U postgres -Fc -d full-lms -f backups/full-lms_before_connector_fix.dump
+
+# 2. Stop Django on :8000.
+
+# 3. Remove the three connectors migration marks. --fake touches no table.
+.venv/Scripts/python.exe manage.py migrate connectors zero --fake
+#    showmigrations connectors: all three must now be [ ].
+
+# 4. Create the five missing tables for real (0001 and 0002 only).
+.venv/Scripts/python.exe manage.py migrate connectors 0002
+
+# 5. Mark 0003 applied again. Its two tables already exist and must not be re-created.
+.venv/Scripts/python.exe manage.py migrate connectors 0003 --fake
+
+# 6. Check: all three connectors rows are [X]; the other apps' pending migrations stay pending.
+.venv/Scripts/python.exe manage.py showmigrations connectors
+.venv/Scripts/python.exe manage.py migrate --plan
+```
+
+Start Django on :8000 again. As superadmin, `GET /api/v1/connectors/` and
+`GET /api/v1/connectors/status/` must both return 200.
+
+Do **not** run a bare `manage.py migrate` for this repair. Three other apps
+(academic, assessment, core_platform) can have pending migrations that must
+not be applied as part of it. Always name the app (`connectors`) and the
+target migration. If the repair goes wrong, restore the dump from step 1.
+
+Applied to the dev database on 2026-12-29; the backup is kept at
+`backups/full-lms_before_connector_fix.dump`.
+
+Source: `docs/consolidated-docs/06-DEPLOYMENT-RUNBOOK.md` §9.5 (dev appendix).
