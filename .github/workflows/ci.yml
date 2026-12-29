@@ -316,7 +316,7 @@ jobs:
 
   # ── End-to-end (Playwright) ───────────────────────────────────────────────
   # The suite needs a full stack: Postgres, Redis, seeded demo data and both
-  # servers. `seed_tenant_data` is idempotent, so a rerun on the same database
+  # servers. `seed_demo_data` is idempotent, so a rerun on the same database
   # is safe. The specs use the seeded logins (admin@aviato.test and the like).
   e2e:
     name: E2E (Playwright)
@@ -372,7 +372,7 @@ jobs:
           python manage.py migrate
           # --allow-demo-data: disposable CI database; the seed's
           # production guard wants that named explicitly.
-          python manage.py seed_tenant_data --allow-demo-data
+          python manage.py seed_demo_data --allow-demo-data
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
