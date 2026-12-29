@@ -28,8 +28,6 @@ class Permission(Enum):
 
     # Platform-level
     PLATFORM_MANAGE = "platform.manage"                # Manage platform settings
-    PLATFORM_VIEW_TENANTS = "platform.view_tenants"     # List/view orgs (legacy "tenants" codename)
-    PLATFORM_MANAGE_TENANTS = "platform.manage_tenants" # Provision/suspend orgs (legacy codename)
 
     # Tenant admin
     TENANT_MANAGE = "tenant.manage"                     # Manage tenant settings
@@ -618,8 +616,6 @@ class AuthContext:
     user: Any                        # CustomUser instance
     organization_id: Optional[int] = None   # Optional org-scoped check
     object_owner_id: Optional[int] = None   # Optional object-level check
-    tenant: Any = None               # Optional tenant instance
-    tenant_schema: Optional[str] = None     # Optional tenant schema name
 
 
 class PolicyViolation(Exception):

@@ -16,7 +16,7 @@
  */
 import apiClient from './client';
 
-export type AIScope = 'provider' | 'tenant' | 'course' | 'user';
+export type AIScope = 'provider' | 'institution' | 'course' | 'user';
 export type DraftStatus = 'draft' | 'in_review' | 'approved' | 'published' | 'rejected';
 export type DraftKind =
   | 'grading_feedback'

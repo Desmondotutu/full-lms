@@ -1,7 +1,7 @@
 """
-Tenant custom roles admin API (TG-6.4).
+Custom roles admin API (TG-6.4).
 
-Endpoints (tenant admin only):
+Endpoints (institution admin only):
 - GET/POST       /api/roles/                 list/create custom roles
 - GET/PUT/DELETE /api/roles/{id}/            detail/update/delete
 - POST           /api/roles/{id}/permissions/ {permissions: ["course.view", ...]}
@@ -84,7 +84,7 @@ class AssignUsersSerializer(serializers.Serializer):
 #: label, so adding a permission to the enum never breaks this endpoint.
 PERMISSION_APP_LABELS: dict[str, str] = {
     "platform": "Platform",
-    "tenant": "Tenant & Users",
+    "tenant": "Institution & Users",
     "course": "Courses & Content",
     "enrollment": "Enrollments",
     "assessment": "Assessments",
@@ -118,12 +118,10 @@ _VERB_LABELS = {
 #: decompose cleanly into verb + noun. Anything not listed falls back to the
 #: humanized heuristic, so a new permission never renders as raw code.
 _PERMISSION_LABELS: dict[str, str] = {
-    "platform.view_tenants": "View all organisations",
-    "platform.manage_tenants": "Provision and suspend organisations",
-    "tenant.manage": "Manage tenant settings",
-    "tenant.view_users": "View tenant users",
+    "tenant.manage": "Manage institution settings",
+    "tenant.view_users": "View institution users",
     "tenant.manage_users": "Invite and deactivate users",
-    "tenant.view_analytics": "View tenant analytics",
+    "tenant.view_analytics": "View institution analytics",
     "course.content.build": "Edit course modules and content",
     "course.grade.mark": "Grade submissions",
     "course.discussion.moderate": "Moderate course discussions",

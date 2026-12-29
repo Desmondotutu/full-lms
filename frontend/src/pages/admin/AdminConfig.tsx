@@ -257,7 +257,7 @@ const CAPABILITY_OPTIONS: [string, string][] = [
 ];
 
 const AI_SCOPE_OPTIONS: [string, string][] = [
-  ['tenant', 'Per Tenant'],
+  ['institution', 'Institution-wide'],
   ['course', 'Per Course'],
   ['assessment', 'Per Assessment'],
 ];

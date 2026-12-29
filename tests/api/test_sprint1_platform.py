@@ -5,7 +5,7 @@ Covers the Unified Upgrade Sprint 1 deliverables that touch this codebase:
 
 1. RBAC: the dedicated examiner role with the certificate separation of
    duties (examiners record results, admins alone approve certificates).
-2. Feature flags: scope precedence (tenant > institution > global), global
+2. Feature flags: scope precedence (institution > global), global
    kill switch, role restriction, deterministic percentage rollout, and the
    fail-closed default (no flag row = dark).
 3. AI provider registry: AES-256-GCM key encryption at rest, write-only key
@@ -100,14 +100,14 @@ class TestExaminerRole:
 
 @pytest.fixture
 def flags_setup(db):
-    """A tenant-scope identifier for feature-flag precedence tests.
+    """An institution-scope identifier for feature-flag precedence tests.
 
     Single-app install: there is no Tenant model. The flag engine treats the
-    tenant scope as an opaque id, so a simple stand-in object with a ``pk``
+    institution scope as an opaque id, so a simple stand-in object with a ``pk``
     is all these tests need."""
     from types import SimpleNamespace
 
-    return {"tenant": SimpleNamespace(pk=1001)}
+    return {"institution": SimpleNamespace(pk=1001)}
 
 
 class TestFeatureFlagEngine:
@@ -121,7 +121,7 @@ class TestFeatureFlagEngine:
         from ai.flags import flag_decision
 
         user = _user("flaguser", "student")
-        decision = flag_decision(self.KEY, user=user, tenant=flags_setup["tenant"])
+        decision = flag_decision(self.KEY, user=user, institution_id=flags_setup["institution"].pk)
         assert decision.enabled is False
         assert decision.reason == "no_flag_row"
 
@@ -130,49 +130,49 @@ class TestFeatureFlagEngine:
 
         user = _user("flaguser", "student")
         self._flag(self.KEY, scope="global", enabled=True)
-        decision = flag_decision(self.KEY, user=user, tenant=flags_setup["tenant"])
+        decision = flag_decision(self.KEY, user=user, institution_id=flags_setup["institution"].pk)
         assert decision.enabled is True
         assert decision.reason == "enabled"
 
-    def test_global_kill_switch_overrides_tenant_enable(self, db, flags_setup):
+    def test_global_kill_switch_overrides_institution_enable(self, db, flags_setup):
         from ai.flags import flag_decision
 
         user = _user("flaguser", "student")
         self._flag(self.KEY, scope="global", enabled=False)
         self._flag(
-            self.KEY, scope="tenant", scope_id=flags_setup["tenant"].pk,
+            self.KEY, scope="institution", scope_id=flags_setup["institution"].pk,
             enabled=True,
         )
-        decision = flag_decision(self.KEY, user=user, tenant=flags_setup["tenant"])
+        decision = flag_decision(self.KEY, user=user, institution_id=flags_setup["institution"].pk)
         assert decision.enabled is False
         assert decision.reason == "global_kill_switch"
 
-    def test_tenant_scope_wins_over_global(self, db, flags_setup):
+    def test_institution_scope_wins_over_global(self, db, flags_setup):
         from ai.flags import flag_decision
 
         user = _user("flaguser", "student")
         self._flag(self.KEY, scope="global", enabled=True)
         self._flag(
-            self.KEY, scope="tenant", scope_id=flags_setup["tenant"].pk,
+            self.KEY, scope="institution", scope_id=flags_setup["institution"].pk,
             enabled=True,
         )
-        decision = flag_decision(self.KEY, user=user, tenant=flags_setup["tenant"])
+        decision = flag_decision(self.KEY, user=user, institution_id=flags_setup["institution"].pk)
         assert decision.enabled is True
-        assert decision.matched_scope == "tenant"
+        assert decision.matched_scope == "institution"
 
-    def test_tenant_disable_masks_global_enable(self, db, flags_setup):
+    def test_institution_disable_masks_global_enable(self, db, flags_setup):
         """A specific disabled row masks a broader enabled row (flags.py #3)."""
         from ai.flags import flag_decision
 
         user = _user("flaguser", "student")
         self._flag(self.KEY, scope="global", enabled=True)
         self._flag(
-            self.KEY, scope="tenant", scope_id=flags_setup["tenant"].pk,
+            self.KEY, scope="institution", scope_id=flags_setup["institution"].pk,
             enabled=False,
         )
-        decision = flag_decision(self.KEY, user=user, tenant=flags_setup["tenant"])
+        decision = flag_decision(self.KEY, user=user, institution_id=flags_setup["institution"].pk)
         assert decision.enabled is False
-        assert decision.matched_scope == "tenant"
+        assert decision.matched_scope == "institution"
 
     def test_role_restriction(self, db, flags_setup):
         from ai.flags import flag_decision
@@ -181,8 +181,8 @@ class TestFeatureFlagEngine:
         admin = _user("flagadmin", "institution_admin")
         self._flag(self.KEY, scope="global", enabled=True, roles=["institution_admin"])
 
-        assert flag_decision(self.KEY, user=student, tenant=flags_setup["tenant"]).enabled is False
-        assert flag_decision(self.KEY, user=admin, tenant=flags_setup["tenant"]).enabled is True
+        assert flag_decision(self.KEY, user=student, institution_id=flags_setup["institution"].pk).enabled is False
+        assert flag_decision(self.KEY, user=admin, institution_id=flags_setup["institution"].pk).enabled is True
 
     def test_percentage_rollout_is_deterministic(self, db, flags_setup):
         from ai.flags import flag_decision
@@ -250,10 +250,10 @@ class TestFeatureFlagAPI:
         }, format="json")
         assert r.status_code == 400 and "roles" in r.data
 
-    def test_tenant_flag_requires_scope_id(self, db, flags_setup):
+    def test_institution_flag_requires_scope_id(self, db, flags_setup):
         admin = _user("flagadmin", "platform_admin")
         r = _client(admin).post(FLAGS_URL, {
-            "key": "sprint1.noscope", "scope": "tenant", "enabled": True,
+            "key": "sprint1.noscope", "scope": "institution", "enabled": True,
         }, format="json")
         assert r.status_code == 400
 

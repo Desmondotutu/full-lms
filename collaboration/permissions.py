@@ -52,8 +52,7 @@ class FlagEnabled(BasePermission):
 
         from ai.flags import is_enabled
 
-        tenant = getattr(request, "tenant", None)
-        enabled = is_enabled(key, user=request.user, tenant=tenant)
+        enabled = is_enabled(key, user=request.user)
         view.flag_decision_enabled = enabled
         view.flag_key = key
         if not enabled:

@@ -260,18 +260,18 @@ class AIEvaluationResult(models.Model):
 
 class AIFeatureFlag(models.Model):
     """
-    TG-5.2.4: AI features are gated behind per-tenant, per-course, and
-    per-assessment feature flags. All AI services default to OFF.
+    TG-5.2.4: AI features are gated behind institution-wide, per-course,
+    and per-assessment feature flags. All AI services default to OFF.
     """
 
     FLAG_SCOPE_CHOICES = [
-        ("tenant", "Per Tenant"),
+        ("institution", "Institution-wide"),
         ("course", "Per Course"),
         ("assessment", "Per Assessment"),
     ]
 
     scope = models.CharField(max_length=20, choices=FLAG_SCOPE_CHOICES)
-    scope_id = models.PositiveIntegerField(help_text="ID of the tenant, course, or assessment.")
+    scope_id = models.PositiveIntegerField(help_text="ID of the course or assessment; 0 for institution-wide.")
 
     # Which AI capability is being toggled
     capability = models.CharField(max_length=50, choices=AIModel.CAPABILITY_CHOICES)
@@ -307,7 +307,6 @@ class AIUsageLog(models.Model):
         related_name="usage_logs",
     )
 
-    tenant_schema = models.CharField(max_length=63, blank=True)
     capability = models.CharField(max_length=50)
 
     # Sprint 18: who the spend is *for*. A budget is scoped to a course or a
@@ -337,7 +336,6 @@ class AIUsageLog(models.Model):
         ordering = ["-created_at"]
         indexes = [
             models.Index(fields=["model", "-created_at"]),
-            models.Index(fields=["tenant_schema", "-created_at"]),
             models.Index(fields=["course_offering", "-created_at"]),
             models.Index(fields=["actor", "-created_at"]),
         ]
@@ -396,17 +394,16 @@ class AIServiceProvider:
     """
 
     @staticmethod
-    def is_enabled(capability: str, tenant_schema: str, scope_id: int | None = None) -> bool:
+    def is_enabled(capability: str, scope_id: int | None = None) -> bool:
         """
-        Check if an AI capability is enabled for this scope.
+        Check if an AI capability is enabled institution-wide.
 
-        AI defaults to OFF. All levels must be enabled:
-          tenant flag ON AND (course flag ON OR no course flag) AND (assessment flag ON OR no assessment flag).
+        AI defaults to OFF: the institution-wide flag must be ON.
+        (Course/assessment scopes are not yet consulted.)
         """
-        tenant_enabled = AIFeatureFlag.objects.filter(
-            scope="tenant", scope_id=0, capability=capability, enabled=True,
+        return AIFeatureFlag.objects.filter(
+            scope="institution", scope_id=0, capability=capability, enabled=True,
         ).exists()
-        return tenant_enabled  # Simplified — expand for course/assessment scope
 
     @staticmethod
     def get_model_for_capability(capability: str) -> AIModel | None:
@@ -774,17 +771,16 @@ class AIProviderCredential(models.Model):
 class FeatureFlag(models.Model):
     """
     Generic capability flag (Sprint 1 task 4): dark-deploy any new capability
-    and enable it by role, institution, tenant, percentage, or globally.
+    and enable it by role, institution, percentage, or globally.
 
     Unlike AIFeatureFlag (AI-capability-specific), this is the platform-wide
     mechanism the upgrade program requires for every new feature. Resolution
-    order: tenant → institution → global (most specific enabled rule wins;
+    order: institution → global (most specific enabled rule wins;
     a global kill switch overrides everything).
     """
 
     SCOPE_CHOICES = [
-        ("global", "Global (all tenants)"),
-        ("tenant", "Tenant"),
+        ("global", "Global"),
         ("institution", "Institution"),
     ]
 
@@ -832,7 +828,7 @@ class FeatureFlag(models.Model):
         return f"{self.key} @ {target}: {'ON' if self.enabled else 'OFF'} ({self.rollout_percentage}%)"
 
     def clean(self):
-        if self.scope in ("tenant", "institution") and not self.scope_id:
+        if self.scope == "institution" and not self.scope_id:
             raise ValidationError(f"{self.get_scope_display()} flags require scope_id.")
         if self.scope == "global":
             self.scope_id = None

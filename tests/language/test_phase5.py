@@ -669,17 +669,17 @@ class TestAIModels:
         assert not AIFeatureFlag.objects.filter(capability="writing_scoring", enabled=True).exists()
 
     def test_feature_flag_gating(self, db):
-        """AI should be gated per tenant, course, assessment."""
+        """AI should be gated institution-wide, per course, per assessment."""
         AIFeatureFlag.objects.create(
-            scope="tenant", scope_id=0, capability="writing_scoring", enabled=True,
+            scope="institution", scope_id=0, capability="writing_scoring", enabled=True,
         )
-        assert AIServiceProvider.is_enabled("writing_scoring", "test_tenant") is True
+        assert AIServiceProvider.is_enabled("writing_scoring") is True
 
         # Course-specific override
         AIFeatureFlag.objects.create(
-            scope="tenant", scope_id=0, capability="speech_transcription", enabled=False,
+            scope="institution", scope_id=0, capability="speech_transcription", enabled=False,
         )
-        assert AIServiceProvider.is_enabled("speech_transcription", "test_tenant") is False
+        assert AIServiceProvider.is_enabled("speech_transcription") is False
 
     def test_ai_usage_log_tracks_costs(self, db):
         """TG-5.4.4: Usage logs must track cost per invocation."""
@@ -690,8 +690,7 @@ class TestAIModels:
             cost_per_1k_input_tokens=Decimal("0.003000"),
             cost_per_1k_output_tokens=Decimal("0.006000"),
         )
-        log = AIUsageLog.objects.create(
-            model=model, tenant_schema="test", capability="writing_scoring",
+        log = AIUsageLog.objects.create( model=model, capability="writing_scoring",
             input_tokens=200, output_tokens=100,
             latency_ms=800, cost=Decimal("0.001200"),
             success=True,
@@ -709,9 +708,9 @@ class TestAIModels:
             name="test", capability="writing_scoring", version=1,
             template_body="test", variables=[],
         )
-        # Enable AI for this tenant
+        # Enable AI institution-wide
         AIFeatureFlag.objects.create(
-            scope="tenant", scope_id=0, capability="writing_scoring", enabled=True,
+            scope="institution", scope_id=0, capability="writing_scoring", enabled=True,
         )
 
         result = AIServiceProvider.evaluate(

@@ -180,7 +180,7 @@ class TestAiOperationsAccess:
         from ai.models import AIBudget
 
         budget = AIBudget.objects.create(
-            scope="tenant", name="Monthly", limit_usd="10.000000")
+            scope="institution", name="Monthly", limit_usd="10.000000")
         read_urls = ("/api/ai/budgets/", f"/api/ai/budgets/{budget.pk}/",
                      f"/api/ai/budgets/{budget.pk}/spend/",
                      "/api/ai/budgets/cost-report/", "/api/ai/budget-alerts/")
@@ -189,7 +189,7 @@ class TestAiOperationsAccess:
             for url in read_urls:
                 assert c.get(url).status_code == 403, (role, url)
             r = c.post("/api/ai/budgets/",
-                       {"scope": "tenant", "name": "Mine",
+                       {"scope": "institution", "name": "Mine",
                         "limit_usd": "1.000000"}, format="json")
             assert r.status_code == 403, role
         for role in ("institution_admin", "platform_admin", "ai_administrator"):

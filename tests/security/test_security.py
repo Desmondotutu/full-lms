@@ -339,8 +339,7 @@ class TestRBACDenyByDefault:
     def test_instructor_cannot_access_platform(self, security_users):
         """Instructor must NOT have any platform-level permissions."""
         instructor = security_users["instructor"]
-        for perm in [Permission.PLATFORM_MANAGE, Permission.PLATFORM_VIEW_TENANTS,
-                     Permission.PLATFORM_MANAGE_TENANTS]:
+        for perm in [Permission.PLATFORM_MANAGE]:
             assert_deny_by_default(instructor, perm)
 
     def test_instructor_cannot_manage_users(self, security_users):
@@ -379,14 +378,11 @@ class TestRBACDenyByDefault:
         assert_has_permission(admin, Permission.ASSESSMENT_VIEW)
         assert_has_permission(admin, Permission.GRADEBOOK_EDIT)
         assert_deny_by_default(admin, Permission.PLATFORM_MANAGE)
-        assert_deny_by_default(admin, Permission.PLATFORM_MANAGE_TENANTS)
 
     def test_platform_admin_gets_platform_permissions(self, security_users):
         """Platform admin has platform-level permissions."""
         pa = security_users["platform_admin"]
         assert_has_permission(pa, Permission.PLATFORM_MANAGE)
-        assert_has_permission(pa, Permission.PLATFORM_VIEW_TENANTS)
-        assert_has_permission(pa, Permission.PLATFORM_MANAGE_TENANTS)
         assert_has_permission(pa, Permission.AUDIT_VIEW)
         assert_has_permission(pa, Permission.AUDIT_EXPORT)
 

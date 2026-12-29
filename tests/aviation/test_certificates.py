@@ -167,7 +167,7 @@ def _ensure_template(enrollment):
     course = enrollment.course_offering.course
     CertificateTemplate.objects.create(
         institution=course.institution, name="PPL(A) — tenant default",
-        scope=CertificateTemplate.SCOPE_TENANT, is_default=True,
+        scope=CertificateTemplate.SCOPE_INSTITUTION, is_default=True,
         body_template="Awarded to {{student_name}} for {{course_name}}.",
     )
 
@@ -267,7 +267,7 @@ class TestTemplates:
         client = _client(admin)
         response = client.post(f"{TEMPLATES}", {
             "institution": institution.pk, "name": "Blue",
-            "scope": "tenant", "primary_color": "not-a-colour",
+            "scope": "institution", "primary_color": "not-a-colour",
         }, format="json")
         assert response.status_code == 400, response.content
         assert "primary_color" in response.data
@@ -276,7 +276,7 @@ class TestTemplates:
         """Templates are admin surface; read is open to certificate.view."""
         client = _client(examiner)
         response = client.post(f"{TEMPLATES}", {
-            "institution": institution.pk, "name": "Examiner's own", "scope": "tenant",
+            "institution": institution.pk, "name": "Examiner's own", "scope": "institution",
         }, format="json")
         assert response.status_code == 403, response.content
 
@@ -285,7 +285,7 @@ class TestTemplates:
         from aviation.certificate_models import CertificateTemplate
         template = CertificateTemplate.objects.create(
             institution=institution, name="Preview",
-            scope=CertificateTemplate.SCOPE_TENANT, is_default=True,
+            scope=CertificateTemplate.SCOPE_INSTITUTION, is_default=True,
         )
         client = _client(admin)
         response = client.get(

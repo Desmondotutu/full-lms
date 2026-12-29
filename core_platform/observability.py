@@ -180,44 +180,6 @@ def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(name)
 
 
-class TenantLogger:
-    """
-    Logger adapter that auto-injects tenant_id.
-
-    Usage:
-        tlog = TenantLogger(__name__, 'school_x')
-        tlog.info("Course created", course_id=42)
-    """
-
-    def __init__(self, logger_name: str, tenant_schema: str):
-        self._logger = logging.getLogger(logger_name)
-        self._tenant = tenant_schema
-
-    def _log(self, level: int, msg: str, **kwargs):
-        extra_data = kwargs.pop("extra", {})
-        kwargs["extra"] = {"tenant_id": self._tenant, "extra_data": extra_data}
-        self._logger.log(level, msg, **kwargs)
-
-    def debug(self, msg: str, **kwargs):
-        self._log(logging.DEBUG, msg, **kwargs)
-
-    def info(self, msg: str, **kwargs):
-        self._log(logging.INFO, msg, **kwargs)
-
-    def warning(self, msg: str, **kwargs):
-        self._log(logging.WARNING, msg, **kwargs)
-
-    def error(self, msg: str, **kwargs):
-        self._log(logging.ERROR, msg, **kwargs)
-
-    def critical(self, msg: str, **kwargs):
-        self._log(logging.CRITICAL, msg, **kwargs)
-
-
-# ---------------------------------------------------------------------------
-# Health check
-# ---------------------------------------------------------------------------
-
 def check_db_health() -> dict:
     """Check database connectivity."""
     from django.db import connection

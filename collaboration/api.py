@@ -864,8 +864,7 @@ class AgentToolView(APIView):
     def get(self, request):
         return Response({
             "flag": FLAG_AGENT_TOOLS,
-            "tools": agent_tools.describe(request.user,
-                                          tenant=getattr(request, "tenant", None)),
+            "tools": agent_tools.describe(request.user),
         })
 
     def post(self, request):
@@ -878,7 +877,6 @@ class AgentToolView(APIView):
                 name,
                 user=request.user,
                 arguments=request.data.get("arguments") or {},
-                tenant=getattr(request, "tenant", None),
             )
         except agent_tools.ToolRefused as exc:
             return Response(

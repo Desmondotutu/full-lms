@@ -48,7 +48,7 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
         qs = super().get_queryset()
         # Filter by scope
         scope = self.request.query_params.get("scope", "all")
-        if scope == "tenant":
+        if scope == "institution":
             qs = qs.filter(tenant_wide=True)
         elif scope == "course":
             qs = qs.filter(tenant_wide=False)

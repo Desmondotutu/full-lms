@@ -25,8 +25,7 @@ interface FeatureFlag {
 }
 
 const SCOPE_OPTIONS: [string, string][] = [
-  ['global', 'Global (all institutions)'],
-  ['tenant', 'Institution'],
+  ['global', 'Global'],
   ['institution', 'Institution'],
 ];
 

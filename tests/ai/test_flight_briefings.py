@@ -481,7 +481,7 @@ class TestRefusals:
         from ai.models import AIBudget, AIUsageLog
 
         _log(student, c172)
-        AIBudget.objects.create(scope="tenant", name="Tiny",
+        AIBudget.objects.create(scope="institution", name="Tiny",
                                 limit_usd="0.000001", hard_stop=True)
         AIUsageLog.objects.create(model=model, capability="flight_briefing",
                                   cost=Decimal("1.000000"))

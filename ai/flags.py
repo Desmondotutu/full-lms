@@ -8,12 +8,12 @@ never through ad-hoc settings checks.
 
 Resolution semantics
 --------------------
-Given (key, user, tenant, institution):
+Given (key, user, institution):
 
 1. No row at all  → disabled (dark by default; fail closed).
 2. A global kill switch (scope=global, enabled=False) beats everything.
 3. Otherwise the most specific *enabled* row wins:
-   tenant (scope_id=tenant.pk) → institution (scope_id=institution.pk) → global.
+   institution (scope_id=institution.pk) → global.
    A specific disabled row masks a broader enabled row.
 4. An enabled row then applies its restrictions:
    - ``roles``: empty list = all roles; otherwise user.role must be listed.
@@ -38,7 +38,7 @@ class FlagDecision:
     enabled: bool
     key: str
     reason: str
-    matched_scope: Optional[str] = None  # 'global' | 'tenant' | 'institution' | None
+    matched_scope: Optional[str] = None  # 'global' | 'institution' | None
     matched_id: Optional[int] = None
     role_allowed: bool = True
     percentage_bucket: Optional[int] = None
@@ -75,7 +75,6 @@ def flag_decision(
     key: str,
     *,
     user: Any = None,
-    tenant: Any = None,
     institution_id: Any = None,
 ) -> FlagDecision:
     """Resolve a capability flag and explain why."""
@@ -97,17 +96,9 @@ def flag_decision(
             return FlagDecision(False, key, "global_kill_switch", "global")
 
     # 3) Most specific EXISTING row decides, enabled or not
-    #    (tenant > institution > global). A specific disabled row masks a
+    #    (institution > global). A specific disabled row masks a
     #    broader enabled row; a missing specific row falls through.
     candidates = []
-    if tenant is None:
-        tenant_pk = None
-    elif isinstance(tenant, int):
-        tenant_pk = tenant
-    else:
-        tenant_pk = getattr(tenant, "pk", None)
-    if tenant_pk is not None:
-        candidates.append(("tenant", tenant_pk))
     if institution_id is not None:
         candidates.append(("institution", institution_id))
     candidates.append(("global", None))
@@ -161,8 +152,7 @@ def is_enabled(
     key: str,
     *,
     user: Any = None,
-    tenant: Any = None,
     institution_id: Any = None,
 ) -> bool:
     """Boolean convenience wrapper around flag_decision()."""
-    return flag_decision(key, user=user, tenant=tenant, institution_id=institution_id).enabled
+    return flag_decision(key, user=user, institution_id=institution_id).enabled

@@ -235,7 +235,7 @@ class TestBudgets:
         from ai.models import AIBudget
         from ai.ops import check_budget
 
-        AIBudget.objects.create(scope="tenant", name="Monthly", limit_usd="100.000000")
+        AIBudget.objects.create(scope="institution", name="Monthly", limit_usd="100.000000")
 
         verdict = check_budget(model=primary, user_id=student.pk, feature="tutor")
 
@@ -247,7 +247,7 @@ class TestBudgets:
         from ai.models import AIBudget, AIBudgetAlert
         from ai.ops import check_budget
 
-        AIBudget.objects.create(scope="tenant", name="Monthly", limit_usd="10.000000",
+        AIBudget.objects.create(scope="institution", name="Monthly", limit_usd="10.000000",
                                 warning_threshold=Decimal("0.80"))
         self._spend(model=primary, cost="8.500000")
 
@@ -266,7 +266,7 @@ class TestBudgets:
         from ai.models import AIBudget, AIBudgetAlert
         from ai.ops import AIRefused, assign_provider, generate
 
-        AIBudget.objects.create(scope="tenant", name="Monthly", limit_usd="10.000000",
+        AIBudget.objects.create(scope="institution", name="Monthly", limit_usd="10.000000",
                                 hard_stop=True)
         # Already at the ceiling, and this call would take it over.
         self._spend(model=primary, cost="10.000000")
@@ -297,7 +297,7 @@ class TestBudgets:
         from ai.models import AIBudget
         from ai.ops import AIRefused, assign_provider, generate
 
-        AIBudget.objects.create(scope="tenant", name="Monthly", limit_usd="10.000000")
+        AIBudget.objects.create(scope="institution", name="Monthly", limit_usd="10.000000")
         self._spend(model=primary, cost="9.500000")
         assign_provider(feature="tutor", model=primary, priority=1)
         _transport(_ok())
@@ -310,7 +310,7 @@ class TestBudgets:
         from ai.models import AIBudget, AIBudgetAlert
         from ai.ops import check_budget
 
-        AIBudget.objects.create(scope="tenant", name="Soft", limit_usd="1.000000",
+        AIBudget.objects.create(scope="institution", name="Soft", limit_usd="1.000000",
                                 hard_stop=False)
         self._spend(model=primary, cost="5.000000")
 
@@ -358,7 +358,7 @@ class TestBudgets:
         from ai.models import AIBudget
         from ai.ops import check_budget
 
-        AIBudget.objects.create(scope="tenant", name="Tenant", limit_usd="100.000000")
+        AIBudget.objects.create(scope="institution", name="Tenant", limit_usd="100.000000")
         AIBudget.objects.create(scope="course", name="Course", course_offering=offering,
                                 limit_usd="1.000000")
         self._spend(model=primary, cost="2.000000", offering=offering)
@@ -370,7 +370,7 @@ class TestBudgets:
         from ai.models import AIBudget
         from ai.ops import check_budget
 
-        AIBudget.objects.create(scope="tenant", name="Retired", limit_usd="0.000001",
+        AIBudget.objects.create(scope="institution", name="Retired", limit_usd="0.000001",
                                 is_active=False)
         self._spend(model=primary, cost="99.000000")
 
@@ -402,7 +402,7 @@ class TestBudgets:
 
         AIBudget.objects.create(scope="provider", name="Spent ceiling",
                                 model=primary, limit_usd="1.000000", hard_stop=True)
-        AIBudget.objects.create(scope="tenant", name="Tenant", limit_usd="10.000000",
+        AIBudget.objects.create(scope="institution", name="Tenant", limit_usd="10.000000",
                                 warning_threshold=Decimal("0.80"), hard_stop=False)
         # 1.50 against the provider's 1.00 (breached) and 9.70 against the
         # tenant's 10.00 (97%, past 80%).

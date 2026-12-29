@@ -454,9 +454,11 @@ class NotificationService:
         """Send via EmailService."""
         from communications.services.email_service import EmailService
         service = EmailService()
-        service.send_welcome_email(
-            email=recipient.email,
-            context={"subject": subject, "body": body},
+        service.send(
+            to_email=recipient.email,
+            template_name="notification",
+            subject=subject,
+            context={"body": body},
         )
 
     def _send_in_app(

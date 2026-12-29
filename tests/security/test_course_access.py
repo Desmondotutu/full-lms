@@ -471,7 +471,7 @@ class TestAnnouncementEndpoint:
         student = _user("caa-tenant", "student")
         env = _course()
         self._announce(env, "Campus closed Friday", tenant_wide=True)
-        r = _client(student).get(ANNOUNCEMENTS_URL, {"scope": "tenant"})
+        r = _client(student).get(ANNOUNCEMENTS_URL, {"scope": "institution"})
         assert r.status_code == 200, r.content
         assert r.data["count"] == 1
 
@@ -756,21 +756,17 @@ class TestCatalogueAuthority:
         )
         assert r.status_code == 403, r.content
 
-    def test_tenant_flag_reopens_instructor_creation(self, db):
-        """allow_instructor_course_creation is an explicit admin opt-in."""
-        from types import SimpleNamespace
+    def test_deployment_opt_in_reopens_instructor_creation(self, db):
+        """INSTRUCTOR_COURSE_CREATION_ENABLED is an explicit admin opt-in."""
+        from django.test import override_settings
 
         from academic.services.course_access import can_create_courses
 
         instructor = _user("ci-flag", "instructor")
-        # Single-app install: there is no Tenant model. The service reads the
-        # flag through ``getattr(tenant, ...)``, so a stand-in carries it.
-        tenant = SimpleNamespace(allow_instructor_course_creation=True)
-        try:
-            assert can_create_courses(instructor, tenant) is True
-            # Deleting is still refused: the flag grants creation only.
+        assert can_create_courses(instructor) is False
+        with override_settings(INSTRUCTOR_COURSE_CREATION_ENABLED=True):
+            assert can_create_courses(instructor) is True
+            # Deleting is still refused: the opt-in grants creation only.
             from academic.services.course_access import can_delete_courses
 
             assert can_delete_courses(instructor) is False
-        finally:
-            tenant.allow_instructor_course_creation = False

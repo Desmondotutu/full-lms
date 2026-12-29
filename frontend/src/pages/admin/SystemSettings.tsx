@@ -223,7 +223,7 @@ export function SystemSettings() {
               className="block w-full rounded border-neutral-300 text-sm"
             >
               <option value="start_fresh">
-                Start Fresh (recommended for new tenants)
+                Start Fresh (recommended for a new institution)
               </option>
               <option value="import_historical">
                 Import Historical Data (for migration from Blackboard)

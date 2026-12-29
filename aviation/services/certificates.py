@@ -1134,7 +1134,7 @@ class CertificateTemplateLookup:
             ).first()
             or CertificateTemplate.objects.filter(
                 institution=course.institution,
-                scope=CertificateTemplate.SCOPE_TENANT, is_active=True,
+                scope=CertificateTemplate.SCOPE_INSTITUTION, is_active=True,
                 is_default=True,
             ).first()
         )

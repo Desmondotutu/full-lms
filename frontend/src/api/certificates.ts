@@ -28,7 +28,7 @@ export type RunState = 'in_progress' | 'blocked' | 'completed' | 'cancelled';
 
 export type Outcome = 'pass' | 'fail' | 'conditional_pass' | 'deferred';
 
-export type TemplateScope = 'course' | 'program' | 'authority' | 'tenant';
+export type TemplateScope = 'course' | 'program' | 'authority' | 'institution';
 
 export interface Remediation {
   action: 'start_remediation' | 'create_template';

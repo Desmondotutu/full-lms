@@ -28,7 +28,7 @@ Backups are produced by:
 
 RPO (Recovery Point Objective): 15 minutes
   - Neon's Point-in-Time Recovery (PITR) is the primary safety net; logical
-    backups from `backup_tenant public` supplement it.
+    backups from `backup_database public` supplement it.
   - Celery Beat runs the backup validation drill nightly at 01:00
     (core_platform.tasks.validate_backups_nightly): a real backup of the
     public schema followed by a dry-run restore. Corrupted backups are
@@ -54,10 +54,10 @@ Method:     Celery Beat periodic task (already configured) or manual CLI
     }
 
   Manual backup (what the drill runs):
-    python manage.py backup_tenant public --output-dir /backups
+    python manage.py backup_database public --output-dir /backups
 
-  The drill calls `backup_tenant public`, locates the artifact, and validates
-  it with `restore_tenant <file> --dry-run` (format + checksum, no DB writes).
+  The drill calls `backup_database public`, locates the artifact, and validates
+  it with `restore_database <file> --dry-run` (format + checksum, no DB writes).
 
 Retention:
   - Drill backups: retain 48 hours
@@ -76,7 +76,7 @@ Weekly: Restore the latest backup into a staging schema (e.g.,
           3. Application-level smoke test (login, browse courses, submit
              a test assessment)
 
-        Use:  python manage.py restore_tenant <latest_backup> --target-schema _dr_verify_staging
+        Use:  python manage.py restore_database <latest_backup> --target-schema _dr_verify_staging
 
         If verification fails, escalate to the on-call engineer immediately.
 
@@ -101,7 +101,7 @@ STEP 2 — CHOOSE THE RESTORE TARGET
       Provision a local PostgreSQL instance (see "Neon Outage" section below).
 
 STEP 3 — VERIFY THE BACKUP
-  python manage.py restore_tenant /backups/<schema>_<timestamp>.sql.gz --dry-run
+  python manage.py restore_database /backups/<schema>_<timestamp>.sql.gz --dry-run
 
   This validates:
     - File exists and is non-empty
@@ -110,13 +110,13 @@ STEP 3 — VERIFY THE BACKUP
 
 STEP 4 — RESTORE THE SCHEMA
   a. Standard restore (single schema):
-       python manage.py restore_tenant /backups/<file> --force
+       python manage.py restore_database /backups/<file> --force
 
   b. If restoring into a staging schema for verification first:
-       python manage.py restore_tenant /backups/<file> --target-schema _dr_verify_staging
+       python manage.py restore_database /backups/<file> --target-schema _dr_verify_staging
 
 STEP 5 — RUN MIGRATIONS
-  The restore_tenant command automatically runs migrate after restore.
+  The restore_database command automatically runs migrate after restore.
   If it fails (schema version mismatch), run manually:
     python manage.py migrate
 
@@ -167,7 +167,7 @@ Local Postgres fallback procedure:
        - Or use a managed instance on AWS RDS / Supabase / Railway.
 
   b. Restore into the new instance:
-       python manage.py restore_tenant "$(ls -t /backups/public_*.sql.gz | head -1)" --force
+       python manage.py restore_database "$(ls -t /backups/public_*.sql.gz | head -1)" --force
 
   c. Update DATABASE_URL / settings to point to the new instance.
 
@@ -186,11 +186,11 @@ If backups are encrypted with GPG (--encrypt --gpg-recipient):
 
 --- Artifact Layout ---------------------------------------------------------
 
-Each `backup_tenant public` run produces:
+Each `backup_database public` run produces:
   public_YYYYMMDD_HHMMSS.sql.gz       — gzip-compressed pg_dump of 'public'
   public_YYYYMMDD_HHMMSS.sql.gz.sha256 — companion checksum
 
-`restore_tenant <file> --dry-run` validates the pair: file exists and is
+`restore_database <file> --dry-run` validates the pair: file exists and is
 non-empty, SHA-256 matches, and the SQL parses (CREATE TABLE detected).
 
 --- Logging and Monitoring --------------------------------------------------
@@ -201,8 +201,8 @@ All backup/restore operations log to:
 
 Key loggers:
   - core_platform.audit — backup/restore events
-  - core_platform.management.commands.backup_tenant
-  - core_platform.management.commands.restore_tenant
+  - core_platform.management.commands.backup_database
+  - core_platform.management.commands.restore_database
 
 Monitor with:
   - Sentry alerts for ERROR-level events in these loggers

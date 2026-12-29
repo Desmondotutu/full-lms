@@ -53,7 +53,7 @@
             text-align: center;
             border-radius: 8px 8px 0 0;
         }
-        .email-header.tenant-branded {
+        .email-header.institution-branded {
             background-color: {{ brand_color|default:'#1a56db' }};
         }
         .email-body {
@@ -96,13 +96,13 @@
                 <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0" class="email-wrapper">
                     <!-- Header -->
                     <tr>
-                        <td class="email-header tenant-branded">
+                        <td class="email-header institution-branded">
                             {% if logo_url %}
-                            <img src="{{ logo_url }}" alt="{{ tenant_name }}" style="max-height:48px; margin-bottom:8px; display:block; margin-left:auto; margin-right:auto;" />
+                            <img src="{{ logo_url }}" alt="{{ institution_name }}" style="max-height:48px; margin-bottom:8px; display:block; margin-left:auto; margin-right:auto;" />
                             {% endif %}
                             <h1 style="margin:0; font-size:22px; font-weight:700; color:#ffffff;">
                                 {{ platform_name }}
-                                {% if tenant_name %}<span style="font-weight:400; font-size:16px;"> &mdash; {{ tenant_name }}</span>{% endif %}
+                                {% if institution_name %}<span style="font-weight:400; font-size:16px;"> &mdash; {{ institution_name }}</span>{% endif %}
                             </h1>
                         </td>
                     </tr>
@@ -123,7 +123,7 @@
                                 &copy; {% now "Y" %} {{ platform_name }}. All rights reserved.
                             </p>
                             <p style="margin:0 0 8px;">
-                                {% if tenant_name %}{{ tenant_name }} &mdash; {% endif %}
+                                {% if institution_name %}{{ institution_name }} &mdash; {% endif %}
                                 {% if contact_email %}
                                 <a href="mailto:{{ contact_email }}" style="color:#666666;">{{ contact_email }}</a>
                                 {% else %}

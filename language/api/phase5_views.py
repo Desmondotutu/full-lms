@@ -750,13 +750,12 @@ class AIFeatureFlagViewSet(viewsets.ModelViewSet):
     def check(self, request):
         """Check if a capability is enabled for the given scope."""
         capability = request.query_params.get("capability")
-        tenant = request.query_params.get("tenant", "public")
         if not capability:
             return Response(
                 {"error": "capability query param is required"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        enabled = AIServiceProvider.is_enabled(capability, tenant)
+        enabled = AIServiceProvider.is_enabled(capability)
         return Response({"capability": capability, "enabled": enabled})
 
 

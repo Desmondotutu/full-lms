@@ -55,7 +55,6 @@ from core_platform.rbac import (
     has_permission,
     require_perm,
 )
-from core_platform.tenant_context import get_current_tenant_schema
 
 from .course_serializers import (
     CourseSerializer, CourseListSerializer, CourseOfferingSerializer,
@@ -263,22 +262,18 @@ class CourseViewSet(viewsets.ModelViewSet):
         """POST /api/courses/ — add a course to the catalogue.
 
         Two gates, not one. ``authorize(COURSE_CREATE)`` still runs, so the
-        tenant's ``allow_instructor_course_creation`` feature flag keeps
+        deployment's ``allow_instructor_course_creation`` opt-in keeps
         working as an explicit opt-in. On top of it, ``catalogue_manager``
         requires a *system* role that owns the catalogue: holding a course
         role (instructor of one section, TA, grader) must never be enough to
         mint an institution-wide catalogue entry.
         """
-        ctx = AuthContext(
-            user=request.user,
-            tenant_schema=get_current_tenant_schema(),
-            tenant=getattr(request, "tenant", None),
-        )
+        ctx = AuthContext(user=request.user)
         try:
             authorize(Permission.COURSE_CREATE, ctx)
         except PolicyViolation as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
-        if not can_create_courses(request.user, getattr(request, "tenant", None)):
+        if not can_create_courses(request.user):
             return self._not_catalogue_manager(request, "create")
         return super().create(request, *args, **kwargs)
 

@@ -105,7 +105,7 @@ class FeatureFlagSerializer(serializers.ModelSerializer):
         scope = attrs.get("scope", getattr(self.instance, "scope", "global"))
         scope_id = attrs.get("scope_id", getattr(self.instance, "scope_id", None))
 
-        if scope in ("tenant", "institution") and not scope_id:
+        if scope == "institution" and not scope_id:
             raise serializers.ValidationError(
                 {"scope_id": f"{scope}-scoped flags require a scope_id."}
             )
@@ -289,7 +289,7 @@ class FeatureFlagViewSet(viewsets.ModelViewSet):
     def evaluate(self, request):
         """GET /api/feature-flags/evaluate/?key=certificates.lifecycle — explain a decision.
 
-        Evaluates for the current user + tenant (ai.flags.flag_decision),
+        Evaluates for the current user (ai.flags.flag_decision),
         returning the decision AND its reason so the SPA (and support) can
         see why a capability is dark for this user.
         """
@@ -300,7 +300,6 @@ class FeatureFlagViewSet(viewsets.ModelViewSet):
         decision = flag_decision(
             key,
             user=request.user if request.user.is_authenticated else None,
-            tenant=getattr(request, "tenant", None),
         )
         return Response({
             "key": decision.key,

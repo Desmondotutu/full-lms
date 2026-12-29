@@ -374,7 +374,7 @@ class AIUsageLogSerializer(serializers.ModelSerializer):
         model = AIUsageLog
         fields = [
             "id", "model", "model_display", "evaluation_result",
-            "tenant_schema", "capability",
+            "capability",
             "input_tokens", "output_tokens", "latency_ms", "cost",
             "success", "error_type", "cached", "created_at",
         ]

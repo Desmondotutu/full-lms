@@ -105,14 +105,14 @@ class AIBudget(models.Model):
 
     Scopes nest deliberately: a request is checked against the **most specific
     budgets that apply to it**, and it must pass all of them. A course budget
-    does not release the tenant budget; both are independent ceilings. The
+    does not release the institution budget; both are independent ceilings. The
     effective allowance for a request is the *first* one that would be breached,
     not a sum, because limits are limits.
     """
 
     SCOPE_CHOICES = [
         ("provider", "Provider — one model/provider"),
-        ("tenant", "Tenant — the whole institution"),
+        ("institution", "Institution — the whole institution"),
         ("course", "Course offering"),
         ("user", "User"),
     ]
@@ -172,7 +172,7 @@ class AIBudget(models.Model):
             return False
         if self.scope == "provider":
             return bool(model) and self.model_id == getattr(model, "pk", None)
-        if self.scope == "tenant":
+        if self.scope == "institution":
             return True
         if self.scope == "course":
             return bool(course_offering_id) and self.course_offering_id == course_offering_id

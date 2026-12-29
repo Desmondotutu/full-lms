@@ -2,8 +2,8 @@
 Core-platform Celery tasks.
 
 Suggested-features 5.4 — Automated Database Backup Validation & Restore
-Drill: a nightly Beat task runs a real backup_tenant of the public schema
-and validates the artifact with restore_tenant --dry-run (format +
+Drill: a nightly Beat task runs a real backup_database of the public schema
+and validates the artifact with restore_database --dry-run (format +
 checksum, no DB writes). Detects corrupted backups before an incident needs
 them — proving RPO/RTO instead of assuming them.
 
@@ -29,7 +29,7 @@ def _run_drill(output_dir: str) -> dict:
     try:
         # 1. Real backup (pg_dump → gzip) into the scratch dir.
         call_command(
-            "backup_tenant", schema,
+            "backup_database", schema,
             output_dir=output_dir,
             verbosity=0,
         )
@@ -38,12 +38,12 @@ def _run_drill(output_dir: str) -> dict:
             if f.startswith(f"{schema}_") and f.endswith(".sql.gz")
         )
         if not candidates:
-            raise RuntimeError("backup_tenant produced no artifact")
+            raise RuntimeError("backup_database produced no artifact")
         backup_path = os.path.join(output_dir, candidates[-1])
 
         # 2. Validate format + checksum without touching the database.
         call_command(
-            "restore_tenant", backup_path,
+            "restore_database", backup_path,
             dry_run=True,
             force=True,
             verbosity=0,

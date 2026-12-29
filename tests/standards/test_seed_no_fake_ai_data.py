@@ -94,7 +94,7 @@ def test_purge_seeded_ai_demo_data_is_report_first_and_scoped():
     )
     AIFeatureRoute.objects.create(feature="tutor", priority=1, model=gpt)
     AIBudget.objects.create(
-        scope="tenant", name="Monthly AI allowance",
+        scope="institution", name="Monthly AI allowance",
         limit_usd=Decimal("12.000000"),
     )
     AIIncident.objects.create(
@@ -126,7 +126,7 @@ def test_purge_seeded_ai_demo_data_is_report_first_and_scoped():
     # pointing at the seeded model (which also keeps that model row),
     # and a real invocation.
     real_budget = AIBudget.objects.create(
-        scope="tenant", name="Our real allowance",
+        scope="institution", name="Our real allowance",
         limit_usd=Decimal("100.000000"),
     )
     real_draft = AIContentDraft.objects.create(

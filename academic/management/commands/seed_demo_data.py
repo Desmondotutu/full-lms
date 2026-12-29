@@ -1884,7 +1884,7 @@ class Command(BaseCommand):
         tenant_default, _ = CertificateTemplate.objects.update_or_create(
             institution=self.institution, name="Aviato University — default",
             defaults={
-                "scope": CertificateTemplate.SCOPE_TENANT,
+                "scope": CertificateTemplate.SCOPE_INSTITUTION,
                 "is_default": True,
                 "body_template": (
                     "This is to certify that {{student_name}} of {{institution}} "

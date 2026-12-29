@@ -459,7 +459,7 @@ class TestGuardrails:
         from ai.models import AIBudget, AIUsageLog
         from ai import tutor
 
-        AIBudget.objects.create(scope="tenant", name="Tiny", limit_usd="0.000001",
+        AIBudget.objects.create(scope="institution", name="Tiny", limit_usd="0.000001",
                                 hard_stop=True)
         AIUsageLog.objects.create(model=model, capability="tutor",
                                   cost=Decimal("1.000000"))

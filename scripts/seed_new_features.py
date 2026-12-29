@@ -50,7 +50,7 @@ def run(allow_demo_data=False):
 
     inst = Institution.objects.first()
     if inst is None:
-        logger.warning("No institution exists; run seed_tenant_data first.")
+        logger.warning("No institution exists; run seed_demo_data first.")
         return
 
     # --- ensure an admin + instructor + student exist for auth/testing ---

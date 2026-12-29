@@ -102,7 +102,7 @@ PROTECTED_PROVIDERS = ("custom_openai",)
 
 # (scope, name)
 SEEDED_BUDGETS = (
-    ("tenant", "Monthly AI allowance"),
+    ("institution", "Monthly AI allowance"),
     ("course", "CS101 AI allowance"),
     ("provider", "GPT-4o ceiling"),
 )

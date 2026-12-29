@@ -99,14 +99,14 @@ rm -f "$LOG.body"
 #    --allow-demo-data: this dev database is exactly the disposable demo
 #    target the seed's production guard wants named explicitly, whatever
 #    DEBUG happens to be in .env.
-.venv/Scripts/python.exe manage.py seed_tenant_data --allow-demo-data >>"$LOG" 2>&1
+.venv/Scripts/python.exe manage.py seed_demo_data --allow-demo-data >>"$LOG" 2>&1
 SEED_RC=$?
 if [ "$SEED_RC" -eq 0 ]; then
     SEED_STATUS="ok"
     echo "post-run: demo seed re-applied" >>"$LOG"
 else
     SEED_STATUS="FAILED (exit $SEED_RC)"
-    echo "post-run: ERROR - seed failed (exit $SEED_RC); re-run seed_tenant_data" >>"$LOG"
+    echo "post-run: ERROR - seed failed (exit $SEED_RC); re-run seed_demo_data" >>"$LOG"
     # 3 = the suite passed but the seed did not (see the header).
     if [ "$RC" -eq 0 ]; then
         RC=3

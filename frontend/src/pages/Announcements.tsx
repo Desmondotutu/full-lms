@@ -10,7 +10,7 @@ import type { Announcement } from '@/types/models';
 
 export function Announcements() {
   const { hasAnyRole } = useRoles();
-  const [scope, setScope] = useState<'all' | 'tenant' | 'course'>('all');
+  const [scope, setScope] = useState<'all' | 'institution' | 'course'>('all');
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Announcement | null>(null);
   const queryClient = useQueryClient();
@@ -64,7 +64,7 @@ export function Announcements() {
       {/* Scope Filter */}
       <div className="mb-6 flex items-center gap-2">
         <span className="text-sm text-neutral-500 mr-2">Show:</span>
-        {(['all', 'tenant', 'course'] as const).map((s) => (
+        {(['all', 'institution', 'course'] as const).map((s) => (
           <button
             key={s}
             onClick={() => setScope(s)}
@@ -74,7 +74,7 @@ export function Announcements() {
                 : 'text-neutral-500 hover:bg-neutral-100'
             }`}
           >
-            {s === 'all' ? 'All' : s === 'tenant' ? 'Institution' : 'Course'}
+            {s === 'all' ? 'All' : s === 'institution' ? 'Institution' : 'Course'}
           </button>
         ))}
       </div>

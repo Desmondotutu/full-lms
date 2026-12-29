@@ -263,7 +263,7 @@ def _period_spend(budget: AIBudget) -> Decimal:
 # ``applies_to`` filters in Python because which budgets govern a request
 # depends on all three dimensions at once; the row count is small and bounded
 # by the number of budgets an administrator has created.
-_SCOPE_SPECIFICITY = {"provider": 0, "user": 1, "course": 2, "tenant": 3}
+_SCOPE_SPECIFICITY = {"provider": 0, "user": 1, "course": 2, "institution": 3}
 
 
 def applicable_budgets(*, model=None, course_offering_id=None,
@@ -332,7 +332,7 @@ def check_budget(*, model=None, course_offering_id=None, user_id=None,
     # Every applicable budget is examined, even after one has already refused
     # the call. Blocking has to short-circuit the *decision*, not the
     # *alerting*: a spent provider ceiling used to return here on the first
-    # iteration, so the tenant allowance sitting at 97% of its limit — well
+    # iteration, so the institution allowance sitting at 97% of its limit — well
     # past its 80% warning — never raised the warning it exists to raise.
     for budget in applicable_budgets(
         model=model, course_offering_id=course_offering_id, user_id=user_id,
@@ -627,7 +627,6 @@ def _record_success(*, actor, feature: str, route: AIFeatureRoute,
     with transaction.atomic():
         AIUsageLog.objects.create(
             model=route.model,
-            tenant_schema="",
             capability=feature,
             course_offering_id=course_offering_id or None,
             actor=actor if getattr(actor, "pk", None) else None,

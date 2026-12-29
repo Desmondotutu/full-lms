@@ -1,8 +1,9 @@
 """
 Branded email notification service for AviatoLMS.
 
-All emails are rendered through Django's template engine with tenant branding
-injected automatically. Templates live in communications/templates/emails/.
+All emails are rendered through Django's template engine with the
+institution's platform branding injected automatically. Templates live
+in communications/templates/emails/.
 """
 from __future__ import annotations
 
@@ -32,8 +33,7 @@ class EmailService:
         svc.send(
             to_email="admin@school.edu",
             template_name="welcome",
-            context={"tenant_name": "Springfield Elementary"},
-            tenant=tenant_obj,
+            context={"institution_name": "Springfield Elementary"},
         )
     """
 
@@ -44,7 +44,7 @@ class EmailService:
         "account_activation": "emails/account_activation.html",
         "assessment_graded": "emails/assessment_graded.html",
         "instructor_override": "emails/instructor_override.html",
-        "tenant_suspended": "emails/tenant_suspended.html",
+        "account_suspended": "emails/account_suspended.html",
         "backup_complete": "emails/backup_complete.html",
     }
 
@@ -53,7 +53,6 @@ class EmailService:
         to_email: str,
         template_name: str,
         context: Optional[dict] = None,
-        tenant: Any = None,
         subject: str = "",
         bcc: Optional[List[str]] = None,
         reply_to: Optional[List[str]] = None,
@@ -65,7 +64,6 @@ class EmailService:
             to_email: Recipient email address.
             template_name: Key from TEMPLATE_MAP (e.g. 'welcome') or a full template path.
             context: Template context variables.
-            tenant: Tenant model instance for branding injection.
             subject: Override subject line. If empty, derived from template.
             bcc: Optional BCC recipient list.
             reply_to: Optional Reply-To header values.
@@ -74,9 +72,9 @@ class EmailService:
             Number of emails sent (1 on success, 0 on failure).
         """
         context = dict(context or {})
-        resolved_context = self._build_context(context, tenant)
+        resolved_context = self._build_context(context)
 
-        html_body = self.render_email(template_name, resolved_context, tenant)
+        html_body = self.render_email(template_name, resolved_context)
         plain_body = strip_tags(html_body)
 
         resolved_subject = subject or self._derive_subject(template_name)
@@ -94,10 +92,9 @@ class EmailService:
         try:
             result = email.send(fail_silently=False)
             audit_logger.info(
-                "EMAIL_SENT | template=%s | to=%s | tenant=%s",
+                "EMAIL_SENT | template=%s | to=%s",
                 template_name,
                 to_email,
-                getattr(tenant, "organization_name", None) or "platform",
             )
             return result
         except Exception as exc:
@@ -110,50 +107,11 @@ class EmailService:
             )
             return 0
 
-    # ── backward-compatible convenience method ─────────────────────────────
-
-    def send_welcome_email(self, tenant: Any, admin_user: Any) -> int:
-        """
-        Backward-compatible wrapper used by onboarding flows.
-
-        Called as: service.send_welcome_email(tenant, admin_user)
-        where admin_user has a `._raw_password` attribute set by the create command.
-        """
-        base_url = getattr(settings, "BASE_DOMAIN", "localhost")
-        full_name = f"{admin_user.first_name} {admin_user.last_name}".strip()
-        raw_password = getattr(admin_user, "_raw_password", None)
-
-        if not raw_password:
-            logger.warning("Raw password not available for admin %s", admin_user.email)
-            return 0
-
-        login_url = f"https://{tenant.subdomain}.{base_url}/tenant-admin/"
-
-        context = {
-            "tenant_name": tenant.organization_name,
-            "tenant_url": login_url,
-            "admin_email": admin_user.email,
-            "first_login_url": login_url,
-            "full_name": full_name,
-            "email": admin_user.email,
-            "password": raw_password,
-            "login_url": login_url,
-        }
-        subject = f"Welcome to {settings.PLATFORM_NAME}!"
-        return self.send(
-            to_email=admin_user.email,
-            template_name="welcome",
-            context=context,
-            tenant=tenant,
-            subject=subject,
-        )
-
     def send_bulk(
         self,
         recipients: List[str],
         template_name: str,
         context: Optional[dict] = None,
-        tenant: Any = None,
         subject: str = "",
     ) -> int:
         """
@@ -166,7 +124,6 @@ class EmailService:
             recipients: List of recipient email addresses.
             template_name: Template key to render.
             context: Template context variables (same for all recipients).
-            tenant: Tenant model instance for branding.
             subject: Override subject line.
 
         Returns:
@@ -177,9 +134,9 @@ class EmailService:
             return 0
 
         context = dict(context or {})
-        resolved_context = self._build_context(context, tenant)
+        resolved_context = self._build_context(context)
 
-        html_body = self.render_email(template_name, resolved_context, tenant)
+        html_body = self.render_email(template_name, resolved_context)
         plain_body = strip_tags(html_body)
 
         resolved_subject = subject or self._derive_subject(template_name)
@@ -205,10 +162,9 @@ class EmailService:
         try:
             result = email.send(fail_silently=False)
             audit_logger.info(
-                "EMAIL_BULK_SENT | template=%s | recipients=%d | tenant=%s",
+                "EMAIL_BULK_SENT | template=%s | recipients=%d",
                 template_name,
                 len(recipients),
-                getattr(tenant, "organization_name", None) or "platform",
             )
             return result
         except Exception as exc:
@@ -225,7 +181,6 @@ class EmailService:
         self,
         template_name: str,
         context: dict,
-        tenant: Any = None,
     ) -> str:
         """
         Render an email template to an HTML string.
@@ -236,7 +191,6 @@ class EmailService:
         Args:
             template_name: Template key or full path.
             context: Template context dict (should already include branding).
-            tenant: Unused (branding is already in context). Kept for API symmetry.
 
         Returns:
             Rendered HTML string.
@@ -254,35 +208,35 @@ class EmailService:
 
     # ── private helpers ────────────────────────────────────────────────────
 
-    def _build_context(self, context: dict, tenant: Any) -> dict:
+    def _build_context(self, context: dict) -> dict:
         """
         Build a complete template context with platform defaults and
-        tenant branding injected.
+        the institution's branding (PlatformBranding singleton) injected.
         """
         resolved = {
             "platform_name": getattr(settings, "PLATFORM_NAME", "AviatoLMS"),
             "support_email": getattr(settings, "SUPPORT_EMAIL", "support@aviatolms.com"),
             "current_year": datetime.now(timezone.utc).year,
+            "institution_name": "",
+            "contact_email": getattr(settings, "SUPPORT_EMAIL", "support@aviatolms.com"),
+            "brand_color": getattr(settings, "BRAND_COLOR", "") or "#1a56db",
+            "logo_url": getattr(settings, "THEME_LOGO_URL", "") or "",
         }
 
-        # Tenant branding
-        if tenant is not None:
-            resolved["tenant_name"] = getattr(tenant, "organization_name", "")
-            resolved["contact_email"] = getattr(tenant, "organization_email", "") or resolved["support_email"]
-            resolved["brand_color"] = getattr(tenant, "brand_color", "#1a56db") or "#1a56db"
+        # Institution branding from the admin-edited singleton row.
+        try:
+            from core_platform.models import PlatformBranding
 
-            logo = getattr(tenant, "logo", None)
-            if logo and hasattr(logo, "url"):
-                resolved["logo_url"] = logo.url
-            else:
-                resolved["logo_url"] = ""
-
-        else:
-            # Platform defaults when no tenant is provided
-            resolved.setdefault("tenant_name", "")
-            resolved.setdefault("contact_email", resolved["support_email"])
-            resolved.setdefault("brand_color", "#1a56db")
-            resolved.setdefault("logo_url", "")
+            branding = PlatformBranding.current()
+        except Exception:  # DB unavailable — env defaults above stand
+            branding = None
+        if branding is not None:
+            if branding.platform_name:
+                resolved["platform_name"] = branding.platform_name
+            if branding.brand_color:
+                resolved["brand_color"] = branding.brand_color
+            if branding.logo:
+                resolved["logo_url"] = branding.logo.url
 
         # User-provided context overrides everything
         resolved.update(context)
@@ -299,7 +253,7 @@ class EmailService:
             "account_activation": f"{platform} — Your Account is Ready",
             "assessment_graded": f"{platform} — Assessment Graded",
             "instructor_override": f"{platform} — AI Evaluation Override Confirmed",
-            "tenant_suspended": f"{platform} — Account Suspended",
-            "backup_complete": f"{platform} — Tenant Backup Complete",
+            "account_suspended": f"{platform} — Account Suspended",
+            "backup_complete": f"{platform} — Backup Complete",
         }
         return subjects.get(template_name, f"{platform} Notification")

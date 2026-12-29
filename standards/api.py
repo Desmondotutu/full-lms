@@ -138,7 +138,7 @@ class RuntimeView(APIView):
 
         version = cmi.normalise_version(package.version)
         if version == cmi.CMI5 and not flag_enabled(
-            FLAG_CMI5, user=request.user, tenant=getattr(request, "tenant", None),
+            FLAG_CMI5, user=request.user,
         ):
             return Response({"detail": "cmi5 is not enabled."},
                             status=status.HTTP_403_FORBIDDEN)

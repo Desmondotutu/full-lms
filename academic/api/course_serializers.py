@@ -134,9 +134,7 @@ class CourseSerializer(serializers.ModelSerializer):
             # people who may actually do it. A Student who is this course's
             # instructor is staff here and still cannot delete the course.
             "can_delete_course": can_delete_courses(user),
-            "can_create_courses": can_create_courses(
-                user, getattr(request, "tenant", None),
-            ),
+            "can_create_courses": can_create_courses(user),
         }
 
 

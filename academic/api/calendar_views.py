@@ -58,7 +58,7 @@ logger = logging.getLogger(__name__)
 
 
 class CalendarEventViewSet(viewsets.ModelViewSet):
-    """CRUD for calendar events, scoped to tenant."""
+    """CRUD for calendar events, scoped to the institution."""
 
     queryset = CalendarEvent.objects.select_related(
         "course_offering__course", "created_by",
@@ -84,7 +84,7 @@ class CalendarEventViewSet(viewsets.ModelViewSet):
             qs = qs.filter(end_datetime__lte=end)
 
         # Scope filters — browsing applies to the list only. A detail route
-        # addresses one event by id, and the list's default "tenant" scope
+        # addresses one event by id, and the list's default "institution" scope
         # (tenant_wide only) made every course-scoped event a 404 on
         # PATCH/DELETE: a course calendar could author an event but never
         # correct its date. Visibility for a single event is "institution-
@@ -96,8 +96,8 @@ class CalendarEventViewSet(viewsets.ModelViewSet):
                     Q(tenant_wide=True) | Q(course_offering_id=offering_id),
                 )
             else:
-                scope = self.request.query_params.get("scope", "tenant")
-                if scope == "tenant":
+                scope = self.request.query_params.get("scope", "institution")
+                if scope == "institution":
                     qs = qs.filter(tenant_wide=True)
                 elif scope == "all":
                     pass  # no filter — all events the user can see

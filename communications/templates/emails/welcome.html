@@ -1,7 +1,7 @@
 {% extends "emails/base_email.html" %}
 {% block title %}Welcome to {{ platform_name }}{% endblock %}
 {% block content %}
-<p style="font-size:17px; margin-top:0;"><strong>Welcome to {{ platform_name }}, {{ tenant_name }}!</strong></p>
+<p style="font-size:17px; margin-top:0;"><strong>Welcome to {{ platform_name }}, {{ institution_name }}!</strong></p>
 
 <p style="font-size:15px;">
     Your learning management portal is ready. Below are the details you need to get started.
@@ -12,7 +12,7 @@
         <td style="padding: 16px 20px;">
             <p style="margin:0 0 8px;"><strong>Your Tenant URL:</strong></p>
             <p style="margin:0 0 16px;">
-                <a href="{{ tenant_url }}" style="color:{{ brand_color|default:'#1a56db' }}; font-size:14px;">{{ tenant_url }}</a>
+                <a href="{{ institution_url }}" style="color:{{ brand_color|default:'#1a56db' }}; font-size:14px;">{{ institution_url }}</a>
             </p>
 
             <p style="margin:0 0 8px;"><strong>Admin Login:</strong></p>

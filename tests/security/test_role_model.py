@@ -240,7 +240,6 @@ class TestCatalogueParity:
         forbidden = {
             Permission.TENANT_MANAGE, Permission.TENANT_MANAGE_USERS,
             Permission.TENANT_VIEW_USERS, Permission.PLATFORM_MANAGE,
-            Permission.PLATFORM_MANAGE_TENANTS, Permission.PLATFORM_VIEW_TENANTS,
             Permission.COURSE_DELETE, Permission.AI_PROVIDERS_MANAGE,
             Permission.FEATURE_FLAGS_MANAGE, Permission.TRANSCRIPT_GENERATE,
             Permission.AUDIT_EXPORT,

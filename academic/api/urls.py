@@ -1,8 +1,7 @@
 """
 API URL routing for Academic module (TG-2.1, TG-2.2, TG-2.3, TG-2.4, TG-2.5).
 
-All endpoints are tenant-scoped — they mount under `api/` in tenant_urls.py
-and are only accessible within a tenant schema context.
+All endpoints serve the single institution — they mount under `api/`.
 """
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter

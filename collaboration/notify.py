@@ -313,10 +313,6 @@ def _deliver_external(*, user, channel, notification_type, title, body, priority
         from communications.services.email_service import EmailService
 
         # ``send(to_email, template_name, …)`` is the general entry point.
-        # ``send_welcome_email`` takes ``(tenant, admin_user)`` and is the
-        # onboarding wrapper — calling it with an address and a context dict
-        # fails on the first unexpected argument, which the dispatcher then
-        # records as a channel failure rather than a bug.
         result = EmailService().send(
             to_email=user.email,
             template_name="notification",

@@ -87,7 +87,7 @@ def tool(
     return wrap
 
 
-def available_tools(user, *, tenant=None) -> list:
+def available_tools(user) -> list:
     """
     Tools this user may call right now.
 
@@ -102,7 +102,7 @@ def available_tools(user, *, tenant=None) -> list:
     from ai.flags import is_enabled
     from core_platform.rbac import AuthContext, Permission, authorize
 
-    if not is_enabled(AGENT_TOOLS_FLAG, user=user, tenant=tenant):
+    if not is_enabled(AGENT_TOOLS_FLAG, user=user):
         return []
 
     out = []
@@ -124,7 +124,7 @@ def available_tools(user, *, tenant=None) -> list:
     return out
 
 
-def describe(user, *, tenant=None) -> list:
+def describe(user) -> list:
     """``tools/list`` payload — schema only, never a callable."""
     return [
         {
@@ -135,11 +135,11 @@ def describe(user, *, tenant=None) -> list:
             "mutates": spec.mutates,
             "spends": spec.spends,
         }
-        for spec in available_tools(user, tenant=tenant)
+        for spec in available_tools(user)
     ]
 
 
-def call(name: str, *, user, arguments: Optional[dict] = None, tenant=None) -> dict:
+def call(name: str, *, user, arguments: Optional[dict] = None) -> dict:
     """
     Invoke a tool as ``user``.
 
@@ -147,7 +147,7 @@ def call(name: str, *, user, arguments: Optional[dict] = None, tenant=None) -> d
     string, so an agent cannot mistake "not permitted" for "no results" and
     report an empty schedule as fact.
     """
-    specs = {spec.name: spec for spec in available_tools(user, tenant=tenant)}
+    specs = {spec.name: spec for spec in available_tools(user)}
     spec = specs.get(name)
     if spec is None:
         raise ToolRefused(f"Tool {name!r} is not available.", code="tool_unavailable")

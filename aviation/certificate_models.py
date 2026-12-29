@@ -52,12 +52,12 @@ class CertificateTemplate(models.Model):
     SCOPE_COURSE = "course"
     SCOPE_PROGRAM = "program"
     SCOPE_AUTHORITY = "authority"
-    SCOPE_TENANT = "tenant"
+    SCOPE_INSTITUTION = "institution"
     SCOPE_CHOICES = [
         (SCOPE_COURSE, "Course"),
         (SCOPE_PROGRAM, "Training program"),
         (SCOPE_AUTHORITY, "Regulatory authority"),
-        (SCOPE_TENANT, "Institution default"),
+        (SCOPE_INSTITUTION, "Institution default"),
     ]
 
     institution = models.ForeignKey(

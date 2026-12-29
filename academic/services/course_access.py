@@ -246,7 +246,7 @@ def assignable_teaching_roles() -> list[str]:
     ]
 
 
-def can_create_courses(user: Any, tenant: Any = None) -> bool:
+def can_create_courses(user: Any) -> bool:
     """May this user add a course to the institution's catalogue?
 
     A system-role question, not a course-scoped one: holding a role in one
@@ -255,9 +255,9 @@ def can_create_courses(user: Any, tenant: Any = None) -> bool:
     1. a system role that grants COURSE_CREATE (the Part VII catalogue
        owners: platform_admin, institution_admin, course_admin,
        training_coordinator); or
-    2. the tenant's ``allow_instructor_course_creation`` flag with an
-       ``instructor`` system role — an administrator's explicit opt-in, so
-       it is checked against the live tenant rather than the role table.
+    2. the deployment's ``INSTRUCTOR_COURSE_CREATION_ENABLED`` opt-in
+       with an ``instructor`` system role — an administrator's explicit
+       opt-in, checked against settings rather than the role table.
 
     Deleting is deliberately *not* covered here: see
     :func:`can_delete_courses`.
@@ -267,9 +267,10 @@ def can_create_courses(user: Any, tenant: Any = None) -> bool:
     roles = _system_roles(user)
     if any(Permission.COURSE_CREATE in ROLE_PERMISSIONS.get(r, set()) for r in roles):
         return True
+    from django.conf import settings
+
     if (
-        tenant is not None
-        and getattr(tenant, "allow_instructor_course_creation", False)
+        getattr(settings, "INSTRUCTOR_COURSE_CREATION_ENABLED", False)
         and "instructor" in roles
     ):
         return True

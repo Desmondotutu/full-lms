@@ -1,14 +1,14 @@
 {% extends "emails/base_email.html" %}
 {% block title %}Your Account is Ready{% endblock %}
 {% block content %}
-<p style="font-size:17px; margin-top:0;"><strong>Your {{ tenant_name }} Account is Ready</strong></p>
+<p style="font-size:17px; margin-top:0;"><strong>Your {{ institution_name }} Account is Ready</strong></p>
 
 <p style="font-size:15px;">
     {% if recipient_name %}Hi {{ recipient_name }},{% else %}Hello,{% endif %}
 </p>
 
 <p style="font-size:15px;">
-    An account has been created for you on <strong>{{ platform_name }}</strong> at <strong>{{ tenant_name }}</strong>.
+    An account has been created for you on <strong>{{ platform_name }}</strong> at <strong>{{ institution_name }}</strong>.
     {% if role_name %}Your assigned role is: <strong>{{ role_name }}</strong>.{% endif %}
 </p>
 

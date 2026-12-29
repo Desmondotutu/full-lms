@@ -361,7 +361,7 @@ export interface AIEvaluationResult {
 
 export interface AIFeatureFlag {
   id: number;
-  scope: 'tenant' | 'course' | 'assessment';
+  scope: 'institution' | 'course' | 'assessment';
   scope_id: number;
   capability: string;
   enabled: boolean;

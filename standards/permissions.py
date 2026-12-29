@@ -31,9 +31,9 @@ FLAG_TOOLS = "standards.tools"
 ALL_FLAGS = (FLAG_SCORM, FLAG_CMI5, FLAG_AICC, FLAG_XAPI, FLAG_TOOLS)
 
 
-def flag_enabled(key: str, *, user=None, tenant=None) -> bool:
+def flag_enabled(key: str, *, user=None) -> bool:
     from ai.flags import is_enabled
-    return is_enabled(key, user=user, tenant=tenant)
+    return is_enabled(key, user=user)
 
 
 class FlagEnabled(BasePermission):
@@ -46,7 +46,7 @@ class FlagEnabled(BasePermission):
         if not key:
             raise FlagDisabled("undeclared")
         enabled = flag_enabled(
-            key, user=request.user, tenant=getattr(request, "tenant", None),
+            key, user=request.user,
         )
         view.flag_decision_enabled = enabled
         view.flag_key = key

@@ -218,7 +218,7 @@ class TestBudgetsApi:
         client = _client_for(world["admin"])
 
         created = client.post(f"{API}/budgets/", {
-            "scope": "tenant", "name": "Monthly cap", "limit_usd": "100.000000",
+            "scope": "institution", "name": "Monthly cap", "limit_usd": "100.000000",
             "warning_threshold": "0.80", "hard_stop": True,
         }, format="json")
         assert created.status_code == 201, created.data
@@ -229,7 +229,7 @@ class TestBudgetsApi:
 
     def test_an_instructor_cannot_create_a_budget(self, world):
         response = _client_for(world["instructor"]).post(f"{API}/budgets/", {
-            "scope": "tenant", "name": "Mine", "limit_usd": "10.000000",
+            "scope": "institution", "name": "Mine", "limit_usd": "10.000000",
         }, format="json")
 
         assert response.status_code == 403
@@ -237,7 +237,7 @@ class TestBudgetsApi:
     def test_the_spend_action_shows_what_is_left(self, world, model):
         from ai.models import AIBudget, AIUsageLog
 
-        budget = AIBudget.objects.create(scope="tenant", name="Monthly",
+        budget = AIBudget.objects.create(scope="institution", name="Monthly",
                                          limit_usd="10.000000")
         AIUsageLog.objects.create(model=model, capability="tutor",
                                   cost="2.500000", course_offering=world["offering"])
@@ -275,7 +275,7 @@ class TestBudgetsApi:
         from ai import ops
 
         ops.assign_provider(feature="assessment_generation", model=model, priority=1)
-        AIBudget.objects.create(scope="tenant", name="Tiny", limit_usd="0.000001",
+        AIBudget.objects.create(scope="institution", name="Tiny", limit_usd="0.000001",
                                 hard_stop=True)
         # A ceiling of one microdollar is not a breach on its own — a call has
         # to *arrive* to breach it, so there is recorded spend first.
