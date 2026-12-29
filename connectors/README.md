@@ -170,10 +170,12 @@ pg_dump -h localhost -p 5434 -U postgres -Fc -d full-lms -f backups/full-lms_bef
 Start Django on :8000 again. As superadmin, `GET /api/v1/connectors/` and
 `GET /api/v1/connectors/status/` must both return 200.
 
-Do **not** run a bare `manage.py migrate` for this repair. Three other apps
-(academic, assessment, core_platform) can have pending migrations that must
-not be applied as part of it. Always name the app (`connectors`) and the
-target migration. If the repair goes wrong, restore the dump from step 1.
+Do **not** run a bare `manage.py migrate` for this repair. The academic
+0053, assessment 0021 and core_platform 0003 migrations are now applied in
+the dev database (2026-12-29). A bare `manage.py migrate` can still apply
+new pending migrations without review. Always name the app (`connectors`)
+and the target migration. If the repair goes wrong, restore the dump from
+step 1.
 
 Applied to the dev database on 2026-12-29; the backup is kept at
 `backups/full-lms_before_connector_fix.dump`.
