@@ -368,3 +368,74 @@ class TestAnalyticsDiagnosticsEnrollments:
             {"student": other_student.pk, "course_offering": offering.pk},
             format="json")
         assert r.status_code == 403
+
+
+# ── Learner enrolment scoping (29 Dec 2026) ──────────────────────────
+
+class TestLearnerEnrolmentScoping:
+    """A student holding a TA TeachingAssignment saw that offering's
+    whole enrolment roster. Learner system roles see own records only;
+    roster visibility needs a staff system role or enrollment.manage."""
+
+    @pytest.fixture
+    def world(self, roles, db):
+        from datetime import date
+
+        from academic.models import (
+            AcademicSession, Course, CourseOffering, Enrollment, Institution,
+            TeachingAssignment, Term,
+        )
+
+        institution = Institution.objects.create(name="Scope Institution")
+        course = Course.objects.create(
+            code="SCOPE101", title="Scope", institution=institution, credits=3)
+        session = AcademicSession.objects.create(
+            institution=institution, name="AY", code="AYSCOPE",
+            start_date=date(2026, 9, 1), end_date=date(2027, 8, 31))
+        term = Term.objects.create(
+            session=session, name="Autumn", code="ASCOPE",
+            start_date=date(2026, 9, 1), end_date=date(2026, 12, 18),
+            registration_open=date(2026, 6, 1),
+            registration_close=date(2026, 9, 15),
+            add_deadline=date(2026, 9, 22), drop_deadline=date(2026, 10, 6),
+            grade_submission_deadline=date(2026, 12, 20))
+        offering = CourseOffering.objects.create(
+            course=course, term=term, section="01", status="open",
+            instructor=roles["instructor"])
+        mine = Enrollment.objects.create(
+            student=roles["student"], course_offering=offering,
+            status="active")
+        other_student = _user("scopeother", "student")
+        theirs = Enrollment.objects.create(
+            student=other_student, course_offering=offering, status="active")
+        # The defect setup: the learner is TA on the same offering.
+        TeachingAssignment.objects.create(
+            offering=offering, user=roles["student"], role="ta")
+        # Instructor keeps roster via a teaching assignment.
+        TeachingAssignment.objects.create(
+            offering=offering, user=roles["instructor"], role="grader")
+        return {"offering": offering, "mine": mine, "theirs": theirs,
+                "other_student": other_student}
+
+    def _ids(self, user):
+        data = _client(user).get("/api/enrollments/").data
+        rows = data.get("results", data)
+        return {r["id"] for r in rows}
+
+    def test_learner_with_ta_assignment_sees_own_only(self, roles, world):
+        assert self._ids(roles["student"]) == {world["mine"].pk}
+
+    def test_learner_with_ta_assignment_detail_hidden(self, roles, world):
+        c = _client(roles["student"])
+        assert c.get(f"/api/enrollments/{world['mine'].pk}/").status_code == 200
+        assert c.get(
+            f"/api/enrollments/{world['theirs'].pk}/").status_code == 404
+
+    def test_instructor_with_assignment_keeps_roster(self, roles, world):
+        assert {world["mine"].pk, world["theirs"].pk} <= self._ids(
+            roles["instructor"])
+
+    def test_enrollment_manage_grant_sees_all(self, roles, world):
+        _grant(roles["student"], "enrollment.manage")
+        assert {world["mine"].pk, world["theirs"].pk} <= self._ids(
+            roles["student"])

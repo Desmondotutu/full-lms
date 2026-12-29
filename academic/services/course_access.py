@@ -70,6 +70,14 @@ COURSE_WIDE_SYSTEM_ROLES: frozenset[str] = frozenset({
 #: moderate, so it is staff.
 LEARNER_COURSE_ROLES: frozenset[str] = frozenset({"student", "guest"})
 
+#: System roles that are learners institution-wide. A user holding only
+#: these sees their own records (enrolments, add/drop requests) even if a
+#: TeachingAssignment row names them TA/grader on some offering — roster
+#: visibility requires a genuine staff system role or an explicit
+#: permission grant (29 Dec 2026 ruling: a student TA'd on an offering
+#: could enumerate that offering's enrolments).
+LEARNER_SYSTEM_ROLES: frozenset[str] = frozenset({"student", "guest"})
+
 #: System roles that make a person staff for *every* course. Distinct from
 #: COURSE_WIDE_SYSTEM_ROLES (mere visibility): an `instructor` may see all
 #: courses' catalogues but is only staff in the offerings they teach, so

@@ -968,13 +968,26 @@ def _scope_enrollment_qs(qs, user):
     enrolments plus rosters of offerings they teach (offering
     instructor or a non-learner TeachingAssignment), which keeps the
     course-roster surface working for instructors.
+
+    Learner exception (29 Dec 2026): a user whose system roles are
+    only learner roles (student/guest) sees their own enrolments
+    only, even with a TeachingAssignment (e.g. TA) on an offering or
+    as its named instructor. Roster visibility requires a genuine
+    staff system role or an explicit ``enrollment.manage`` grant —
+    a senior-student TA does not get the roster through this surface.
     """
     if has_permission(user, Permission.ENROLLMENT_MANAGE):
         return qs
-    from academic.services.course_access import COURSE_WIDE_SYSTEM_ROLES
+    from academic.services.course_access import (
+        COURSE_WIDE_SYSTEM_ROLES,
+        LEARNER_SYSTEM_ROLES,
+    )
 
-    if set(effective_system_roles(user)) & COURSE_WIDE_SYSTEM_ROLES:
+    roles = set(effective_system_roles(user))
+    if roles & COURSE_WIDE_SYSTEM_ROLES:
         return qs
+    if roles and roles <= LEARNER_SYSTEM_ROLES:
+        return qs.filter(student=user)
     from academic.models.teaching import TeachingAssignment
 
     taught = TeachingAssignment.objects.filter(user=user).exclude(
