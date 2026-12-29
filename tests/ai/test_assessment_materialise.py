@@ -70,7 +70,9 @@ def requester(db):
 
 @pytest.fixture
 def approver(db):
-    return _user("bankapprover")
+    # Whole-desk approver: scoped oversight (28 Dec 2026) means a
+    # second instructor with no staffing on the offering is refused.
+    return _user("bankapprover", "institution_admin")
 
 
 @pytest.fixture
@@ -467,7 +469,10 @@ def test_draft_actions_are_scoped_to_requester_or_admin(
     # missing draft is a structured 404, not a 500.
     assert _client(requester).get(
         f"{API}/drafts/{draft.pk}/history/").status_code == 200
-    assert _client(approver).get(
+    # (``approver`` is whole-desk now, so the colleague here is a
+    # separate plain instructor with no staffing on the offering.)
+    colleague = _user("bankcolleague", "instructor")
+    assert _client(colleague).get(
         f"{API}/drafts/{draft.pk}/history/").status_code == 404
     admin = _user("bankadmin", "institution_admin")
     assert _client(admin).get(

@@ -45,6 +45,20 @@ def _make_user(prefix, role):
     )
 
 
+def _course_reviewer(world, prefix):
+    """An instructor who staffs the world's offering.
+
+    Scoped oversight (28 Dec 2026): a colleague instructor may approve
+    a draft on an offering they staff, but not by draft ID alone.
+    """
+    from academic.models import TeachingAssignment
+
+    reviewer = _make_user(prefix, "instructor")
+    TeachingAssignment.objects.create(
+        user=reviewer, offering=world["offering"], role="instructor")
+    return reviewer
+
+
 def _client_for(user) -> APIClient:
     client = APIClient(SERVER_NAME=TEST_DOMAIN)
     client.force_authenticate(user=user)
@@ -412,7 +426,7 @@ class TestDraftsApi:
     def test_the_full_lifecycle_walks_over_the_api(self, world):
         draft = self._draft(world, requested_by=world["instructor"])
         requester = _client_for(world["instructor"])
-        reviewer = _client_for(_make_user("apireviewer", "instructor"))
+        reviewer = _client_for(_course_reviewer(world, "apireviewer"))
 
         assert requester.post(f"{API}/drafts/{draft.pk}/submit/",
                               {}, format="json").status_code == 200
@@ -449,7 +463,7 @@ class TestDraftsApi:
     def test_the_desk_shows_the_ai_label_and_the_approver(self, world):
         draft = self._draft(world, requested_by=world["instructor"],
                             model_name="GPT-4o", provider_name="openai")
-        reviewer = _make_user("apireviewer2", "instructor")
+        reviewer = _course_reviewer(world, "apireviewer2")
         requester = _client_for(world["instructor"])
         requester.post(f"{API}/drafts/{draft.pk}/submit/", {}, format="json")
         _client_for(reviewer).post(f"{API}/drafts/{draft.pk}/approve/",
@@ -523,7 +537,7 @@ class TestStudentContentApi:
         from ai import drafts
 
         requester = kwargs.pop("requester", None) or world["instructor"]
-        reviewer = kwargs.pop("reviewer", None) or _make_user("apipub", "instructor")
+        reviewer = kwargs.pop("reviewer", None) or _course_reviewer(world, "apipub")
         draft = drafts.create_draft(kind="assessment", body={"questions": ["Q1"]},
                                     actor=requester, course_offering=world["offering"])
         drafts.submit_for_review(actor=requester, draft=draft)
@@ -550,7 +564,7 @@ class TestStudentContentApi:
                                     actor=world["instructor"],
                                     course_offering=world["offering"],
                                     model_name="GPT-4o", provider="openai")
-        reviewer = _make_user("apipub2", "instructor")
+        reviewer = _course_reviewer(world, "apipub2")
         drafts.submit_for_review(actor=world["instructor"], draft=draft)
         drafts.approve(actor=reviewer, draft=draft)
         drafts.publish(actor=reviewer, draft=draft)
@@ -572,7 +586,7 @@ class TestStudentContentApi:
                                     actor=requester,
                                     course_offering=world["offering"])
         drafts.submit_for_review(actor=requester, draft=draft)
-        reviewer = _make_user("apipub3", "instructor")
+        reviewer = _course_reviewer(world, "apipub3")
         drafts.reject(actor=reviewer, draft=draft, reason="Off the syllabus.")
 
         response = _client_for(world["student"]).get(f"{API}/content/?kind=assessment")
@@ -585,7 +599,7 @@ class TestStudentContentApi:
         from ai import drafts
 
         requester = world["instructor"]
-        reviewer = _make_user("apipub4", "instructor")
+        reviewer = _course_reviewer(world, "apipub4")
         draft = drafts.create_draft(kind="assessment", body={"questions": ["v1"]},
                                     actor=requester,
                                     course_offering=world["offering"])

@@ -419,10 +419,13 @@ class TestLifecycle:
             GEN, {"authority": authority}, format="json").data["draft_id"]
         _client(student).post(f"{API}/drafts/{draft_id}/submit/", {},
                               format="json")
-        approve = _client(instructor).post(
+        # Scoped oversight (28 Dec 2026): student-requested, no course
+        # offering — approval is whole-desk.
+        desk = _user("rcaidesk", "institution_admin")
+        approve = _client(desk).post(
             f"{API}/drafts/{draft_id}/approve/", {}, format="json")
         assert approve.status_code == 200, approve.data
-        published = _client(instructor).post(
+        published = _client(desk).post(
             f"{API}/drafts/{draft_id}/publish/", {}, format="json")
         assert published.status_code == 200, published.data
         return draft_id
@@ -452,8 +455,9 @@ class TestLifecycle:
                                          ).data["draft_id"]
         _client(student).post(f"{API}/drafts/{draft_id}/submit/", {},
                               format="json")
-        _client(instructor).post(f"{API}/drafts/{draft_id}/approve/", {},
-                                 format="json")
+        desk = _user("rcaidesk", "institution_admin")
+        _client(desk).post(f"{API}/drafts/{draft_id}/approve/", {},
+                           format="json")
 
         listed = _client(student).get(LIST)
 

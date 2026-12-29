@@ -73,7 +73,9 @@ def requester(db):
 
 @pytest.fixture
 def approver(db):
-    return _user("aiapprover")
+    # Whole-desk approver (scoped oversight, 28 Dec 2026 — see
+    # test_assessment_materialise.approver).
+    return _user("aiapprover", "institution_admin")
 
 
 @pytest.fixture

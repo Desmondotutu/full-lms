@@ -555,8 +555,11 @@ class DraftViewSet(viewsets.ReadOnlyModelViewSet):
         so knowing a
         pk is not enough to read or mutate somebody else's draft.
         Approve/publish/reject stay unscoped here because the engine
-        already gates them on oversight (403 ``not_reviewer``), and
-        that refusal is the documented answer for a student.
+        gates them on oversight *of that draft* (403
+        ``not_reviewer`` — whole-desk administrators / AI-audit
+        holders, the requester, or staff on the draft's course
+        offering), and that audited refusal is the documented answer
+        for everyone else, student or colleague alike.
         """
         qs = self.get_queryset() if scoped else (
             AIContentDraft.objects.select_related(

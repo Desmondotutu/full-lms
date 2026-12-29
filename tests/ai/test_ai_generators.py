@@ -535,7 +535,9 @@ class TestGeneratorsStillNeedApproval:
         drafts.submit_for_review(actor=instructor, draft=result.draft)
         assert drafts.student_visible("assessment") == []
 
-        reviewer = _user("genreviewer", "instructor")
+        # Whole-desk reviewer: the generating instructor's colleague may
+        # no longer approve by ID alone (28 Dec 2026 scoped oversight).
+        reviewer = _user("genreviewer", "institution_admin")
         drafts.approve(actor=reviewer, draft=result.draft)
         assert drafts.student_visible("assessment") == []
 

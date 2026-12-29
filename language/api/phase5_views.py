@@ -10,6 +10,7 @@ from django.db.models import Prefetch
 from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from language.models import (
@@ -95,12 +96,37 @@ def _may_view_institution_analytics(user) -> bool:
     return has_permission(user, Permission.TENANT_VIEW_ANALYTICS)
 
 
+def _may_write_deck(user, deck) -> bool:
+    """Deck writes are owner-scoped (28 Dec 2026 residual RBAC gap).
+
+    Reads stay authenticated — learners practise from decks they did
+    not create — but only the deck's creator, or an institution /
+    platform administrator, may change or delete a deck (or its
+    cards). A deck with no creator (seeded / auto-generated) is
+    administrator-writable only.
+    """
+    if deck.created_by_id and deck.created_by_id == user.pk:
+        return True
+    return bool(
+        set(effective_system_roles(user))
+        & {"institution_admin", "platform_admin"}
+    )
+
+
+def _refuse_deck_write(user, deck) -> None:
+    if not _may_write_deck(user, deck):
+        raise PermissionDenied(
+            "Only the deck's creator or an administrator may change it."
+        )
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # TG-5.1.4: SRS Practice Engine
 # ═══════════════════════════════════════════════════════════════════════════════
 
 class DeckViewSet(viewsets.ModelViewSet):
-    """Decks: CRUD + review items due today."""
+    """Decks: reads for any authenticated learner (practice), writes
+    owner-or-administrator only (see ``_may_write_deck``)."""
     queryset = Deck.objects.prefetch_related("items")
     serializer_class = DeckSerializer
 
@@ -121,6 +147,14 @@ class DeckViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+    def perform_update(self, serializer):
+        _refuse_deck_write(self.request.user, serializer.instance)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _refuse_deck_write(self.request.user, instance)
+        instance.delete()
 
     @action(detail=True, methods=["get"])
     def due_items(self, request, pk=None):
@@ -143,7 +177,9 @@ class DeckViewSet(viewsets.ModelViewSet):
 
 
 class CardItemViewSet(viewsets.ModelViewSet):
-    """SRS card items within a deck."""
+    """SRS card items within a deck. Reads follow the deck (practice);
+    writes need write access to the card's deck — and to the target
+    deck when a card is moved between decks."""
     queryset = CardItem.objects.select_related("deck")
     serializer_class = CardItemSerializer
 
@@ -161,6 +197,22 @@ class CardItemViewSet(viewsets.ModelViewSet):
         if item_type:
             qs = qs.filter(item_type=item_type)
         return qs
+
+    def perform_create(self, serializer):
+        _refuse_deck_write(
+            self.request.user, serializer.validated_data["deck"])
+        serializer.save()
+
+    def perform_update(self, serializer):
+        _refuse_deck_write(self.request.user, serializer.instance.deck)
+        target = serializer.validated_data.get("deck")
+        if target is not None:
+            _refuse_deck_write(self.request.user, target)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        _refuse_deck_write(self.request.user, instance.deck)
+        instance.delete()
 
 
 class PracticeSessionViewSet(viewsets.ModelViewSet):
@@ -623,8 +675,17 @@ class AIEvaluationResultViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(AIEvaluationResultSerializer(result).data)
 
     @action(detail=False, methods=["post"])
+    @require_any_perm(Permission.ASSESSMENT_GRADE,
+                      Permission.AI_AUDIT_VIEW)
     def request_evaluation(self, request):
-        """Request an AI evaluation for a writing sample or speech transcript."""
+        """Request an AI evaluation for a writing sample or speech transcript.
+
+        Gated like the reads above (28 Dec 2026 residual RBAC gap):
+        requesting an evaluation spends provider budget and produces a
+        grading record, so it is grading / AI-audit staff only, not
+        any authenticated user. ``AIEvaluationResult`` carries no
+        requester field to scope by, so the permission is the scope.
+        """
         evaluation_type = request.data.get("evaluation_type")
         input_content = request.data.get("input_content")
         capability = request.data.get("capability")

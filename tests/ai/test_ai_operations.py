@@ -762,8 +762,9 @@ class TestHumanInTheLoop:
     def test_reviewing_is_not_approving(self):
         from ai.drafts import submit_for_review
 
-        draft = self._draft()
-        submit_for_review(actor=_user("aireviewer", "instructor"), draft=draft)
+        reviewer = _user("aireviewer", "instructor")
+        draft = self._draft(requested_by=reviewer)
+        submit_for_review(actor=reviewer, draft=draft)
 
         assert draft.status == "in_review"
         assert draft.visible_to_student() is False
@@ -771,8 +772,8 @@ class TestHumanInTheLoop:
     def test_approval_alone_does_not_publish(self):
         from ai.drafts import approve, submit_for_review
 
-        draft = self._draft()
         reviewer = _user("aireviewer", "instructor")
+        draft = self._draft(requested_by=reviewer)
         submit_for_review(actor=reviewer, draft=draft)
         approve(actor=reviewer, draft=draft)
 
@@ -783,8 +784,8 @@ class TestHumanInTheLoop:
     def test_publication_is_what_makes_it_visible(self):
         from ai.drafts import approve, publish, submit_for_review
 
-        draft = self._draft()
         reviewer = _user("aireviewer", "instructor")
+        draft = self._draft(requested_by=reviewer)
         submit_for_review(actor=reviewer, draft=draft)
         approve(actor=reviewer, draft=draft)
         publish(actor=reviewer, draft=draft)
@@ -814,10 +815,11 @@ class TestHumanInTheLoop:
     def test_only_an_approved_draft_may_be_published(self):
         from ai.drafts import AIDraftRefused, publish
 
-        draft = self._draft()
+        reviewer = _user("aireviewer", "instructor")
+        draft = self._draft(requested_by=reviewer)
 
         with pytest.raises(AIDraftRefused) as exc:
-            publish(actor=_user("aireviewer", "instructor"), draft=draft)
+            publish(actor=reviewer, draft=draft)
 
         assert exc.value.status == 409
         assert exc.value.remediation == {"action": "approve"}
@@ -825,8 +827,8 @@ class TestHumanInTheLoop:
     def test_a_published_draft_cannot_be_approved_again(self):
         from ai.drafts import AIDraftRefused, approve, publish, submit_for_review
 
-        draft = self._draft()
         reviewer = _user("aireviewer", "instructor")
+        draft = self._draft(requested_by=reviewer)
         submit_for_review(actor=reviewer, draft=draft)
         approve(actor=reviewer, draft=draft)
         publish(actor=reviewer, draft=draft)
@@ -870,7 +872,9 @@ class TestHumanInTheLoop:
         from ai.drafts import AIDraftRefused, approve, publish, revise, submit_for_review
 
         author = _user("aireviewer", "instructor")
-        reviewer = _user("aisecond", "instructor")
+        # Whole-desk reviewer: a second instructor with no course
+        # staffing on the draft may no longer approve it (28 Dec 2026).
+        reviewer = _user("aisecond", "institution_admin")
         first = self._draft(requested_by=author)
         submit_for_review(actor=author, draft=first)
         approve(actor=reviewer, draft=first)
@@ -884,9 +888,10 @@ class TestHumanInTheLoop:
     def test_rejecting_keeps_it_from_reaching_a_student(self):
         from ai.drafts import reject, submit_for_review
 
-        draft = self._draft()
-        submit_for_review(actor=_user("aireviewer", "instructor"), draft=draft)
-        reject(actor=_user("aireviewer", "instructor"), draft=draft,
+        reviewer = _user("aireviewer", "instructor")
+        draft = self._draft(requested_by=reviewer)
+        submit_for_review(actor=reviewer, draft=draft)
+        reject(actor=reviewer, draft=draft,
                reason="The model misread the marking scheme.")
 
         assert draft.status == "rejected"
@@ -959,7 +964,8 @@ class TestHumanInTheLoop:
         from ai.models import AIDraftEvent
 
         author = _user("airequester", "instructor")
-        reviewer = _user("aireviewer", "instructor")
+        # Whole-desk reviewer (see superseded-version test above).
+        reviewer = _user("aireviewer", "institution_admin")
         draft = create_draft(kind="grading_feedback", body={"text": "Nice work."},
                              title="Feedback on essay 1", actor=author)
         submit_for_review(actor=author, draft=draft)

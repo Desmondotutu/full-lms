@@ -99,36 +99,88 @@ def _refuse(draft: AIContentDraft, exc: AIDraftRefused, actor=None) -> None:
                code=exc.code, detail=exc.detail)
 
 
-def _may_oversee(actor) -> bool:
-    """
-    Who may approve and publish.
+#: Roles that oversee the whole review desk (28 Dec 2026 ruling):
+#: institution/platform/AI administrators, plus any holder of
+#: ``ai.audit.view`` (checked separately — a custom role can grant it).
+WHOLE_DESK_ROLES = frozenset({
+    "institution_admin", "platform_admin", "ai_administrator",
+})
 
-    Deliberately narrow: an instructor (own-draft drawer flow) or an
-    administrator / AI-audit holder. It is *not* "anyone with a role
-    that mentions teaching", because approval is the act that lets AI
-    output reach a student.
+#: Teaching/oversight roles whose oversight is scoped to the draft:
+#: their own drafts, plus drafts on a course offering they staff.
+#: Holding one of these roles alone no longer approves a colleague's
+#: draft by ID (residual RBAC gap closed 28 Dec 2026).
+SCOPED_OVERSIGHT_ROLES = frozenset({
+    "instructor", "chief_instructor", "chief_flight_instructor",
+    "head_of_training", "examination_manager", "auditor",
+})
+
+
+def _is_course_staff(actor, draft: AIContentDraft) -> bool:
+    """
+    Is ``actor`` staff on the draft's course offering?
+
+    Staffing is the offering's primary instructor, or a
+    ``TeachingAssignment`` row on that offering carrying a non-learner
+    course role — the same definition ``academic.services.course_access``
+    uses for ``is_staff``, minus its institution-wide administrator
+    roles (those are whole-desk here already, and the TOE oversight
+    posts it treats as course-wide stay scoped for draft oversight).
+    Fail-closed: a lookup error means "not staff".
+    """
+    offering_id = getattr(draft, "course_offering_id", None)
+    if not offering_id:
+        return False
+    try:
+        offering = draft.course_offering
+        if offering is not None and offering.instructor_id == actor.pk:
+            return True
+        from academic.models.teaching import TeachingAssignment
+        from academic.services.course_access import LEARNER_COURSE_ROLES
+
+        return TeachingAssignment.objects.filter(
+            offering_id=offering_id, user_id=actor.pk,
+        ).exclude(role__in=LEARNER_COURSE_ROLES).exists()
+    except Exception:  # pragma: no cover - defensive, fail closed
+        return False
+
+
+def _may_oversee(actor, draft: AIContentDraft) -> bool:
+    """
+    Who may approve, publish or reject *this* draft.
+
+    Deliberately narrow, because approval is the act that lets AI
+    output reach a student:
+
+    * institution/platform/AI administrators and ``ai.audit.view``
+      holders oversee the whole desk (28 Dec 2026 ruling);
+    * instructor / chief / head-of-training / examination-manager /
+      auditor oversight is scoped: only drafts they requested (the
+      self-approval ruling, 27 Dec 2026 — a solo instructor is not
+      blocked waiting for a colleague) and drafts whose course
+      offering they staff. Knowing a colleague's draft ID is not
+      enough.
+
+    Union Rule: consult every held role, not only the primary.
     """
     if actor is None or not getattr(actor, "is_authenticated", False):
         return False
-    # Institution/platform/AI administrators oversee the whole desk
-    # (28 Dec 2026 ruling) — previously they were refused here unless
-    # is_staff, while any is_staff account passed. Instructors keep
-    # oversight so their own generate → submit → approve → publish
-    # drawer flow (self-approval ruling, 27 Dec 2026) is unchanged.
-    # Union Rule: consult every held role, not only the primary.
     from core_platform.rbac import (
         Permission,
         effective_system_roles,
         has_permission,
     )
 
-    if set(effective_system_roles(actor)) & {
-        "institution_admin", "platform_admin", "ai_administrator",
-        "instructor", "chief_instructor", "chief_flight_instructor",
-        "head_of_training", "examination_manager", "auditor",
-    }:
+    roles = set(effective_system_roles(actor))
+    if roles & WHOLE_DESK_ROLES:
         return True
-    return has_permission(actor, Permission.AI_AUDIT_VIEW)
+    if has_permission(actor, Permission.AI_AUDIT_VIEW):
+        return True
+    if not roles & SCOPED_OVERSIGHT_ROLES:
+        return False
+    if draft.requested_by_id and draft.requested_by_id == actor.pk:
+        return True
+    return _is_course_staff(actor, draft)
 
 
 # ── Lifecycle ────────────────────────────────────────────────────────────────
@@ -160,7 +212,7 @@ def create_draft(*, kind: str, body: dict, actor=None, title: str = "",
 
 
 def submit_for_review(*, actor, draft: AIContentDraft) -> AIContentDraft:
-    """Move a draft into review. Anyone who can request one may submit one."""
+    """Move a draft into review. The requester, or oversight for this draft."""
     _refuse_if(draft, actor, exc_type=AIDraftRefused)
     if draft.status != "draft":
         raise _refused(draft, "Only a fresh draft can be submitted for review.",
@@ -217,7 +269,7 @@ def approve(*, actor, draft: AIContentDraft) -> AIContentDraft:
     One refusal remains deliberate: a superseded version may not be
     approved — see :func:`revise`.
     """
-    if not _may_oversee(actor):
+    if not _may_oversee(actor, draft):
         raise _refused(draft, "Only course staff may approve AI content.",
                        code="not_reviewer", status=403, actor=actor)
     if not draft.latest:
@@ -246,7 +298,7 @@ def publish(*, actor, draft: AIContentDraft) -> AIContentDraft:
     Approval is required, the version must be current, and the AI label is
     already on the row (set in ``save()`` and never cleared).
     """
-    if not _may_oversee(actor):
+    if not _may_oversee(actor, draft):
         raise _refused(draft, "Only course staff may publish AI content.",
                        code="not_reviewer", status=403, actor=actor)
     if draft.status != "approved":
@@ -283,7 +335,7 @@ def publish(*, actor, draft: AIContentDraft) -> AIContentDraft:
 def reject(*, actor, draft: AIContentDraft, reason: str = "") -> AIContentDraft:
     """Send a draft back. The reason is kept — a rejection without a reason is
     not reviewable by the person who has to rewrite it."""
-    if not _may_oversee(actor):
+    if not _may_oversee(actor, draft):
         raise _refused(draft, "Only course staff may reject AI content.",
                        code="not_reviewer", status=403, actor=actor)
     if draft.status not in ("draft", "in_review"):
@@ -407,8 +459,26 @@ def _refused(draft: AIContentDraft, detail: str, *, code: str = "refused",
 
 
 def _refuse_if(draft: AIContentDraft, actor, *, exc_type) -> None:
-    """The actor gate shared by the non-oversight transitions."""
+    """
+    The actor gate shared by the non-oversight transitions
+    (submit/revise).
+
+    The requester may always submit or revise their own draft; anyone
+    else needs oversight of *this* draft (:func:`_may_oversee`).
+    Previously any authenticated user passed here and only the API's
+    queryset scoping stood in the way — the engine now refuses on its
+    own, with the refusal audited like every other.
+    """
     if actor is None or not getattr(actor, "is_authenticated", False):
         exc = AIDraftForbidden("You must be signed in.", code="anonymous")
+        _refuse(draft, exc, actor=actor)
+        raise exc
+    if draft.requested_by_id and draft.requested_by_id == actor.pk:
+        return
+    if not _may_oversee(actor, draft):
+        exc = AIDraftForbidden(
+            "Only the requester or course staff for this draft may do that.",
+            code="not_reviewer",
+        )
         _refuse(draft, exc, actor=actor)
         raise exc
